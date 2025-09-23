@@ -3,6 +3,10 @@ name = "frontend"
 version = "0.1.0"
 edition = "2021"
 
+[[bin]]
+name = "frontend"
+path = "src/frontend.rs"
+
 [dependencies]
 # Web framework
 axum = "0.8.4"

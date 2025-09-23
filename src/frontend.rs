@@ -57,7 +57,7 @@ async fn main() {
         .nest_service("/css", ServeDir::new("css"))
         .nest_service("/images", ServeDir::new("images"));
 
-    let listener = TcpListener::bind("127.0.0.1:8080").await.unwrap();
+    let listener = TcpListener::bind("0.0.0.0:5000").await.unwrap();
 
     axum::serve(listener, app.into_make_service())
         .await
