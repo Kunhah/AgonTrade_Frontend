@@ -1,0 +1,6 @@
+modules = ["rust-stable", "web"]
+[agent]
+expertMode = true
+
+[nix]
+channel = "stable-25_05"
