@@ -1,0 +1,63 @@
+# Overview
+
+Kairos is a comprehensive cryptocurrency trading platform with two main components: a sophisticated Rust-based trading bot backend and a modern web frontend. The trading bot is designed for automated trading across multiple cryptocurrency exchanges with enterprise-grade security, horizontal scaling capabilities, and real-time market data processing. The frontend provides a user interface for managing trading operations and monitoring bot performance.
+
+# User Preferences
+
+Preferred communication style: Simple, everyday language.
+
+# System Architecture
+
+## Trading Bot Backend (Rust)
+- **Multi-threaded Trading Engine**: Each cryptocurrency pair runs in its own thread, enabling concurrent trading across multiple assets simultaneously
+- **Multi-broker Support**: Abstract broker interface supporting major exchanges including Binance (Spot/Futures), Coinbase Pro, Kraken, and Kraken Futures
+- **Advanced Trading Strategies**: Sensitivity-based decision making with configurable buy/sell factors, multiple stop-loss mechanisms (partial, lower-half average, last-price), and adaptive threshold systems
+- **Instance Coordination**: Python-based TCP server for managing multiple bot instances and preventing resource conflicts in distributed deployments
+- **Security Architecture**: Argon2id password hashing, JWT authentication, AES-256-GCM encryption for API keys, rate limiting, and comprehensive input validation
+
+## Frontend Web Application
+- **Modern Web Stack**: Built with Dioxus (Rust-based web framework) for reactive user interfaces
+- **Bootstrap Integration**: Uses Bootstrap 4.3.1 for responsive design and UI components
+- **Font Awesome**: Icon library for enhanced user interface elements
+- **Real-time Communication**: WebSocket integration for live market data and trading updates
+
+## Data Processing Pipeline
+- **Real-time Market Data**: WebSocket connections for streaming price data from exchange APIs
+- **Historical Analysis**: Backtesting framework with CSV-based historical data processing
+- **Performance Metrics**: Comprehensive strategy validation and risk assessment tools
+
+## Deployment and Scaling
+- **Docker Containerization**: Production-ready containerized deployment with horizontal scaling support
+- **Database Integration**: PostgreSQL for persistent data storage and bot distribution across instances
+- **Configuration Management**: Environment-based configuration with secure API key management
+
+## Development Tools
+- **Build System**: Cargo-based Rust build system with extensive dependency management
+- **Code Generation**: Procedural macros for compile-time code generation and optimization
+- **Testing Framework**: Comprehensive testing infrastructure for strategy validation
+
+# External Dependencies
+
+## Cryptocurrency Exchange APIs
+- **Binance API**: Primary exchange integration for both spot and futures trading with real-time market data streaming
+- **Coinbase Pro API**: Professional trading platform integration with advanced order types
+- **Kraken API**: Secure exchange integration for both spot and derivatives trading
+
+## Database Systems
+- **PostgreSQL**: Primary database for persistent storage, user management, and bot coordination across distributed instances
+
+## Web Technologies
+- **Dioxus Framework**: Rust-based web framework for building reactive user interfaces
+- **WebSocket Protocols**: Real-time bidirectional communication for live market data and trading updates
+- **HTTP/HTTPS**: REST API communication with exchange endpoints and frontend-backend communication
+
+## Security and Cryptography
+- **JWT Libraries**: Token-based authentication and session management
+- **AES Encryption**: Military-grade encryption for sensitive data protection
+- **Argon2id**: Industry-standard password hashing with salt protection
+
+## Development and Build Tools
+- **Cargo**: Rust package manager and build system
+- **Docker**: Container platform for deployment and scaling
+- **Bootstrap**: CSS framework for responsive web design
+- **Font Awesome**: Icon library for user interface enhancements
