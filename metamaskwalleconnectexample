@@ -1,0 +1,241 @@
+// THIS CODE IS AN EXAMPLE FOR HOW TO CONNECT TO METAMASK AND WALLETCONNECT, IT HAS TO BE IMPLEMENTED IN RUST USING DIOXUS
+
+// 'use client'
+// import { ethers } from "ethers";
+// import ABI from "./abi.json";
+// import ERC20_ABI from "./erc20abi.json";
+// import EthereumProvider from "@walletconnect/ethereum-provider";
+
+// const { AddressZero } = require("@ethersproject/constants");
+
+// const PLAN_CONTRACT_ADDRESS = "";
+
+// const targetChainId = "0x89"; // polygon
+
+// let provider: ethers.BrowserProvider | null = null;
+// let signer: ethers.JsonRpcSigner | null = null;
+// let address: string | null = null;
+
+// const adminProvider = new ethers.JsonRpcProvider("https://polygon.llamarpc.com");
+// //const adminSigner: ethers.JsonRpcSigner | null =  new ethers.Wallet("0x1234567890123456789012345678901234567890", adminProvider);
+// const adminWallet = new ethers.Wallet("c78654d93ca447e9f0be19d6a5aa152a7ddf371d4f987f8297ec7c11588c5f30"); // my test private key
+// const adminSigner: ethers.Wallet = adminWallet.connect(adminProvider); // WARNING: THERE IS A POSSIBILITY THIS WILL BE VISIBLE ON THE FRONTEND
+
+// enum Connection {
+//  NONE = "none",
+//  WALLETCONNECT = "walletconnect",
+//  METAMASK = "metamask"
+// }
+
+// let connection: Connection = Connection.NONE;
+
+// function resetState() {
+//  provider = null;
+//  signer = null;
+//  address = null;
+//  connection = Connection.NONE;
+//  console.log("State reset due to failed connection or user action.");
+// }
+
+// async function setProvider(newProvider: ethers.BrowserProvider) {
+//  try {
+//      provider = newProvider;
+//      signer = await provider.getSigner();
+//      address = await signer.getAddress();
+//      console.log("Provider set with address:", address);
+//  } catch (error) {
+//      console.error("Error setting provider:", error);
+//      resetState();
+//  }
+// }
+
+// export async function walletConnect() {
+//  if (provider && signer && address && connection == Connection.WALLETCONNECT && (await provider.ready)) {
+//      console.log("Using existing walletconnection:", address);
+//      return { provider, signer, address };
+//  }
+
+//  try {
+//      console.log("Initializing WalletConnect...");
+//      const walletConnectProvider = await EthereumProvider.init({
+//          projectId: "0ac1947b3f5d7d3e7806a354a27be342",
+//          chains: [137],
+//          showQrModal: true,
+//      });
+
+//      console.log("Showing QR code for connection...");
+//      await walletConnectProvider.enable();
+
+//      console.log("QR code approved. Connecting...");
+//      const newProvider = new ethers.BrowserProvider(walletConnectProvider);
+//      await setProvider(newProvider);
+
+//      connection = Connection.WALLETCONNECT;
+
+//      console.log("Connected address:", address);
+//      return { provider, signer, address };
+
+//  } catch (error) {
+//      console.error("Error connecting wallet or user rejected the QR code:", error);
+//      resetState();
+//      return null;
+//  }
+// }
+
+// export async function getMetamask(): Promise<ethers.BrowserProvider> {
+//  if (provider && signer && address && connection === Connection.METAMASK && (await provider.ready)) {
+//    console.log("Using existing MetaMask connection:", address);
+//    return provider;
+//  }
+
+//  if (typeof window === "undefined") {
+//    throw new Error("window is not available");
+//  }
+
+//  const { ethereum } = window as any;
+//  if (!ethereum) {
+//    throw new Error("MetaMask is not installed.");
+//  }
+
+//  ethereum.on("disconnect", () => {
+//    console.log("MetaMask disconnected, resetting state.");
+//    resetState();
+//    throw new Error("Metamask disconnected.");
+//  });
+
+//  try {
+//    provider = null;
+//    signer = null;
+//    address = null;
+//    connection = Connection.NONE;
+
+//    console.log("Requesting MetaMask connection...");
+//    const accounts = await ethereum.request({ method: "eth_requestAccounts" });
+
+//    if (!accounts.length) throw new Error("No accounts found.");
+
+//    const currentChainId = await ethereum.request({ method: "eth_chainId" });
+
+//    if (currentChainId !== targetChainId) {
+//      console.log("Switching to target network...");
+//      try {
+//        await ethereum.request({
+//          method: "wallet_switchEthereumChain",
+//          params: [{ chainId: targetChainId }],
+//        });
+//      } catch (error: any) {
+//        if (error.code === 4902) {
+//          throw new Error("Target chain is not available in MetaMask. Add it manually.");
+//        }
+//        if (error.code === 4001) {
+//          throw new Error("User rejected chain switch.");
+//        }
+//        throw new Error(`Failed to switch chain: ${error.message}`);
+//      }
+//    }
+
+//    const newProvider = new ethers.BrowserProvider(ethereum);
+//    const newSigner = await newProvider.getSigner();
+//    address = await newSigner.getAddress();
+//    await setProvider(newProvider);
+
+//    connection = Connection.METAMASK;
+
+//    console.log("Connected to MetaMask:", address, provider, signer);
+//    return newProvider;
+//  } catch (error) {
+//    console.error("Error connecting to MetaMask:", error);
+//    resetState();
+//    throw error;
+//  }
+// }
+
+// export enum Plans {
+//    NONE,
+//    FREE,
+//    PRO,
+//    ELITE,
+//    ENTERPRISE
+// }
+
+// export const _planData: { [key in Plans]: { name: string; price: number, uintValue: number } } = {
+//    [Plans.NONE]: { name: 'None', price: 0, uintValue: -1 },
+//    [Plans.FREE]: { name: 'Free', price: 0, uintValue: 0 },
+//    [Plans.PRO]: { name: 'Pro', price: 16.90, uintValue: 1 },
+//    [Plans.ELITE]: { name: 'Elite', price: 35.90, uintValue: 2 },
+//    [Plans.ENTERPRISE]: { name: 'Enterprise', price: 0, uintValue: 3 },
+// }
+
+// export async function approve12AndBuyPlan(tokenAddress: string, price: number, plan: number, seller: string | null) {
+//  if (plan < 1) {
+//      throw new Error("Invalid plan");
+//  }
+//  try {
+//      await approve12(tokenAddress, price);
+//      await transferPrice(tokenAddress, price);
+//      await buyPlan(plan, seller);
+//  } catch (error) {
+//      throw error;
+//  }
+// }
+
+// export async function buyPlan(plan: number, seller: string | null) {
+//  console.log("Buying plan...");
+//  console.log("Plan:", plan);
+//  const _seller = seller || AddressZero;
+//  console.log("Seller:", _seller);
+//  console.log("Admin signer:", adminSigner);
+//  console.log("Address:", address);
+//    try {
+//        if (provider && signer && address) {
+//            const contract = new ethers.Contract(PLAN_CONTRACT_ADDRESS, ABI, adminSigner);
+//            const tx = await contract.buyPlan(address, plan, _seller);
+//            await tx.wait();
+//            console.log("Plan bought successfully");
+//        }
+//        else {
+//            throw new Error("No provider or signer found");
+//        }
+//    } catch (error) {
+//        console.error("Error buying plan:", error);
+//        throw error;
+//    }
+// }
+
+// export async function approve12(tokenAddress: string, price: number) {
+//    console.log("Approving token...");
+//    const priceMultiplied: BigInt = (BigInt(Math.ceil(price * 100)) * (BigInt(10) ** BigInt(16))) * BigInt(12);
+//    try {
+//        if (provider && signer && address) {
+//            const contract = new ethers.Contract(tokenAddress, ERC20_ABI, signer);
+//            const tx = await contract.approve(PLAN_CONTRACT_ADDRESS, priceMultiplied);
+//            await tx.wait();
+//            console.log("Token approved successfully");
+//        }
+//        else {
+//          throw new Error("No provider or signer found");
+//        }
+//    } catch (error) {
+//        console.error("Error approving token:", error);
+//        throw error;
+//    }
+// }
+
+// async function transferPrice(tokenAddress: string, price: number) {
+//    const priceMultiplied: BigInt = (BigInt(Math.ceil(price * 100)) * (BigInt(10) ** BigInt(16)));
+//    try {
+//        if (provider && signer && address) {
+//            const contract = new ethers.Contract(tokenAddress, ERC20_ABI, signer);
+//            const tx = await contract.transferFrom(address, adminSigner, priceMultiplied);
+//            await tx.wait();
+//            console.log("Token transfered successfully");
+//        }
+//        else {
+//          throw new Error("No provider or signer found");
+//        }
+//    } catch (error) {
+//        console.error("Error transfering token:", error);
+//        throw error;
+//    }
+// }
+

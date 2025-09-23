@@ -1,10 +1,16 @@
 [package]
 name = "frontend"
 version = "0.1.0"
-edition = "2024"
+edition = "2021"
 
 [dependencies]
+# Web framework
+axum = "0.8.4"
+tokio = { version = "1", features = ["full"] }
 
-[[bin]]
-name = "frontend"
-path = "./src/frontend.rs"
+# Static file serving
+tower-http = { version = "0.6.6", features = ["fs"] }
+
+# Dioxus + SSR
+dioxus = { version = "0.6.3", features = ["fullstack"] }
+dioxus-ssr = "0.6.2"

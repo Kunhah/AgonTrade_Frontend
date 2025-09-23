@@ -1,28 +1,37 @@
-//use axum::{routing::get, Router, response::IntoResponse};
 use axum::{response::Html as AxumHtml, routing::get, Router};
-use actix_web::dev::Server;
-//use axum::Server;
-use tower_http::services::ServeDir;
+use dioxus::prelude::*;
+use dioxus_ssr::render_lazy;
 use std::net::SocketAddr;
 use tokio::net::TcpListener;
-use yew::prelude::*;
-use yew::ServerRenderer;
+use tower_http::services::ServeDir;
 
-async fn ssr_handler() -> AxumHtml<String> {
-    let content = ServerRenderer::<App>::new().render().await;
-    
-    /* let full_html = format!(
+fn app(cx: Scope) -> Element {
+    cx.render(rsx! {
+        div {
+            style { "font-family: Arial, sans-serif; text-align: center;" }
+            nav {
+                ul {
+                    li { "Home" }
+                    li { "About" }
+                    li { "Contact" }
+                }
+            }
+            h1 { "Trading Bot Dashboard" }
+            p { "This is a landing page built with Dioxus + Axum (SSG)." }
+        }
+    })
+}
+
+// ✅ Pre-render the HTML once (SSG)
+fn render_page() -> String {
+    let content = render_lazy(app);
+    format!(
         r#"<!DOCTYPE html>
         <html lang="en">
         <head>
             <meta charset="UTF-8"/>
             <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
             <title>Trading Bot Dashboard</title>
-            <style>
-                body {{ font-family: Arial, sans-serif; text-align: center; }}
-                nav ul {{ list-style: none; padding: 0; }}
-                nav li {{ display: inline; margin: 0 10px; }}
-            </style>
             <link rel="stylesheet" type="text/css" href="css/bootstrap.css" />
             <link href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700;900&display=swap" rel="stylesheet"/>
             <link href="css/font-awesome.min.css" rel="stylesheet" />
@@ -30,48 +39,34 @@ async fn ssr_handler() -> AxumHtml<String> {
             <link href="css/responsive.css" rel="stylesheet" />
         </head>
         <body>
-            {}
+            {content}
         </body>
-        </html>"#,
-        content
-    ); */
-    /* let full_html = format!(
-        r#"
-            {}"#,
-        content
-    ); */
+        </html>"#
+    )
+}
 
-    AxumHtml(content)
+async fn landing_handler() -> AxumHtml<String> {
+    // Serve the pre-rendered static page
+    AxumHtml(render_page())
 }
 
 #[tokio::main]
 async fn main() {
     let app = Router::new()
-        .route("/", get(ssr_handler))
+        .route("/", get(landing_handler))
         .nest_service("/css", ServeDir::new("css"))
         .nest_service("/images", ServeDir::new("images"));
-        //.nest_service("/js", ServeDir::new("js"));
 
-    // ✅ Bind to address correctly
     let listener = TcpListener::bind("127.0.0.1:8080").await.unwrap();
 
-    // ✅ Proper way to serve the app in Axum 0.7
     axum::serve(listener, app.into_make_service())
         .await
         .unwrap();
-
-    /* let addr = SocketAddr::from(([127, 0, 0, 1], 3000));
-    println!("Server running at http://{}", addr);
-    Server::bind(&addr)
-        .serve(app.into_make_service())
-        .await
-        .unwrap(); */
 }
 
 
-#[function_component(App)]
-pub fn app() -> Html {
-    html! {
+fn app(cx: Scope) -> Element {
+    cx.render(rsx! {
         <>
             <head>
                 <html lang="en"></html>
@@ -793,5 +788,5 @@ pub fn app() -> Html {
                 </main>
             </body>
         </>
-    }
+    })
 }
