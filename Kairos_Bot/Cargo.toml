@@ -1,0 +1,89 @@
+[package]
+name = "kairos"
+version = "0.1.0"
+edition = "2021"
+
+# Kairos Trading Bot Platform - Fortune's Right Moment
+
+[dependencies]
+# Core async runtime
+tokio = { version = "1.44.1", features = ["full"] }
+tokio-tungstenite = { version = "0.26.2", features = ["native-tls"] }
+tokio-native-tls = "0.3"
+futures-util = "0.3"
+futures = "0.3.31"
+
+# Web framework and HTTP
+axum = { version = "0.8.3", features = ["ws"] }
+tower = "0.5"
+tower-http = { version = "0.6.2", features = ["fs", "cors"] }
+hyper = { version = "1.6.0", features = ["server"] }
+
+# HTTP client
+reqwest = { version = "0.12.15", features = ["json", "rustls-tls"] }
+
+# Database
+sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "chrono", "uuid", "migrate", "macros", "rust_decimal"] }
+
+# Serialization
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
+serde_urlencoded = "0.7"
+
+# Cryptography
+hmac = "0.12"
+sha2 = "0.10"
+sha3 = "0.10.8"
+hex = "0.4"
+base64 = "0.22.1"
+aes-gcm = "0.10.3"
+rand = "0.9.0"
+
+# Time and utility
+chrono = { version = "0.4.40", features = ["serde"] }
+uuid = { version = "1.0", features = ["v4", "serde"] }
+once_cell = "1.21.3"
+lazy_static = "1.4.0"
+hostname = "0.4"
+argon2 = "0.5"
+jsonwebtoken = "9.3"
+tower_governor = "0.4"
+
+# Data structures
+arraydeque = { version = "0.5.1", default-features = true }
+
+# Configuration
+dotenv = "0.15"
+
+# CSV for historical data
+csv = "1.1.6"
+
+# Async trait
+async-trait = "0.1.88"
+
+# Error handling
+anyhow = "1.0"
+thiserror = "1.0"
+
+# Logging
+tracing = "0.1"
+tracing-subscriber = "0.3"
+
+# Math for Monte Carlo simulation
+statrs = "0.17"
+
+# Additional dependencies for decimal operations
+rust_decimal = { version = "1.0", features = ["serde-with-str", "db-postgres"] }
+rust_decimal_macros = "1.0"
+
+# Regex for validation
+regex = "1.11"
+
+# Web3 and Ethereum integration
+ethers = { version = "2.0", features = ["abigen", "rustls", "ws"] }
+ethers-contract = "2.0"
+ethers-providers = "2.0"
+ethers-signers = "2.0"
+
+# Hex encoding/decoding for addresses and transaction data (already included above)
+# hex = "0.4"
