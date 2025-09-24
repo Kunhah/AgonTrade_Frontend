@@ -25,7 +25,18 @@ chrono = { version = "0.4", features = ["serde"] }
 
 # Error handling
 anyhow = "1.0"
+thiserror = "1.0"
 
 # Logging
 tracing = "0.1"
 tracing-subscriber = "0.3"
+
+# HTTP client for API calls with vendored TLS to avoid OpenSSL issues
+reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
+
+# WebSocket client
+tokio-tungstenite = "0.24"
+futures = "0.3"
+
+# Decimal support for trading data
+rust_decimal = { version = "1.0", features = ["serde"] }

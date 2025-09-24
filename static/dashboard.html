@@ -1,0 +1,812 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Kairos Trading Dashboard</title>
+    <style>
+        :root {
+            --primary-dark: #080c14;
+            --accent-green: #00b685;
+            --secondary-dark: #141e30;
+            --text-light: #ffffff;
+            --text-muted: #a0a0a0;
+            --border-color: #2a2a2a;
+            --warning-color: #ff6b35;
+            --success-color: #28a745;
+        }
+        
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        
+        body {
+            font-family: 'Roboto', sans-serif;
+            background-color: var(--primary-dark);
+            color: var(--text-light);
+            line-height: 1.6;
+        }
+        
+        .container {
+            max-width: 1400px;
+            margin: 0 auto;
+            padding: 0 20px;
+        }
+        
+        .header {
+            background-color: var(--primary-dark);
+            padding: 1rem 0;
+            border-bottom: 1px solid var(--border-color);
+        }
+        
+        .nav {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .nav-brand {
+            display: flex;
+            align-items: center;
+        }
+        
+        .nav-links {
+            display: flex;
+            list-style: none;
+            gap: 2rem;
+            align-items: center;
+        }
+        
+        .nav-links a {
+            color: var(--text-light);
+            text-decoration: none;
+            font-weight: 500;
+            transition: color 0.3s ease;
+        }
+        
+        .nav-links a:hover, .nav-links a.active {
+            color: var(--accent-green);
+        }
+        
+        .btn {
+            padding: 8px 16px;
+            border-radius: 6px;
+            border: none;
+            font-weight: 500;
+            text-decoration: none;
+            display: inline-block;
+            transition: all 0.3s ease;
+            cursor: pointer;
+            font-size: 0.9rem;
+        }
+        
+        .btn-primary {
+            background-color: var(--accent-green);
+            color: white;
+        }
+        
+        .btn-primary:hover {
+            background-color: #008a6b;
+            transform: translateY(-1px);
+        }
+        
+        .btn-secondary {
+            background-color: transparent;
+            color: var(--text-muted);
+            border: 1px solid var(--border-color);
+        }
+        
+        .btn-secondary:hover {
+            border-color: var(--accent-green);
+            color: var(--accent-green);
+        }
+        
+        .btn-danger {
+            background-color: var(--warning-color);
+            color: white;
+        }
+        
+        .btn-success {
+            background-color: var(--success-color);
+            color: white;
+        }
+        
+        .main-content {
+            padding: 2rem 0;
+        }
+        
+        .dashboard-grid {
+            display: grid;
+            grid-template-columns: 1fr 350px;
+            gap: 2rem;
+            margin-bottom: 2rem;
+        }
+        
+        .main-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 2rem;
+        }
+        
+        .sidebar {
+            background-color: var(--secondary-dark);
+            border-radius: 12px;
+            padding: 1.5rem;
+            border: 1px solid var(--border-color);
+            height: fit-content;
+        }
+        
+        .card {
+            background-color: var(--secondary-dark);
+            border-radius: 12px;
+            padding: 1.5rem;
+            border: 1px solid var(--border-color);
+        }
+        
+        .card-header {
+            display: flex;
+            justify-content: between;
+            align-items: center;
+            margin-bottom: 1rem;
+            padding-bottom: 0.5rem;
+            border-bottom: 1px solid var(--border-color);
+        }
+        
+        .card-title {
+            font-size: 1.2rem;
+            font-weight: 600;
+            color: var(--text-light);
+        }
+        
+        .stats-overview {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 1rem;
+            margin-bottom: 2rem;
+        }
+        
+        .stat-card {
+            background-color: var(--secondary-dark);
+            padding: 1.5rem;
+            border-radius: 8px;
+            text-align: center;
+            border: 1px solid var(--border-color);
+        }
+        
+        .stat-number {
+            font-size: 2rem;
+            font-weight: 700;
+            color: var(--accent-green);
+            display: block;
+        }
+        
+        .stat-label {
+            color: var(--text-muted);
+            font-size: 0.9rem;
+        }
+        
+        .bot-list {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+        }
+        
+        .bot-item {
+            background-color: var(--primary-dark);
+            padding: 1rem;
+            border-radius: 8px;
+            border: 1px solid var(--border-color);
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+        
+        .bot-info {
+            flex: 1;
+        }
+        
+        .bot-name {
+            font-weight: 600;
+            color: var(--text-light);
+            margin-bottom: 0.25rem;
+        }
+        
+        .bot-symbol {
+            color: var(--text-muted);
+            font-size: 0.9rem;
+        }
+        
+        .bot-status {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+        }
+        
+        .status-indicator {
+            width: 8px;
+            height: 8px;
+            border-radius: 50%;
+        }
+        
+        .status-active {
+            background-color: var(--success-color);
+        }
+        
+        .status-inactive {
+            background-color: var(--text-muted);
+        }
+        
+        .bot-controls {
+            display: flex;
+            gap: 0.5rem;
+        }
+        
+        .real-time-data {
+            background-color: var(--primary-dark);
+            padding: 1rem;
+            border-radius: 8px;
+            margin-bottom: 1rem;
+        }
+        
+        .indicator-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+            gap: 1rem;
+            margin-top: 1rem;
+        }
+        
+        .indicator {
+            text-align: center;
+        }
+        
+        .indicator-label {
+            font-size: 0.8rem;
+            color: var(--text-muted);
+            margin-bottom: 0.25rem;
+        }
+        
+        .indicator-value {
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: var(--accent-green);
+        }
+        
+        .auth-form {
+            max-width: 400px;
+            margin: 2rem auto;
+            background-color: var(--secondary-dark);
+            padding: 2rem;
+            border-radius: 12px;
+            border: 1px solid var(--border-color);
+        }
+        
+        .form-group {
+            margin-bottom: 1rem;
+        }
+        
+        .form-label {
+            display: block;
+            margin-bottom: 0.5rem;
+            color: var(--text-light);
+        }
+        
+        .form-input {
+            width: 100%;
+            padding: 0.75rem;
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            background-color: var(--primary-dark);
+            color: var(--text-light);
+            font-size: 1rem;
+        }
+        
+        .form-input:focus {
+            outline: none;
+            border-color: var(--accent-green);
+        }
+        
+        .error-message {
+            color: var(--warning-color);
+            font-size: 0.9rem;
+            margin-top: 0.5rem;
+        }
+        
+        .success-message {
+            color: var(--success-color);
+            font-size: 0.9rem;
+            margin-top: 0.5rem;
+        }
+        
+        .hidden {
+            display: none;
+        }
+        
+        .loading {
+            text-align: center;
+            color: var(--text-muted);
+            padding: 2rem;
+        }
+        
+        @media (max-width: 768px) {
+            .dashboard-grid {
+                grid-template-columns: 1fr;
+            }
+            
+            .stats-overview {
+                grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            }
+            
+            .indicator-grid {
+                grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+            }
+        }
+    </style>
+</head>
+<body>
+    <header class="header">
+        <nav class="nav container">
+            <div class="nav-brand">
+                <img src="/images/KairosLogoV2.svg" alt="Kairos Trading Bot" style="height: 40px; width: auto;">
+                <span style="margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);">Kairos</span>
+            </div>
+            <ul class="nav-links">
+                <li><a href="/">Home</a></li>
+                <li><a href="/dashboard" class="active">Dashboard</a></li>
+                <li><a href="/analytics">Analytics</a></li>
+                <li><a href="/blog">Blog</a></li>
+                <li id="user-menu" class="hidden">
+                    <span id="username"></span>
+                    <button class="btn btn-secondary" onclick="logout()">Logout</button>
+                </li>
+                <li id="login-link">
+                    <button class="btn btn-primary" onclick="showLogin()">Login</button>
+                </li>
+            </ul>
+        </nav>
+    </header>
+
+    <main class="main-content">
+        <div class="container">
+            <!-- Authentication Form -->
+            <div id="auth-section" class="hidden">
+                <div class="auth-form">
+                    <h2 style="color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;">Login to Dashboard</h2>
+                    <form id="login-form">
+                        <div class="form-group">
+                            <label class="form-label" for="username">Username</label>
+                            <input type="text" id="username" name="username" class="form-input" required>
+                        </div>
+                        <div class="form-group">
+                            <label class="form-label" for="password">Password</label>
+                            <input type="password" id="password" name="password" class="form-input" required>
+                        </div>
+                        <div class="form-group">
+                            <button type="submit" class="btn btn-primary" style="width: 100%;">Login</button>
+                        </div>
+                        <div id="auth-error" class="error-message hidden"></div>
+                    </form>
+                </div>
+            </div>
+
+            <!-- Dashboard Content -->
+            <div id="dashboard-content" class="hidden">
+                <!-- Overall Statistics -->
+                <div class="stats-overview">
+                    <div class="stat-card">
+                        <span class="stat-number" id="total-bots">0</span>
+                        <span class="stat-label">Total Bots</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="stat-number" id="active-bots">0</span>
+                        <span class="stat-label">Active Bots</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="stat-number" id="total-profit">$0.00</span>
+                        <span class="stat-label">Total Profit</span>
+                    </div>
+                    <div class="stat-card">
+                        <span class="stat-number" id="win-rate">0%</span>
+                        <span class="stat-label">Win Rate</span>
+                    </div>
+                </div>
+
+                <div class="dashboard-grid">
+                    <div class="main-panel">
+                        <!-- Trading Bots List -->
+                        <div class="card">
+                            <div class="card-header">
+                                <h3 class="card-title">Trading Bots</h3>
+                                <button class="btn btn-primary">+ New Bot</button>
+                            </div>
+                            <div id="bot-list" class="bot-list">
+                                <div class="loading">Loading trading bots...</div>
+                            </div>
+                        </div>
+
+                        <!-- Real-time Market Data -->
+                        <div class="card">
+                            <div class="card-header">
+                                <h3 class="card-title">Real-time Market Data</h3>
+                            </div>
+                            <div id="market-data" class="real-time-data">
+                                <div class="loading">Connecting to market data...</div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="sidebar">
+                        <!-- Live Trading Indicators -->
+                        <div class="card-header">
+                            <h3 class="card-title">Live Indicators</h3>
+                        </div>
+                        <div id="live-indicators">
+                            <div class="indicator-grid">
+                                <div class="indicator">
+                                    <div class="indicator-label">RSI</div>
+                                    <div class="indicator-value" id="rsi-value">--</div>
+                                </div>
+                                <div class="indicator">
+                                    <div class="indicator-label">MACD</div>
+                                    <div class="indicator-value" id="macd-value">--</div>
+                                </div>
+                                <div class="indicator">
+                                    <div class="indicator-label">EMA</div>
+                                    <div class="indicator-value" id="ema-value">--</div>
+                                </div>
+                                <div class="indicator">
+                                    <div class="indicator-label">VWAP</div>
+                                    <div class="indicator-value" id="vwap-value">--</div>
+                                </div>
+                            </div>
+                        </div>
+
+                        <!-- Recent Trade Activity -->
+                        <div style="margin-top: 2rem;">
+                            <div class="card-header">
+                                <h3 class="card-title">Recent Trades</h3>
+                            </div>
+                            <div id="recent-trades">
+                                <div class="loading">Loading recent trades...</div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        let authToken = null;
+        let websockets = new Map(); // Store WebSocket connections for each bot
+        
+        // Check for existing authentication on page load
+        document.addEventListener('DOMContentLoaded', function() {
+            authToken = localStorage.getItem('kairos_auth_token');
+            if (authToken) {
+                showDashboard();
+                loadDashboardData();
+            } else {
+                showLogin();
+            }
+        });
+
+        // Authentication functions
+        function showLogin() {
+            document.getElementById('auth-section').classList.remove('hidden');
+            document.getElementById('dashboard-content').classList.add('hidden');
+            document.getElementById('login-link').classList.remove('hidden');
+            document.getElementById('user-menu').classList.add('hidden');
+        }
+
+        function showDashboard() {
+            document.getElementById('auth-section').classList.add('hidden');
+            document.getElementById('dashboard-content').classList.remove('hidden');
+            document.getElementById('login-link').classList.add('hidden');
+            document.getElementById('user-menu').classList.remove('hidden');
+        }
+
+        function logout() {
+            localStorage.removeItem('kairos_auth_token');
+            authToken = null;
+            // Close all WebSocket connections
+            websockets.forEach(ws => ws.close());
+            websockets.clear();
+            showLogin();
+        }
+
+        // Login form submission
+        document.getElementById('login-form').addEventListener('submit', async function(e) {
+            e.preventDefault();
+            
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+            const errorElement = document.getElementById('auth-error');
+            
+            try {
+                const response = await fetch('/api/auth/login', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json'
+                    },
+                    body: JSON.stringify({ username, password })
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    authToken = data.access_token;
+                    localStorage.setItem('kairos_auth_token', authToken);
+                    document.getElementById('username').textContent = data.username;
+                    
+                    errorElement.classList.add('hidden');
+                    showDashboard();
+                    loadDashboardData();
+                } else {
+                    const error = await response.json();
+                    errorElement.textContent = error.message || 'Invalid credentials';
+                    errorElement.classList.remove('hidden');
+                }
+            } catch (error) {
+                errorElement.textContent = 'Connection error. Please try again.';
+                errorElement.classList.remove('hidden');
+            }
+        });
+
+        // Load dashboard data
+        async function loadDashboardData() {
+            if (!authToken) return;
+
+            try {
+                // Load trading bots
+                await loadTradingBots();
+                
+                // Load overall statistics
+                await loadStatistics();
+                
+            } catch (error) {
+                console.error('Error loading dashboard data:', error);
+                if (error.message.includes('401')) {
+                    logout(); // Token expired
+                }
+            }
+        }
+
+        // Load trading bots
+        async function loadTradingBots() {
+            try {
+                const response = await fetch('/api/bots', {
+                    headers: {
+                        'Authorization': `Bearer ${authToken}`
+                    }
+                });
+
+                if (response.ok) {
+                    const bots = await response.json();
+                    displayTradingBots(bots);
+                    
+                    // Connect to WebSockets for active bots
+                    bots.filter(bot => bot.is_active).forEach(bot => {
+                        connectBotWebSocket(bot.id);
+                    });
+                } else {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+            } catch (error) {
+                document.getElementById('bot-list').innerHTML = '<div class="error-message">Error loading bots</div>';
+                throw error;
+            }
+        }
+
+        // Display trading bots
+        function displayTradingBots(bots) {
+            const botList = document.getElementById('bot-list');
+            
+            if (bots.length === 0) {
+                botList.innerHTML = '<div class="loading">No trading bots found. Create your first bot!</div>';
+                return;
+            }
+
+            botList.innerHTML = bots.map(bot => `
+                <div class="bot-item">
+                    <div class="bot-info">
+                        <div class="bot-name">${bot.name}</div>
+                        <div class="bot-symbol">${bot.symbol} • ${bot.broker}</div>
+                        <div style="font-size: 0.8rem; color: var(--text-muted); margin-top: 0.25rem;">
+                            Profit: $${bot.profit || '0.00'} • Trades: ${bot.total_trades || 0}
+                        </div>
+                    </div>
+                    <div class="bot-status">
+                        <div class="status-indicator ${bot.is_active ? 'status-active' : 'status-inactive'}"></div>
+                        <span style="font-size: 0.9rem; margin-right: 1rem;">${bot.is_active ? 'Active' : 'Inactive'}</span>
+                        <div class="bot-controls">
+                            ${bot.is_active 
+                                ? `<button class="btn btn-danger" onclick="stopBot('${bot.id}')">Stop</button>`
+                                : `<button class="btn btn-success" onclick="startBot('${bot.id}')">Start</button>`
+                            }
+                            <button class="btn btn-secondary" onclick="viewBotDetails('${bot.id}')">Details</button>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        // Load overall statistics
+        async function loadStatistics() {
+            // This would typically call a summary endpoint
+            // For now, we'll calculate from the bots data
+            try {
+                const response = await fetch('/api/bots', {
+                    headers: {
+                        'Authorization': `Bearer ${authToken}`
+                    }
+                });
+
+                if (response.ok) {
+                    const bots = await response.json();
+                    
+                    const totalBots = bots.length;
+                    const activeBots = bots.filter(bot => bot.is_active).length;
+                    const totalProfit = bots.reduce((sum, bot) => sum + parseFloat(bot.profit || 0), 0);
+                    const totalTrades = bots.reduce((sum, bot) => sum + (bot.total_trades || 0), 0);
+                    const winningTrades = bots.reduce((sum, bot) => sum + (bot.winning_trades || 0), 0);
+                    const winRate = totalTrades > 0 ? (winningTrades / totalTrades * 100) : 0;
+
+                    document.getElementById('total-bots').textContent = totalBots;
+                    document.getElementById('active-bots').textContent = activeBots;
+                    document.getElementById('total-profit').textContent = `$${totalProfit.toFixed(2)}`;
+                    document.getElementById('win-rate').textContent = `${winRate.toFixed(1)}%`;
+                }
+            } catch (error) {
+                console.error('Error loading statistics:', error);
+            }
+        }
+
+        // WebSocket connection for real-time data
+        function connectBotWebSocket(botId) {
+            if (websockets.has(botId)) return; // Already connected
+
+            const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+            const ws = new WebSocket(`${protocol}//${window.location.host}/ws/${botId}`);
+            
+            ws.onopen = function() {
+                console.log(`Connected to bot ${botId} WebSocket`);
+            };
+            
+            ws.onmessage = function(event) {
+                try {
+                    const data = JSON.parse(event.data);
+                    handleWebSocketMessage(botId, data);
+                } catch (error) {
+                    console.error('Error parsing WebSocket message:', error);
+                }
+            };
+            
+            ws.onclose = function() {
+                console.log(`Disconnected from bot ${botId} WebSocket`);
+                websockets.delete(botId);
+                // Attempt to reconnect after 5 seconds
+                setTimeout(() => connectBotWebSocket(botId), 5000);
+            };
+            
+            ws.onerror = function(error) {
+                console.error(`WebSocket error for bot ${botId}:`, error);
+            };
+            
+            websockets.set(botId, ws);
+        }
+
+        // Handle WebSocket messages
+        function handleWebSocketMessage(botId, data) {
+            switch (data.type) {
+                case 'technical_indicators':
+                    updateTechnicalIndicators(data.data);
+                    break;
+                case 'market_data':
+                    updateMarketData(data.data);
+                    break;
+                case 'trade_execution':
+                    updateTradeExecution(data.data);
+                    break;
+                case 'welcome':
+                    console.log(`Welcome message from bot ${data.bot_name}`);
+                    break;
+            }
+        }
+
+        // Update technical indicators display
+        function updateTechnicalIndicators(data) {
+            if (data.rsi) document.getElementById('rsi-value').textContent = parseFloat(data.rsi).toFixed(2);
+            if (data.macd) document.getElementById('macd-value').textContent = parseFloat(data.macd).toFixed(4);
+            if (data.ema_short) document.getElementById('ema-value').textContent = parseFloat(data.ema_short).toFixed(2);
+            if (data.vwap) document.getElementById('vwap-value').textContent = parseFloat(data.vwap).toFixed(2);
+        }
+
+        // Update market data display
+        function updateMarketData(data) {
+            const marketDataDiv = document.getElementById('market-data');
+            marketDataDiv.innerHTML = `
+                <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem;">
+                    <div class="indicator">
+                        <div class="indicator-label">Price</div>
+                        <div class="indicator-value">$${parseFloat(data.price).toFixed(2)}</div>
+                    </div>
+                    <div class="indicator">
+                        <div class="indicator-label">Volume</div>
+                        <div class="indicator-value">${parseFloat(data.volume).toFixed(0)}</div>
+                    </div>
+                    <div class="indicator">
+                        <div class="indicator-label">24h Change</div>
+                        <div class="indicator-value" style="color: ${data.change_percent_24h >= 0 ? 'var(--success-color)' : 'var(--warning-color)'}">
+                            ${data.change_percent_24h ? parseFloat(data.change_percent_24h).toFixed(2) + '%' : '--'}
+                        </div>
+                    </div>
+                </div>
+            `;
+        }
+
+        // Update trade execution display
+        function updateTradeExecution(data) {
+            // Add to recent trades
+            console.log('Trade executed:', data);
+            // Refresh statistics
+            loadStatistics();
+        }
+
+        // Bot control functions
+        async function startBot(botId) {
+            try {
+                const response = await fetch(`/api/bots/${botId}/start`, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${authToken}`
+                    }
+                });
+                
+                if (response.ok) {
+                    await loadTradingBots(); // Refresh the list
+                    connectBotWebSocket(botId); // Connect to WebSocket
+                }
+            } catch (error) {
+                console.error('Error starting bot:', error);
+            }
+        }
+
+        async function stopBot(botId) {
+            try {
+                const response = await fetch(`/api/bots/${botId}/stop`, {
+                    method: 'POST',
+                    headers: {
+                        'Authorization': `Bearer ${authToken}`
+                    }
+                });
+                
+                if (response.ok) {
+                    await loadTradingBots(); // Refresh the list
+                    // Close WebSocket connection
+                    if (websockets.has(botId)) {
+                        websockets.get(botId).close();
+                        websockets.delete(botId);
+                    }
+                }
+            } catch (error) {
+                console.error('Error stopping bot:', error);
+            }
+        }
+
+        function viewBotDetails(botId) {
+            // This would open a detailed view/modal for the bot
+            alert(`Bot details for ${botId} - Feature coming soon!`);
+        }
+
+        // Ping WebSocket connections periodically
+        setInterval(() => {
+            websockets.forEach((ws, botId) => {
+                if (ws.readyState === WebSocket.OPEN) {
+                    ws.send('ping');
+                }
+            });
+        }, 30000); // Ping every 30 seconds
+    </script>
+</body>
+</html>
