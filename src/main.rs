@@ -3,7 +3,7 @@ use axum::{
     routing::{get, post},
     Router,
     response::{Html, IntoResponse},
-    extract::{Json, Path, Query},
+    extract::{Json, Path},
     http::{StatusCode, HeaderMap},
     Extension,
 };
@@ -46,14 +46,14 @@ async fn main() {
         .route("/api/auth/login", post(proxy_login))
         .route("/api/bots", get(proxy_get_bots))
         .route("/api/bots", post(proxy_create_bot))
-        .route("/api/bots/:id", get(proxy_get_bot))
-        .route("/api/bots/:id/start", post(proxy_start_bot))
-        .route("/api/bots/:id/stop", post(proxy_stop_bot))
-        .route("/api/bots/:id/performance", get(proxy_bot_performance))
-        .route("/api/trading/history/:bot_id", get(proxy_trading_history))
+        .route("/api/bots/{id}", get(proxy_get_bot))
+        .route("/api/bots/{id}/start", post(proxy_start_bot))
+        .route("/api/bots/{id}/stop", post(proxy_stop_bot))
+        .route("/api/bots/{id}/performance", get(proxy_bot_performance))
+        .route("/api/trading/history/{bot_id}", get(proxy_trading_history))
         
         // WebSocket proxy
-        .route("/ws/:bot_id", get(websocket_handler))
+        .route("/ws/{bot_id}", get(websocket_handler))
         
         // Static file serving
         .nest_service("/images", ServeDir::new("images"))

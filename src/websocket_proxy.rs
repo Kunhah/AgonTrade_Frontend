@@ -49,13 +49,13 @@ async fn connect_to_backend(
         while let Some(msg) = frontend_receiver.next().await {
             match msg {
                 Ok(Message::Text(text)) => {
-                    if let Err(e) = backend_sender.send(TungsteniteMessage::Text(text)).await {
+                    if let Err(e) = backend_sender.send(TungsteniteMessage::Text(text.to_string())).await {
                         error!("Error forwarding message to backend: {}", e);
                         break;
                     }
                 }
                 Ok(Message::Binary(data)) => {
-                    if let Err(e) = backend_sender.send(TungsteniteMessage::Binary(data)).await {
+                    if let Err(e) = backend_sender.send(TungsteniteMessage::Binary(data.to_vec())).await {
                         error!("Error forwarding binary message to backend: {}", e);
                         break;
                     }
@@ -66,13 +66,13 @@ async fn connect_to_backend(
                     break;
                 }
                 Ok(Message::Ping(data)) => {
-                    if let Err(e) = backend_sender.send(TungsteniteMessage::Ping(data)).await {
+                    if let Err(e) = backend_sender.send(TungsteniteMessage::Ping(data.to_vec())).await {
                         error!("Error forwarding ping to backend: {}", e);
                         break;
                     }
                 }
                 Ok(Message::Pong(data)) => {
-                    if let Err(e) = backend_sender.send(TungsteniteMessage::Pong(data)).await {
+                    if let Err(e) = backend_sender.send(TungsteniteMessage::Pong(data.to_vec())).await {
                         error!("Error forwarding pong to backend: {}", e);
                         break;
                     }
@@ -91,13 +91,13 @@ async fn connect_to_backend(
                 Ok(TungsteniteMessage::Text(text)) => {
                     // Process and potentially modify the message here
                     let processed_text = process_backend_message(&text);
-                    if let Err(e) = frontend_sender.send(Message::Text(processed_text)).await {
+                    if let Err(e) = frontend_sender.send(Message::Text(processed_text.into())).await {
                         error!("Error forwarding message to frontend: {}", e);
                         break;
                     }
                 }
                 Ok(TungsteniteMessage::Binary(data)) => {
-                    if let Err(e) = frontend_sender.send(Message::Binary(data)).await {
+                    if let Err(e) = frontend_sender.send(Message::Binary(data.into())).await {
                         error!("Error forwarding binary message to frontend: {}", e);
                         break;
                     }
@@ -108,13 +108,13 @@ async fn connect_to_backend(
                     break;
                 }
                 Ok(TungsteniteMessage::Ping(data)) => {
-                    if let Err(e) = frontend_sender.send(Message::Ping(data)).await {
+                    if let Err(e) = frontend_sender.send(Message::Ping(data.into())).await {
                         error!("Error forwarding ping to frontend: {}", e);
                         break;
                     }
                 }
                 Ok(TungsteniteMessage::Pong(data)) => {
-                    if let Err(e) = frontend_sender.send(Message::Pong(data)).await {
+                    if let Err(e) = frontend_sender.send(Message::Pong(data.into())).await {
                         error!("Error forwarding pong to frontend: {}", e);
                         break;
                     }

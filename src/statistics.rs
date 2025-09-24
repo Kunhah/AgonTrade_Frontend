@@ -6,7 +6,7 @@ use uuid::Uuid;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TradingStatistics {
     pub total_profit: Decimal,
     pub daily_profit: Decimal,
@@ -40,7 +40,7 @@ pub struct BotPerformance {
     pub risk_metrics: RiskMetrics,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DailyReturn {
     pub date: String, // YYYY-MM-DD format
     pub profit: Decimal,
@@ -48,7 +48,7 @@ pub struct DailyReturn {
     pub win_rate: f64,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TradeRecord {
     pub id: Uuid,
     pub bot_id: Uuid,
@@ -63,7 +63,7 @@ pub struct TradeRecord {
     pub status: String, // OPEN, CLOSED, CANCELLED
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct RiskMetrics {
     pub max_drawdown: Decimal,
     pub volatility: f64,
@@ -86,7 +86,7 @@ pub struct PortfolioSummary {
     pub alerts: Vec<PerformanceAlert>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TopPerformer {
     pub bot_id: Uuid,
     pub bot_name: String,
@@ -96,7 +96,7 @@ pub struct TopPerformer {
     pub change_24h: Decimal,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PerformanceAlert {
     pub alert_type: AlertType,
     pub bot_id: Uuid,
@@ -106,7 +106,7 @@ pub struct PerformanceAlert {
     pub timestamp: DateTime<Utc>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum AlertType {
     HighDrawdown,
     LowWinRate,
@@ -116,7 +116,7 @@ pub enum AlertType {
     LossThreshold,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub enum AlertSeverity {
     Info,
     Warning,
@@ -136,7 +136,7 @@ impl StatisticsEngine {
         }
     }
 
-    pub fn calculate_bot_statistics(&self, bot_id: Uuid, trades: &[TradeRecord]) -> TradingStatistics {
+    pub fn calculate_bot_statistics(&self, _bot_id: Uuid, trades: &[TradeRecord]) -> TradingStatistics {
         if trades.is_empty() {
             return TradingStatistics::default();
         }

@@ -108,7 +108,7 @@ impl ApiClient {
     }
 
     // Authentication
-    pub async fn login(&self, username: &str, password: &str) -> Result<LoginResponse, reqwest::Error> {
+    pub async fn login(&self, username: &str, password: &str) -> Result<LoginResponse, String> {
         let login_request = LoginRequest {
             username: username.to_string(),
             password: password.to_string(),
@@ -119,30 +119,28 @@ impl ApiClient {
             .post(&format!("{}/api/auth/login", self.base_url))
             .json(&login_request)
             .send()
-            .await?;
+            .await
+            .map_err(|e| e.to_string())?;
 
         if response.status().is_success() {
-            response.json::<LoginResponse>().await
+            response.json::<LoginResponse>().await.map_err(|e| e.to_string())
         } else {
-            let error_text = response.text().await?;
-            Err(reqwest::Error::from(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                error_text,
-            )))
+            Err("Authentication failed".to_string())
         }
     }
 
     // Trading Bots
-    pub async fn get_bots(&self, token: &str) -> Result<Vec<TradingBotSummary>, reqwest::Error> {
+    pub async fn get_bots(&self, token: &str) -> Result<Vec<TradingBotSummary>, String> {
         let response = self
             .client
             .get(&format!("{}/api/bots", self.base_url))
             .header("Authorization", format!("Bearer {}", token))
             .send()
-            .await?;
+            .await
+            .map_err(|e| e.to_string())?;
 
         if response.status().is_success() {
-            let bots: Vec<TradingBot> = response.json().await?;
+            let bots: Vec<TradingBot> = response.json().await.map_err(|e| e.to_string())?;
             Ok(bots.into_iter().map(|bot| TradingBotSummary {
                 id: bot.id,
                 name: bot.name,
@@ -160,148 +158,130 @@ impl ApiClient {
                 created_at: bot.created_at,
             }).collect())
         } else {
-            let error_text = response.text().await?;
-            Err(reqwest::Error::from(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                error_text,
-            )))
+            let _error_text = response.text().await.map_err(|e| e.to_string())?;
+            Err("Request failed".to_string())
         }
     }
 
-    pub async fn get_bot(&self, token: &str, bot_id: Uuid) -> Result<TradingBot, reqwest::Error> {
+    pub async fn get_bot(&self, token: &str, bot_id: Uuid) -> Result<TradingBot, String> {
         let response = self
             .client
             .get(&format!("{}/api/bots/{}", self.base_url, bot_id))
             .header("Authorization", format!("Bearer {}", token))
             .send()
-            .await?;
+            .await
+            .map_err(|e| e.to_string())?;
 
         if response.status().is_success() {
-            response.json::<TradingBot>().await
+            response.json::<TradingBot>().await.map_err(|e| e.to_string())
         } else {
-            let error_text = response.text().await?;
-            Err(reqwest::Error::from(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                error_text,
-            )))
+            let _error_text = response.text().await.map_err(|e| e.to_string())?;
+            Err("Request failed".to_string())
         }
     }
 
-    pub async fn create_bot(&self, token: &str, bot_data: CreateTradingBot) -> Result<TradingBot, reqwest::Error> {
+    pub async fn create_bot(&self, token: &str, bot_data: CreateTradingBot) -> Result<TradingBot, String> {
         let response = self
             .client
             .post(&format!("{}/api/bots", self.base_url))
             .header("Authorization", format!("Bearer {}", token))
             .json(&bot_data)
             .send()
-            .await?;
+            .await
+            .map_err(|e| e.to_string())?;
 
         if response.status().is_success() {
-            response.json::<TradingBot>().await
+            response.json::<TradingBot>().await.map_err(|e| e.to_string())
         } else {
-            let error_text = response.text().await?;
-            Err(reqwest::Error::from(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                error_text,
-            )))
+            let _error_text = response.text().await.map_err(|e| e.to_string())?;
+            Err("Request failed".to_string())
         }
     }
 
-    pub async fn start_bot(&self, token: &str, bot_id: Uuid) -> Result<Value, reqwest::Error> {
+    pub async fn start_bot(&self, token: &str, bot_id: Uuid) -> Result<Value, String> {
         let response = self
             .client
             .post(&format!("{}/api/bots/{}/start", self.base_url, bot_id))
             .header("Authorization", format!("Bearer {}", token))
             .send()
-            .await?;
+            .await
+            .map_err(|e| e.to_string())?;
 
         if response.status().is_success() {
-            response.json::<Value>().await
+            response.json::<Value>().await.map_err(|e| e.to_string())
         } else {
-            let error_text = response.text().await?;
-            Err(reqwest::Error::from(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                error_text,
-            )))
+            let _error_text = response.text().await.map_err(|e| e.to_string())?;
+            Err("Request failed".to_string())
         }
     }
 
-    pub async fn stop_bot(&self, token: &str, bot_id: Uuid) -> Result<Value, reqwest::Error> {
+    pub async fn stop_bot(&self, token: &str, bot_id: Uuid) -> Result<Value, String> {
         let response = self
             .client
             .post(&format!("{}/api/bots/{}/stop", self.base_url, bot_id))
             .header("Authorization", format!("Bearer {}", token))
             .send()
-            .await?;
+            .await
+            .map_err(|e| e.to_string())?;
 
         if response.status().is_success() {
-            response.json::<Value>().await
+            response.json::<Value>().await.map_err(|e| e.to_string())
         } else {
-            let error_text = response.text().await?;
-            Err(reqwest::Error::from(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                error_text,
-            )))
+            let _error_text = response.text().await.map_err(|e| e.to_string())?;
+            Err("Request failed".to_string())
         }
     }
 
-    pub async fn get_bot_performance(&self, token: &str, bot_id: Uuid) -> Result<Value, reqwest::Error> {
+    pub async fn get_bot_performance(&self, token: &str, bot_id: Uuid) -> Result<Value, String> {
         let response = self
             .client
             .get(&format!("{}/api/bots/{}/performance", self.base_url, bot_id))
             .header("Authorization", format!("Bearer {}", token))
             .send()
-            .await?;
+            .await
+            .map_err(|e| e.to_string())?;
 
         if response.status().is_success() {
-            response.json::<Value>().await
+            response.json::<Value>().await.map_err(|e| e.to_string())
         } else {
-            let error_text = response.text().await?;
-            Err(reqwest::Error::from(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                error_text,
-            )))
+            let _error_text = response.text().await.map_err(|e| e.to_string())?;
+            Err("Request failed".to_string())
         }
     }
 
     // Trading data
-    pub async fn get_trading_history(&self, token: &str, bot_id: Uuid) -> Result<Value, reqwest::Error> {
+    pub async fn get_trading_history(&self, token: &str, bot_id: Uuid) -> Result<Value, String> {
         let response = self
             .client
             .get(&format!("{}/api/trading/history/{}", self.base_url, bot_id))
             .header("Authorization", format!("Bearer {}", token))
             .send()
-            .await?;
+            .await
+            .map_err(|e| e.to_string())?;
 
         if response.status().is_success() {
-            response.json::<Value>().await
+            response.json::<Value>().await.map_err(|e| e.to_string())
         } else {
-            let error_text = response.text().await?;
-            Err(reqwest::Error::from(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                error_text,
-            )))
+            let _error_text = response.text().await.map_err(|e| e.to_string())?;
+            Err("Request failed".to_string())
         }
     }
 
     // Market data
-    pub async fn get_market_data(&self, token: &str, symbol: &str) -> Result<MarketData, reqwest::Error> {
+    pub async fn get_market_data(&self, token: &str, symbol: &str) -> Result<MarketData, String> {
         let response = self
             .client
             .get(&format!("{}/api/brokers/market-data", self.base_url))
             .header("Authorization", format!("Bearer {}", token))
             .query(&[("symbol", symbol)])
             .send()
-            .await?;
+            .await
+            .map_err(|e| e.to_string())?;
 
         if response.status().is_success() {
-            response.json::<MarketData>().await
+            response.json::<MarketData>().await.map_err(|e| e.to_string())
         } else {
-            let error_text = response.text().await?;
-            Err(reqwest::Error::from(std::io::Error::new(
-                std::io::ErrorKind::Other,
-                error_text,
-            )))
+            Err("Request failed".to_string())
         }
     }
 }

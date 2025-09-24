@@ -319,7 +319,7 @@ This invitation was sent by {{referrer_name}} ({{referrer_email}})
     pub async fn send_template_email(&self, template_id: &str, recipient: &str, variables: HashMap<String, String>) -> Result<(), Box<dyn std::error::Error>> {
         if let Some(template) = self.templates.get(template_id) {
             let subject = self.render_template(&template.subject_template, &variables);
-            let content = self.render_template(&template.content_template, &variables);
+            let _content = self.render_template(&template.content_template, &variables);
             
             // In a real implementation, this would call the email service API
             println!("Sending email to {}: {}", recipient, subject);
