@@ -11,6 +11,35 @@ async fn landing_handler() -> AxumHtml<String> {
     <title>Kairos Trading Bot Dashboard</title>
     <link rel="stylesheet" type="text/css" href="css/bootstrap.css">
     <link rel="stylesheet" href="css/style.css">
+     <!-- SEO Title & Description -->
+    <meta name="description" content="Monitor and manage your AI-powered trading bot with real-time insights, performance tracking, and portfolio analytics." />
+    <meta name="keywords" content="trading bot, crypto trading, AI trading, automated trading, dashboard, portfolio management" />
+
+    <!-- Open Graph -->
+    <meta property="og:title" content="Trading Bot Dashboard" />
+    <meta property="og:description" content="Track and optimize your automated trading with real-time analytics." />
+    <meta property="og:type" content="website" />
+    <meta property="og:url" content="https://yourdomain.com/" />
+    <meta property="og:image" content="https://yourdomain.com/images/preview.jpg" />
+
+    <!-- Twitter -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Trading Bot Dashboard" />
+    <meta name="twitter:description" content="Monitor your AI trading bot performance in real-time." />
+    <meta name="twitter:image" content="https://yourdomain.com/images/preview.jpg" />
+
+    <!-- Favicon -->
+    <link rel="icon" href="favicon.ico" type="image/x-icon" />
+
+    <!-- Google Tag Manager -->
+    <script>
+        (function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+        new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+        j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+        'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+        })(window,document,'script','dataLayer','GTM-XXXXXXX');
+    </script>
+    <!-- End Google Tag Manager -->
     <style>
         body { font-family: Arial, sans-serif; margin: 0; padding: 20px; }
         .header { text-align: center; margin-bottom: 30px; }
