@@ -219,7 +219,11 @@ pub async fn sell_order(
     Extension(pool): Extension<PgPool>,
     JsonBody(request): JsonBody<CreateTradeOrder>,
 ) -> Result<Json<TradeOrderResponse>, StatusCode> {
-    // Similar implementation to buy_order but for selling
+    // Get user from request extensions (set by JWT middleware)
+    let user = request.extensions().get::<UserInfo>()
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+
+    // Validate input
     if !validate_order_type(&request.order_type) {
         return Ok(Json(TradeOrderResponse {
             success: false,
@@ -230,14 +234,38 @@ pub async fn sell_order(
         }));
     }
 
+    if !validate_order_side(&request.order_side) {
+        return Ok(Json(TradeOrderResponse {
+            success: false,
+            message: "Invalid order side. Must be MARKET or LIMIT".to_string(),
+            trade_id: None,
+            executed_price: None,
+            executed_quantity: None,
+        }));
+    }
+
+    // Check if bot exists, is active, and belongs to the user
     let bot = sqlx::query!(
-        "SELECT id, symbol, simulation_mode, is_active FROM trading_bots WHERE id = $1",
+        r#"SELECT id, symbol, simulation_mode, is_active, broker_type as "broker_type: BrokerType",
+           api_key_encrypted, secret_key_encrypted, passphrase_encrypted, user_id
+        FROM trading_bots WHERE id = $1"#,
         request.bot_id
     )
     .fetch_optional(&pool)
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     .ok_or(StatusCode::NOT_FOUND)?;
+
+    // Verify bot ownership
+    if bot.user_id.to_string() != user.id {
+        return Ok(Json(TradeOrderResponse {
+            success: false,
+            message: "Trading bot not found or access denied".to_string(),
+            trade_id: None,
+            executed_price: None,
+            executed_quantity: None,
+        }));
+    }
 
     if !bot.is_active {
         return Ok(Json(TradeOrderResponse {
@@ -249,16 +277,103 @@ pub async fn sell_order(
         }));
     }
 
-    let current_price = get_current_market_price(&bot.symbol).await
-        .unwrap_or(Decimal::from_f64(50000.0).unwrap());
-    let total_amount = request.quantity * current_price;
     let trade_id = Uuid::new_v4();
+    let mut executed_price = Decimal::ZERO;
+    let mut executed_quantity = Decimal::ZERO;
 
-    // Calculate profit/loss for sell orders
+    // Execute real trade if not in simulation mode
+    if !bot.simulation_mode {
+        // Decrypt API credentials
+        let master_key = std::env::var("MASTER_ENCRYPTION_KEY")
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+        let api_key = bot.api_key_encrypted
+            .as_ref()
+            .and_then(|enc| decrypt_api_key(enc, &master_key).ok())
+            .ok_or(StatusCode::BAD_REQUEST)?;
+
+        let secret_key = bot.secret_key_encrypted
+            .as_ref()
+            .and_then(|enc| decrypt_api_key(enc, &master_key).ok())
+            .ok_or(StatusCode::BAD_REQUEST)?;
+
+        let passphrase = bot.passphrase_encrypted
+            .as_ref()
+            .and_then(|enc| decrypt_api_key(enc, &master_key).ok());
+
+        // Create broker config
+        let broker_config = BrokerConfig {
+            broker_type: bot.broker_type,
+            api_key,
+            secret_key,
+            passphrase,
+            is_testnet: false,
+        };
+
+        if let Err(e) = BrokerFactory::validate_config(&broker_config) {
+            return Ok(Json(TradeOrderResponse {
+                success: false,
+                message: format!("Invalid broker configuration: {}", e),
+                trade_id: None,
+                executed_price: None,
+                executed_quantity: None,
+            }));
+        }
+
+        // Place sell order
+        match BrokerFactory::create_broker(broker_config) {
+            Ok(broker) => {
+                let order_request = OrderRequest {
+                    symbol: bot.symbol.clone(),
+                    side: OrderSide::Sell,
+                    order_type: OrderType::Market,
+                    quantity: request.quantity,
+                    price: None,
+                    stop_price: None,
+                    time_in_force: None,
+                    leverage: None,
+                };
+
+                match broker.place_order(order_request).await {
+                    Ok(order_response) => {
+                        executed_price = order_response.price;
+                        executed_quantity = order_response.filled_quantity;
+                    }
+                    Err(e) => {
+                        return Ok(Json(TradeOrderResponse {
+                            success: false,
+                            message: format!("Failed to execute sell order: {}", e),
+                            trade_id: None,
+                            executed_price: None,
+                            executed_quantity: None,
+                        }));
+                    }
+                }
+            }
+            Err(e) => {
+                return Ok(Json(TradeOrderResponse {
+                    success: false,
+                    message: format!("Failed to create broker: {}", e),
+                    trade_id: None,
+                    executed_price: None,
+                    executed_quantity: None,
+                }));
+            }
+        }
+    } else {
+        // Simulation mode
+        executed_price = get_current_market_price(&bot.symbol).await
+            .unwrap_or(Decimal::from_f64(50000.0).unwrap());
+        executed_quantity = request.quantity;
+    }
+
+    let total_amount = executed_quantity * executed_price;
+
+    // Weighted average buy price
     let avg_buy_price = sqlx::query!(
         r#"
-        SELECT AVG(price) as avg_price 
-        FROM trading_history 
+        SELECT SUM(price * quantity) / NULLIF(SUM(quantity), 0) as avg_price
+        FROM trading_history
         WHERE bot_id = $1 AND order_type = 'BUY'
         "#,
         request.bot_id
@@ -267,10 +382,11 @@ pub async fn sell_order(
     .await
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     .and_then(|row| row.avg_price)
-    .unwrap_or(current_price);
+    .unwrap_or(executed_price);
 
-    let profit_loss = (current_price - avg_buy_price) * request.quantity;
+    let profit_loss = (executed_price - avg_buy_price) * executed_quantity;
 
+    // Record trade
     sqlx::query!(
         r#"
         INSERT INTO trading_history (id, bot_id, order_type, quantity, price, total_amount, profit_loss, timestamp)
@@ -279,8 +395,8 @@ pub async fn sell_order(
         trade_id,
         request.bot_id,
         "SELL",
-        request.quantity,
-        current_price,
+        executed_quantity,
+        executed_price,
         total_amount,
         profit_loss,
         chrono::Utc::now()
@@ -314,11 +430,11 @@ pub async fn sell_order(
         message: if bot.simulation_mode {
             format!("Simulated sell order executed. P&L: {:.4}", profit_loss)
         } else {
-            format!("Sell order executed. P&L: {:.4}", profit_loss)
+            format!("Sell order executed successfully. P&L: {:.4}", profit_loss)
         },
         trade_id: Some(trade_id),
-        executed_price: Some(current_price),
-        executed_quantity: Some(request.quantity),
+        executed_price: Some(executed_price),
+        executed_quantity: Some(executed_quantity),
     }))
 }
 
