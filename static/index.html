@@ -768,63 +768,109 @@
     <section class="pricing-section" id="pricing">
         <div class="container">
             <h2 class="section-title">Simple, Transparent Pricing</h2>
-            <p class="section-subtitle">Choose the perfect plan for your trading needs</p>
+            <p class="section-subtitle">Choose the perfect plan for your trading needs. Save 15% with annual billing!</p>
 
             <div class="row justify-content-center mt-5">
-                <div class="col-lg-4 col-md-6 mb-4">
+                <div class="col-xl-2 col-lg-4 col-md-6 mb-4">
                     <div class="glass-card pricing-card">
-                        <p class="pricing-tier">STARTER</p>
-                        <h3 class="pricing-amount">$29<span style="font-size: 1.5rem;">/mo</span></h3>
+                        <p class="pricing-tier">FREE</p>
+                        <h3 class="pricing-amount">$0<span style="font-size: 1.5rem;">/mo</span></h3>
                         <p class="pricing-period">Perfect for beginners</p>
                         
                         <ul class="pricing-features">
                             <li><i class="fas fa-check"></i> 1 Trading Bot</li>
-                            <li><i class="fas fa-check"></i> Basic Technical Indicators</li>
-                            <li><i class="fas fa-check"></i> 2 Exchange Connections</li>
-                            <li><i class="fas fa-check"></i> Email Support</li>
-                            <li><i class="fas fa-check"></i> Community Access</li>
+                            <li><i class="fas fa-check"></i> 2 Monte Carlo Simulations</li>
+                            <li><i class="fas fa-check"></i> 2 Backtests/Day</li>
+                            <li><i class="fas fa-check"></i> Community Support</li>
                         </ul>
                         
-                        <a href="/dashboard" class="btn btn-outline-custom w-100">Get Started</a>
+                        <a href="/dashboard" class="btn btn-outline-custom w-100">Start Free</a>
                     </div>
                 </div>
 
-                <div class="col-lg-4 col-md-6 mb-4">
-                    <div class="glass-card pricing-card featured">
-                        <div class="pricing-badge">MOST POPULAR</div>
-                        <p class="pricing-tier">PROFESSIONAL</p>
-                        <h3 class="pricing-amount">$99<span style="font-size: 1.5rem;">/mo</span></h3>
-                        <p class="pricing-period">For serious traders</p>
+                <div class="col-xl-2 col-lg-4 col-md-6 mb-4">
+                    <div class="glass-card pricing-card">
+                        <p class="pricing-tier">BASIC</p>
+                        <h3 class="pricing-amount">$29<span style="font-size: 1.5rem;">/mo</span></h3>
+                        <p class="pricing-period">$24.65/mo billed annually</p>
                         
                         <ul class="pricing-features">
-                            <li><i class="fas fa-check"></i> 5 Trading Bots</li>
-                            <li><i class="fas fa-check"></i> Advanced AI Algorithms</li>
-                            <li><i class="fas fa-check"></i> Unlimited Exchanges</li>
-                            <li><i class="fas fa-check"></i> Priority Support 24/7</li>
-                            <li><i class="fas fa-check"></i> Advanced Analytics</li>
-                            <li><i class="fas fa-check"></i> Custom Strategies</li>
+                            <li><i class="fas fa-check"></i> 3 Trading Bots</li>
+                            <li><i class="fas fa-check"></i> 10 Simulations</li>
+                            <li><i class="fas fa-check"></i> 10 Backtests/Day</li>
+                            <li><i class="fas fa-check"></i> Email Support</li>
                         </ul>
                         
-                        <a href="/dashboard" class="btn btn-primary-custom w-100">Get Started</a>
+                        <button class="btn btn-outline-custom w-100" onclick="openCheckout('basic', 'monthly')">Get Started</button>
                     </div>
                 </div>
 
-                <div class="col-lg-4 col-md-6 mb-4">
+                <div class="col-xl-2 col-lg-4 col-md-6 mb-4">
+                    <div class="glass-card pricing-card featured">
+                        <div class="pricing-badge">POPULAR</div>
+                        <p class="pricing-tier">PRO</p>
+                        <h3 class="pricing-amount">$79<span style="font-size: 1.5rem;">/mo</span></h3>
+                        <p class="pricing-period">$67.15/mo billed annually</p>
+                        
+                        <ul class="pricing-features">
+                            <li><i class="fas fa-check"></i> 10 Trading Bots</li>
+                            <li><i class="fas fa-check"></i> 50 Simulations</li>
+                            <li><i class="fas fa-check"></i> 50 Backtests/Day</li>
+                            <li><i class="fas fa-check"></i> Priority Support</li>
+                        </ul>
+                        
+                        <button class="btn btn-primary-custom w-100" onclick="openCheckout('pro', 'monthly')">Get Started</button>
+                    </div>
+                </div>
+
+                <div class="col-xl-2 col-lg-4 col-md-6 mb-4">
+                    <div class="glass-card pricing-card">
+                        <p class="pricing-tier">ADVANCED</p>
+                        <h3 class="pricing-amount">$149<span style="font-size: 1.5rem;">/mo</span></h3>
+                        <p class="pricing-period">$126.65/mo billed annually</p>
+                        
+                        <ul class="pricing-features">
+                            <li><i class="fas fa-check"></i> 25 Trading Bots</li>
+                            <li><i class="fas fa-check"></i> 200 Simulations</li>
+                            <li><i class="fas fa-check"></i> 200 Backtests/Day</li>
+                            <li><i class="fas fa-check"></i> 24/7 Support</li>
+                        </ul>
+                        
+                        <button class="btn btn-outline-custom w-100" onclick="openCheckout('advanced', 'monthly')">Get Started</button>
+                    </div>
+                </div>
+
+                <div class="col-xl-2 col-lg-4 col-md-6 mb-4">
+                    <div class="glass-card pricing-card">
+                        <p class="pricing-tier">VIP</p>
+                        <h3 class="pricing-amount">$299<span style="font-size: 1.5rem;">/mo</span></h3>
+                        <p class="pricing-period">$254.15/mo billed annually</p>
+                        
+                        <ul class="pricing-features">
+                            <li><i class="fas fa-check"></i> 50 Trading Bots</li>
+                            <li><i class="fas fa-check"></i> 1000 Simulations</li>
+                            <li><i class="fas fa-check"></i> 1000 Backtests/Day</li>
+                            <li><i class="fas fa-check"></i> Dedicated Manager</li>
+                        </ul>
+                        
+                        <button class="btn btn-outline-custom w-100" onclick="openCheckout('vip', 'monthly')">Get Started</button>
+                    </div>
+                </div>
+
+                <div class="col-xl-2 col-lg-4 col-md-6 mb-4">
                     <div class="glass-card pricing-card">
                         <p class="pricing-tier">ENTERPRISE</p>
-                        <h3 class="pricing-amount">$299<span style="font-size: 1.5rem;">/mo</span></h3>
-                        <p class="pricing-period">Maximum performance</p>
+                        <h3 class="pricing-amount">Custom</h3>
+                        <p class="pricing-period">White-label solution</p>
                         
                         <ul class="pricing-features">
                             <li><i class="fas fa-check"></i> Unlimited Bots</li>
-                            <li><i class="fas fa-check"></i> White-Label Solution</li>
+                            <li><i class="fas fa-check"></i> Custom Branding</li>
                             <li><i class="fas fa-check"></i> API Access</li>
-                            <li><i class="fas fa-check"></i> Dedicated Support</li>
                             <li><i class="fas fa-check"></i> Custom Development</li>
-                            <li><i class="fas fa-check"></i> Multi-Instance Deployment</li>
                         </ul>
                         
-                        <a href="/dashboard" class="btn btn-outline-custom w-100">Contact Sales</a>
+                        <a href="mailto:sales@kairos.trading" class="btn btn-outline-custom w-100">Contact Sales</a>
                     </div>
                 </div>
             </div>
