@@ -17,11 +17,11 @@ mod api_client;
 mod websocket_proxy;
 mod statistics;
 mod email_service;
-mod stripe_payment;
+// mod stripe_payment;  // DISABLED - uncomment when Stripe integration is enabled
 
 use api_client::{ApiClient, LoginRequest};
 use websocket_proxy::websocket_handler;
-use stripe_payment::StripeService;
+// use stripe_payment::StripeService;  // DISABLED
 
 #[tokio::main]
 async fn main() {
@@ -35,12 +35,6 @@ async fn main() {
         .unwrap_or_else(|_| "http://localhost:8080".to_string());
     
     let api_client = Arc::new(ApiClient::new(backend_url));
-    
-    // Initialize Stripe service
-    let stripe_service = Arc::new(
-        StripeService::new()
-            .expect("Failed to initialize Stripe service. Check STRIPE_SECRET_KEY environment variable.")
-    );
 
     // Create the application with all routes
     let app = Router::new()
@@ -60,11 +54,11 @@ async fn main() {
         .route("/api/bots/{id}/performance", get(proxy_bot_performance))
         .route("/api/trading/history/{bot_id}", get(proxy_trading_history))
         
-        // Stripe payment routes
-        .route("/api/payment/create-checkout", post(stripe_payment::create_checkout_session))
-        .route("/api/payment/webhook", post(stripe_payment::handle_webhook))
-        .route("/payment/success", get(stripe_payment::payment_success))
-        .route("/payment/cancel", get(stripe_payment::payment_cancel))
+        // Stripe payment routes (placeholder - enable in src/stripe_payment.rs)
+        .route("/api/payment/create-checkout", post(stripe_placeholder))
+        .route("/api/payment/webhook", post(stripe_placeholder))
+        .route("/payment/success", get(stripe_placeholder))
+        .route("/payment/cancel", get(stripe_placeholder))
         
         // WebSocket proxy
         .route("/ws/{bot_id}", get(websocket_handler))
@@ -73,9 +67,8 @@ async fn main() {
         .nest_service("/images", ServeDir::new("images"))
         .nest_service("/static", ServeDir::new("static"))
         
-        // Add services to all routes - must be in same layer call
-        .layer(Extension(api_client.clone()))
-        .layer(Extension(stripe_service.clone()))
+        // Add API client to all routes
+        .layer(Extension(api_client))
         .layer(CorsLayer::permissive());
 
     let listener = TcpListener::bind("0.0.0.0:5000").await.unwrap();
@@ -226,4 +219,12 @@ fn extract_auth_token(headers: &HeaderMap) -> Result<String, StatusCode> {
     } else {
         Err(StatusCode::UNAUTHORIZED)
     }
+}
+
+// Stripe placeholder handler (to be replaced when Stripe is enabled)
+async fn stripe_placeholder() -> Result<Json<Value>, StatusCode> {
+    Ok(Json(serde_json::json!({
+        "error": "Stripe integration is currently disabled. To enable: uncomment async-stripe in Cargo.toml, uncomment stripe_payment module in main.rs, and rebuild with 'cargo build --release'",
+        "note": "First build with Stripe will take 10-15 minutes due to large dependency tree"
+    })))
 }

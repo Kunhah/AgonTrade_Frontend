@@ -56,14 +56,16 @@ pub struct CheckoutResponse {
 
 fn get_tier_price(tier: &str, billing_period: &str) -> (i64, &'static str, i32) {
     match (tier, billing_period) {
+        ("free", _) => (0, "Free", 0),
         ("basic", "monthly") => (2900, "Basic", 1),
-        ("basic", "annual") => (2465, "Basic", 1),
+        ("basic", "annual") => (29580, "Basic Annual", 1), // $29 * 12 * 0.85 = $295.80
         ("pro", "monthly") => (7900, "Pro", 2),
-        ("pro", "annual") => (6715, "Pro", 2),
+        ("pro", "annual") => (80580, "Pro Annual", 2), // $79 * 12 * 0.85 = $805.80
         ("advanced", "monthly") => (14900, "Advanced", 3),
-        ("advanced", "annual") => (12665, "Advanced", 3),
+        ("advanced", "annual") => (151980, "Advanced Annual", 3), // $149 * 12 * 0.85 = $1,519.80
         ("vip", "monthly") => (29900, "VIP", 4),
-        ("vip", "annual") => (25415, "VIP", 4),
+        ("vip", "annual") => (305220, "VIP Annual", 4), // $299 * 12 * 0.85 = $3,052.20
+        ("enterprise", _) => (0, "Enterprise", 5), // Custom pricing, handled separately
         _ => (0, "Free", 0),
     }
 }
