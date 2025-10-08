@@ -1085,6 +1085,67 @@
                 }
             });
         });
+
+        // Stripe Checkout Function
+        async function openCheckout(tier, billingPeriod) {
+            try {
+                // Show loading state
+                const button = event.target;
+                const originalText = button.textContent;
+                button.textContent = 'Loading...';
+                button.disabled = true;
+
+                // Create checkout session
+                const response = await fetch('/api/payment/create-checkout', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        tier: tier,
+                        billing_period: billingPeriod
+                    })
+                });
+
+                if (!response.ok) {
+                    throw new Error('Failed to create checkout session');
+                }
+
+                const data = await response.json();
+                
+                // Redirect to Stripe Checkout
+                if (data.url) {
+                    window.location.href = data.url;
+                } else {
+                    throw new Error('No checkout URL received');
+                }
+            } catch (error) {
+                console.error('Checkout error:', error);
+                alert('Failed to start checkout. Please try again.');
+                
+                // Restore button state
+                if (event && event.target) {
+                    event.target.textContent = originalText;
+                    event.target.disabled = false;
+                }
+            }
+        }
+
+        // Handle payment success/cancel redirects
+        const urlParams = new URLSearchParams(window.location.search);
+        if (window.location.pathname === '/payment/success' || urlParams.get('success') === 'true') {
+            // Show success message
+            setTimeout(() => {
+                alert('Payment successful! Your account has been upgraded. Please log in to your dashboard.');
+                window.location.href = '/dashboard';
+            }, 500);
+        } else if (window.location.pathname === '/payment/cancel' || urlParams.get('canceled') === 'true') {
+            // Show cancel message
+            setTimeout(() => {
+                alert('Payment was cancelled. You can try again anytime from the pricing section.');
+                window.location.href = '/#pricing';
+            }, 500);
+        }
     </script>
 </body>
 </html>

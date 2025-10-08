@@ -73,9 +73,9 @@ async fn main() {
         .nest_service("/images", ServeDir::new("images"))
         .nest_service("/static", ServeDir::new("static"))
         
-        // Add services to all routes
-        .layer(Extension(api_client))
-        .layer(Extension(stripe_service))
+        // Add services to all routes - must be in same layer call
+        .layer(Extension(api_client.clone()))
+        .layer(Extension(stripe_service.clone()))
         .layer(CorsLayer::permissive());
 
     let listener = TcpListener::bind("0.0.0.0:5000").await.unwrap();
