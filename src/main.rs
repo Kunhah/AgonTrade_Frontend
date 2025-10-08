@@ -17,9 +17,11 @@ mod api_client;
 mod websocket_proxy;
 mod statistics;
 mod email_service;
+mod stripe_payment;
 
 use api_client::{ApiClient, LoginRequest};
 use websocket_proxy::websocket_handler;
+use stripe_payment::StripeService;
 
 #[tokio::main]
 async fn main() {
@@ -33,6 +35,12 @@ async fn main() {
         .unwrap_or_else(|_| "http://localhost:8080".to_string());
     
     let api_client = Arc::new(ApiClient::new(backend_url));
+    
+    // Initialize Stripe service
+    let stripe_service = Arc::new(
+        StripeService::new()
+            .expect("Failed to initialize Stripe service. Check STRIPE_SECRET_KEY environment variable.")
+    );
 
     // Create the application with all routes
     let app = Router::new()
@@ -52,6 +60,12 @@ async fn main() {
         .route("/api/bots/{id}/performance", get(proxy_bot_performance))
         .route("/api/trading/history/{bot_id}", get(proxy_trading_history))
         
+        // Stripe payment routes
+        .route("/api/payment/create-checkout", post(stripe_payment::create_checkout_session))
+        .route("/api/payment/webhook", post(stripe_payment::handle_webhook))
+        .route("/payment/success", get(stripe_payment::payment_success))
+        .route("/payment/cancel", get(stripe_payment::payment_cancel))
+        
         // WebSocket proxy
         .route("/ws/{bot_id}", get(websocket_handler))
         
@@ -59,8 +73,9 @@ async fn main() {
         .nest_service("/images", ServeDir::new("images"))
         .nest_service("/static", ServeDir::new("static"))
         
-        // Add API client to all routes
+        // Add services to all routes
         .layer(Extension(api_client))
+        .layer(Extension(stripe_service))
         .layer(CorsLayer::permissive());
 
     let listener = TcpListener::bind("0.0.0.0:5000").await.unwrap();
