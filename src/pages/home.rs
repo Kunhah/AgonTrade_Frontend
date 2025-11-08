@@ -3,158 +3,97 @@ use dioxus::prelude::*;
 #[component]
 pub fn HomePage() -> Element {
     rsx! {
-        div { class: "container",
+        div { class: "homepage",
+            
             // Hero Section
-            section { class: "hero",
-                img {
-                    src: "/images/KairosLogoV2(nobg).svg",
-                    alt: "Kairos Trading Bot Logo",
-                    class: "crypto-logo",
-                    style: "width: 120px; height: 120px; margin-bottom: 2rem;"
-                }
-                h1 { "Kairos Trading Platform" }
-                h2 { "Fortune's Right Moment" }
-                p { 
-                    "Advanced cryptocurrency trading bot with real-time market analysis, technical indicators, and automated trading strategies. Trade with confidence using our enterprise-grade platform."
-                }
-                div { 
-                    style: "display: flex; gap: 1rem; justify-content: center; flex-wrap: wrap;",
-                    a { 
-                        href: "/dashboard",
-                        class: "btn-primary",
-                        style: "font-size: 1.1rem; padding: 16px 32px;",
-                        "Start Trading"
+            section { class: "hero-section",
+                div { class: "hero-content motion-left",
+                    h1 { "Kairos Trading Platform" }
+                    h2 { "Fortune’s Right Moment" }
+                    p {
+                        "Advanced cryptocurrency trading bot with real-time market analysis, technical indicators, and automated trading strategies. Trade with confidence on our enterprise-grade platform."
                     }
-                    a { 
-                        href: "/analytics",
-                        class: "btn-primary",
-                        style: "background-color: transparent; border: 2px solid var(--accent-green); font-size: 1.1rem; padding: 14px 30px;",
-                        "View Analytics"
+                    div { class: "hero-buttons",
+                        a { href: "/dashboard", class: "btn btn-primary", "Start Trading" }
+                        a { href: "/analytics", class: "btn btn-outline", "View Analytics" }
+                    }
+                }
+                div { class: "hero-graphic motion-right",
+                    img {
+                        src: "/images/KairosLogoV2(nobg).svg",
+                        alt: "Kairos Trading Bot Logo",
+                        class: "hero-logo"
                     }
                 }
             }
-            
-            // Stats Section
-            section { class: "stats-grid",
-                div { class: "stat-card",
-                    span { class: "stat-number", "50+" }
-                    span { class: "stat-label", "Trading Pairs Supported" }
-                }
-                div { class: "stat-card",
-                    span { class: "stat-number", "24/7" }
-                    span { class: "stat-label", "Real-time Monitoring" }
-                }
-                div { class: "stat-card",
-                    span { class: "stat-number", "99.9%" }
-                    span { class: "stat-label", "Uptime Guarantee" }
-                }
-                div { class: "stat-card",
-                    span { class: "stat-number", "5+" }
-                    span { class: "stat-label", "Exchange Integrations" }
-                }
-            }
-            
-            // Features Section
-            section { class: "features",
-                div { class: "feature-card card",
-                    img {
-                        src: "/images/crypto.png",
-                        alt: "Multi-Asset Trading",
-                        class: "crypto-logo"
-                    }
-                    h3 { "Multi-Asset Trading" }
-                    p { 
-                        style: "color: var(--text-muted);",
-                        "Trade multiple cryptocurrency pairs simultaneously with advanced portfolio management and risk distribution across different assets."
-                    }
-                }
-                
-                div { class: "feature-card card",
-                    img {
-                        src: "/images/crypto.png",
-                        alt: "Technical Analysis",
-                        class: "crypto-logo"
-                    }
-                    h3 { "Advanced Technical Analysis" }
-                    p { 
-                        style: "color: var(--text-muted);",
-                        "Leverage powerful technical indicators including EMA, Bollinger Bands, MACD, RSI, VWAP, and Ichimoku Cloud for informed trading decisions."
-                    }
-                }
-                
-                div { class: "feature-card card",
-                    img {
-                        src: "/images/crypto.png",
-                        alt: "Risk Management",
-                        class: "crypto-logo"
-                    }
-                    h3 { "Comprehensive Risk Management" }
-                    p { 
-                        style: "color: var(--text-muted);",
-                        "Protect your investments with sophisticated stop-loss strategies, take-profit automation, and Monte Carlo simulation for risk assessment."
-                    }
-                }
-                
-                div { class: "feature-card card",
-                    img {
-                        src: "/images/crypto.png",
-                        alt: "Real-time Analytics",
-                        class: "crypto-logo"
-                    }
-                    h3 { "Real-time Analytics" }
-                    p { 
-                        style: "color: var(--text-muted);",
-                        "Monitor your trading performance with live dashboards, detailed analytics, and comprehensive reporting for data-driven decisions."
-                    }
-                }
-                
-                div { class: "feature-card card",
-                    img {
-                        src: "/images/crypto.png",
-                        alt: "Multi-Exchange Support",
-                        class: "crypto-logo"
-                    }
-                    h3 { "Multi-Exchange Support" }
-                    p { 
-                        style: "color: var(--text-muted);",
-                        "Connect to major cryptocurrency exchanges including Binance, Coinbase Pro, and Kraken for maximum market access and liquidity."
-                    }
-                }
-                
-                div { class: "feature-card card",
-                    img {
-                        src: "/images/crypto.png",
-                        alt: "Automated Strategies",
-                        class: "crypto-logo"
-                    }
-                    h3 { "Automated Trading Strategies" }
-                    p { 
-                        style: "color: var(--text-muted);",
-                        "Deploy sophisticated trading algorithms with customizable parameters, backtesting capabilities, and performance optimization."
+
+            // Stats Section (Horizontal)
+            section { class: "stats-row slide-in",
+                for (num, label) in [
+                    ("50+", "Trading Pairs"),
+                    ("24/7", "Monitoring"),
+                    ("99.9%", "Uptime"),
+                    ("5+", "Exchanges"),
+                ] {
+                    div { class: "stat-pill",
+                        span { class: "stat-number", "{num}" }
+                        span { class: "stat-label", "{label}" }
                     }
                 }
             }
-            
-            // About Section
-            section { 
-                style: "text-align: center; padding: 60px 0;",
-                div { class: "card",
-                    h2 { 
-                        style: "color: var(--accent-green); margin-bottom: 2rem; font-size: 2.5rem;",
-                        "About Kairos"
-                    }
-                    p { 
-                        style: "font-size: 1.2rem; line-height: 1.8; color: var(--text-muted); max-width: 800px; margin: 0 auto;",
-                        "Kairos is a sophisticated cryptocurrency trading platform that combines advanced algorithmic trading strategies with comprehensive risk management. Our platform supports multiple exchanges, real-time market data analysis, and automated trading execution. Built with enterprise-grade security and scalability, Kairos empowers traders to seize the right moment in volatile cryptocurrency markets."
-                    }
-                    div { 
-                        style: "margin-top: 2rem;",
-                        a { 
-                            href: "/blog",
-                            class: "btn-primary",
-                            "Learn More in Our Blog"
+
+            // Features Section (Horizontal Scroll + Animated Cards)
+            section { class: "features-modern",
+                h2 { class: "section-title", "Key Features" }
+                div { class: "feature-row",
+                    for (img, title, desc, scale) in [
+                        ("/images/crypto.png", "Multi-Asset Trading", "Trade multiple pairs simultaneously with advanced portfolio management.", "1.0"),
+                        ("/images/crypto.png", "Technical Analysis", "Powerful indicators like EMA, MACD, RSI, and Ichimoku Cloud.", "0.95"),
+                        ("/images/crypto.png", "Risk Management", "Protect your portfolio with automated stop-loss and profit targets.", "1.05"),
+                        ("/images/crypto.png", "Analytics", "Live dashboards and detailed visualizations for your trading data.", "1.0"),
+                        ("/images/crypto.png", "Multi-Exchange", "Connect seamlessly to Binance, Coinbase, and Kraken.", "0.9"),
+                        ("/images/crypto.png", "Automation", "Deploy and backtest your own trading algorithms.", "1.1"),
+                    ] {
+                        div { class: "feature-card tilt-card",
+                            style: "transform: scale({scale});",
+                            img { src: "{img}", alt: "{title}", class: "feature-icon" }
+                            h3 { "{title}" }
+                            p { "{desc}" }
                         }
                     }
+                }
+            }
+
+            // Tiers Section (Wrapped Boxes)
+            section { class: "tiers fade-slide-up",
+                h2 { class: "section-title", "Choose Your Plan" }
+                div { class: "tier-container",
+                    for (tier, price, features, color) in [
+                        ("Starter", "$0/mo", "Basic analytics, manual strategies, 1 exchange", "#3ee28a"),
+                        ("Pro", "$29/mo", "Automation tools, 3 exchanges, advanced analytics", "#56e0f7"),
+                        ("Enterprise", "$99/mo", "Unlimited exchanges, AI strategies, priority support", "#e08aff"),
+                        ("Elite", "$199/mo", "Custom AI bots, dedicated account manager, API priority", "#ffaa44"),
+                        ("Lifetime", "$499", "One-time access to all features, forever", "#ff5555"),
+                    ] {
+                        div { class: "tier-card motion-card",
+                            style: "border-top: 4px solid {color};",
+                            h3 { "{tier}" }
+                            p { class: "tier-price", "{price}" }
+                            p { class: "tier-features", "{features}" }
+                            a { href: "/signup", class: "btn btn-primary", "Get Started" }
+                        }
+                    }
+                }
+            }
+
+            // About Section
+            section { class: "about fade-slide-up",
+                div { class: "about-card",
+                    h2 { "About Kairos" }
+                    p {
+                        "Kairos combines algorithmic trading and comprehensive risk management with enterprise-grade security. Our real-time engine allows traders to act decisively in volatile markets."
+                    }
+                    a { href: "/blog", class: "btn btn-outline", "Learn More" }
                 }
             }
         }
