@@ -19,6 +19,7 @@ use crate::{
     database::create_pool,
     trading::engine::TradingEngine,
     websocket::websocket_handler,
+    security::auth::AuthService,
 };
 
 #[tokio::main]
@@ -53,6 +54,15 @@ async fn main() -> Result<()> {
         })?;
     info!("✅ Database connection established");
 
+    // Initialize authentication service with database
+    let jwt_secret = env::var("JWT_SECRET")
+        .unwrap_or_else(|_| {
+            info!("⚠️  JWT_SECRET not set, using default (NOT for production!)");
+            "default_jwt_secret_please_change_in_production".to_string()
+        });
+    let auth_service = AuthService::new(jwt_secret, pool.clone());
+    info!("🔐 Authentication service initialized with database-backed usage tracking");
+
     // Create broadcast channel for WebSocket communication
     let (broadcast_tx, _) = broadcast::channel(1000);
 
@@ -62,8 +72,8 @@ async fn main() -> Result<()> {
     trading_engine.start().await?;
     info!("✅ Trading engine started");
 
-    // Create API router
-    let api_router = create_router(pool.clone());
+    // Create API router with authentication
+    let api_router = create_router(pool.clone(), auth_service);
 
     // Create WebSocket route
     let ws_router = Router::new()

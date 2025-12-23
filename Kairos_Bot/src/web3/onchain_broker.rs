@@ -2,6 +2,7 @@ use anyhow::Result;
 use async_trait::async_trait;
 use ethers::types::{Address, U256};
 use rust_decimal::Decimal;
+use rust_decimal::prelude::{Zero, FromPrimitive};
 use std::collections::HashMap;
 use std::error::Error as StdError;
 use std::sync::Arc;
@@ -10,7 +11,8 @@ use tokio::sync::RwLock;
 use crate::brokers::traits::{Broker, Kline, OrderSide, OrderStatus, OrderType, BrokerType, OrderRequest, OrderResponse, MarketData, Position, AccountBalance, WebSocketSignal};
 use tokio::sync::broadcast;
 use uuid::Uuid;
-use crate::web3::{SwapContract, SwapAggregator, SwapRoute, OnChainConfig, OnChainTradingPair, SwapResult, Swap, SwapStep, RoutePreferences};
+use crate::web3::{SwapContract, SwapAggregator, SwapRoute, OnChainConfig, OnChainTradingPair, SwapResult, Swap, SwapStep};
+use crate::web3::aggregator::RoutePreferences;
 
 /// On-chain broker implementation that executes trades through smart contracts
 pub struct OnChainBroker {
@@ -184,29 +186,29 @@ impl OnChainBroker {
 
 #[async_trait]
 impl Broker for OnChainBroker {
-    async fn place_order(&self, order: OrderRequest) -> Result<OrderResponse, Box<dyn StdError + Send + Sync>> {
+    async fn place_order(&self, order: OrderRequest) -> Result<OrderResponse, Box<dyn std::error::Error + Send + Sync>> {
         // On-chain trading only supports market orders for now
         if matches!(order.order_type, OrderType::Limit) {
             return Err("Limit orders not supported for on-chain trading yet".into());
         }
         
         let swap = self.create_swap_from_order(&order.symbol, order.side, order.quantity).await
-            .map_err(|e| Box::new(e) as Box<dyn StdError + Send + Sync>)?;
+            .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { e.into() })?;
         
         // Check balance and allowance before executing
         let pair = self.get_trading_pair(&order.symbol).await
-            .map_err(|e| Box::new(e) as Box<dyn StdError + Send + Sync>)?;
+            .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { e.into() })?;
         let token_in = match order.side {
             OrderSide::Buy => pair.quote_token,
             OrderSide::Sell => pair.base_token,
         };
         
         self.check_balance_and_allowance(token_in, swap.amount).await
-            .map_err(|e| Box::new(e) as Box<dyn StdError + Send + Sync>)?;
+            .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { e.into() })?;
         
         // Execute the swap
         let result = self.swap_contract.single_swap(swap).await
-            .map_err(|e| Box::new(e) as Box<dyn StdError + Send + Sync>)?;
+            .map_err(|e| -> Box<dyn std::error::Error + Send + Sync> { e.into() })?;
         
         // Update price cache
         if result.success && result.amount_out > U256::zero() {
@@ -232,12 +234,12 @@ impl Broker for OnChainBroker {
         BrokerType::OnChain
     }
     
-    async fn get_symbols(&self) -> Result<Vec<String>, Box<dyn StdError + Send + Sync>> {
+    async fn get_symbols(&self) -> Result<Vec<String>, Box<dyn std::error::Error + Send + Sync>> {
         let pairs = self.trading_pairs.read().await;
         Ok(pairs.keys().cloned().collect())
     }
     
-    async fn get_market_data(&self, symbol: &str) -> Result<MarketData, Box<dyn StdError + Send + Sync>> {
+    async fn get_market_data(&self, symbol: &str) -> Result<MarketData, Box<dyn std::error::Error + Send + Sync>> {
         let price = self.get_current_price(symbol).await?;
         Ok(MarketData {
             symbol: symbol.to_string(),
@@ -249,17 +251,17 @@ impl Broker for OnChainBroker {
         })
     }
     
-    async fn cancel_order(&self, _symbol: &str, _order_id: &str) -> Result<(), Box<dyn StdError + Send + Sync>> {
+    async fn cancel_order(&self, _symbol: &str, _order_id: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // On-chain orders cannot be cancelled once submitted
         Err("On-chain orders cannot be cancelled".into())
     }
     
-    async fn get_order(&self, _symbol: &str, _order_id: &str) -> Result<OrderResponse, Box<dyn StdError + Send + Sync>> {
+    async fn get_order(&self, _symbol: &str, _order_id: &str) -> Result<OrderResponse, Box<dyn std::error::Error + Send + Sync>> {
         // For on-chain, we'd need to query transaction status
         Err("Order retrieval not implemented for on-chain broker".into())
     }
     
-    async fn get_balances(&self) -> Result<Vec<AccountBalance>, Box<dyn StdError + Send + Sync>> {
+    async fn get_balances(&self) -> Result<Vec<AccountBalance>, Box<dyn std::error::Error + Send + Sync>> {
         // This would query all token balances for the wallet
         let balance = AccountBalance {
             asset: "ETH".to_string(),
@@ -269,12 +271,12 @@ impl Broker for OnChainBroker {
         Ok(vec![balance])
     }
     
-    async fn get_positions(&self) -> Result<Vec<Position>, Box<dyn StdError + Send + Sync>> {
+    async fn get_positions(&self) -> Result<Vec<Position>, Box<dyn std::error::Error + Send + Sync>> {
         // On-chain spot trading doesn't have positions in the traditional sense
         Ok(Vec::new())
     }
     
-    async fn set_leverage(&self, _symbol: &str, _leverage: u32) -> Result<(), Box<dyn StdError + Send + Sync>> {
+    async fn set_leverage(&self, _symbol: &str, _leverage: u32) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         Err("Leverage not applicable for on-chain spot trading".into())
     }
     
@@ -284,19 +286,19 @@ impl Broker for OnChainBroker {
         _timeframe: &str,
         _bot_id: Uuid,
         _signal_sender: broadcast::Sender<WebSocketSignal>,
-    ) -> Result<(), Box<dyn StdError + Send + Sync>> {
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // On-chain brokers would need to subscribe to DEX events or price oracles
         println!("Starting on-chain price feed");
         Ok(())
     }
     
-    async fn stop_kline_websocket(&self, _bot_id: Uuid) -> Result<(), Box<dyn StdError + Send + Sync>> {
+    async fn stop_kline_websocket(&self, _bot_id: Uuid) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         // Stop price feed
         println!("Stopping on-chain price feed");
         Ok(())
     }
     
-    async fn get_klines(&self, symbol: &str, _interval: &str, _limit: Option<u32>) -> Result<Vec<Kline>, Box<dyn StdError + Send + Sync>> {
+    async fn get_klines(&self, symbol: &str, _interval: &str, _limit: Option<u32>) -> Result<Vec<Kline>, Box<dyn std::error::Error + Send + Sync>> {
         // On-chain brokers don't provide kline data directly
         // This would need integration with price oracles or DEX subgraphs
         // For now, generate a simple kline based on current price
@@ -313,16 +315,5 @@ impl Broker for OnChainBroker {
         };
         
         Ok(vec![kline])
-    }
-    
-    async fn get_order_status(&self, order_id: &str) -> Result<OrderStatus, Box<dyn StdError + Send + Sync>> {
-        // For on-chain orders, we'd need to check the transaction status
-        // This is a simplified implementation
-        Ok(OrderStatus::Filled)
-    }
-    
-    async fn cancel_order(&self, order_id: &str) -> Result<(), Box<dyn StdError + Send + Sync>> {
-        // On-chain orders cannot be cancelled once submitted
-        Err("On-chain orders cannot be cancelled".into())
     }
 }

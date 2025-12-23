@@ -1,4 +1,5 @@
 use crate::brokers::traits::*;
+use crate::brokers::websocket_manager::*;
 use async_trait::async_trait;
 use reqwest::Client;
 use rust_decimal::Decimal;
@@ -7,7 +8,8 @@ use serde_json::Value;
 use std::collections::HashMap;
 use tokio::sync::broadcast;
 use uuid::Uuid;
-use std::time::{SystemTime, UNIX_EPOCH};
+use tokio_tungstenite::tungstenite::Message;
+use futures_util::{StreamExt, SinkExt};
 
 pub struct BinanceFuturesBroker {
     client: Client,
@@ -270,40 +272,85 @@ impl Broker for BinanceFuturesBroker {
         timeframe: &str,
         bot_id: Uuid,
         signal_sender: broadcast::Sender<WebSocketSignal>,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        println!("Starting Binance Futures WebSocket for {} on {}", symbol, timeframe);
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let stream_name = format!("{}@kline_{}", symbol.to_lowercase(), timeframe);
+        let ws_url = format!("wss://fstream.binance.com/ws/{}", stream_name);
+        
+        println!("🔗 Starting Binance Futures WebSocket for {} on {} (bot: {})", symbol, timeframe, bot_id);
+        
+        let symbol = symbol.to_string();
+        let timeframe = timeframe.to_string();
         
         tokio::spawn(async move {
-            let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(1));
-            
             loop {
-                interval.tick().await;
-                
-                let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as i64;
-                let base_price = 50000.0;
-                let volatility = (timestamp % 60000) as f64 / 1000.0;
-                let price = base_price + (volatility - 30.0) * 150.0; // Higher volatility for futures
-                
-                let kline = Kline {
-                    open_time: timestamp - 1000,
-                    close_time: timestamp,
-                    open: Decimal::from_f64(price * 0.998).unwrap_or_default(),
-                    high: Decimal::from_f64(price * 1.005).unwrap_or_default(),
-                    low: Decimal::from_f64(price * 0.995).unwrap_or_default(),
-                    close: Decimal::from_f64(price).unwrap_or_default(),
-                    volume: Decimal::from(2000),
-                };
-                
-                let signal = WebSocketSignal {
-                    bot_id,
-                    symbol: symbol.to_string(),
-                    timeframe: timeframe.to_string(),
-                    kline,
-                    broker_type: BrokerType::BinanceFutures,
-                };
-                
-                if signal_sender.send(signal).is_err() {
-                    break;
+                match connect_with_retry(&ws_url).await {
+                    Ok((ws_stream, _)) => {
+                        println!("✅ Connected to Binance Futures WebSocket: {}", stream_name);
+                        let (mut write, mut read) = ws_stream.split();
+                        
+                        let mut last_ping = tokio::time::Instant::now();
+                        let ping_interval = tokio::time::Duration::from_secs(20);
+                        
+                        loop {
+                            tokio::select! {
+                                msg = read.next() => {
+                                    match msg {
+                                        Some(Ok(Message::Text(text))) => {
+                                            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) {
+                                                if let Ok(kline) = parse_binance_kline(&json) {
+                                                let signal = WebSocketSignal {
+                                                    bot_id,
+                                                    symbol: symbol.clone(),
+                                                    timeframe: timeframe.clone(),
+                                                    kline,
+                                                    broker_type: BrokerType::BinanceFutures,
+                                                };
+                                                
+                                                if signal_sender.send(signal).is_err() {
+                                                    println!("❌ Signal sender closed for bot {}", bot_id);
+                                                    return;
+                                                }
+                                                }
+                                            }
+                                        }
+                                        Some(Ok(Message::Ping(payload))) => {
+                                            if let Err(e) = write.send(Message::Pong(payload)).await {
+                                                println!("⚠️ Failed to send pong: {}", e);
+                                                break;
+                                            }
+                                        }
+                                        Some(Ok(Message::Close(_))) => {
+                                            println!("🔌 WebSocket closed by server");
+                                            break;
+                                        }
+                                        Some(Err(e)) => {
+                                            println!("⚠️ WebSocket error: {}", e);
+                                            break;
+                                        }
+                                        None => {
+                                            println!("⚠️ WebSocket stream ended");
+                                            break;
+                                        }
+                                        _ => {}
+                                    }
+                                }
+                                
+                                _ = tokio::time::sleep_until(last_ping + ping_interval) => {
+                                    if let Err(e) = send_ping(&mut write).await {
+                                        println!("⚠️ Failed to send ping: {}", e);
+                                        break;
+                                    }
+                                    last_ping = tokio::time::Instant::now();
+                                }
+                            }
+                        }
+                        
+                        println!("🔄 Reconnecting Binance Futures WebSocket...");
+                    }
+                    Err(e) => {
+                        println!("❌ Failed to connect to Binance Futures WebSocket: {}", e);
+                        tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
+                    }
                 }
             }
         });
@@ -311,7 +358,7 @@ impl Broker for BinanceFuturesBroker {
         Ok(())
     }
     
-    async fn stop_kline_websocket(&self, bot_id: Uuid) -> Result<(), Box<dyn std::error::Error>> {
+    async fn stop_kline_websocket(&self, bot_id: Uuid) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         println!("Stopping Binance Futures WebSocket for bot {}", bot_id);
         Ok(())
     }

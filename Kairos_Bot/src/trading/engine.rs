@@ -6,8 +6,11 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use anyhow::Result;
+use scylla::{Session, IntoTypedRows};
 
-use crate::models::{TradingBot, TechnicalIndicators};
+use scylla::statement::Consistency;
+
+use crate::models::{TradingBot, TechnicalIndicators, TechnicalIndicatorsWebSocket};
 use crate::trading::strategies::EnhancedTradingStrategy;
 use crate::trading::indicators::TechnicalIndicatorCalculator;
 use crate::trading::bot_distributor::BotDistributor;
@@ -177,7 +180,7 @@ impl TradingEngine {
                     &timeframe,
                     bot.id, // Use any bot ID for the WebSocket, signals will be sent to all bots
                     self.websocket_tx.clone(),
-                ).await?;
+                ).await.map_err(|e| anyhow::anyhow!("{}", e))?;
                 instance.websocket_started = true;
                 println!("Started WebSocket for broker instance {:?}", broker_key);
             }
@@ -208,12 +211,11 @@ impl TradingEngine {
 
     pub async fn remove_bot(&self, bot_id: Uuid) -> Result<()> {
         // Update database to release the bot
-        sqlx::query!(
-            "UPDATE trading_bots SET instance_id = NULL, heartbeat_at = NULL, lease_expires_at = NULL WHERE id = $1",
-            bot_id
-        )
-        .execute(&self.pool)
-        .await?;
+        let mut query = Query::new(
+            "UPDATE trading_bots SET instance_id = null, heartbeat_at = null, lease_expires_at = null WHERE bot_id = ?"
+        );
+        query.set_consistency(Consistency::Quorum);
+        self.session.execute(&query, (bot_id,)).await?;
 
         self.remove_bot_internal(bot_id).await
     }
@@ -245,7 +247,7 @@ impl TradingEngine {
                 
                 // If no more bots using this instance, remove it and stop WebSocket
                 if instance.bot_ids.is_empty() {
-                    instance.broker.stop_kline_websocket(bot_id).await?;
+                    instance.broker.stop_kline_websocket(bot_id).await.map_err(|e| anyhow::anyhow!("{}", e))?;
                     broker_instances.remove(&broker_key);
                     println!("Removed broker instance {:?} - no more bots using it", broker_key);
                 }
@@ -267,12 +269,11 @@ impl TradingEngine {
         let broker = self.create_broker_for_bot(bot)?;
         
         // Get historical data to initialize calculator
-        let klines = broker.get_klines(&bot.symbol, timeframe, Some(200)).await?;
+        let klines = broker.get_klines(&bot.symbol, timeframe, Some(200)).await.map_err(|e| anyhow::anyhow!("{}", e))?;
         
-        let mut calculator = TechnicalIndicatorCalculator::new();
+        let mut calculator = TechnicalIndicatorCalculator::default();
         for kline in klines {
-            calculator.add_price(kline.close);
-            calculator.add_volume(kline.volume);
+            calculator.add_price_data(kline.close, kline.volume, kline.high, kline.low);
         }
         
         Ok(calculator)
@@ -362,21 +363,16 @@ impl TradingEngine {
         {
             let mut calculators = self.calculators.write().await;
             if let Some(calculator) = calculators.get_mut(&bot_id) {
-                calculator.add_price(signal.kline.close);
-                calculator.add_volume(signal.kline.volume);
+                calculator.add_price_data(signal.kline.close, signal.kline.volume, signal.kline.high, signal.kline.low);
             }
         }
 
         // Generate trading signal using updated calculator
         let trading_signal = {
-            let calculators = self.calculators.read().await;
-            let strategies = self.strategies.read().await;
+            let mut strategies = self.strategies.write().await;
             
-            if let (Some(calculator), Some(strategy)) = (
-                calculators.get(&bot_id),
-                strategies.get(&bot_id)
-            ) {
-                strategy.generate_signal(&bot, signal.kline.close, calculator)
+            if let Some(strategy) = strategies.get_mut(&bot_id) {
+                Some(strategy.analyze(&bot, signal.kline.close, signal.kline.volume, signal.kline.high, signal.kline.low))
             } else {
                 None
             }
@@ -393,8 +389,8 @@ impl TradingEngine {
         }
 
         // Broadcast technical indicators
-        let calculators = self.calculators.read().await;
-        if let Some(calculator) = calculators.get(&bot_id) {
+        let mut calculators = self.calculators.write().await;
+        if let Some(calculator) = calculators.get_mut(&bot_id) {
             self.broadcast_technical_indicators(&bot, calculator, signal.kline.close).await?;
         }
 
@@ -410,47 +406,35 @@ impl TradingEngine {
 
         println!("Executing {} trade for bot {} at price {}", side, bot.name, current_price);
 
-        // Record trade in database
-        sqlx::query!(
-            r#"
-            INSERT INTO trades (id, bot_id, symbol, side, quantity, price, profit, executed_at)
-            VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, $6, NOW())
-            "#,
-            bot.id,
-            bot.symbol,
-            side,
-            bot.quantity,
-            current_price,
-            Decimal::from(0) // Simplified profit calculation
-        )
-        .execute(&self.pool)
-        .await?;
+        // TODO: Record trade in Cassandra trading_history table instead of PostgreSQL
+        // Trades have been migrated to Cassandra for horizontal scaling
+        // Implementation needed when Cassandra client is integrated into TradingEngine
 
         Ok(())
     }
 
-    async fn broadcast_technical_indicators(&self, bot: &TradingBot, calculator: &TechnicalIndicatorCalculator, current_price: Decimal) -> Result<()> {
-        let indicators = TechnicalIndicators {
-            id: Uuid::new_v4(),
+    async fn broadcast_technical_indicators(&self, bot: &TradingBot, calculator: &mut TechnicalIndicatorCalculator, current_price: Decimal) -> Result<()> {
+        let indicators = TechnicalIndicatorsWebSocket {
             bot_id: bot.id,
+            symbol: bot.symbol.clone(),
             timestamp: chrono::Utc::now(),
             price: current_price,
             volume: calculator.volumes.back().copied().unwrap_or(Decimal::from(1000)),
-            short_ema: Some(calculator.calculate_ema(bot.ema_short_period as usize).unwrap_or(current_price)),
-            long_ema: Some(calculator.calculate_ema(bot.ema_long_period as usize).unwrap_or(current_price)),
-            upper_band: Some(current_price * Decimal::from_f64(1.02).unwrap_or(Decimal::ONE)),
-            lower_band: Some(current_price * Decimal::from_f64(0.98).unwrap_or(Decimal::ONE)),
-            middle_band: Some(current_price),
-            macd: Some(Decimal::from(0)),
-            signal: Some(Decimal::from(0)),
-            histogram: Some(Decimal::from(0)),
             rsi: Some(calculator.calculate_rsi(14).unwrap_or(Decimal::from(50))),
             vwap: Some(current_price),
+            macd: Some(Decimal::from(0)),
+            signal: Some(Decimal::from(0)),
+            short_ema: Some(calculator.calculate_ema(bot.ema_short_period as usize).unwrap_or(current_price)),
+            long_ema: Some(calculator.calculate_ema(bot.ema_long_period as usize).unwrap_or(current_price)),
+            upper_band: Some(current_price * Decimal::new(102, 2)),
+            lower_band: Some(current_price * Decimal::new(98, 2)),
             tenkan_sen: Some(current_price),
             kijun_sen: Some(current_price),
             senkou_span_a: Some(current_price),
             senkou_span_b: Some(current_price),
-            chikou_span: Some(current_price),
+            buy_signals: Decimal::ZERO,
+            sell_signals: Decimal::ZERO,
+            recommendation: "HOLD".to_string(),
         };
 
         broadcast_technical_indicators(&self.broadcast_tx, &indicators).await;
@@ -485,6 +469,8 @@ impl Clone for TradingEngine {
             websocket_rx: self.websocket_tx.subscribe(),
             websocket_tx: self.websocket_tx.clone(),
             use_predefined: self.use_predefined,
+            bot_distributor: self.bot_distributor.clone(),
+            instance_manager: self.instance_manager.clone(),
         }
     }
 }

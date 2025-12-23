@@ -36,18 +36,17 @@ impl MarketDataManager {
         }
     }
 
-    pub async fn initialize_bot_calculator(&self, bot: &TradingBot) -> Result<(), Box<dyn std::error::Error>> {
+    pub async fn initialize_bot_calculator(&self, bot: &TradingBot) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         let broker = self.get_broker_for_bot(bot).await?;
         
         // Get historical klines to initialize calculator
         let klines = broker.get_klines(&bot.symbol, &bot.timeframe, Some(200)).await?;
         
-        let mut calculator = TechnicalIndicatorCalculator::new();
+        let mut calculator = TechnicalIndicatorCalculator::default();
         
         // Load historical data into calculator
         for kline in klines {
-            calculator.add_price(kline.close);
-            calculator.add_volume(kline.volume);
+            calculator.add_price_data(kline.close, kline.volume, kline.high, kline.low);
         }
         
         let mut calculators = self.bot_calculators.write().await;
@@ -56,7 +55,7 @@ impl MarketDataManager {
         Ok(())
     }
 
-    pub async fn get_broker_for_bot(&self, bot: &TradingBot) -> Result<Box<dyn Broker>, Box<dyn std::error::Error>> {
+    pub async fn get_broker_for_bot(&self, bot: &TradingBot) -> Result<Box<dyn Broker>, Box<dyn std::error::Error + Send + Sync>> {
         let broker_key = format!("{}_{}", bot.broker, bot.id);
         
         {
@@ -73,10 +72,10 @@ impl MarketDataManager {
         let passphrase = bot.passphrase_encrypted.clone();
         
         let broker: Box<dyn Broker> = match bot.broker.as_str() {
-            "binance_spot" => Box::new(BinanceSpot::new(api_key, secret_key, false)),
-            "binance_futures" => Box::new(BinanceFutures::new(api_key, secret_key, false)),
-            "coinbase" => Box::new(CoinbasePro::new(api_key, secret_key, passphrase.unwrap_or_default(), false)),
-            "kraken" => Box::new(Kraken::new(api_key, secret_key, false)),
+            "binance_spot" => Box::new(BinanceSpot::new(api_key.clone(), secret_key.clone())),
+            "binance_futures" => Box::new(BinanceFutures::new(api_key.clone(), secret_key.clone())),
+            "coinbase" => Box::new(CoinbasePro::new(api_key.clone(), secret_key.clone(), passphrase.clone().unwrap_or_default())),
+            "kraken" => Box::new(Kraken::new(api_key.clone(), secret_key.clone())),
             _ => return Err("Unsupported broker".into()),
         };
         
@@ -86,23 +85,23 @@ impl MarketDataManager {
         
         // Return a new instance (this is a simplified approach)
         let broker: Box<dyn Broker> = match bot.broker.as_str() {
-            "binance_spot" => Box::new(BinanceSpot::new(api_key, secret_key, false)),
-            "binance_futures" => Box::new(BinanceFutures::new(api_key, secret_key, false)),
-            "coinbase" => Box::new(CoinbasePro::new(api_key, secret_key, passphrase.unwrap_or_default(), false)),
-            "kraken" => Box::new(Kraken::new(api_key, secret_key, false)),
+            "binance_spot" => Box::new(BinanceSpot::new(api_key, secret_key)),
+            "binance_futures" => Box::new(BinanceFutures::new(api_key, secret_key)),
+            "coinbase" => Box::new(CoinbasePro::new(api_key, secret_key, passphrase.unwrap_or_default())),
+            "kraken" => Box::new(Kraken::new(api_key, secret_key)),
             _ => return Err("Unsupported broker".into()),
         };
         
         Ok(broker)
     }
 
-    pub async fn get_current_price(&self, bot: &TradingBot) -> Result<Decimal, Box<dyn std::error::Error>> {
+    pub async fn get_current_price(&self, bot: &TradingBot) -> Result<Decimal, Box<dyn std::error::Error + Send + Sync>> {
         let broker = self.get_broker_for_bot(bot).await?;
         let market_data = broker.get_market_data(&bot.symbol).await?;
         Ok(market_data.price)
     }
 
-    pub async fn get_latest_kline(&self, bot: &TradingBot) -> Result<Kline, Box<dyn std::error::Error>> {
+    pub async fn get_latest_kline(&self, bot: &TradingBot) -> Result<Kline, Box<dyn std::error::Error + Send + Sync>> {
         let broker = self.get_broker_for_bot(bot).await?;
         let klines = broker.get_klines(&bot.symbol, &bot.timeframe, Some(1)).await?;
         
@@ -114,8 +113,7 @@ impl MarketDataManager {
         let mut calculators = self.bot_calculators.write().await;
         
         if let Some(calculator) = calculators.get_mut(&bot_id) {
-            calculator.add_price(kline.close);
-            calculator.add_volume(kline.volume);
+            calculator.add_price_data(kline.close, kline.volume, kline.high, kline.low);
         }
         
         Ok(())

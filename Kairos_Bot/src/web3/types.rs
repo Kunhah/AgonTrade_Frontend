@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 use rust_decimal::Decimal;
 
 /// Represents the different DEXs supported by the smart contract
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum DEX {
     UniswapV2 = 0,
     UniswapV3 = 1,

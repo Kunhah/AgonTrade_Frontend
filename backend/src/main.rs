@@ -1,0 +1,195 @@
+// Kairos Backend Server with API proxy, WebSocket forwarding, and Dioxus frontend serving
+use axum::{
+    routing::{get, post},
+    Router,
+    response::{Html, IntoResponse},
+    extract::{Json, Path},
+    http::{StatusCode, HeaderMap},
+    Extension,
+};
+use tower_http::{services::ServeDir, cors::CorsLayer};
+use tokio::net::TcpListener;
+use std::sync::Arc;
+use serde_json::Value;
+use uuid::Uuid;
+
+mod api_client;
+mod websocket_proxy;
+mod statistics;
+mod email_service;
+// mod stripe_payment;  // DISABLED - uncomment when Stripe integration is enabled
+
+use api_client::{ApiClient, LoginRequest};
+use websocket_proxy::websocket_handler;
+// use stripe_payment::StripeService;  // DISABLED
+
+#[tokio::main]
+async fn main() {
+    // Enable logging
+    tracing_subscriber::fmt::init();
+
+    println!("🚀 Starting Kairos Backend Server on 0.0.0.0:5000");
+
+    // Backend API base URL
+    let backend_url = std::env::var("KAIROS_BACKEND_URL")
+        .unwrap_or_else(|_| "http://localhost:8080".to_string());
+
+    let api_client = Arc::new(ApiClient::new(backend_url));
+
+    // ServeDir points to your Dioxus build output folder
+    let frontend_dir = ServeDir::new("../frontend/dist");
+
+    // Create router
+    let app = Router::new()
+        // API routes
+        .route("/api/auth/login", post(proxy_login))
+        .route("/api/bots", get(proxy_get_bots))
+        .route("/api/bots", post(proxy_create_bot))
+        .route("/api/bots/{id}", get(proxy_get_bot))
+        .route("/api/bots/{id}/start", post(proxy_start_bot))
+        .route("/api/bots/{id}/stop", post(proxy_stop_bot))
+        .route("/api/bots/{id}/performance", get(proxy_bot_performance))
+        .route("/api/trading/history/{bot_id}", get(proxy_trading_history))
+        .route("/api/payment/create-checkout", post(stripe_placeholder))
+        .route("/api/payment/webhook", post(stripe_placeholder))
+        .route("/payment/success", get(stripe_placeholder))
+        .route("/payment/cancel", get(stripe_placeholder))
+        // WebSocket proxy
+        .route("/ws/{bot_id}", get(websocket_handler))
+        // Static assets
+        .nest_service("/images", ServeDir::new("images"))
+        .nest_service("/static", ServeDir::new("static"))
+        // Serve the Dioxus frontend (index.html and assets)
+        .nest_service("/", frontend_dir.clone())
+        // Middleware and extensions
+        .layer(Extension(api_client))
+        .layer(CorsLayer::permissive());
+
+    // Start server
+    let listener = TcpListener::bind("0.0.0.0:5000").await.unwrap();
+    println!("✅ Kairos running at http://0.0.0.0:5000");
+
+    axum::serve(listener, app).await.unwrap();
+}
+
+// ------------------------------
+// API Proxy Handlers
+// ------------------------------
+
+async fn proxy_login(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    Json(login_req): Json<LoginRequest>,
+) -> Result<Json<Value>, StatusCode> {
+    match api_client.login(&login_req.username, &login_req.password).await {
+        Ok(response) => Ok(Json(serde_json::to_value(response).unwrap())),
+        Err(_) => Err(StatusCode::UNAUTHORIZED),
+    }
+}
+
+async fn proxy_get_bots(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    match api_client.get_bots(&token).await {
+        Ok(bots) => Ok(Json(serde_json::to_value(bots).unwrap())),
+        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+async fn proxy_create_bot(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(bot_data): Json<api_client::CreateTradingBot>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    match api_client.create_bot(&token, bot_data).await {
+        Ok(bot) => Ok(Json(serde_json::to_value(bot).unwrap())),
+        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+async fn proxy_get_bot(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    match api_client.get_bot(&token, id).await {
+        Ok(bot) => Ok(Json(serde_json::to_value(bot).unwrap())),
+        Err(_) => Err(StatusCode::NOT_FOUND),
+    }
+}
+
+async fn proxy_start_bot(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    match api_client.start_bot(&token, id).await {
+        Ok(response) => Ok(Json(response)),
+        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+async fn proxy_stop_bot(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    match api_client.stop_bot(&token, id).await {
+        Ok(response) => Ok(Json(response)),
+        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+async fn proxy_bot_performance(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    match api_client.get_bot_performance(&token, id).await {
+        Ok(performance) => Ok(Json(performance)),
+        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+async fn proxy_trading_history(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(bot_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    match api_client.get_trading_history(&token, bot_id).await {
+        Ok(history) => Ok(Json(history)),
+        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+// ------------------------------
+// Helpers
+// ------------------------------
+
+fn extract_auth_token(headers: &HeaderMap) -> Result<String, StatusCode> {
+    let auth_header = headers
+        .get("authorization")
+        .and_then(|header| header.to_str().ok())
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+
+    if let Some(token) = auth_header.strip_prefix("Bearer ") {
+        Ok(token.to_string())
+    } else {
+        Err(StatusCode::UNAUTHORIZED)
+    }
+}
+
+// Stripe placeholder
+async fn stripe_placeholder() -> Result<Json<Value>, StatusCode> {
+    Ok(Json(serde_json::json!({
+        "error": "Stripe integration is currently disabled. To enable it, uncomment async-stripe in Cargo.toml, enable stripe_payment module, and rebuild.",
+        "note": "First build with Stripe may take 10–15 minutes."
+    })))
+}

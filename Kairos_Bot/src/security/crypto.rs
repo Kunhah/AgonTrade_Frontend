@@ -42,7 +42,7 @@ fn derive_key(password: &str, salt: &[u8]) -> [u8; 32] {
     use hmac::{Hmac, Mac};
     
     type HmacSha256 = Hmac<Sha256>;
-    let mut mac = HmacSha256::new_from_slice(password.as_bytes()).unwrap();
+    let mut mac = <HmacSha256 as hmac::Mac>::new_from_slice(password.as_bytes()).unwrap();
     mac.update(salt);
     
     let mut key = [0u8; 32];
@@ -52,7 +52,7 @@ fn derive_key(password: &str, salt: &[u8]) -> [u8; 32] {
 
 /// Encrypt API keys and sensitive data using AES-256-GCM
 pub fn encrypt_api_key(api_key: &str, master_key: &str) -> Result<String> {
-    let salt = general_purpose::STANDARD.encode(rand::thread_rng().gen::<[u8; 16]>());
+    let salt = general_purpose::STANDARD.encode(rand::rng().gen::<[u8; 16]>());
     let key_bytes = derive_key(master_key, salt.as_bytes());
     let key = Key::<Aes256Gcm>::from_slice(&key_bytes);
     
@@ -79,7 +79,7 @@ pub fn decrypt_api_key(encrypted_data: &str, master_key: &str) -> Result<String>
     let json_str = String::from_utf8(json_bytes)?;
     let encrypted: EncryptedData = serde_json::from_str(&json_str)?;
     
-    let salt = general_purpose::STANDARD.encode(rand::thread_rng().gen::<[u8; 16]>());
+    let salt = general_purpose::STANDARD.encode(rand::rng().gen::<[u8; 16]>());
     let key_bytes = derive_key(master_key, salt.as_bytes());
     let key = Key::<Aes256Gcm>::from_slice(&key_bytes);
     
@@ -95,7 +95,7 @@ pub fn decrypt_api_key(encrypted_data: &str, master_key: &str) -> Result<String>
 
 /// Generate cryptographically secure random string
 pub fn generate_secure_token(length: usize) -> String {
-    let bytes: Vec<u8> = (0..length).map(|_| rand::thread_rng().gen()).collect();
+    let bytes: Vec<u8> = (0..length).map(|_| rand::rng().gen()).collect();
     general_purpose::URL_SAFE_NO_PAD.encode(bytes)
 }
 

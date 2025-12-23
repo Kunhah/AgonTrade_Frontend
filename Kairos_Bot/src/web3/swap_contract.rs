@@ -1,5 +1,6 @@
 use anyhow::Result;
 use ethers::prelude::*;
+use ethers::abi::Abi;
 use ethers::types::{Address, U256};
 use std::sync::Arc;
 
@@ -67,12 +68,12 @@ impl SwapContract {
             .await?;
         
         // Execute the transaction
-        let tx = self.contract
+        let pending_tx = self.contract
             .method::<_, ()>("BatchSwap", (swap_structs,))?
             .gas(gas_estimate + 50_000) // Add buffer
-            .gas_price(self.config.max_gas_price)
-            .send()
-            .await?;
+            .gas_price(self.config.max_gas_price);
+        
+        let tx = pending_tx.send().await?;
         
         // Wait for confirmation
         let receipt = tx.await?.ok_or_else(|| {

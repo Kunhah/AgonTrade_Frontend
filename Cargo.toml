@@ -1,46 +1,6 @@
-[package]
-name = "kairos-frontend"
-version = "0.1.0"
-edition = "2021"
+[workspace]
+members = ["frontend", "backend"]
+resolver = "2"
 
-[[bin]]
-name = "frontend"
-path = "src/main.rs"
-
-[dependencies]
-# Web framework for serving
-axum = { version = "0.8.4", features = ["ws"] }
-tokio = { version = "1", features = ["full"] }
-tower-http = { version = "0.6.6", features = ["fs", "cors"] }
-
-# Serialization
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0"
-
-# UUID support (for future API integration)
-uuid = { version = "1.0", features = ["v4", "serde"] }
-
-# Date/time
-chrono = { version = "0.4", features = ["serde"] }
-
-# Error handling
-anyhow = "1.0"
-thiserror = "1.0"
-
-# Logging
-tracing = "0.1"
-tracing-subscriber = "0.3"
-
-# HTTP client for API calls with vendored TLS to avoid OpenSSL issues
-reqwest = { version = "0.12", features = ["json", "rustls-tls"], default-features = false }
-
-# WebSocket client
-tokio-tungstenite = "0.24"
-futures = "0.3"
-
-# Decimal support for trading data
-rust_decimal = { version = "1.0", features = ["serde"] }
-
-# Stripe payment integration (DISABLED - uncomment and run `cargo build --release` when ready to enable)
-# NOTE: First build with async-stripe takes 10-15 minutes due to large dependency tree
-# async-stripe = { version = "0.39", features = ["checkout", "webhook-events", "runtime-tokio-hyper-rustls"] }
+# Top-level workspace-only Cargo.toml. Per-crate dependencies live in each member's
+# `Cargo.toml` (see `frontend/Cargo.toml` and `backend/Cargo.toml`).

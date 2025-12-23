@@ -1,10 +1,16 @@
 use crate::brokers::traits::*;
+use crate::brokers::websocket_manager::*;
 use async_trait::async_trait;
 use reqwest::Client;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::FromPrimitive;
 use serde_json::Value;
 use std::collections::HashMap;
+use tokio::sync::broadcast;
+use uuid::Uuid;
+use tokio_tungstenite::tungstenite::Message;
+use futures_util::{StreamExt, SinkExt};
+use serde_json::json;
 
 pub struct CoinbaseBroker {
     client: Client,
@@ -270,40 +276,89 @@ impl Broker for CoinbaseBroker {
         timeframe: &str,
         bot_id: Uuid,
         signal_sender: broadcast::Sender<WebSocketSignal>,
-    ) -> Result<(), Box<dyn std::error::Error>> {
-        println!("Starting Coinbase WebSocket for {} on {}", symbol, timeframe);
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let ws_url = "wss://ws-feed.exchange.coinbase.com";
+        
+        println!("🔗 Starting Coinbase WebSocket for {} on {} (bot: {})", symbol, timeframe, bot_id);
+        
+        let symbol = symbol.to_string();
+        let timeframe = timeframe.to_string();
+        let api_key = self.api_key.clone();
         
         tokio::spawn(async move {
-            let mut interval = tokio::time::interval(tokio::time::Duration::from_secs(2));
-            
             loop {
-                interval.tick().await;
-                
-                let timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis() as i64;
-                let base_price = 3000.0; // ETH-USD base price
-                let volatility = (timestamp % 60000) as f64 / 1000.0;
-                let price = base_price + (volatility - 30.0) * 50.0;
-                
-                let kline = Kline {
-                    open_time: timestamp - 2000,
-                    close_time: timestamp,
-                    open: Decimal::from_f64(price * 0.999).unwrap_or_default(),
-                    high: Decimal::from_f64(price * 1.001).unwrap_or_default(),
-                    low: Decimal::from_f64(price * 0.998).unwrap_or_default(),
-                    close: Decimal::from_f64(price).unwrap_or_default(),
-                    volume: Decimal::from(500),
-                };
-                
-                let signal = WebSocketSignal {
-                    bot_id,
-                    symbol: symbol.to_string(),
-                    timeframe: timeframe.to_string(),
-                    kline,
-                    broker_type: BrokerType::Coinbase,
-                };
-                
-                if signal_sender.send(signal).is_err() {
-                    break;
+                match connect_with_retry(ws_url).await {
+                    Ok((ws_stream, _)) => {
+                        println!("✅ Connected to Coinbase WebSocket");
+                        let (mut write, mut read) = ws_stream.split();
+                        
+                        let subscribe_msg = json!({
+                            "type": "subscribe",
+                            "product_ids": [symbol.clone()],
+                            "channels": [{
+                                "name": "candles",
+                                "product_ids": [symbol.clone()]
+                            }]
+                        });
+                        
+                        if let Err(e) = write.send(Message::Text(subscribe_msg.to_string().into())).await {
+                            println!("⚠️ Failed to subscribe: {}", e);
+                            continue;
+                        }
+                        
+                        let mut heartbeat_interval = tokio::time::interval(tokio::time::Duration::from_secs(30));
+                        
+                        loop {
+                            tokio::select! {
+                                msg = read.next() => {
+                                    match msg {
+                                        Some(Ok(Message::Text(text))) => {
+                                            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) {
+                                                if let Ok(kline) = parse_coinbase_candle(&json) {
+                                                let signal = WebSocketSignal {
+                                                    bot_id,
+                                                    symbol: symbol.clone(),
+                                                    timeframe: timeframe.clone(),
+                                                    kline,
+                                                    broker_type: BrokerType::Coinbase,
+                                                };
+                                                
+                                                if signal_sender.send(signal).is_err() {
+                                                    println!("❌ Signal sender closed for bot {}", bot_id);
+                                                    return;
+                                                }
+                                                }
+                                            }
+                                        }
+                                        Some(Ok(Message::Close(_))) => {
+                                            println!("🔌 Coinbase WebSocket closed by server");
+                                            break;
+                                        }
+                                        Some(Err(e)) => {
+                                            println!("⚠️ Coinbase WebSocket error: {}", e);
+                                            break;
+                                        }
+                                        None => break,
+                                        _ => {}
+                                    }
+                                }
+                                
+                                _ = heartbeat_interval.tick() => {
+                                    let heartbeat = json!({"type": "heartbeat"});
+                                    if let Err(e) = write.send(Message::Text(heartbeat.to_string().into())).await {
+                                        println!("⚠️ Failed to send heartbeat: {}", e);
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        
+                        println!("🔄 Reconnecting Coinbase WebSocket...");
+                    }
+                    Err(e) => {
+                        println!("❌ Failed to connect to Coinbase WebSocket: {}", e);
+                        tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
+                    }
                 }
             }
         });
@@ -311,7 +366,7 @@ impl Broker for CoinbaseBroker {
         Ok(())
     }
     
-    async fn stop_kline_websocket(&self, bot_id: Uuid) -> Result<(), Box<dyn std::error::Error>> {
+    async fn stop_kline_websocket(&self, bot_id: Uuid) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
         println!("Stopping Coinbase WebSocket for bot {}", bot_id);
         Ok(())
     }

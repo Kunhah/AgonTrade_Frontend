@@ -5,8 +5,6 @@ use uuid::Uuid;
 use anyhow::{Result, anyhow};
 use std::env;
 use std::collections::HashMap;
-use std::sync::Arc;
-use tokio::sync::RwLock;
 use axum::{
     extract::{Request, State},
     http::{HeaderMap, StatusCode},
@@ -15,17 +13,39 @@ use axum::{
     Json,
 };
 use serde_json::json;
+use sqlx::PgPool;
+use scylla::{Session, IntoTypedRows};
+use scylla::statement::Consistency;
+
+use crate::database::cassandra::CassandraClient;
+use std::sync::Arc;
 
 /// User subscription tiers with different limits
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
 pub enum UserTier {
     Free,
     Basic,
     Pro,
-    Enterprise,
+    Advanced,
+    VIP,
+    Enterprise,  // White label business tier
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+impl UserTier {
+    pub fn from_i32(tier: i32) -> Self {
+        match tier {
+            0 => UserTier::Free,
+            1 => UserTier::Basic,
+            2 => UserTier::Pro,
+            3 => UserTier::Advanced,
+            4 => UserTier::VIP,
+            5 => UserTier::Enterprise,
+            _ => UserTier::Free, // Default to Free for unknown values
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Claims {
     pub sub: String,      // Subject (user ID)
     pub username: String, // Username
@@ -65,6 +85,14 @@ pub struct TierLimits {
     pub sell_trade: u32,
     pub get_market_data: u32,
     pub websocket_connections: u32,
+    pub monte_carlo_simulations: u32,
+    pub backtests: u32,
+    
+    pub copy_trading_wallets: u32,
+    pub active_limit_orders: u32,
+    pub active_dca_strategies: u32,
+    pub active_sniper_configs: u32,
+    pub portfolio_sources: u32,
 }
 
 impl TierLimits {
@@ -78,10 +106,18 @@ impl TierLimits {
                 trading_calls_per_day: 10,
                 get_bots: 50,
                 delete_bot: 5,
-                buy_trade: 5,          // 5 buy trades per day
-                sell_trade: 5,         // 5 sell trades per day
+                buy_trade: 5,
+                sell_trade: 5,
                 get_market_data: 20,
                 websocket_connections: 1,
+                monte_carlo_simulations: 2,
+                backtests: 2,
+                
+                copy_trading_wallets: 0,
+                active_limit_orders: 1,
+                active_dca_strategies: 1,
+                active_sniper_configs: 0,
+                portfolio_sources: 2,
             },
             UserTier::Basic => TierLimits {
                 create_bot: 3,
@@ -90,10 +126,18 @@ impl TierLimits {
                 trading_calls_per_day: 100,
                 get_bots: 500,
                 delete_bot: 50,
-                buy_trade: 50,         // 50 buy trades per day
-                sell_trade: 50,        // 50 sell trades per day
+                buy_trade: 50,
+                sell_trade: 50,
                 get_market_data: 200,
                 websocket_connections: 3,
+                monte_carlo_simulations: 10,
+                backtests: 10,
+                
+                copy_trading_wallets: 2,
+                active_limit_orders: 5,
+                active_dca_strategies: 3,
+                active_sniper_configs: 1,
+                portfolio_sources: 5,
             },
             UserTier::Pro => TierLimits {
                 create_bot: 10,
@@ -102,22 +146,78 @@ impl TierLimits {
                 trading_calls_per_day: 1000,
                 get_bots: 2000,
                 delete_bot: 200,
-                buy_trade: 500,        // 500 buy trades per day
-                sell_trade: 500,       // 500 sell trades per day
+                buy_trade: 500,
+                sell_trade: 500,
                 get_market_data: 1000,
                 websocket_connections: 10,
+                monte_carlo_simulations: 50,
+                backtests: 50,
+                
+                copy_trading_wallets: 5,
+                active_limit_orders: 20,
+                active_dca_strategies: 10,
+                active_sniper_configs: 3,
+                portfolio_sources: 10,
+            },
+            UserTier::Advanced => TierLimits {
+                create_bot: 25,
+                active_bots: 25,
+                api_calls_per_day: 50000,
+                trading_calls_per_day: 5000,
+                get_bots: 5000,
+                delete_bot: 500,
+                buy_trade: 2000,
+                sell_trade: 2000,
+                get_market_data: 5000,
+                websocket_connections: 25,
+                monte_carlo_simulations: 200,
+                backtests: 200,
+                
+                copy_trading_wallets: 10,
+                active_limit_orders: 50,
+                active_dca_strategies: 25,
+                active_sniper_configs: 5,
+                portfolio_sources: 20,
+            },
+            UserTier::VIP => TierLimits {
+                create_bot: 50,
+                active_bots: 50,
+                api_calls_per_day: 200000,
+                trading_calls_per_day: 20000,
+                get_bots: 10000,
+                delete_bot: 1000,
+                buy_trade: 10000,
+                sell_trade: 10000,
+                get_market_data: 20000,
+                websocket_connections: 50,
+                monte_carlo_simulations: 1000,
+                backtests: 1000,
+                
+                copy_trading_wallets: 25,
+                active_limit_orders: 200,
+                active_dca_strategies: 100,
+                active_sniper_configs: 10,
+                portfolio_sources: 50,
             },
             UserTier::Enterprise => TierLimits {
-                create_bot: 100,
-                active_bots: 50,
-                api_calls_per_day: 100000,
-                trading_calls_per_day: 10000,
-                get_bots: 20000,
-                delete_bot: 2000,
-                buy_trade: 5000,       // 5000 buy trades per day
-                sell_trade: 5000,      // 5000 sell trades per day
-                get_market_data: 10000,
-                websocket_connections: 50,
+                create_bot: 999999,    // Unlimited for white label
+                active_bots: 999999,
+                api_calls_per_day: 999999,
+                trading_calls_per_day: 999999,
+                get_bots: 999999,
+                delete_bot: 999999,
+                buy_trade: 999999,
+                sell_trade: 999999,
+                get_market_data: 999999,
+                websocket_connections: 999999,
+                monte_carlo_simulations: 999999,
+                backtests: 999999,
+                
+                copy_trading_wallets: 999999,
+                active_limit_orders: 999999,
+                active_dca_strategies: 999999,
+                active_sniper_configs: 999999,
+                portfolio_sources: 999999,
             },
         }
     }
@@ -135,70 +235,225 @@ impl TierLimits {
             "sell_trade" => self.sell_trade,
             "get_market_data" => self.get_market_data,
             "websocket_connections" => self.websocket_connections,
+            "monte_carlo_simulations" => self.monte_carlo_simulations,
+            "backtests" => self.backtests,
+            "copy_trading_wallets" => self.copy_trading_wallets,
+            "active_limit_orders" => self.active_limit_orders,
+            "active_dca_strategies" => self.active_dca_strategies,
+            "active_sniper_configs" => self.active_sniper_configs,
+            "portfolio_sources" => self.portfolio_sources,
             _ => 0, // Unknown actions have no limit
         }
     }
 }
 
 /// Authentication service for managing users and their limits
+// #[derive(Clone)]
+// pub struct AuthService {
+//     pub jwt_secret: String,
+//     pub session: Session,
+// }
+
+
+// impl AuthService {
+//     pub fn new(jwt_secret: String, session: Session) -> Self {
+//         Self { jwt_secret, session }
+//     }
+
+
+//     /// Get user tier from Cassandra
+//     pub async fn get_user_tier(&self, user_id: &str) -> Result<UserTier> {
+//         let user_uuid = Uuid::parse_str(user_id)
+//         .map_err(|_| anyhow!("Invalid user ID format"))?;
+
+
+//         let query = "SELECT tier FROM users WHERE id = ?";
+//         let rows = self.session.execute(query, (user_uuid,)).await?;
+
+
+//         let row = rows.rows.and_then(|mut r| r.pop()).ok_or_else(|| anyhow!("User not found"))?;
+//         let tier: i32 = row.columns[0].as_ref().and_then(|v| v.as_int()).unwrap_or(0);
+
+
+//         Ok(match tier {
+//             0 => UserTier::Free,
+//             1 => UserTier::Basic,
+//             2 => UserTier::Pro,
+//             3 => UserTier::Advanced,
+//             4 => UserTier::VIP,
+//             5 => UserTier::Enterprise,
+//             _ => UserTier::Free,
+//         })
+//     }
+
+
+//     /// Get user information with current usage from Cassandra
+//     pub async fn get_user(&self, user_id: &str) -> Option<UserInfo> {
+//         let tier = self.get_user_tier(user_id).await.ok()?;
+//         let user_uuid = Uuid::parse_str(user_id).ok()?;
+
+
+//         let query = "SELECT action, usage_count FROM user_usage WHERE user_id = ? AND usage_date = toDate(now()) ALLOW FILTERING";
+//         let rows = self.session.execute(query, (user_uuid,)).await.ok()?.rows?;
+
+
+//         let mut usage_today = HashMap::new();
+//         for row in rows.into_typed::<(String, i32)>() {
+//             if let Ok((action, usage_count)) = row {
+//                 usage_today.insert(action, usage_count as u32);
+//             }
+//         }
+
+
+//         Some(UserInfo {
+//             id: user_id.to_string(),
+//             tier,
+//             usage_today,
+//             last_reset: Utc::now(),
+//         })
+//     }
+
+
+//     /// Check if user has exceeded their limit for a specific action
+//     pub async fn check_rate_limit(&self, user_id: &str, action: &str) -> Result<bool> {
+//         let tier = self.get_user_tier(user_id).await?;
+//         let user_uuid = Uuid::parse_str(user_id)
+//         .map_err(|_| anyhow!("Invalid user ID format"))?;
+
+
+//         let limits = TierLimits::for_tier(&tier);
+//         let limit = limits.get_limit(action) as i32;
+
+
+//         // Ensure record exists
+//         let insert_query = "INSERT INTO user_usage (user_id, action, usage_count, usage_date, updated_at) VALUES (?, ?, 0, toDate(now()), toTimestamp(now())) IF NOT EXISTS";
+//         let _ = self.session.execute(insert_query, (user_uuid, action)).await?;
+
+
+//         // Lightweight transaction for atomic increment
+//         let update_query = "UPDATE user_usage SET usage_count = usage_count + 1, updated_at = toTimestamp(now()) WHERE user_id = ? AND action = ? AND usage_date = toDate(now()) IF usage_count < ?";
+//         let result = self.session.execute(update_query, (user_uuid, action, limit)).await?;
+
+
+//         // Check applied flag
+//         let applied = result.was_applied();
+
+
+//         Ok(applied)
+//     }
+// }
+
 #[derive(Clone)]
 pub struct AuthService {
     pub jwt_secret: String,
-    pub users: Arc<RwLock<HashMap<String, UserInfo>>>,
+    pub cassandra: Arc<CassandraClient>,
 }
 
 impl AuthService {
-    pub fn new(jwt_secret: String) -> Self {
-        Self {
-            jwt_secret,
-            users: Arc::new(RwLock::new(HashMap::new())),
-        }
+    pub fn new(jwt_secret: String, cassandra: Arc<CassandraClient>) -> Self {
+        Self { jwt_secret, cassandra }
     }
-    
-    /// Add or update user information
-    pub async fn upsert_user(&self, user_id: String, tier: UserTier) {
-        let mut users = self.users.write().await;
-        users.insert(user_id.clone(), UserInfo {
-            id: user_id,
-            tier,
-            usage_today: HashMap::new(),
-            last_reset: Utc::now(),
-        });
+
+    /// Get user tier from Cassandra
+    pub async fn get_user_tier(&self, user_id: &str) -> Result<UserTier> {
+        let user_uuid = Uuid::parse_str(user_id)
+            .map_err(|_| anyhow!("Invalid user ID format"))?;
+
+        let query = "SELECT tier FROM users WHERE id = ?";
+        let rows = self.cassandra
+            .execute_rows(query, (user_uuid,), Consistency::All)
+            .await
+            .map_err(|e| anyhow!("Database error: {}", e))?;
+
+        let tier_val: i32 = if let Some(row) = rows.into_iter().next() {
+            row.get::<i32>("tier").ok_or_else(|| anyhow!("Failed to read tier from Cassandra"))?
+        } else {
+            return Err(anyhow!("User not found"));
+        };
+
+        // Map integer to enum
+        let tier = match tier_val {
+            0 => UserTier::Free,
+            1 => UserTier::Basic,
+            2 => UserTier::Pro,
+            3 => UserTier::Advanced,
+            4 => UserTier::VIP,
+            5 => UserTier::Enterprise,
+            _ => UserTier::Free,
+        };
+
+        Ok(tier)
     }
-    
-    /// Check if user has exceeded their limit for a specific action
-    pub async fn check_rate_limit(&self, user_id: &str, action: &str) -> Result<bool> {
-        let mut users = self.users.write().await;
-        let user = users.get_mut(user_id)
-            .ok_or_else(|| anyhow!("User not found"))?;
-        
-        // Reset daily usage if it's a new day
-        let now = Utc::now();
-        if now.date_naive() != user.last_reset.date_naive() {
-            user.usage_today.clear();
-            user.last_reset = now;
-        }
-        
-        let limits = TierLimits::for_tier(&user.tier);
-        let limit = limits.get_limit(action);
-        let current_usage = user.usage_today.get(action).unwrap_or(&0);
-        
-        if *current_usage >= limit {
-            return Ok(false); // Rate limit exceeded
-        }
-        
-        // Increment usage counter
-        *user.usage_today.entry(action.to_string()).or_insert(0) += 1;
-        Ok(true)
-    }
-    
-    /// Get user by ID
+
+    /// Get user info including usage today
     pub async fn get_user(&self, user_id: &str) -> Option<UserInfo> {
-        let users = self.users.read().await;
-        users.get(user_id).cloned()
+        let tier = self.get_user_tier(user_id).await.ok()?;
+        let user_uuid = Uuid::parse_str(user_id).ok()?;
+
+        let today = Utc::now().date_naive().format("%Y-%m-%d").to_string();
+
+        let query = "SELECT action, usage_count FROM user_usage WHERE user_id = ? AND usage_date = ?";
+        let rows = self.cassandra
+            .execute_rows(query, (user_uuid, today.clone()), Consistency::All)
+            .await
+            .ok()?;
+
+        let mut usage_today = HashMap::new();
+        for row in rows {
+            let action: String = row.get("action").ok()?;
+            let count: i32 = row.get("usage_count").ok()?;
+            usage_today.insert(action, count as u32);
+        }
+
+        Some(UserInfo {
+            id: user_id.to_string(),
+            tier,
+            usage_today,
+            last_reset: Utc::now(),
+        })
+    }
+
+    /// Check rate limit for a given action
+    pub async fn check_rate_limit(&self, user_id: &str, action: &str) -> Result<bool> {
+        let tier = self.get_user_tier(user_id).await?;
+        let user_uuid = Uuid::parse_str(user_id)
+            .map_err(|_| anyhow!("Invalid user ID format"))?;
+
+        let limits = TierLimits::for_tier(&tier);
+        let limit = limits.get_limit(action) as i32;
+
+        let today = Utc::now().date_naive().format("%Y-%m-%d").to_string();
+
+        // Ensure record exists (Cassandra IF NOT EXISTS)
+        let init_query = r#"
+            INSERT INTO user_usage (user_id, action, usage_count, usage_date)
+            VALUES (?, ?, 0, ?)
+            IF NOT EXISTS
+        "#;
+        let _ = self.cassandra
+            .execute_rows(init_query, (user_uuid, action.to_string(), today.clone()), Consistency::All)
+            .await?;
+
+        // Attempt atomic increment if under limit (lightweight transaction)
+        let update_query = r#"
+            UPDATE user_usage
+            SET usage_count = usage_count + 1
+            WHERE user_id = ? AND action = ? AND usage_date = ?
+            IF usage_count < ?
+        "#;
+        let result = self.cassandra
+            .execute_rows(update_query, (user_uuid, action.to_string(), today.clone(), limit), Consistency::All)
+            .await?;
+
+        // If applied, we are under the limit
+        if let Some(row) = result.into_iter().next() {
+            let applied: bool = row.get("applied").unwrap_or(false);
+            Ok(applied)
+        } else {
+            Ok(false)
+        }
     }
 }
-
 /// Generate secure JWT tokens
 pub fn generate_jwt_token(user_id: Uuid, username: &str, tier: UserTier) -> Result<AuthToken> {
     let jwt_secret = env::var("JWT_SECRET")
@@ -212,7 +467,7 @@ pub fn generate_jwt_token(user_id: Uuid, username: &str, tier: UserTier) -> Resu
     let claims = Claims {
         sub: user_id.to_string(),
         username: username.to_string(),
-        tier,
+        tier: tier.clone(),
         exp: exp.timestamp(),
         iat: now.timestamp(),
         jti: Uuid::new_v4().to_string(),
@@ -313,13 +568,14 @@ pub async fn jwt_auth_middleware(
         }
     };
     
-    // Check if user exists in our system
+    // Get user from database
     let user = match auth_service.get_user(&claims.sub).await {
         Some(user) => user,
         None => {
-            // Auto-register user if they have valid JWT but aren't in our system
-            auth_service.upsert_user(claims.sub.clone(), claims.tier.clone()).await;
-            auth_service.get_user(&claims.sub).await.unwrap()
+            return Ok(Json(json!({
+                "error": "User not found",
+                "message": "User account not found in database"
+            })).into_response());
         }
     };
     
@@ -405,9 +661,9 @@ mod tests {
         
         let user_id = Uuid::new_v4();
         let username = "testuser";
-        let tier = 1;
+        let tier = UserTier::Basic;
         
-        let auth_token = generate_jwt_token(user_id, username, tier).unwrap();
+        let auth_token = generate_jwt_token(user_id, username, tier.clone()).unwrap();
         let claims = validate_jwt_token(&auth_token.access_token).unwrap();
         
         assert_eq!(claims.sub, user_id.to_string());

@@ -1,6 +1,8 @@
 use regex::Regex;
 use anyhow::{Result, anyhow};
 use once_cell::sync::Lazy;
+use axum::http::HeaderMap;
+use sha3::{Digest, Keccak256};
 
 // Compiled regex patterns for performance
 static EMAIL_REGEX: Lazy<Regex> = Lazy::new(|| {
@@ -18,6 +20,30 @@ static SYMBOL_REGEX: Lazy<Regex> = Lazy::new(|| {
 static API_KEY_REGEX: Lazy<Regex> = Lazy::new(|| {
     Regex::new(r"^[A-Za-z0-9+/=]{20,500}$").unwrap()
 });
+
+/// Validate password from headers against stored hash
+/// Extracts password from Authorization header and compares Keccak256 hash
+pub fn validate_password(headers: &HeaderMap, stored_hash: &str) -> bool {
+    // Extract password from headers (e.g., Authorization: Bearer <password>)
+    let auth_header = match headers.get("authorization") {
+        Some(header) => match header.to_str() {
+            Ok(h) => h,
+            Err(_) => return false,
+        },
+        None => return false,
+    };
+    
+    // Remove "Bearer " prefix if present
+    let password = auth_header.trim_start_matches("Bearer ").trim();
+    
+    // Hash the provided password with Keccak256
+    let mut hasher = Keccak256::new();
+    hasher.update(password.as_bytes());
+    let hash = format!("{:x}", hasher.finalize());
+    
+    // Compare with stored hash
+    hash == stored_hash
+}
 
 /// Validate password strength
 pub fn validate_password_strength(password: &str) -> Result<()> {

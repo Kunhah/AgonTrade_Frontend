@@ -29,7 +29,7 @@ pub struct OrderResponse {
     pub created_at: chrono::DateTime<chrono::Utc>,
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub enum OrderSide {
     Buy,
     Sell,
@@ -106,28 +106,28 @@ pub trait Broker: Send + Sync {
     fn get_type(&self) -> BrokerType;
     
     /// Get supported trading pairs
-    async fn get_symbols(&self) -> Result<Vec<String>, Box<dyn std::error::Error>>;
+    async fn get_symbols(&self) -> Result<Vec<String>, Box<dyn std::error::Error + Send + Sync>>;
     
     /// Get current market data for a symbol
-    async fn get_market_data(&self, symbol: &str) -> Result<MarketData, Box<dyn std::error::Error>>;
+    async fn get_market_data(&self, symbol: &str) -> Result<MarketData, Box<dyn std::error::Error + Send + Sync>>;
     
     /// Place a new order
-    async fn place_order(&self, order: OrderRequest) -> Result<OrderResponse, Box<dyn std::error::Error>>;
+    async fn place_order(&self, order: OrderRequest) -> Result<OrderResponse, Box<dyn std::error::Error + Send + Sync>>;
     
     /// Cancel an existing order
-    async fn cancel_order(&self, symbol: &str, order_id: &str) -> Result<(), Box<dyn std::error::Error>>;
+    async fn cancel_order(&self, symbol: &str, order_id: &str) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
     
     /// Get order status
-    async fn get_order(&self, symbol: &str, order_id: &str) -> Result<OrderResponse, Box<dyn std::error::Error>>;
+    async fn get_order(&self, symbol: &str, order_id: &str) -> Result<OrderResponse, Box<dyn std::error::Error + Send + Sync>>;
     
     /// Get account balances
-    async fn get_balances(&self) -> Result<Vec<AccountBalance>, Box<dyn std::error::Error>>;
+    async fn get_balances(&self) -> Result<Vec<AccountBalance>, Box<dyn std::error::Error + Send + Sync>>;
     
     /// Get open positions (for futures trading)
-    async fn get_positions(&self) -> Result<Vec<Position>, Box<dyn std::error::Error>>;
+    async fn get_positions(&self) -> Result<Vec<Position>, Box<dyn std::error::Error + Send + Sync>>;
     
     /// Set leverage for a symbol (futures only)
-    async fn set_leverage(&self, symbol: &str, leverage: u32) -> Result<(), Box<dyn std::error::Error>>;
+    async fn set_leverage(&self, symbol: &str, leverage: u32) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
     
     /// Get historical kline data
     async fn get_klines(
@@ -135,7 +135,7 @@ pub trait Broker: Send + Sync {
         symbol: &str,
         interval: &str,
         limit: Option<u32>,
-    ) -> Result<Vec<Kline>, Box<dyn std::error::Error>>;
+    ) -> Result<Vec<Kline>, Box<dyn std::error::Error + Send + Sync>>;
     
     /// Start WebSocket stream for real-time kline data
     async fn start_kline_websocket(
@@ -144,10 +144,10 @@ pub trait Broker: Send + Sync {
         timeframe: &str,
         bot_id: Uuid,
         signal_sender: broadcast::Sender<WebSocketSignal>,
-    ) -> Result<(), Box<dyn std::error::Error>>;
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
     
     /// Stop WebSocket stream for a bot
-    async fn stop_kline_websocket(&self, bot_id: Uuid) -> Result<(), Box<dyn std::error::Error>>;
+    async fn stop_kline_websocket(&self, bot_id: Uuid) -> Result<(), Box<dyn std::error::Error + Send + Sync>>;
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -170,4 +170,4 @@ pub struct WebSocketSignal {
     pub broker_type: BrokerType,
 }
 
-pub type BrokerResult<T> = Result<T, Box<dyn std::error::Error>>;
+pub type BrokerResult<T> = Result<T, Box<dyn std::error::Error + Send + Sync>>;

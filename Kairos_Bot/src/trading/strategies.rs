@@ -38,10 +38,10 @@ impl TradingSignal {
 
         if self.buy_strength > self.sell_strength {
             let difference = self.buy_strength - self.sell_strength;
-            if difference > Decimal::from_f64(1.5).unwrap() {
+            if difference > Decimal::new(15, 1) {
                 self.recommendation = "STRONG_BUY".to_string();
                 self.confidence = difference.min(Decimal::from(10));
-            } else if difference > Decimal::from_f64(0.5).unwrap() {
+            } else if difference > Decimal::new(5, 1) {
                 self.recommendation = "BUY".to_string();
                 self.confidence = difference;
             } else {
@@ -50,10 +50,10 @@ impl TradingSignal {
             }
         } else if self.sell_strength > self.buy_strength {
             let difference = self.sell_strength - self.buy_strength;
-            if difference > Decimal::from_f64(1.5).unwrap() {
+            if difference > Decimal::new(15, 1) {
                 self.recommendation = "STRONG_SELL".to_string();
                 self.confidence = difference.min(Decimal::from(10));
-            } else if difference > Decimal::from_f64(0.5).unwrap() {
+            } else if difference > Decimal::new(5, 1) {
                 self.recommendation = "SELL".to_string();
                 self.confidence = difference;
             } else {
@@ -245,9 +245,9 @@ impl EnhancedTradingStrategy {
 
             // Additional signals based on position within bands
             let position = (current_price - lower_band) / band_width;
-            if position < Decimal::from_f64(0.2).unwrap() {
+            if position < Decimal::new(2, 1) {
                 buy_signal += Decimal::ONE;
-            } else if position > Decimal::from_f64(0.8).unwrap() {
+            } else if position > Decimal::new(8, 1) {
                 sell_signal += Decimal::ONE;
             }
         }

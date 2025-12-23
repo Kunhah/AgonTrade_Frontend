@@ -1,7 +1,7 @@
 use crate::{
-    brokers::{BrokerFactory, BrokerConfig, BrokerType, traits::*},
+    brokers::{factory::{BrokerFactory, BrokerConfig}, traits::BrokerType, traits::*},
     models::user::User,
-    utils::auth::validate_password,
+    security::validation::validate_password,
 };
 use axum::{
     extract::{Query, State},
@@ -65,6 +65,7 @@ pub async fn get_supported_brokers() -> Result<Json<SupportedBrokersResponse>, S
                 BrokerType::Coinbase => ("Coinbase Pro".to_string(), vec!["api_key".to_string(), "secret_key".to_string(), "passphrase".to_string()]),
                 BrokerType::Kraken => ("Kraken".to_string(), vec!["api_key".to_string(), "secret_key".to_string()]),
                 BrokerType::KrakenFutures => ("Kraken Futures".to_string(), vec!["api_key".to_string(), "secret_key".to_string()]),
+                BrokerType::OnChain => ("On-Chain DEX".to_string(), vec!["wallet_address".to_string(), "private_key".to_string()]),
             };
             
             BrokerInfo {
@@ -83,14 +84,11 @@ pub async fn get_supported_brokers() -> Result<Json<SupportedBrokersResponse>, S
 
 /// Get available trading symbols for a broker
 pub async fn get_broker_symbols(
-    headers: HeaderMap,
+    
     Query(query): Query<GetSymbolsQuery>,
     Extension(user): Extension<User>,
 ) -> Result<Json<Vec<String>>, StatusCode> {
     // Validate authentication
-    if !validate_password(&headers, &user.password_hash) {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
 
     // Parse broker type
     let broker_type: BrokerType = match query.broker_type.as_str() {
@@ -123,14 +121,11 @@ pub async fn get_broker_symbols(
 
 /// Get current market data for a symbol
 pub async fn get_market_data(
-    headers: HeaderMap,
+    
     Query(query): Query<MarketDataQuery>,
     Extension(user): Extension<User>,
 ) -> Result<Json<MarketData>, StatusCode> {
     // Validate authentication
-    if !validate_password(&headers, &user.password_hash) {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
 
     // Parse broker type
     let broker_type: BrokerType = match query.broker_type.as_str() {
@@ -163,14 +158,11 @@ pub async fn get_market_data(
 
 /// Set leverage for a symbol (futures only)
 pub async fn set_leverage(
-    headers: HeaderMap,
-    Json(request): Json<SetLeverageRequest>,
+    
     Extension(user): Extension<User>,
+    Json(request): Json<SetLeverageRequest>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     // Validate authentication
-    if !validate_password(&headers, &user.password_hash) {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
 
     // Parse broker type
     let broker_type: BrokerType = match request.broker_type.as_str() {
@@ -216,14 +208,11 @@ pub async fn set_leverage(
 
 /// Get current positions (futures only)
 pub async fn get_positions(
-    headers: HeaderMap,
+    
     Query(query): Query<GetPositionsQuery>,
     Extension(user): Extension<User>,
 ) -> Result<Json<Vec<Position>>, StatusCode> {
     // Validate authentication
-    if !validate_password(&headers, &user.password_hash) {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
 
     // Parse broker type
     let broker_type: BrokerType = match query.broker_type.as_str() {

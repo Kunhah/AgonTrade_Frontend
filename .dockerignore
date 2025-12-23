@@ -1,0 +1,12 @@
+target
+**/target
+.git
+.github
+.gitignore
+node_modules
+dist
+.DS_Store
+*.log
+/.vscode
+.env
+Cargo.lock

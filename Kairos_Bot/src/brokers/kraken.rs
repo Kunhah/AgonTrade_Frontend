@@ -1,9 +1,15 @@
 use crate::brokers::traits::*;
+use crate::brokers::websocket_manager::*;
 use async_trait::async_trait;
 use reqwest::Client;
 use rust_decimal::Decimal;
 use serde_json::Value;
 use std::collections::HashMap;
+use tokio::sync::broadcast;
+use uuid::Uuid;
+use tokio_tungstenite::tungstenite::Message;
+use futures_util::{StreamExt, SinkExt};
+use serde_json::json;
 
 pub struct KrakenBroker {
     client: Client,
@@ -277,5 +283,107 @@ impl Broker for KrakenBroker {
             .collect();
             
         Ok(klines)
+    }
+
+    async fn start_kline_websocket(
+        &self,
+        symbol: &str,
+        timeframe: &str,
+        bot_id: Uuid,
+        signal_sender: broadcast::Sender<WebSocketSignal>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let ws_url = "wss://ws.kraken.com/v2";
+        
+        println!("🔗 Starting Kraken WebSocket v2 for {} on {} (bot: {})", symbol, timeframe, bot_id);
+        
+        let symbol = symbol.to_string();
+        let timeframe = timeframe.to_string();
+        
+        tokio::spawn(async move {
+            loop {
+                match connect_with_retry(ws_url).await {
+                    Ok((ws_stream, _)) => {
+                        println!("✅ Connected to Kraken WebSocket v2");
+                        let (mut write, mut read) = ws_stream.split();
+                        
+                        let subscribe_msg = json!({
+                            "method": "subscribe",
+                            "params": {
+                                "channel": "ohlc",
+                                "symbol": [symbol.clone()],
+                                "interval": 1
+                            }
+                        });
+                        
+                        if let Err(e) = write.send(Message::Text(subscribe_msg.to_string().into())).await {
+                            println!("⚠️ Failed to subscribe: {}", e);
+                            continue;
+                        }
+                        
+                        let mut ping_interval = tokio::time::interval(tokio::time::Duration::from_secs(50));
+                        
+                        loop {
+                            tokio::select! {
+                                msg = read.next() => {
+                                    match msg {
+                                        Some(Ok(Message::Text(text))) => {
+                                            if let Ok(json) = serde_json::from_str::<serde_json::Value>(&text) {
+                                                if let Ok(kline) = parse_kraken_ohlc(&json) {
+                                                let signal = WebSocketSignal {
+                                                    bot_id,
+                                                    symbol: symbol.clone(),
+                                                    timeframe: timeframe.clone(),
+                                                    kline,
+                                                    broker_type: BrokerType::Kraken,
+                                                };
+                                                
+                                                if signal_sender.send(signal).is_err() {
+                                                    println!("❌ Signal sender closed for bot {}", bot_id);
+                                                    return;
+                                                }
+                                                }
+                                            }
+                                        }
+                                        Some(Ok(Message::Pong(_))) => {
+                                            println!("📡 Kraken pong received");
+                                        }
+                                        Some(Ok(Message::Close(_))) => {
+                                            println!("🔌 Kraken WebSocket closed by server");
+                                            break;
+                                        }
+                                        Some(Err(e)) => {
+                                            println!("⚠️ Kraken WebSocket error: {}", e);
+                                            break;
+                                        }
+                                        None => break,
+                                        _ => {}
+                                    }
+                                }
+                                
+                                _ = ping_interval.tick() => {
+                                    if let Err(e) = send_ping(&mut write).await {
+                                        println!("⚠️ Failed to send ping: {}", e);
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        
+                        println!("🔄 Reconnecting Kraken WebSocket...");
+                    }
+                    Err(e) => {
+                        println!("❌ Failed to connect to Kraken WebSocket: {}", e);
+                        tokio::time::sleep(tokio::time::Duration::from_secs(5)).await;
+                    }
+                }
+            }
+        });
+        
+        Ok(())
+    }
+    
+    async fn stop_kline_websocket(&self, bot_id: Uuid) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        println!("Stopping Kraken WebSocket for bot {}", bot_id);
+        Ok(())
     }
 }

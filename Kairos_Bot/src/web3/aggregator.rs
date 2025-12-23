@@ -1,5 +1,6 @@
 use anyhow::Result;
 use rust_decimal::Decimal;
+use rust_decimal::prelude::ToPrimitive;
 use ethers::types::{Address, U256};
 
 use crate::web3::types::{SwapRoute, SwapStep, DEX};
@@ -128,15 +129,15 @@ impl SwapAggregator {
         amount_in: U256,
         dex: DEX,
     ) -> Result<SwapRoute> {
+        // Estimate output amount before creating step (to avoid move issues)
+        let expected_output = self.estimate_output(token_in, token_out, amount_in, &dex).await?;
+        
         let step = SwapStep {
             token_in,
             token_out,
             dex,
             data: Vec::new(), // No additional data for simple swaps
         };
-        
-        // Estimate output amount (simplified - in production, query DEX directly)
-        let expected_output = self.estimate_output(token_in, token_out, amount_in, &dex).await?;
         
         // Estimate gas (simplified)
         let gas_estimate = match dex {

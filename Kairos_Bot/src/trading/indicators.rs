@@ -1,4 +1,5 @@
 use rust_decimal::{Decimal, prelude::{FromPrimitive, ToPrimitive}};
+use std::str::FromStr;
 use std::collections::VecDeque;
 
 #[derive(Debug, Clone)]
@@ -148,8 +149,8 @@ impl TechnicalIndicatorCalculator {
             })
             .sum::<f64>() / period as f64;
 
-        let std_deviation = Decimal::from_f64(variance.sqrt()).unwrap_or(Decimal::ZERO);
-        let multiplier = Decimal::from_f64(std_dev).unwrap_or(Decimal::from(2));
+        let std_deviation = Decimal::from_str(&variance.sqrt().to_string()).unwrap_or(Decimal::ZERO);
+        let multiplier = Decimal::from_str(&std_dev.to_string()).unwrap_or(Decimal::from(2));
 
         let upper_band = sma + (std_deviation * multiplier);
         let lower_band = sma - (std_deviation * multiplier);
@@ -291,7 +292,7 @@ impl IchimokuCloud {
             // Inside cloud - neutral with slight bias
             let position_in_cloud = (current_price - cloud_bottom) / cloud_thickness;
             if self.cloud_color == "green" {
-                position_in_cloud * Decimal::from_f64(0.5).unwrap()
+                position_in_cloud * Decimal::new(5, 1)
             } else {
                 (position_in_cloud - Decimal::ONE) * Decimal::from_f64(0.5).unwrap_or(Decimal::ZERO)
             }

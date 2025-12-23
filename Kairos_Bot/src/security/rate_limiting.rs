@@ -1,12 +1,10 @@
-use tower_governor::{
-    governor::GovernorConfigBuilder, 
-    key_extractor::{SmartIpKeyExtractor, KeyExtractor},
-    GovernorLayer,
-};
-use tower::ServiceBuilder;
+// Tower_governor removed due to axum version conflict
+// We use database-backed tier rate limiting in auth.rs instead
+
 use axum::{
-    extract::ConnectInfo,
-    http::{Request, StatusCode},
+    extract::{ConnectInfo, Request},
+    http::StatusCode,
+    middleware::{self, Next},
     response::Json,
 };
 use std::{
@@ -31,22 +29,6 @@ impl Default for RateLimitConfig {
             requests_per_minute: 60,
             burst_size: 10,
         }
-    }
-}
-
-/// Create rate limiting layer for different endpoint types
-pub fn create_rate_limit_layer(config: RateLimitConfig) -> GovernorLayer<SmartIpKeyExtractor> {
-    let governor_conf = Box::new(
-        GovernorConfigBuilder::default()
-            .per_second(config.requests_per_minute / 60)
-            .burst_size(config.burst_size)
-            .finish()
-            .unwrap(),
-    );
-
-    GovernorLayer {
-        config: Arc::new(governor_conf),
-        extractor: SmartIpKeyExtractor,
     }
 }
 
@@ -115,12 +97,14 @@ impl UserRateLimiter {
         let mut limits = self.limits.write().await;
         let now = std::time::Instant::now();
         
-        // Calculate tier-based multiplier
+        // Calculate tier-based multiplier (6-tier system)
         let tier_multiplier = match tier {
-            0 => 1.0,    // Free tier
-            1 => 2.0,    // Pro tier
-            2 => 5.0,    // Advanced tier
-            3 => 10.0,   // VIP tier
+            0 => 1.0,     // Free tier
+            1 => 3.0,     // Basic tier
+            2 => 10.0,    // Pro tier
+            3 => 25.0,    // Advanced tier
+            4 => 50.0,    // VIP tier
+            5 => 999.0,   // Enterprise tier (virtually unlimited)
             _ => 1.0,
         };
         
@@ -189,7 +173,7 @@ pub fn extract_real_ip<B>(request: &Request<B>) -> Option<SocketAddr> {
     // Check X-Real-IP header
     if let Some(real_ip) = request.headers().get("x-real-ip") {
         if let Ok(ip_str) = real_ip.to_str() {
-            if let Ok(ip) = ip_str.parse() {
+            if let Ok(ip) = ip_str.parse::<std::net::IpAddr>() {
                 return Some(SocketAddr::from((ip, 0)));
             }
         }
@@ -226,10 +210,10 @@ mod tests {
         let limiter = UserRateLimiter::new();
         let user_id = "vip_user";
         let base_limit = 5;
-        let tier = 3; // VIP tier (10x multiplier)
+        let tier = 4; // VIP tier (50x multiplier)
         
         // Should allow way more requests for VIP
-        for _ in 0..(base_limit * 10) {
+        for _ in 0..(base_limit * 50) {
             assert!(limiter.check_user_limit(user_id, tier, base_limit).await);
         }
         
