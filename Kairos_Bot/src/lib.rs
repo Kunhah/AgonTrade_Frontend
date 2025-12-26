@@ -8,3 +8,4 @@ pub mod web3;
 pub mod brokers;
 pub mod security;
 pub mod workers;
+pub mod websocket;

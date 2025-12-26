@@ -1,7 +1,6 @@
 use std::sync::Arc;
 use tokio::time::{sleep, Duration};
-use scylla::IntoTypedRows;
-use uuid::Uuid;
+use scylla::statement::Consistency;
 
 use crate::workers::WorkerContext;
 use crate::database::cassandra_helpers::CopyTradingConfigRow;
@@ -32,15 +31,10 @@ async fn monitor_wallets(context: &WorkerContext) -> anyhow::Result<()> {
     // This is acceptable for background jobs (not user-facing queries)
     let query = "SELECT * FROM copy_trading_configs WHERE is_active = true ALLOW FILTERING";
     
-    let result = context.cassandra.execute_one(query, ()).await?;
-    
-    let configs = match result.rows {
-        Some(rows) => {
-            rows.into_typed::<CopyTradingConfigRow>()
-                .collect::<Result<Vec<_>, _>>()?
-        }
-        None => Vec::new(),
-    };
+    let configs: Vec<CopyTradingConfigRow> = context.cassandra
+        .execute_typed(query, (), Consistency::One)
+        .await
+        .unwrap_or_default();
     
     tracing::debug!("Monitoring {} active copy trading configs", configs.len());
     

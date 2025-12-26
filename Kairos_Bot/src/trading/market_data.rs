@@ -4,7 +4,6 @@ use std::sync::Arc;
 use tokio::sync::RwLock;
 use uuid::Uuid;
 use rust_decimal::Decimal;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use crate::models::TradingBot;
 use crate::brokers::traits::{Broker, Kline, BrokerType};

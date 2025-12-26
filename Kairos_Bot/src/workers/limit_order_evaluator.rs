@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use tokio::time::{sleep, Duration};
-use scylla::IntoTypedRows;
+use scylla::statement::Consistency;
 
 use crate::workers::WorkerContext;
 use crate::database::cassandra_helpers::LimitOrderRow;
@@ -30,15 +30,10 @@ async fn evaluate_limit_orders(context: &WorkerContext) -> anyhow::Result<()> {
     // Note: ALLOW FILTERING for background job scanning
     let query = "SELECT * FROM limit_orders WHERE is_active = true ALLOW FILTERING";
     
-    let result = context.cassandra.execute_one(query, ()).await?;
-    
-    let orders = match result.rows {
-        Some(rows) => {
-            rows.into_typed::<LimitOrderRow>()
-                .collect::<Result<Vec<_>, _>>()?
-        }
-        None => Vec::new(),
-    };
+    let orders: Vec<LimitOrderRow> = context.cassandra
+        .execute_typed(query, (), Consistency::One)
+        .await
+        .unwrap_or_default();
     
     tracing::debug!("Evaluating {} active limit orders", orders.len());
     

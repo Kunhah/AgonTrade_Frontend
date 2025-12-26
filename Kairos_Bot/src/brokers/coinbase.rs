@@ -283,7 +283,6 @@ impl Broker for CoinbaseBroker {
         
         let symbol = symbol.to_string();
         let timeframe = timeframe.to_string();
-        let api_key = self.api_key.clone();
         
         tokio::spawn(async move {
             loop {

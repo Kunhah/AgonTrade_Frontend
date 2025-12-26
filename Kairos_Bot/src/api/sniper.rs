@@ -6,10 +6,10 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 use chrono::{Utc, DateTime, NaiveDateTime};
-use serde_json::Value;
 use scylla::statement::Consistency;
-use scylla::frame::response::result::Row;
 use scylla::value::CqlDecimal;
+use scylla::DeserializeRow;
+use rust_decimal::Decimal;
 
 use crate::models::sniper::{CreateSniperConfig, UpdateSniperConfig, SniperConfigResponse};
 use crate::security::auth::UserInfo;
@@ -17,6 +17,11 @@ use crate::api::AppState;
 use crate::database::cassandra_helpers::{
     SniperConfigRow, to_cassandra_decimal, from_cassandra_decimal,
 };
+
+#[derive(DeserializeRow)]
+struct BrokerRow {
+    broker: String,
+}
 
 /// Insert params struct for large number of bound parameters.
 #[derive(scylla::SerializeRow)]
@@ -55,8 +60,8 @@ pub async fn create_sniper_config(
 
     // Verify bot belongs to user (fetch broker)
     let bot_query = "SELECT broker FROM trading_bots WHERE user_id = ? AND bot_id = ?";
-    let bot_rows = app_state.cassandra
-        .execute_rows(bot_query, (user_id, request.bot_id), Consistency::One)
+    let bot_rows: Vec<BrokerRow> = app_state.cassandra
+        .execute_typed(bot_query, (user_id, request.bot_id), Consistency::One)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
@@ -65,9 +70,9 @@ pub async fn create_sniper_config(
     }
 
     // get broker string from first row
-    let broker: String = bot_rows[0]
-        .get_by_name("broker")
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let broker: String = bot_rows.into_iter().next()
+        .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?
+        .broker;
 
     let sniper_id = Uuid::new_v4();
     let now_dt = Utc::now();
@@ -146,10 +151,18 @@ pub async fn create_sniper_config(
         max_sell_tax: request.max_sell_tax,
         min_liquidity: request.min_liquidity,
         max_slippage: request.max_slippage,
+        gas_limit: request.gas_limit,
+        gas_priority_fee: request.gas_priority_fee,
+        gas_max_fee: request.gas_max_fee,
         gas_price_multiplier: request.gas_price_multiplier,
         auto_sell: request.auto_sell,
         take_profit_percentage: request.take_profit_percentage,
         stop_loss_percentage: request.stop_loss_percentage,
+        trailing_stop_percentage: request.trailing_stop_percentage,
+        max_retries: request.max_retries,
+        retry_delay_ms: request.retry_delay_ms,
+        snipe_delay_ms: request.snipe_delay_ms,
+        max_market_cap: request.max_market_cap,
         total_snipes: 0,
         successful_snipes: 0,
         failed_snipes: 0,
@@ -169,18 +182,14 @@ pub async fn list_sniper_configs(
 
     let query = "SELECT * FROM sniper_configs WHERE user_id = ?";
 
-    let rows = app_state.cassandra
-        .execute_rows(query, (user_id,), Consistency::One)
+    let rows: Vec<SniperConfigRow> = app_state.cassandra
+        .execute_typed(query, (user_id,), Consistency::One)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    // rows is Vec<Row>
     let mut configs = Vec::with_capacity(rows.len());
 
-    for row in rows {
-        // Convert each raw Row into the typed SniperConfigRow (assumes FromRow/derive exists)
-        let typed: SniperConfigRow = row.into_typed().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
+    for typed in rows {
         // Convert decimals and timestamps
         let buy_amount = from_cassandra_decimal(typed.buy_amount).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
         let max_buy_tax = from_cassandra_decimal(typed.max_buy_tax).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -207,10 +216,18 @@ pub async fn list_sniper_configs(
             max_sell_tax,
             min_liquidity,
             max_slippage,
+            gas_limit: None,
+            gas_priority_fee: None,
+            gas_max_fee: None,
             gas_price_multiplier,
             auto_sell: typed.auto_sell,
             take_profit_percentage: typed.take_profit_percentage.and_then(|v| from_cassandra_decimal(v).ok()),
             stop_loss_percentage: typed.stop_loss_percentage.and_then(|v| from_cassandra_decimal(v).ok()),
+            trailing_stop_percentage: None,
+            max_retries: None,
+            retry_delay_ms: None,
+            snipe_delay_ms: None,
+            max_market_cap: None,
             total_snipes: typed.total_snipes,
             successful_snipes: typed.successful_snipes,
             failed_snipes: typed.failed_snipes,
@@ -232,17 +249,13 @@ pub async fn get_sniper_config(
 
     let query = "SELECT * FROM sniper_configs WHERE user_id = ? AND sniper_id = ?";
 
-    let mut rows = app_state.cassandra
-        .execute_rows(query, (user_id, sniper_id), Consistency::One)
+    let rows: Vec<SniperConfigRow> = app_state.cassandra
+        .execute_typed(query, (user_id, sniper_id), Consistency::One)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    if rows.is_empty() {
-        return Err(StatusCode::NOT_FOUND);
-    }
-
-    let row = rows.remove(0);
-    let typed: SniperConfigRow = row.into_typed().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let typed = rows.into_iter().next()
+        .ok_or(StatusCode::NOT_FOUND)?;
 
     let buy_amount = from_cassandra_decimal(typed.buy_amount).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let max_buy_tax = from_cassandra_decimal(typed.max_buy_tax).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
@@ -269,10 +282,18 @@ pub async fn get_sniper_config(
         max_sell_tax,
         min_liquidity,
         max_slippage,
+        gas_limit: None,
+        gas_priority_fee: None,
+        gas_max_fee: None,
         gas_price_multiplier,
         auto_sell: typed.auto_sell,
         take_profit_percentage: typed.take_profit_percentage.and_then(|v| from_cassandra_decimal(v).ok()),
         stop_loss_percentage: typed.stop_loss_percentage.and_then(|v| from_cassandra_decimal(v).ok()),
+        trailing_stop_percentage: None,
+        max_retries: None,
+        retry_delay_ms: None,
+        snipe_delay_ms: None,
+        max_market_cap: None,
         total_snipes: typed.total_snipes,
         successful_snipes: typed.successful_snipes,
         failed_snipes: typed.failed_snipes,

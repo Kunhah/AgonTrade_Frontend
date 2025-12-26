@@ -21,7 +21,7 @@ pub struct BrokerFactory;
 
 impl BrokerFactory {
     /// Create a new broker instance based on the configuration
-    pub fn create_broker(config: BrokerConfig) -> Result<Arc<dyn Broker>, Box<dyn std::error::Error>> {
+    pub fn create_broker(config: BrokerConfig) -> Result<Arc<dyn Broker>, Box<dyn std::error::Error + Send + Sync>> {
         let broker: Arc<dyn Broker> = match config.broker_type {
             BrokerType::BinanceSpot => {
                 if config.is_testnet {

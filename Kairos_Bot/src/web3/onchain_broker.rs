@@ -2,16 +2,15 @@ use anyhow::Result;
 use async_trait::async_trait;
 use ethers::types::{Address, U256};
 use rust_decimal::Decimal;
-use rust_decimal::prelude::{Zero, FromPrimitive};
+use rust_decimal::prelude::Zero;
 use std::collections::HashMap;
-use std::error::Error as StdError;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 
 use crate::brokers::traits::{Broker, Kline, OrderSide, OrderStatus, OrderType, BrokerType, OrderRequest, OrderResponse, MarketData, Position, AccountBalance, WebSocketSignal};
 use tokio::sync::broadcast;
 use uuid::Uuid;
-use crate::web3::{SwapContract, SwapAggregator, SwapRoute, OnChainConfig, OnChainTradingPair, SwapResult, Swap, SwapStep};
+use crate::web3::{SwapContract, SwapAggregator, OnChainConfig, OnChainTradingPair, SwapResult, Swap};
 use crate::web3::aggregator::RoutePreferences;
 
 /// On-chain broker implementation that executes trades through smart contracts

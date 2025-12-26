@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use tokio::time::{sleep, Duration};
-use scylla::IntoTypedRows;
+use scylla::statement::Consistency;
 
 use crate::workers::WorkerContext;
 use crate::database::cassandra_helpers::SniperConfigRow;
@@ -30,15 +30,10 @@ async fn detect_launches(context: &WorkerContext) -> anyhow::Result<()> {
     // Note: ALLOW FILTERING needed for background job to scan all active configs
     let query = "SELECT * FROM sniper_configs WHERE is_active = true ALLOW FILTERING";
     
-    let result = context.cassandra.execute_one(query, ()).await?;
-    
-    let configs = match result.rows {
-        Some(rows) => {
-            rows.into_typed::<SniperConfigRow>()
-                .collect::<Result<Vec<_>, _>>()?
-        }
-        None => Vec::new(),
-    };
+    let configs: Vec<SniperConfigRow> = context.cassandra
+        .execute_typed(query, (), Consistency::One)
+        .await
+        .unwrap_or_default();
     
     tracing::debug!("Monitoring {} active sniper configs", configs.len());
     

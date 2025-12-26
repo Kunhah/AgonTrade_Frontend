@@ -7,9 +7,8 @@ use axum::{
 use serde_json::{json, Value};
 use uuid::Uuid;
 use chrono::Utc;
-use scylla::IntoTypedRows;
-use scylla::query::Query;
 use scylla::statement::Consistency;
+use scylla::DeserializeRow;
 use scylla::value::CqlDecimal;
 
 use crate::models::{CreateLimitOrder, UpdateLimitOrder, LimitOrderResponse};
@@ -38,6 +37,11 @@ struct InsertLimitOrderParams<'a> {
     expires_at: Option<i64>,
 }
 
+#[derive(DeserializeRow)]
+struct BotOwnerRow {
+    broker: String,
+}
+
 pub async fn create_limit_order(
     State(app_state): State<AppState>,
     Extension(user): Extension<UserInfo>,
@@ -48,20 +52,17 @@ pub async fn create_limit_order(
         .map_err(|_| StatusCode::BAD_REQUEST)?;
 
     // Verify bot belongs to user
-    let mut query = Query::new("SELECT broker FROM trading_bots WHERE user_id = ? AND bot_id = ?");
-    query.set_consistency(Consistency::Quorum);
-
-    let rows = app_state.cassandra
-        .execute_rows(&query, (user_id, request.bot_id), Consistency::One)
+    let check_q = "SELECT broker FROM trading_bots WHERE user_id = ? AND bot_id = ?";
+    let rows: Vec<BotOwnerRow> = app_state.cassandra
+        .execute_typed(check_q, (user_id, request.bot_id), Consistency::One)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
+    
     let bot = rows.into_iter().next()
         .ok_or(StatusCode::NOT_FOUND)?;
 
     // Extract broker
-    let broker: String = bot.get("broker")
-        .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+    let broker: String = bot.broker;
 
     // Generate IDs and timestamps
     let order_id = Uuid::new_v4();
@@ -121,7 +122,7 @@ pub async fn create_limit_order(
     "#;
 
     app_state.cassandra
-        .execute_rows(insert_q, params, Consistency::One)
+        .execute_void(insert_q, params, Consistency::One)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
@@ -142,41 +143,34 @@ pub async fn list_limit_orders(
     // Query only user's orders - user_id is partition key, no ALLOW FILTERING needed
     let query = "SELECT * FROM limit_orders WHERE user_id = ?";
     
-    let result = app_state.cassandra.execute_rows(query, (user_id,), Consistency::One)
+    let rows: Vec<LimitOrderRow> = app_state.cassandra.execute_typed(query, (user_id,), Consistency::One)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     
-    let orders: Vec<Value> = match result.rows {
-        Some(rows) => {
-            rows.into_typed::<LimitOrderRow>()
-                .filter_map(|row_result| {
-                    row_result.ok().map(|row| {
-                        let quantity = from_cassandra_decimal(row.quantity).ok();
-                        let max_slippage = from_cassandra_decimal(row.max_slippage).ok();
-                        let trigger_price = row.trigger_price
-                            .and_then(|d| from_cassandra_decimal(d).ok());
-                        
-                        json!({
-                            "order_id": row.order_id,
-                            "bot_id": row.bot_id,
-                            "broker": row.broker,
-                            "symbol": row.symbol,
-                            "side": row.side,
-                            "trigger_type": row.trigger_type,
-                            "trigger_price": trigger_price,
-                            "quantity": quantity,
-                            "max_slippage": max_slippage,
-                            "status": row.status,
-                            "is_active": row.is_active,
-                            "created_at": row.created_at,
-                            "expires_at": row.expires_at,
-                        })
-                    })
-                })
-                .collect()
-        }
-        None => vec![],
-    };
+    let orders: Vec<Value> = rows.into_iter()
+        .map(|row| {
+            let quantity = from_cassandra_decimal(row.quantity).ok();
+            let max_slippage = from_cassandra_decimal(row.max_slippage).ok();
+            let trigger_price = row.trigger_price
+                .and_then(|d| from_cassandra_decimal(d).ok());
+            
+            json!({
+                "order_id": row.order_id,
+                "bot_id": row.bot_id,
+                "broker": row.broker,
+                "symbol": row.symbol,
+                "side": row.side,
+                "trigger_type": row.trigger_type,
+                "trigger_price": trigger_price,
+                "quantity": quantity,
+                "max_slippage": max_slippage,
+                "status": row.status,
+                "is_active": row.is_active,
+                "created_at": row.created_at,
+                "expires_at": row.expires_at,
+            })
+        })
+        .collect();
     
     Ok(Json(orders))
 }
@@ -191,17 +185,12 @@ pub async fn get_limit_order(
     // SECURITY: Query with both partition key (user_id) AND clustering key (order_id)
     let query = "SELECT * FROM limit_orders WHERE user_id = ? AND order_id = ?";
     
-    let result = app_state.cassandra.execute_rows(query, (user_id, order_id), Consistency::One)
+    let rows: Vec<LimitOrderRow> = app_state.cassandra.execute_typed(query, (user_id, order_id), Consistency::One)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     
-    // let row = result.rows
-    //     .and_then(|mut rows| rows.pop())
-    //     .ok_or(StatusCode::NOT_FOUND)?;
-    let row = result[0];
-    
-    let order_row: LimitOrderRow = row.into_typed()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let order_row = rows.into_iter().next()
+        .ok_or(StatusCode::NOT_FOUND)?;
     
     let quantity = from_cassandra_decimal(order_row.quantity)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;

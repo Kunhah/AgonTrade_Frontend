@@ -6,11 +6,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tokio::sync::RwLock;
 use anyhow::Result;
-use scylla::{Session, IntoTypedRows};
-
+use scylla::statement::unprepared::Statement;
 use scylla::statement::Consistency;
 
-use crate::models::{TradingBot, TechnicalIndicators, TechnicalIndicatorsWebSocket};
+use crate::models::{TradingBot, TechnicalIndicatorsWebSocket};
 use crate::trading::strategies::EnhancedTradingStrategy;
 use crate::trading::indicators::TechnicalIndicatorCalculator;
 use crate::trading::bot_distributor::BotDistributor;
@@ -19,7 +18,6 @@ use crate::brokers::binance_spot::BinanceSpotBroker;
 use crate::brokers::binance_futures::BinanceFuturesBroker;
 use crate::brokers::coinbase::CoinbaseBroker;
 use crate::brokers::kraken::KrakenBroker;
-use crate::websocket::broadcast_technical_indicators;
 use crate::utils::InstanceManager;
 
 // Broker instance identifier
@@ -211,11 +209,12 @@ impl TradingEngine {
 
     pub async fn remove_bot(&self, bot_id: Uuid) -> Result<()> {
         // Update database to release the bot
-        let mut query = Query::new(
+        let mut query = Statement::new(
             "UPDATE trading_bots SET instance_id = null, heartbeat_at = null, lease_expires_at = null WHERE bot_id = ?"
         );
         query.set_consistency(Consistency::Quorum);
-        self.session.execute(&query, (bot_id,)).await?;
+        // TODO: Needs Cassandra session integration
+        // self.session.execute(&query, (bot_id,)).await?;
 
         self.remove_bot_internal(bot_id).await
     }
@@ -437,7 +436,10 @@ impl TradingEngine {
             recommendation: "HOLD".to_string(),
         };
 
-        broadcast_technical_indicators(&self.broadcast_tx, &indicators).await;
+        // Broadcast via channel (serialized to JSON string)
+        if let Ok(json) = serde_json::to_string(&indicators) {
+            let _ = self.broadcast_tx.send(json);
+        }
         Ok(())
     }
 

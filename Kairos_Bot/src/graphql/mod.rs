@@ -1,5 +1,5 @@
 use async_graphql::{
-    Context, Object, Schema, SimpleObject, Subscription,
+    Context, Object, Schema, SimpleObject, Subscription, Union,
     ID, Result as GqlResult,
 };
 use async_graphql_axum::{GraphQLRequest, GraphQLResponse, GraphQLSubscription};
@@ -81,6 +81,13 @@ pub struct BotSignal {
 }
 
 #[derive(Clone, SimpleObject, Serialize, Deserialize)]
+pub struct IndicatorInfo {
+    pub name: String,
+    pub category: String,
+    pub description: String,
+}
+
+#[derive(Clone, Union, Serialize, Deserialize)]
 #[serde(tag = "type")]
 pub enum BotUpdate {
     TechnicalIndicators(TechnicalIndicators),
@@ -163,6 +170,18 @@ impl QueryRoot {
     
     async fn health(&self) -> &str {
         "GraphQL API is healthy"
+    }
+
+    async fn available_indicators(&self) -> GqlResult<Vec<IndicatorInfo>> {
+        let list = crate::api::trading_bots::available_indicators()
+            .into_iter()
+            .map(|i| IndicatorInfo {
+                name: i.name.to_string(),
+                category: i.category.to_string(),
+                description: i.description.to_string(),
+            })
+            .collect();
+        Ok(list)
     }
 }
 
@@ -300,7 +319,7 @@ pub async fn graphql_playground() -> impl IntoResponse {
 pub fn create_graphql_router(schema: KairosSchema) -> Router {
     Router::new()
         .route("/graphql", get(graphql_playground).post(graphql_handler))
-        .route("/graphql/ws", get(GraphQLSubscription::new(schema.clone())))
+        .route_service("/graphql/ws", GraphQLSubscription::new(schema.clone()))
         .with_state(schema)
 }
 

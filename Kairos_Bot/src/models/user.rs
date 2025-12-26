@@ -11,6 +11,7 @@ pub struct User {
     pub password_hash: String, // Keccak256 hash
     pub email: Option<String>,
     pub tier: i32, // 0: Free, 1: Pro, 2: Advanced, 3: VIP
+    pub is_active: bool,
     pub max_active_bots: i32,
     pub max_active_bots_full: i32,
     pub amount_tradeable: rust_decimal::Decimal,
@@ -45,15 +46,15 @@ impl User {
             self.reset_timestamp = now + chrono::Duration::days(30);
             self.updated_at = now;
             
-            sqlx::query!(
-                "UPDATE users SET amount_traded = $1, amount_online_backtests = $2, 
+            sqlx::query(
+                "UPDATE users SET amount_traded = $1, amount_online_backtests = $2, \
                  reset_timestamp = $3, updated_at = $4 WHERE id = $5",
-                self.amount_traded,
-                self.amount_online_backtests,
-                self.reset_timestamp,
-                self.updated_at,
-                self.id
             )
+            .bind(self.amount_traded)
+            .bind(self.amount_online_backtests)
+            .bind(self.reset_timestamp)
+            .bind(self.updated_at)
+            .bind(self.id)
             .execute(pool)
             .await?;
         }

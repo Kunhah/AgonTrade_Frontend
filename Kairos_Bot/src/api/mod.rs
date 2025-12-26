@@ -86,6 +86,7 @@ pub fn create_router(pool: PgPool, auth_service: Arc<AuthService>, cassandra: Ar
         .route("/api/bots",
             post(trading_bots::create_bot)
                 .route_layer(middleware::from_fn_with_state(auth_service.clone(), create_rate_limit_middleware("create_bot"))))
+        .route("/api/bots/indicators", get(trading_bots::list_indicators))
         .route("/api/bots/:id", get(trading_bots::get_bot))
         .route("/api/bots/:id", put(trading_bots::update_bot))
         .route("/api/bots/:id", 

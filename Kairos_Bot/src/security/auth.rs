@@ -14,11 +14,28 @@ use axum::{
 };
 use serde_json::json;
 use sqlx::PgPool;
-use scylla::{Session, IntoTypedRows};
 use scylla::statement::Consistency;
 
 use crate::database::cassandra::CassandraClient;
 use std::sync::Arc;
+use scylla::DeserializeRow;
+
+#[derive(DeserializeRow)]
+struct TierRow {
+    tier: i32,
+}
+
+#[derive(DeserializeRow)]
+struct UsageRow {
+    action: String,
+    usage_count: i32,
+}
+
+#[derive(DeserializeRow)]
+struct AppliedRow {
+    #[scylla(rename = "[applied]")]
+    applied: bool,
+}
 
 /// User subscription tiers with different limits
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
@@ -359,14 +376,14 @@ impl AuthService {
         let user_uuid = Uuid::parse_str(user_id)
             .map_err(|_| anyhow!("Invalid user ID format"))?;
 
-        let query = "SELECT tier FROM users WHERE id = ?";
-        let rows = self.cassandra
-            .execute_rows(query, (user_uuid,), Consistency::All)
+        let query = "SELECT tier FROM users WHERE user_id = ?";
+        let rows: Vec<TierRow> = self.cassandra
+            .execute_typed(query, (user_uuid,), Consistency::All)
             .await
             .map_err(|e| anyhow!("Database error: {}", e))?;
 
-        let tier_val: i32 = if let Some(row) = rows.into_iter().next() {
-            row.get::<i32>("tier").ok_or_else(|| anyhow!("Failed to read tier from Cassandra"))?
+        let tier_val: i32 = if let Some(typed) = rows.into_iter().next() {
+            typed.tier
         } else {
             return Err(anyhow!("User not found"));
         };
@@ -393,16 +410,14 @@ impl AuthService {
         let today = Utc::now().date_naive().format("%Y-%m-%d").to_string();
 
         let query = "SELECT action, usage_count FROM user_usage WHERE user_id = ? AND usage_date = ?";
-        let rows = self.cassandra
-            .execute_rows(query, (user_uuid, today.clone()), Consistency::All)
+        let rows: Vec<UsageRow> = self.cassandra
+            .execute_typed(query, (user_uuid, today.clone()), Consistency::All)
             .await
             .ok()?;
 
         let mut usage_today = HashMap::new();
-        for row in rows {
-            let action: String = row.get("action").ok()?;
-            let count: i32 = row.get("usage_count").ok()?;
-            usage_today.insert(action, count as u32);
+        for typed in rows {
+            usage_today.insert(typed.action, typed.usage_count as u32);
         }
 
         Some(UserInfo {
@@ -441,14 +456,13 @@ impl AuthService {
             WHERE user_id = ? AND action = ? AND usage_date = ?
             IF usage_count < ?
         "#;
-        let result = self.cassandra
-            .execute_rows(update_query, (user_uuid, action.to_string(), today.clone(), limit), Consistency::All)
+        let result: Vec<AppliedRow> = self.cassandra
+            .execute_typed(update_query, (user_uuid, action.to_string(), today.clone(), limit), Consistency::All)
             .await?;
 
         // If applied, we are under the limit
-        if let Some(row) = result.into_iter().next() {
-            let applied: bool = row.get("applied").unwrap_or(false);
-            Ok(applied)
+        if let Some(typed) = result.into_iter().next() {
+            Ok(typed.applied)
         } else {
             Ok(false)
         }
@@ -522,7 +536,7 @@ pub fn validate_jwt_token(token: &str) -> Result<Claims> {
 
 /// JWT Authentication middleware - validates JWT in header and checks user exists
 pub async fn jwt_auth_middleware(
-    State(auth_service): State<AuthService>,
+    State(auth_service): State<Arc<AuthService>>,
     headers: HeaderMap,
     mut request: Request,
     next: Next,
@@ -587,8 +601,8 @@ pub async fn jwt_auth_middleware(
 }
 
 /// Rate limiting middleware for specific actions - checks tier limits
-pub fn create_rate_limit_middleware(action: &'static str) -> impl Clone + Fn(State<AuthService>, Request, Next) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Response, StatusCode>> + Send>> {
-    move |State(auth_service): State<AuthService>, request: Request, next: Next| {
+pub fn create_rate_limit_middleware(action: &'static str) -> impl Clone + Fn(State<Arc<AuthService>>, Request, Next) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<Response, StatusCode>> + Send>> {
+    move |State(auth_service): State<Arc<AuthService>>, request: Request, next: Next| {
         Box::pin(async move {
             // Get user claims from request extensions (set by jwt_auth_middleware)
             let claims = match request.extensions().get::<Claims>() {
@@ -657,7 +671,9 @@ mod tests {
 
     #[test]
     fn test_jwt_generation_and_validation() {
-        env::set_var("JWT_SECRET", "test_secret_key_for_testing");
+        unsafe {
+            env::set_var("JWT_SECRET", "test_secret_key_for_testing");
+        }
         
         let user_id = Uuid::new_v4();
         let username = "testuser";

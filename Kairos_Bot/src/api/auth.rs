@@ -9,15 +9,25 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 use uuid::Uuid;
 use chrono::Utc;
+use rust_decimal::Decimal;
 
 use scylla::statement::Consistency;
-use scylla::frame::response::result::Row;
+use scylla::DeserializeRow;
 
 use crate::models::{User, LoginRequest};
 use crate::security::auth::{generate_jwt_token, validate_jwt_token, extract_bearer_token};
 use crate::security::crypto::verify_password_secure;
 use crate::security::validation::validate_password_strength;
 use crate::api::AppState;
+
+#[derive(Debug, DeserializeRow)]
+struct AuthUserRow {
+    id: Uuid,
+    username: String,
+    password_hash: String,
+    tier: i32,
+    is_active: bool,
+}
 
 /// Response shape (kept local for convenience)
 #[derive(Debug, Serialize)]
@@ -35,22 +45,15 @@ pub async fn login(
     JsonBody(request): JsonBody<LoginRequest>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     // Query Cassandra for user by username
-    let q = "SELECT * FROM users WHERE username = ?";
-    let rows = app_state.cassandra
-        .execute_rows(q, (request.username.clone(),), Consistency::All)
+    let q = "SELECT id, username, password_hash, tier, is_active FROM users WHERE username = ?";
+    let users: Vec<AuthUserRow> = app_state.cassandra
+        .execute_typed(q, (request.username.clone(),), Consistency::All)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     // no user found
-    if rows.is_empty() {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
-
-    // map first row to User (requires models::User : FromRow)
-    let user: User = rows[0]
-        .clone()
-        .into_typed()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let user = users.into_iter().next()
+        .ok_or(StatusCode::UNAUTHORIZED)?;
 
     // Verify password using your secure function
     let password_valid = verify_password_secure(&request.password, &user.password_hash)
@@ -103,21 +106,18 @@ pub async fn auth_middleware(
     let user_id = Uuid::parse_str(&claims.sub).map_err(|_| StatusCode::UNAUTHORIZED)?;
 
     // Verify user exists and active
-    let q = "SELECT * FROM users WHERE id = ? AND is_active = ?";
-    let rows = app_state.cassandra
-        .execute_rows(q, (user_id, true), Consistency::All)
+    let q = "SELECT id, username, password_hash, tier, is_active FROM users WHERE id = ?";
+    let users: Vec<AuthUserRow> = app_state.cassandra
+        .execute_typed(q, (user_id,), Consistency::All)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    if rows.is_empty() {
+    let user = users.into_iter().next()
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+
+    if !user.is_active {
         return Err(StatusCode::UNAUTHORIZED);
     }
-
-    // Map to User
-    let user: User = rows[0]
-        .clone()
-        .into_typed()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     // Insert AuthenticatedUser into request extensions
     request.extensions_mut().insert(AuthenticatedUser {
@@ -146,20 +146,31 @@ pub async fn extract_user_from_token(token: &str, app_state: &AppState) -> Resul
     }
     let user_id = Uuid::parse_str(parts[0]).map_err(|_| StatusCode::UNAUTHORIZED)?;
 
-    let q = "SELECT * FROM users WHERE id = ?";
-    let rows = app_state.cassandra
-        .execute_rows(q, (user_id,), Consistency::All)
+    let q = "SELECT id, username, password_hash, tier, is_active FROM users WHERE id = ?";
+    let rows: Vec<AuthUserRow> = app_state.cassandra
+        .execute_typed(q, (user_id,), Consistency::All)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    if rows.is_empty() {
-        return Err(StatusCode::UNAUTHORIZED);
-    }
+    let row = rows.into_iter().next()
+        .ok_or(StatusCode::UNAUTHORIZED)?;
 
-    let user: User = rows[0]
-        .clone()
-        .into_typed()
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-    Ok(user)
+    // Convert to User model
+    Ok(User {
+        id: row.id,
+        username: row.username,
+        password_hash: row.password_hash,
+        email: None,
+        tier: row.tier,
+        is_active: row.is_active,
+        max_active_bots: 0,
+        max_active_bots_full: 0,
+        amount_tradeable: Decimal::ZERO,
+        amount_traded: Decimal::ZERO,
+        max_online_backtests: 0,
+        amount_online_backtests: 0,
+        reset_timestamp: Utc::now() + chrono::Duration::days(30),
+        created_at: chrono::Utc::now(),
+        updated_at: chrono::Utc::now(),
+    })
 }

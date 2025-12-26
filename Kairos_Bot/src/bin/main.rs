@@ -8,11 +8,11 @@ use axum::{
 };
 use dotenv::dotenv;
 use sqlx::PgPool;
-use std::env;
+use std::{env, sync::Arc};
 use tokio::sync::broadcast;
 use tower_http::cors::CorsLayer;
 use tracing::{info, error};
-use tracing_subscriber;
+use tracing_subscriber::fmt;
 
 use crate::{
     api::create_router,
@@ -20,12 +20,13 @@ use crate::{
     trading::engine::TradingEngine,
     websocket::websocket_handler,
     security::auth::AuthService,
+    database::cassandra::CassandraClient,
 };
 
 #[tokio::main]
 async fn main() -> Result<()> {
     // Initialize tracing
-    tracing_subscriber::init();
+    fmt::init();
     
     // Load environment variables
     dotenv().ok();
@@ -60,7 +61,27 @@ async fn main() -> Result<()> {
             info!("⚠️  JWT_SECRET not set, using default (NOT for production!)");
             "default_jwt_secret_please_change_in_production".to_string()
         });
-    let auth_service = AuthService::new(jwt_secret, pool.clone());
+    let cassandra_nodes = env::var("CASSANDRA_NODES")
+        .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
+    let cassandra_keyspace = env::var("CASSANDRA_KEYSPACE")
+        .unwrap_or_else(|_| "kairos".to_string());
+    let cassandra_nodes: Vec<String> = cassandra_nodes
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+
+    info!("🔌 Connecting to Cassandra at {:?}", cassandra_nodes);
+    let cassandra = Arc::new(
+        CassandraClient::new(cassandra_nodes, &cassandra_keyspace)
+            .await
+            .map_err(|e| {
+                error!("Failed to connect to Cassandra: {:?}", e);
+                e
+            })?,
+    );
+
+    let auth_service = Arc::new(AuthService::new(jwt_secret, cassandra.clone()));
     info!("🔐 Authentication service initialized with database-backed usage tracking");
 
     // Create broadcast channel for WebSocket communication
@@ -68,12 +89,16 @@ async fn main() -> Result<()> {
 
     // Initialize trading engine
     info!("🤖 Initializing trading engine...");
-    let trading_engine = TradingEngine::new(pool.clone(), broadcast_tx.clone());
+    let use_predefined = env::var("USE_PREDEFINED_BROKER")
+        .unwrap_or_else(|_| "false".to_string())
+        .parse()
+        .unwrap_or(false);
+    let trading_engine = TradingEngine::new(pool.clone(), broadcast_tx.clone(), use_predefined)?;
     trading_engine.start().await?;
     info!("✅ Trading engine started");
 
     // Create API router with authentication
-    let api_router = create_router(pool.clone(), auth_service);
+    let api_router = create_router(pool.clone(), auth_service.clone(), cassandra.clone());
 
     // Create WebSocket route
     let ws_router = Router::new()

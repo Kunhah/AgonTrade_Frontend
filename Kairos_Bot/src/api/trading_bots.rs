@@ -6,18 +6,20 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::json;
 use uuid::Uuid;
 
 use scylla::statement::Consistency;
-use scylla::IntoTypedRows;
+use scylla::DeserializeRow;
+use scylla::value::CqlDecimal;
 
 use crate::{
     api::AppState,
     models::{CreateTradingBot, TradingBot, TradingBotSummary, UpdateTradingBot},
     security::auth::{Claims, TierLimits},
     utils::validation::*,
+    database::cassandra_helpers::{from_cassandra_decimal, to_cassandra_decimal},
 };
 
 #[derive(Deserialize)]
@@ -28,11 +30,165 @@ pub struct ListBotsQuery {
 }
 
 //
+// --- Row structs for deserialization (scylla 1.4.1 API)
+//
+
+#[derive(Debug, DeserializeRow)]
+struct CountRow {
+    count: i64,
+}
+
+#[derive(Debug, DeserializeRow)]
+struct BotOwnerRow {
+    user_id: Uuid,
+    is_active: bool,
+}
+
+#[derive(Debug, DeserializeRow)]
+struct BotInfoRow {
+    name: String,
+    symbol: String,
+    is_active: bool,
+    simulation_mode: bool,
+    created_at: i64,
+    updated_at: i64,
+}
+
+#[derive(Debug, DeserializeRow)]
+struct CountersRow {
+    total_trades: i64,
+    winning_trades: i64,
+}
+
+#[derive(Debug, DeserializeRow)]
+struct MetricsRow {
+    total_profit_loss: f64,
+    max_profit: f64,
+    max_loss: f64,
+}
+
+#[derive(Debug, DeserializeRow)]
+struct TradingBotSummaryRow {
+    id: Uuid,
+    user_id: Uuid,
+    name: String,
+    broker: String,
+    symbol: String,
+    is_active: bool,
+    created_at: i64,
+}
+
+#[derive(serde::Serialize)]
+pub struct IndicatorDescriptor {
+    pub name: &'static str,
+    pub category: &'static str,
+    pub description: &'static str,
+}
+
+pub fn available_indicators() -> Vec<IndicatorDescriptor> {
+    vec![
+        IndicatorDescriptor { name: "SMA", category: "Trend", description: "Simple Moving Average" },
+        IndicatorDescriptor { name: "EMA", category: "Trend", description: "Exponential Moving Average" },
+        IndicatorDescriptor { name: "WMA", category: "Trend", description: "Weighted Moving Average" },
+        IndicatorDescriptor { name: "HMA", category: "Trend", description: "Hull Moving Average" },
+        IndicatorDescriptor { name: "VWMA", category: "Trend", description: "Volume Weighted Moving Average" },
+        IndicatorDescriptor { name: "MACD", category: "Trend", description: "Moving Average Convergence Divergence" },
+        IndicatorDescriptor { name: "ADX/DMI", category: "Trend", description: "Average Directional Index / Directional Movement" },
+        IndicatorDescriptor { name: "Parabolic SAR", category: "Trend", description: "Stop and Reverse" },
+        IndicatorDescriptor { name: "Ichimoku Cloud", category: "Trend", description: "Multi-line cloud indicator" },
+        IndicatorDescriptor { name: "Supertrend", category: "Trend", description: "ATR-based trailing bands" },
+        IndicatorDescriptor { name: "RSI", category: "Momentum", description: "Relative Strength Index" },
+        IndicatorDescriptor { name: "Stochastic RSI", category: "Momentum", description: "Stochastically scaled RSI" },
+        IndicatorDescriptor { name: "MFI", category: "Momentum", description: "Money Flow Index" },
+        IndicatorDescriptor { name: "CCI", category: "Momentum", description: "Commodity Channel Index" },
+        IndicatorDescriptor { name: "MOM", category: "Momentum", description: "Momentum change" },
+        IndicatorDescriptor { name: "ROC", category: "Momentum", description: "Rate of Change" },
+        IndicatorDescriptor { name: "Bollinger Bands", category: "Volatility", description: "SMA ± StdDev bands" },
+        IndicatorDescriptor { name: "ATR", category: "Volatility", description: "Average True Range" },
+        IndicatorDescriptor { name: "Keltner Channels", category: "Volatility", description: "EMA ± ATR bands" },
+        IndicatorDescriptor { name: "Donchian Channels", category: "Volatility", description: "High/Low channel" },
+        IndicatorDescriptor { name: "OBV", category: "Volume", description: "On-Balance Volume" },
+        IndicatorDescriptor { name: "VWAP", category: "Volume", description: "Volume Weighted Average Price" },
+        IndicatorDescriptor { name: "Volume Oscillator", category: "Volume", description: "Short vs long volume" },
+        IndicatorDescriptor { name: "Chaikin Money Flow", category: "Volume", description: "Accumulation/distribution flow" },
+        IndicatorDescriptor { name: "Support/Resistance", category: "Market Structure", description: "Auto-detected levels" },
+        IndicatorDescriptor { name: "Pivot Points", category: "Market Structure", description: "Classic floor pivots" },
+        IndicatorDescriptor { name: "Fibonacci Retracements", category: "Market Structure", description: "Fib retracement levels" },
+        IndicatorDescriptor { name: "Candle Patterns", category: "Market Structure", description: "Engulfing, hammer-like patterns" },
+    ]
+}
+
+#[derive(Debug, DeserializeRow)]
+struct TradingBotRow {
+    id: Uuid,
+    user_id: Uuid,
+    name: String,
+    broker: String,
+    symbol: String,
+    is_active: bool,
+    is_minimal: bool,
+    simulation_mode: bool,
+    sensitivity_buy: CqlDecimal,
+    sensitivity_sell: CqlDecimal,
+    threshold: CqlDecimal,
+    quantity: CqlDecimal,
+    stop_loss_partial: CqlDecimal,
+    stop_loss_lower_half_average: CqlDecimal,
+    stop_loss_last: CqlDecimal,
+    stop_loss_trailing_start: CqlDecimal,
+    stop_loss_trailing_end: CqlDecimal,
+    take_profit_partial: CqlDecimal,
+    take_profit_lower_half_average: CqlDecimal,
+    take_profit_last: CqlDecimal,
+    take_profit_trailing_start: CqlDecimal,
+    take_profit_trailing_end: CqlDecimal,
+    ema_short_period: i32,
+    ema_long_period: i32,
+    bollinger_period: i32,
+    signal_period: i32,
+    tenkan_period: i32,
+    kijun_period: i32,
+    senkou_span_b_period: i32,
+    chikou_span_period: i32,
+    ema_exponent: CqlDecimal,
+    bollinger_exponent: CqlDecimal,
+    macd_exponent: CqlDecimal,
+    rsi_exponent: CqlDecimal,
+    vwap_exponent: CqlDecimal,
+    ichimoku_exponent: CqlDecimal,
+    selling_exponent: CqlDecimal,
+    api_key_encrypted: Option<String>,
+    secret_key_encrypted: Option<String>,
+    passphrase_encrypted: Option<String>,
+    timeframe: String,
+    leverage: Option<i32>,
+    margin_type: Option<String>,
+    position_side: Option<String>,
+    profit: CqlDecimal,
+    total_trades: i32,
+    winning_trades: i32,
+    instance_id: Option<String>,
+    heartbeat_at: Option<i64>,
+    lease_expires_at: Option<i64>,
+    last_signal_at: Option<i64>,
+    created_at: i64,
+    updated_at: i64,
+    indicator_config: Option<String>,
+}
+
+fn ts_to_datetime(ms: i64) -> DateTime<Utc> {
+    DateTime::from_timestamp_millis(ms).unwrap_or_else(|| Utc::now())
+}
+
+fn ts_to_datetime_opt(ms: Option<i64>) -> Option<DateTime<Utc>> {
+    ms.and_then(|value| DateTime::from_timestamp_millis(value))
+}
+//
 // --- Structs used as serialize-row params for scylla.execute_rows
 //
 
 // Insert params for trading_bots (full table row)
-#[derive(Debug, Serialize, scylla::SerializeRow)]
+#[derive(Debug, scylla::SerializeRow)]
 struct InsertTradingBotParams<'a> {
     id: Uuid,
     user_id: Uuid,
@@ -42,22 +198,22 @@ struct InsertTradingBotParams<'a> {
     is_minimal: bool,
     simulation_mode: bool,
 
-    sensitivity_buy: Decimal,
-    sensitivity_sell: Decimal,
-    threshold: Decimal,
-    quantity: Decimal,
+    sensitivity_buy: CqlDecimal,
+    sensitivity_sell: CqlDecimal,
+    threshold: CqlDecimal,
+    quantity: CqlDecimal,
 
-    stop_loss_partial: Decimal,
-    stop_loss_lower_half_average: Decimal,
-    stop_loss_last: Decimal,
-    stop_loss_trailing_start: Decimal,
-    stop_loss_trailing_end: Decimal,
+    stop_loss_partial: CqlDecimal,
+    stop_loss_lower_half_average: CqlDecimal,
+    stop_loss_last: CqlDecimal,
+    stop_loss_trailing_start: CqlDecimal,
+    stop_loss_trailing_end: CqlDecimal,
 
-    take_profit_partial: Decimal,
-    take_profit_lower_half_average: Decimal,
-    take_profit_last: Decimal,
-    take_profit_trailing_start: Decimal,
-    take_profit_trailing_end: Decimal,
+    take_profit_partial: CqlDecimal,
+    take_profit_lower_half_average: CqlDecimal,
+    take_profit_last: CqlDecimal,
+    take_profit_trailing_start: CqlDecimal,
+    take_profit_trailing_end: CqlDecimal,
 
     ema_short_period: i32,
     ema_long_period: i32,
@@ -68,58 +224,58 @@ struct InsertTradingBotParams<'a> {
     senkou_span_b_period: i32,
     chikou_span_period: i32,
 
-    ema_exponent: Decimal,
-    bollinger_exponent: Decimal,
-    macd_exponent: Decimal,
-    rsi_exponent: Decimal,
-    vwap_exponent: Decimal,
-    ichimoku_exponent: Decimal,
-    selling_exponent: Decimal,
+    ema_exponent: CqlDecimal,
+    bollinger_exponent: CqlDecimal,
+    macd_exponent: CqlDecimal,
+    rsi_exponent: CqlDecimal,
+    vwap_exponent: CqlDecimal,
+    ichimoku_exponent: CqlDecimal,
+    selling_exponent: CqlDecimal,
 
     timeframe: &'a str,
     leverage: Option<i32>,
     margin_type: Option<&'a str>,
     position_side: Option<&'a str>,
 
-    profit: Decimal,
+    profit: CqlDecimal,
     total_trades: i32,
     winning_trades: i32,
 
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    created_at: i64,
+    updated_at: i64,
     is_active: bool,
+    indicator_config: Option<&'a str>,
 }
 
 // Update params struct to avoid large tuple inference issues
-#[derive(Debug, Serialize, scylla::SerializeRow)]
+#[derive(Debug, scylla::SerializeRow)]
 struct UpdateTradingBotParams {
     name: Option<String>,
     is_active: Option<bool>,
-    sensitivity_buy: Option<Decimal>,
-    sensitivity_sell: Option<Decimal>,
-    threshold: Option<Decimal>,
-    quantity: Option<Decimal>,
-    stop_loss_partial: Option<Decimal>,
-    updated_at: DateTime<Utc>,
+    sensitivity_buy: Option<CqlDecimal>,
+    sensitivity_sell: Option<CqlDecimal>,
+    threshold: Option<CqlDecimal>,
+    quantity: Option<CqlDecimal>,
+    stop_loss_partial: Option<CqlDecimal>,
+    indicator_config: Option<String>,
+    updated_at: i64,
     id: Uuid,
 }
 
 //
 // LIST BOTS
 //
+pub async fn list_indicators() -> Result<Json<Vec<IndicatorDescriptor>>, StatusCode> {
+    Ok(Json(available_indicators()))
+}
+
 pub async fn list_bots(
     Extension(app_state): Extension<AppState>,
     Query(params): Query<ListBotsQuery>,
 ) -> Result<Json<Vec<TradingBotSummary>>, StatusCode> {
-    // Build queries according to provided filters and use execute_rows with appropriate params.
-    // We avoid prepare(); use structs/tuples for params.
-
-    // Base selects
     let mut query = String::from("SELECT id, user_id, name, broker, symbol, is_active, created_at FROM trading_bots WHERE");
     let mut clauses: Vec<String> = Vec::new();
 
-    // We'll handle 4 combinations: (user_id & symbol), (user_id), (symbol), (none)
-    // Append is_active if requested
     if params.user_id.is_some() {
         clauses.push(" user_id = ?".into());
     }
@@ -139,79 +295,117 @@ pub async fn list_bots(
     }
 
     if clauses.is_empty() {
-        // Default to only active bots if nothing provided
         query.push_str(" is_active = true");
         query.push_str(" ALLOW FILTERING");
-        // execute with no params
-        let rows = app_state
+        let rows: Vec<TradingBotSummaryRow> = app_state
             .cassandra
-            .execute_rows(&query, (), Consistency::One)
+            .execute_typed(&query, (), Consistency::One)
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-        // map into typed TradingBot structs
-        let bots: Vec<TradingBot> = rows
-            .into_typed::<TradingBot>()
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-        let summaries = bots.into_iter().map(|b| b.into()).collect();
+        let summaries = rows.into_iter().map(|r| TradingBotSummary {
+            id: r.id,
+            user_id: r.user_id,
+            name: r.name,
+            broker: r.broker,
+            symbol: r.symbol,
+            is_active: r.is_active,
+            simulation_mode: false,
+            profit: Decimal::ZERO,
+            total_trades: 0,
+            winning_trades: 0,
+            win_rate: 0.0,
+            created_at: ts_to_datetime(r.created_at),
+        }).collect();
         return Ok(Json(summaries));
     } else {
-        // Build final query with the joined clauses
         query.push_str(&clauses.join(""));
         query.push_str(" ALLOW FILTERING");
 
-        // Execute with the exact tuple of parameters based on which options exist.
         match (params.user_id, params.symbol) {
             (Some(user_id), Some(symbol)) => {
-                let rows = app_state
+                let rows: Vec<TradingBotSummaryRow> = app_state
                     .cassandra
-                    .execute_rows(&query, (user_id, symbol), Consistency::One)
+                    .execute_typed(&query, (user_id, symbol), Consistency::One)
                     .await
                     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-                let bots: Vec<TradingBot> = rows
-                    .into_typed::<TradingBot>()
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-                Ok(Json(bots.into_iter().map(|b| b.into()).collect()))
+                Ok(Json(rows.into_iter().map(|r| TradingBotSummary {
+                    id: r.id,
+                    user_id: r.user_id,
+                    name: r.name,
+                    broker: r.broker,
+                    symbol: r.symbol,
+                    is_active: r.is_active,
+                    simulation_mode: false,
+                    profit: Decimal::ZERO,
+                    total_trades: 0,
+                    winning_trades: 0,
+                    win_rate: 0.0,
+                    created_at: ts_to_datetime(r.created_at),
+                }).collect()))
             }
             (Some(user_id), None) => {
-                let rows = app_state
+                let rows: Vec<TradingBotSummaryRow> = app_state
                     .cassandra
-                    .execute_rows(&query, (user_id,), Consistency::One)
+                    .execute_typed(&query, (user_id,), Consistency::One)
                     .await
                     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-                let bots: Vec<TradingBot> = rows
-                    .into_typed::<TradingBot>()
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-                Ok(Json(bots.into_iter().map(|b| b.into()).collect()))
+                Ok(Json(rows.into_iter().map(|r| TradingBotSummary {
+                    id: r.id,
+                    user_id: r.user_id,
+                    name: r.name,
+                    broker: r.broker,
+                    symbol: r.symbol,
+                    is_active: r.is_active,
+                    simulation_mode: false,
+                    profit: Decimal::ZERO,
+                    total_trades: 0,
+                    winning_trades: 0,
+                    win_rate: 0.0,
+                    created_at: ts_to_datetime(r.created_at),
+                }).collect()))
             }
             (None, Some(symbol)) => {
-                let rows = app_state
+                let rows: Vec<TradingBotSummaryRow> = app_state
                     .cassandra
-                    .execute_rows(&query, (symbol,), Consistency::One)
+                    .execute_typed(&query, (symbol,), Consistency::One)
                     .await
                     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-                let bots: Vec<TradingBot> = rows
-                    .into_typed::<TradingBot>()
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-                Ok(Json(bots.into_iter().map(|b| b.into()).collect()))
+                Ok(Json(rows.into_iter().map(|r| TradingBotSummary {
+                    id: r.id,
+                    user_id: r.user_id,
+                    name: r.name,
+                    broker: r.broker,
+                    symbol: r.symbol,
+                    is_active: r.is_active,
+                    simulation_mode: false,
+                    profit: Decimal::ZERO,
+                    total_trades: 0,
+                    winning_trades: 0,
+                    win_rate: 0.0,
+                    created_at: ts_to_datetime(r.created_at),
+                }).collect()))
             }
             (None, None) => {
-                // Shouldn't happen due to early return, but cover just in case
-                let rows = app_state
+                let rows: Vec<TradingBotSummaryRow> = app_state
                     .cassandra
-                    .execute_rows(&query, (), Consistency::One)
+                    .execute_typed(&query, (), Consistency::One)
                     .await
                     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-                let bots: Vec<TradingBot> = rows
-                    .into_typed::<TradingBot>()
-                    .collect::<Result<Vec<_>, _>>()
-                    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-                Ok(Json(bots.into_iter().map(|b| b.into()).collect()))
+                Ok(Json(rows.into_iter().map(|r| TradingBotSummary {
+                    id: r.id,
+                    user_id: r.user_id,
+                    name: r.name,
+                    broker: r.broker,
+                    symbol: r.symbol,
+                    is_active: r.is_active,
+                    simulation_mode: false,
+                    profit: Decimal::ZERO,
+                    total_trades: 0,
+                    winning_trades: 0,
+                    win_rate: 0.0,
+                    created_at: ts_to_datetime(r.created_at),
+                }).collect()))
             }
         }
     }
@@ -229,18 +423,14 @@ pub async fn create_bot(
     let tier_limits = TierLimits::for_tier(&claims.tier);
     let limit = tier_limits.active_bots as i32;
 
-    //
-    // COUNT CURRENT ACTIVE BOTS
-    //
-    let count_query = "SELECT COUNT(*) FROM trading_bots WHERE user_id = ? AND is_active = true ALLOW FILTERING";
-    let rows = app_state
+    let count_query = "SELECT COUNT(*) as count FROM trading_bots WHERE user_id = ? AND is_active = true ALLOW FILTERING";
+    let rows: Vec<CountRow> = app_state
         .cassandra
-        .execute_rows(count_query, (user_id,), Consistency::Quorum)
+        .execute_typed(count_query, (user_id,), Consistency::Quorum)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let mut iter = rows.into_typed::<(i64,)>();
-    let active_count = iter.next().transpose().unwrap_or(Some((0,))).unwrap().0;
+    let active_count = rows.first().map(|r| r.count).unwrap_or(0);
 
     if active_count as i32 >= limit {
         return Ok(Json(serde_json::json!({
@@ -255,9 +445,6 @@ pub async fn create_bot(
         })));
     }
 
-    //
-    // VALIDATIONS
-    //
     if !validate_symbol(&request.symbol) {
         return Ok(Json(serde_json::json!({
             "success": false,
@@ -281,10 +468,10 @@ pub async fn create_bot(
 
     let bot_id = Uuid::new_v4();
     let now = Utc::now();
+    let now_ms = now.timestamp_millis();
+    let indicator_config_json = request.indicator_config.as_ref()
+        .and_then(|cfg| serde_json::to_string(cfg).ok());
 
-    //
-    // INSERT BOT using struct params
-    //
     let insert_q = r#"
         INSERT INTO trading_bots (
             id, user_id, name, broker, symbol, is_minimal, simulation_mode,
@@ -297,10 +484,10 @@ pub async fn create_bot(
             tenkan_period, kijun_period, senkou_span_b_period, chikou_span_period,
             ema_exponent, bollinger_exponent, macd_exponent, rsi_exponent,
             vwap_exponent, ichimoku_exponent, selling_exponent,
-            timeframe, leverage, margin_type, position_side,
+            timeframe, leverage, margin_type, position_side, indicator_config,
             profit, total_trades, winning_trades,
             created_at, updated_at, isVolumeBased, is_active
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true)
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, true)
     "#;
 
     let params = InsertTradingBotParams {
@@ -311,73 +498,21 @@ pub async fn create_bot(
         symbol: request.symbol.as_str(),
         is_minimal: request.is_minimal.unwrap_or(true),
         simulation_mode: request.simulation_mode.unwrap_or(true),
+        sensitivity_buy: to_cassandra_decimal(&request.sensitivity_buy.unwrap_or(Decimal::ONE)).unwrap(),
+        sensitivity_sell: to_cassandra_decimal(&request.sensitivity_sell.unwrap_or(Decimal::ONE)).unwrap(),
+        threshold: to_cassandra_decimal(&request.threshold.unwrap_or(Decimal::new(95, 2))).unwrap(),
+        quantity: to_cassandra_decimal(&request.quantity).unwrap(),
+        stop_loss_partial: to_cassandra_decimal(&request.stop_loss_partial.unwrap_or(Decimal::new(5, 2))).unwrap(),
+        stop_loss_lower_half_average: to_cassandra_decimal(&request.stop_loss_lower_half_average.unwrap_or(Decimal::new(5, 2))).unwrap(),
+        stop_loss_last: to_cassandra_decimal(&request.stop_loss_last.unwrap_or(Decimal::new(5, 2))).unwrap(),
+        stop_loss_trailing_start: to_cassandra_decimal(&request.stop_loss_trailing_start.unwrap_or(Decimal::new(2, 2))).unwrap(),
+        stop_loss_trailing_end: to_cassandra_decimal(&request.stop_loss_trailing_end.unwrap_or(Decimal::new(1, 2))).unwrap(),
 
-    session
-        .execute(prepared_insert.set_consistency(Consistency::Quorum), (
-            bot_id,
-            user_id,
-            request.name,
-            request.broker,
-            request.symbol,
-            request.is_minimal.unwrap_or(true),
-            request.simulation_mode.unwrap_or(true),
-            request.sensitivity_buy.unwrap_or(Decimal::ONE),
-            request.sensitivity_sell.unwrap_or(Decimal::ONE),
-            request.threshold.unwrap_or(Decimal::new(95, 2)),
-            request.quantity,
-            request.stop_loss_partial.unwrap_or(Decimal::new(5, 2)),
-            request.stop_loss_lower_half_average.unwrap_or(Decimal::new(5, 2)),
-            request.stop_loss_last.unwrap_or(Decimal::new(5, 2)),
-            request.stop_loss_trailing_start.unwrap_or(Decimal::new(2, 2)),
-            request.stop_loss_trailing_end.unwrap_or(Decimal::new(1, 2)),
-            request.take_profit_partial.unwrap_or(Decimal::new(1, 1)),
-            request.take_profit_lower_half_average.unwrap_or(Decimal::new(15, 2)),
-            request.take_profit_last.unwrap_or(Decimal::new(2, 1)),
-            request.take_profit_trailing_start.unwrap_or(Decimal::new(5, 2)),
-            request.take_profit_trailing_end.unwrap_or(Decimal::new(3, 2)),
-            request.ema_short_period.unwrap_or(200),
-            request.ema_long_period.unwrap_or(1000),
-            request.bollinger_period.unwrap_or(250),
-            request.signal_period.unwrap_or(9),
-            request.tenkan_period.unwrap_or(9),
-            request.kijun_period.unwrap_or(26),
-            request.senkou_span_b_period.unwrap_or(52),
-            request.chikou_span_period.unwrap_or(26),
-            request.ema_exponent.unwrap_or(Decimal::ONE),
-            request.bollinger_exponent.unwrap_or(Decimal::new(115, 2)),
-            request.macd_exponent.unwrap_or(Decimal::new(125, 2)),
-            request.rsi_exponent.unwrap_or(Decimal::new(115, 2)),
-            request.vwap_exponent.unwrap_or(Decimal::new(3, 0)),
-            request.ichimoku_exponent.unwrap_or(Decimal::new(15, 1)),
-            request.selling_exponent.unwrap_or(Decimal::new(25, 1)),
-            request.timeframe.unwrap_or("1m".to_string()),
-            request.leverage,
-            request.margin_type,
-            request.position_side,
-            Decimal::ZERO,
-            0i32,
-            0i32,
-            now,
-            now,
-            request.isVolumeBased.unwrap_or(false)
-        ))
-        .await
-        .map_err(|e| {
-            eprintln!("Insert error: {:?}", e);
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
-
-        stop_loss_partial: request.stop_loss_partial.unwrap_or(Decimal::new(5, 2)),
-        stop_loss_lower_half_average: request.stop_loss_lower_half_average.unwrap_or(Decimal::new(5, 2)),
-        stop_loss_last: request.stop_loss_last.unwrap_or(Decimal::new(5, 2)),
-        stop_loss_trailing_start: request.stop_loss_trailing_start.unwrap_or(Decimal::new(2, 2)),
-        stop_loss_trailing_end: request.stop_loss_trailing_end.unwrap_or(Decimal::new(1, 2)),
-
-        take_profit_partial: request.take_profit_partial.unwrap_or(Decimal::new(1, 1)),
-        take_profit_lower_half_average: request.take_profit_lower_half_average.unwrap_or(Decimal::new(15, 2)),
-        take_profit_last: request.take_profit_last.unwrap_or(Decimal::new(2, 1)),
-        take_profit_trailing_start: request.take_profit_trailing_start.unwrap_or(Decimal::new(5, 2)),
-        take_profit_trailing_end: request.take_profit_trailing_end.unwrap_or(Decimal::new(3, 2)),
+        take_profit_partial: to_cassandra_decimal(&request.take_profit_partial.unwrap_or(Decimal::new(1, 1))).unwrap(),
+        take_profit_lower_half_average: to_cassandra_decimal(&request.take_profit_lower_half_average.unwrap_or(Decimal::new(15, 2))).unwrap(),
+        take_profit_last: to_cassandra_decimal(&request.take_profit_last.unwrap_or(Decimal::new(2, 1))).unwrap(),
+        take_profit_trailing_start: to_cassandra_decimal(&request.take_profit_trailing_start.unwrap_or(Decimal::new(5, 2))).unwrap(),
+        take_profit_trailing_end: to_cassandra_decimal(&request.take_profit_trailing_end.unwrap_or(Decimal::new(3, 2))).unwrap(),
 
         ema_short_period: request.ema_short_period.unwrap_or(200),
         ema_long_period: request.ema_long_period.unwrap_or(1000),
@@ -388,26 +523,27 @@ pub async fn create_bot(
         senkou_span_b_period: request.senkou_span_b_period.unwrap_or(52),
         chikou_span_period: request.chikou_span_period.unwrap_or(26),
 
-        ema_exponent: request.ema_exponent.unwrap_or(Decimal::ONE),
-        bollinger_exponent: request.bollinger_exponent.unwrap_or(Decimal::new(115, 2)),
-        macd_exponent: request.macd_exponent.unwrap_or(Decimal::new(125, 2)),
-        rsi_exponent: request.rsi_exponent.unwrap_or(Decimal::new(115, 2)),
-        vwap_exponent: request.vwap_exponent.unwrap_or(Decimal::new(3, 0)),
-        ichimoku_exponent: request.ichimoku_exponent.unwrap_or(Decimal::new(15, 1)),
-        selling_exponent: request.selling_exponent.unwrap_or(Decimal::new(25, 1)),
+        ema_exponent: to_cassandra_decimal(&request.ema_exponent.unwrap_or(Decimal::ONE)).unwrap(),
+        bollinger_exponent: to_cassandra_decimal(&request.bollinger_exponent.unwrap_or(Decimal::new(115, 2))).unwrap(),
+        macd_exponent: to_cassandra_decimal(&request.macd_exponent.unwrap_or(Decimal::new(125, 2))).unwrap(),
+        rsi_exponent: to_cassandra_decimal(&request.rsi_exponent.unwrap_or(Decimal::new(115, 2))).unwrap(),
+        vwap_exponent: to_cassandra_decimal(&request.vwap_exponent.unwrap_or(Decimal::new(3, 0))).unwrap(),
+        ichimoku_exponent: to_cassandra_decimal(&request.ichimoku_exponent.unwrap_or(Decimal::new(15, 1))).unwrap(),
+        selling_exponent: to_cassandra_decimal(&request.selling_exponent.unwrap_or(Decimal::new(25, 1))).unwrap(),
 
         timeframe: request.timeframe.as_deref().unwrap_or("1m"),
         leverage: request.leverage,
         margin_type: request.margin_type.as_deref(),
         position_side: request.position_side.as_deref(),
 
-        profit: Decimal::ZERO,
+        profit: to_cassandra_decimal(&Decimal::ZERO).unwrap(),
         total_trades: 0,
         winning_trades: 0,
 
-        created_at: now,
-        updated_at: now,
+        created_at: now_ms,
+        updated_at: now_ms,
         is_active: true,
+        indicator_config: indicator_config_json.as_deref(),
     };
 
     app_state
@@ -430,20 +566,92 @@ pub async fn get_bot(
     Extension(app_state): Extension<AppState>,
     Path(bot_id): Path<Uuid>,
 ) -> Result<Json<TradingBot>, StatusCode> {
-    let query = "SELECT * FROM trading_bots WHERE id = ?";
+    let query = r#"
+        SELECT id, user_id, name, broker, symbol, is_active, is_minimal, simulation_mode,
+               sensitivity_buy, sensitivity_sell, threshold, quantity,
+               stop_loss_partial, stop_loss_lower_half_average, stop_loss_last,
+               stop_loss_trailing_start, stop_loss_trailing_end,
+               take_profit_partial, take_profit_lower_half_average, take_profit_last,
+               take_profit_trailing_start, take_profit_trailing_end,
+               ema_short_period, ema_long_period, bollinger_period, signal_period,
+               tenkan_period, kijun_period, senkou_span_b_period, chikou_span_period,
+               ema_exponent, bollinger_exponent, macd_exponent, rsi_exponent,
+               vwap_exponent, ichimoku_exponent, selling_exponent,
+               api_key_encrypted, secret_key_encrypted, passphrase_encrypted,
+        timeframe, leverage, margin_type, position_side,
+        profit, total_trades, winning_trades,
+        instance_id, heartbeat_at, lease_expires_at, last_signal_at,
+        created_at, updated_at, indicator_config
+        FROM trading_bots WHERE id = ?
+    "#;
 
-    let rows = app_state
+    let rows: Vec<TradingBotRow> = app_state
         .cassandra
-        .execute_rows(query, (bot_id,), Consistency::Quorum)
+        .execute_typed(query, (bot_id,), Consistency::Quorum)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let mut iter = rows.into_typed::<TradingBot>();
-    if let Some(Ok(bot)) = iter.next() {
-        Ok(Json(bot))
-    } else {
-        Err(StatusCode::NOT_FOUND)
-    }
+    let row = rows.into_iter().next().ok_or(StatusCode::NOT_FOUND)?;
+    let to_dec = |value: CqlDecimal| from_cassandra_decimal(value).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);
+
+    let bot = TradingBot {
+        id: row.id,
+        user_id: row.user_id,
+        name: row.name,
+        broker: row.broker,
+        symbol: row.symbol,
+        is_active: row.is_active,
+        is_minimal: row.is_minimal,
+        simulation_mode: row.simulation_mode,
+        sensitivity_buy: to_dec(row.sensitivity_buy)?,
+        sensitivity_sell: to_dec(row.sensitivity_sell)?,
+        threshold: to_dec(row.threshold)?,
+        quantity: to_dec(row.quantity)?,
+        stop_loss_partial: to_dec(row.stop_loss_partial)?,
+        stop_loss_lower_half_average: to_dec(row.stop_loss_lower_half_average)?,
+        stop_loss_last: to_dec(row.stop_loss_last)?,
+        stop_loss_trailing_start: to_dec(row.stop_loss_trailing_start)?,
+        stop_loss_trailing_end: to_dec(row.stop_loss_trailing_end)?,
+        take_profit_partial: to_dec(row.take_profit_partial)?,
+        take_profit_lower_half_average: to_dec(row.take_profit_lower_half_average)?,
+        take_profit_last: to_dec(row.take_profit_last)?,
+        take_profit_trailing_start: to_dec(row.take_profit_trailing_start)?,
+        take_profit_trailing_end: to_dec(row.take_profit_trailing_end)?,
+        ema_short_period: row.ema_short_period,
+        ema_long_period: row.ema_long_period,
+        bollinger_period: row.bollinger_period,
+        signal_period: row.signal_period,
+        tenkan_period: row.tenkan_period,
+        kijun_period: row.kijun_period,
+        senkou_span_b_period: row.senkou_span_b_period,
+        chikou_span_period: row.chikou_span_period,
+        ema_exponent: to_dec(row.ema_exponent)?,
+        bollinger_exponent: to_dec(row.bollinger_exponent)?,
+        macd_exponent: to_dec(row.macd_exponent)?,
+        rsi_exponent: to_dec(row.rsi_exponent)?,
+        vwap_exponent: to_dec(row.vwap_exponent)?,
+        ichimoku_exponent: to_dec(row.ichimoku_exponent)?,
+        selling_exponent: to_dec(row.selling_exponent)?,
+        api_key_encrypted: row.api_key_encrypted,
+        secret_key_encrypted: row.secret_key_encrypted,
+        passphrase_encrypted: row.passphrase_encrypted,
+        timeframe: row.timeframe,
+        leverage: row.leverage,
+        margin_type: row.margin_type,
+        position_side: row.position_side,
+        profit: to_dec(row.profit)?,
+        total_trades: row.total_trades,
+        winning_trades: row.winning_trades,
+        instance_id: row.instance_id,
+        heartbeat_at: ts_to_datetime_opt(row.heartbeat_at),
+        lease_expires_at: ts_to_datetime_opt(row.lease_expires_at),
+        last_signal_at: ts_to_datetime_opt(row.last_signal_at),
+        created_at: ts_to_datetime(row.created_at),
+        updated_at: ts_to_datetime(row.updated_at),
+        indicator_config: row.indicator_config.and_then(|cfg| serde_json::from_str(&cfg).ok()),
+    };
+
+    Ok(Json(bot))
 }
 
 //
@@ -457,39 +665,35 @@ pub async fn update_bot(
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let user_id = Uuid::parse_str(&claims.sub).map_err(|_| StatusCode::UNAUTHORIZED)?;
 
-    // 1) Verify owner & current active
     let select_q = "SELECT user_id, is_active FROM trading_bots WHERE id = ?";
-    let rows = app_state
+    let rows: Vec<BotOwnerRow> = app_state
         .cassandra
-        .execute_rows(select_q, (bot_id,), Consistency::Quorum)
+        .execute_typed(select_q, (bot_id,), Consistency::Quorum)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let mut typed = rows.into_typed::<(Uuid, bool)>();
-    let (bot_user_id, bot_is_active) = match typed.next() {
-        Some(Ok(v)) => v,
-        _ => return Err(StatusCode::NOT_FOUND),
+    let owner_row = match rows.into_iter().next() {
+        Some(r) => r,
+        None => return Err(StatusCode::NOT_FOUND),
     };
 
-    if bot_user_id != user_id {
+    if owner_row.user_id != user_id {
         return Err(StatusCode::FORBIDDEN);
     }
 
-    // 2) Rate-limit re-activation
-    let activating = update.is_active == Some(true) && !bot_is_active;
+    let activating = update.is_active == Some(true) && !owner_row.is_active;
     if activating {
         let tier_limits = TierLimits::for_tier(&claims.tier);
         let limit = tier_limits.active_bots as i32;
 
-        let count_q = "SELECT COUNT(*) FROM trading_bots WHERE user_id = ? AND is_active = true ALLOW FILTERING";
-        let rows = app_state
+        let count_q = "SELECT COUNT(*) as count FROM trading_bots WHERE user_id = ? AND is_active = true ALLOW FILTERING";
+        let rows: Vec<CountRow> = app_state
             .cassandra
-            .execute_rows(count_q, (user_id,), Consistency::Quorum)
+            .execute_typed(count_q, (user_id,), Consistency::Quorum)
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-        let mut typed = rows.into_typed::<(i64,)>();
-        let active_count = typed.next().map(|r| r.unwrap().0).unwrap_or(0);
+        let active_count = rows.first().map(|r| r.count).unwrap_or(0);
 
         if active_count as i32 >= limit {
             return Ok(Json(json!({
@@ -505,18 +709,19 @@ pub async fn update_bot(
         }
     }
 
-    // 3) Update with params struct
     let now = Utc::now();
+    let now_ms = now.timestamp_millis();
     let params = UpdateTradingBotParams {
         name: update.name.clone(),
         is_active: update.is_active,
-        sensitivity_buy: update.sensitivity_buy,
-        sensitivity_sell: update.sensitivity_sell,
-        threshold: update.threshold,
-        quantity: update.quantity,
-        stop_loss_partial: update.stop_loss_partial,
-        updated_at: now,
+        sensitivity_buy: update.sensitivity_buy.and_then(|v| to_cassandra_decimal(&v).ok()),
+        sensitivity_sell: update.sensitivity_sell.and_then(|v| to_cassandra_decimal(&v).ok()),
+        threshold: update.threshold.and_then(|v| to_cassandra_decimal(&v).ok()),
+        quantity: update.quantity.and_then(|v| to_cassandra_decimal(&v).ok()),
+        stop_loss_partial: update.stop_loss_partial.and_then(|v| to_cassandra_decimal(&v).ok()),
+        updated_at: now_ms,
         id: bot_id,
+        indicator_config: update.indicator_config.as_ref().and_then(|cfg| serde_json::to_string(cfg).ok()),
     };
 
     let update_q = r#"
@@ -528,6 +733,7 @@ pub async fn update_bot(
             threshold = COALESCE(?, threshold),
             quantity = COALESCE(?, quantity),
             stop_loss_partial = COALESCE(?, stop_loss_partial),
+            indicator_config = COALESCE(?, indicator_config),
             updated_at = ?
         WHERE id = ?
     "#;
@@ -575,44 +781,40 @@ pub async fn start_bot(
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let user_id = Uuid::parse_str(&claims.sub).map_err(|_| StatusCode::UNAUTHORIZED)?;
 
-    // ownership + active
     let select_q = "SELECT user_id, is_active FROM trading_bots WHERE id = ?";
-    let rows = app_state
+    let rows: Vec<BotOwnerRow> = app_state
         .cassandra
-        .execute_rows(select_q, (bot_id,), Consistency::Quorum)
+        .execute_typed(select_q, (bot_id,), Consistency::Quorum)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let mut typed = rows.into_typed::<(Uuid, bool)>();
-    let (owner, is_active) = match typed.next() {
-        Some(Ok(v)) => v,
-        _ => return Err(StatusCode::NOT_FOUND),
+    let owner_row = match rows.into_iter().next() {
+        Some(r) => r,
+        None => return Err(StatusCode::NOT_FOUND),
     };
 
-    if owner != user_id {
+    if owner_row.user_id != user_id {
         return Err(StatusCode::FORBIDDEN);
     }
 
-    if is_active {
+    if owner_row.is_active {
         return Ok(Json(json!({
             "success": true,
             "message": "Trading bot is already active"
         })));
     }
 
-    // count active
     let tier_limits = TierLimits::for_tier(&claims.tier);
     let limit = tier_limits.active_bots as i32;
-    let count_q = "SELECT COUNT(*) FROM trading_bots WHERE user_id = ? AND is_active = true ALLOW FILTERING";
+    let count_q = "SELECT COUNT(*) as count FROM trading_bots WHERE user_id = ? AND is_active = true ALLOW FILTERING";
 
-    let rows = app_state
+    let rows: Vec<CountRow> = app_state
         .cassandra
-        .execute_rows(count_q, (user_id,), Consistency::Quorum)
+        .execute_typed(count_q, (user_id,), Consistency::Quorum)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let mut typed = rows.into_typed::<(i64,)>();
-    let active_count = typed.next().map(|r| r.unwrap().0).unwrap_or(0);
+    let active_count = rows.first().map(|r| r.count).unwrap_or(0);
 
     if active_count as i32 >= limit {
         return Ok(Json(json!({
@@ -623,11 +825,11 @@ pub async fn start_bot(
         })));
     }
 
-    // activate
     let update_q = "UPDATE trading_bots SET is_active = true, updated_at = ? WHERE id = ?";
+    let now_ts = Utc::now().timestamp_millis();
     app_state
         .cassandra
-        .execute_rows(update_q, (Utc::now(), bot_id), Consistency::Quorum)
+        .execute_rows(update_q, (now_ts, bot_id), Consistency::Quorum)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
@@ -645,9 +847,10 @@ pub async fn stop_bot(
     Path(bot_id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
     let update_q = "UPDATE trading_bots SET is_active = false, updated_at = ? WHERE id = ?";
+    let now_ts = Utc::now().timestamp_millis();
     app_state
         .cassandra
-        .execute_rows(update_q, (Utc::now(), bot_id), Consistency::Quorum)
+        .execute_rows(update_q, (now_ts, bot_id), Consistency::Quorum)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
@@ -664,45 +867,41 @@ pub async fn get_bot_performance(
     Extension(app_state): Extension<AppState>,
     Path(bot_id): Path<Uuid>,
 ) -> Result<Json<serde_json::Value>, StatusCode> {
-    use std::str::FromStr;
-
-    // 1) bot base info
     let bot_q = "SELECT name, symbol, is_active, simulation_mode, created_at, updated_at FROM trading_bots WHERE id = ?";
-    let rows = app_state
+    let rows: Vec<BotInfoRow> = app_state
         .cassandra
-        .execute_rows(bot_q, (bot_id,), Consistency::Quorum)
+        .execute_typed(bot_q, (bot_id,), Consistency::Quorum)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let mut typed = rows.into_typed::<(String, String, bool, bool, DateTime<Utc>, DateTime<Utc>)>();
-    let (name, symbol, is_active, simulation_mode, created_at, updated_at) =
-        match typed.next() {
-            Some(Ok(v)) => v,
-            _ => return Err(StatusCode::NOT_FOUND),
-        };
 
-    // 2) counters
+    let bot_info = match rows.into_iter().next() {
+        Some(r) => r,
+        None => return Err(StatusCode::NOT_FOUND),
+    };
+
     let counters_q = "SELECT total_trades, winning_trades FROM bot_performance_counters WHERE bot_id = ?";
-    let rows = app_state
+    let counter_rows: Vec<CountersRow> = app_state
         .cassandra
-        .execute_rows(counters_q, (bot_id,), Consistency::Quorum)
+        .execute_typed(counters_q, (bot_id,), Consistency::Quorum)
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let mut typed = rows.into_typed::<(i64, i64)>();
-    let (total_trades, winning_trades) = typed.next().unwrap_or(Ok((0, 0))).unwrap();
+        .unwrap_or_default();
 
-    // 3) metrics
+    let (total_trades, winning_trades) = counter_rows
+        .first()
+        .map(|r| (r.total_trades, r.winning_trades))
+        .unwrap_or((0, 0));
+
     let metrics_q = "SELECT total_profit_loss, max_profit, max_loss FROM bot_performance_metrics WHERE bot_id = ?";
-    let rows = app_state
+    let metric_rows: Vec<MetricsRow> = app_state
         .cassandra
-        .execute_rows(metrics_q, (bot_id,), Consistency::Quorum)
+        .execute_typed(metrics_q, (bot_id,), Consistency::Quorum)
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let mut typed = rows.into_typed::<(String, String, String)>();
-    let (pl_s, maxp_s, maxl_s) = typed.next().unwrap_or(Ok(("0".into(), "0".into(), "0".into()))).unwrap();
+        .unwrap_or_default();
 
-    let total_profit_loss = Decimal::from_str(&pl_s).unwrap_or(Decimal::ZERO);
-    let max_profit = Decimal::from_str(&maxp_s).unwrap_or(Decimal::ZERO);
-    let max_loss = Decimal::from_str(&maxl_s).unwrap_or(Decimal::ZERO);
+    let (total_profit_loss, max_profit, max_loss) = metric_rows
+        .first()
+        .map(|r| (r.total_profit_loss, r.max_profit, r.max_loss))
+        .unwrap_or((0.0, 0.0, 0.0));
 
     let win_rate = if total_trades > 0 {
         (winning_trades as f64 / total_trades as f64) * 100.0
@@ -711,17 +910,17 @@ pub async fn get_bot_performance(
     };
 
     let average_profit_loss = if total_trades > 0 {
-        (total_profit_loss / Decimal::from_i64(total_trades).unwrap()).to_f64().unwrap_or(0.0)
+        total_profit_loss / total_trades as f64
     } else {
         0.0
     };
 
     Ok(Json(json!({
         "bot_id": bot_id,
-        "name": name,
-        "symbol": symbol,
-        "is_active": is_active,
-        "simulation_mode": simulation_mode,
+        "name": bot_info.name,
+        "symbol": bot_info.symbol,
+        "is_active": bot_info.is_active,
+        "simulation_mode": bot_info.simulation_mode,
         "performance": {
             "total_trades": total_trades,
             "winning_trades": winning_trades,
@@ -732,7 +931,7 @@ pub async fn get_bot_performance(
             "best_trade": max_profit,
             "worst_trade": max_loss
         },
-        "created_at": created_at,
-        "updated_at": updated_at
+        "created_at": bot_info.created_at,
+        "updated_at": bot_info.updated_at
     })))
 }

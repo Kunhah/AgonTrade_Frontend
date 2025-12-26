@@ -319,7 +319,7 @@ fn get_mock_trading_data() -> TradingData {
     }
 }
 
-fn get_metric_color(value: &str, name: &str) -> &'static str {
+fn get_metric_color(_value: &str, name: &str) -> &'static str {
     match name {
         "Maximum Drawdown" => "#ff4757", // Red for drawdown
         "Calmar Ratio" | "Beta" => "var(--accent-green)", // Green for good ratios

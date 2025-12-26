@@ -6,6 +6,7 @@ use scylla::statement::Statement;
 use scylla::serialize::row::SerializeRow;
 use scylla::value::Row;
 use scylla::response::query_result::QueryResult;
+use scylla::deserialize::row::DeserializeRow;
 use std::sync::Arc;
 use tracing::{info, error};
 
@@ -707,6 +708,23 @@ impl CassandraClient {
         Arc::clone(&self.session)
     }
 
+    pub async fn execute_void(
+        &self,
+        query: &str,
+        params: impl SerializeRow,
+        consistency: Consistency,
+    ) -> Result<()> {
+        let mut stmt = Statement::new(query);
+        stmt.set_consistency(consistency);
+
+        self.session
+            .query_unpaged(stmt, params)
+            .await
+            .context("Failed executing Cassandra write query")?;
+
+        Ok(())
+    }
+
     pub async fn execute_rows(
         &self,
         query: &str,
@@ -739,7 +757,35 @@ impl CassandraClient {
         Ok(out)
     }
 
+    pub async fn execute_typed<T>(
+        &self,
+        query: &str,
+        params: impl SerializeRow,
+        consistency: Consistency,
+    ) -> Result<Vec<T>>
+    where
+        T: for<'r> DeserializeRow<'r, 'r>,
+    {
+        let mut stmt = Statement::new(query);
+        stmt.set_consistency(consistency);
 
+        let qr = self.session
+            .query_unpaged(stmt, params)
+            .await
+            .context("Failed executing Cassandra query")?;
+
+        let rows_result = qr
+            .into_rows_result()
+            .context("Cassandra query did not return rows")?;
+
+        let mut out = Vec::with_capacity(rows_result.rows_num());
+        let mut iter = rows_result.rows::<T>()?;
+        while let Some(row) = iter.next().transpose()? {
+            out.push(row);
+        }
+
+        Ok(out)
+    }
 }
 
 #[cfg(test)]

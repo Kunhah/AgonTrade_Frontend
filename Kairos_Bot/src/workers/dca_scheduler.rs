@@ -1,6 +1,6 @@
 use std::sync::Arc;
 use tokio::time::{sleep, Duration};
-use scylla::IntoTypedRows;
+use scylla::statement::Consistency;
 
 use crate::workers::WorkerContext;
 use crate::database::cassandra_helpers::DCAStrategyRow;
@@ -30,15 +30,10 @@ async fn execute_due_dca_strategies(context: &WorkerContext) -> anyhow::Result<(
     // Note: ALLOW FILTERING for background job scanning
     let query = "SELECT * FROM dca_strategies WHERE is_active = true ALLOW FILTERING";
     
-    let result = context.cassandra.execute_one(query, ()).await?;
-    
-    let strategies = match result.rows {
-        Some(rows) => {
-            rows.into_typed::<DCAStrategyRow>()
-                .collect::<Result<Vec<_>, _>>()?
-        }
-        None => Vec::new(),
-    };
+    let strategies: Vec<DCAStrategyRow> = context.cassandra
+        .execute_typed(query, (), Consistency::One)
+        .await
+        .unwrap_or_default();
     
     tracing::debug!("Checking {} active DCA strategies", strategies.len());
     

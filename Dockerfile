@@ -23,6 +23,10 @@ RUN apt-get update \
     libjavascriptcoregtk-4.0-dev \
  && rm -rf /var/lib/apt/lists/*
 
+# Install wasm target and wasm-bindgen for web builds
+RUN rustup target add wasm32-unknown-unknown \
+ && cargo install --locked wasm-bindgen-cli --version 0.2.103
+
 # Copy workspace manifests first to leverage Docker layer cache for dependencies
 COPY Cargo.toml Cargo.lock ./
 COPY backend/Cargo.toml backend/Cargo.toml
@@ -36,8 +40,15 @@ RUN cargo fetch
 # Copy full project
 COPY . .
 
-# Build both workspace binaries in release mode
-RUN cargo build --release -p backend -p frontend
+# Build backend binary
+RUN cargo build --release -p backend
+
+# Build frontend web bundle (wasm)
+RUN cargo build --release -p kairos_frontend --target wasm32-unknown-unknown --no-default-features --features web \
+ && wasm-bindgen target/wasm32-unknown-unknown/release/kairos_frontend.wasm \
+      --out-dir frontend/dist \
+      --target web \
+ && cp -r css images fonts frontend/dist/
 
 FROM debian:bookworm-slim
 WORKDIR /app
@@ -55,7 +66,7 @@ RUN apt-get update \
 
 # Copy the compiled binaries from builder
 COPY --from=builder /usr/src/app/target/release/backend /usr/local/bin/backend
-COPY --from=builder /usr/src/app/target/release/frontend /usr/local/bin/frontend
+COPY --from=builder /usr/src/app/frontend/dist /frontend/dist
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
@@ -65,5 +76,5 @@ ENV RUST_LOG=info
 EXPOSE 3000
 EXPOSE 8080
 
-# Start both services inside the container using the helper script
+# Start backend (serves the built frontend assets)
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]

@@ -1,6 +1,75 @@
 use rust_decimal::{Decimal, prelude::FromPrimitive};
-use crate::trading::indicators::{TechnicalIndicatorCalculator, IchimokuCloud};
+use crate::trading::indicators::{TechnicalIndicatorCalculator, IchimokuCloud, Bands, PivotPoints};
 use crate::models::TradingBot;
+
+#[derive(Debug, Clone)]
+pub struct IndicatorParams {
+    pub bollinger_stddev: f64,
+    pub macd_fast: usize,
+    pub macd_slow: usize,
+    pub macd_signal: usize,
+    pub rsi_period: usize,
+    pub rsi_overbought: Decimal,
+    pub rsi_oversold: Decimal,
+    pub stoch_rsi_period: usize,
+    pub stoch_overbought: Decimal,
+    pub stoch_oversold: Decimal,
+    pub mfi_period: usize,
+    pub mfi_overbought: Decimal,
+    pub mfi_oversold: Decimal,
+    pub cci_period: usize,
+    pub cci_overbought: Decimal,
+    pub cci_oversold: Decimal,
+    pub momentum_period: usize,
+    pub roc_period: usize,
+    pub adx_period: usize,
+    pub adx_trend_threshold: Decimal,
+    pub supertrend_period: usize,
+    pub supertrend_multiplier: Decimal,
+    pub atr_period: usize,
+    pub keltner_multiplier: Decimal,
+    pub donchian_period: usize,
+    pub volume_osc_short: usize,
+    pub volume_osc_long: usize,
+    pub cmf_period: usize,
+    pub support_resistance_lookback: usize,
+}
+
+impl Default for IndicatorParams {
+    fn default() -> Self {
+        Self {
+            bollinger_stddev: 2.0,
+            macd_fast: 12,
+            macd_slow: 26,
+            macd_signal: 9,
+            rsi_period: 14,
+            rsi_overbought: Decimal::from(70),
+            rsi_oversold: Decimal::from(30),
+            stoch_rsi_period: 14,
+            stoch_overbought: Decimal::from(80),
+            stoch_oversold: Decimal::from(20),
+            mfi_period: 14,
+            mfi_overbought: Decimal::from(80),
+            mfi_oversold: Decimal::from(20),
+            cci_period: 20,
+            cci_overbought: Decimal::from(100),
+            cci_oversold: Decimal::from(-100),
+            momentum_period: 10,
+            roc_period: 10,
+            adx_period: 14,
+            adx_trend_threshold: Decimal::from(20),
+            supertrend_period: 10,
+            supertrend_multiplier: Decimal::from_f64(2.0).unwrap_or(Decimal::from(2)),
+            atr_period: 14,
+            keltner_multiplier: Decimal::from_f64(1.5).unwrap_or(Decimal::from(1)),
+            donchian_period: 20,
+            volume_osc_short: 5,
+            volume_osc_long: 14,
+            cmf_period: 20,
+            support_resistance_lookback: 50,
+        }
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct TradingSignal {
@@ -69,12 +138,27 @@ impl TradingSignal {
 
 pub struct EnhancedTradingStrategy {
     pub calculator: TechnicalIndicatorCalculator,
+    pub params: IndicatorParams,
+    last_obv: Option<Decimal>,
+    last_cmf: Option<Decimal>,
 }
 
 impl EnhancedTradingStrategy {
     pub fn new() -> Self {
         Self {
             calculator: TechnicalIndicatorCalculator::default(),
+            params: IndicatorParams::default(),
+            last_obv: None,
+            last_cmf: None,
+        }
+    }
+
+    pub fn with_params(params: IndicatorParams) -> Self {
+        Self {
+            calculator: TechnicalIndicatorCalculator::default(),
+            params,
+            last_obv: None,
+            last_cmf: None,
         }
     }
 
@@ -87,78 +171,92 @@ impl EnhancedTradingStrategy {
         
         // Add new price data
         self.calculator.add_price_data(current_price, volume, high, low);
+        let indicator_cfg = bot.indicator_config.clone().unwrap_or_default();
 
         let mut signal = TradingSignal::new();
 
         // EMA Strategy
-        if let Some(ema_signal) = self.calculate_ema_strategy(bot, current_price) {
-            signal.buy_strength += ema_signal.0 * bot.ema_exponent;
-            signal.sell_strength += ema_signal.1 * bot.ema_exponent;
-            if ema_signal.0 > Decimal::ZERO {
-                signal.reasons.push("EMA crossover bullish".to_string());
-            }
-            if ema_signal.1 > Decimal::ZERO {
-                signal.reasons.push("EMA crossover bearish".to_string());
+        if indicator_cfg.ema_weight > Decimal::ZERO {
+            if let Some(ema_signal) = self.calculate_ema_strategy(bot, current_price) {
+                signal.buy_strength += ema_signal.0 * bot.ema_exponent * indicator_cfg.ema_weight;
+                signal.sell_strength += ema_signal.1 * bot.ema_exponent * indicator_cfg.ema_weight;
+                if ema_signal.0 > Decimal::ZERO {
+                    signal.reasons.push("EMA crossover bullish".to_string());
+                }
+                if ema_signal.1 > Decimal::ZERO {
+                    signal.reasons.push("EMA crossover bearish".to_string());
+                }
             }
         }
 
         // Bollinger Bands Strategy
-        if let Some(bb_signal) = self.calculate_bollinger_strategy(bot, current_price) {
-            signal.buy_strength += bb_signal.0 * bot.bollinger_exponent;
-            signal.sell_strength += bb_signal.1 * bot.bollinger_exponent;
-            if bb_signal.0 > Decimal::ZERO {
-                signal.reasons.push("Bollinger Bands oversold".to_string());
-            }
-            if bb_signal.1 > Decimal::ZERO {
-                signal.reasons.push("Bollinger Bands overbought".to_string());
+        if indicator_cfg.bollinger_weight > Decimal::ZERO {
+            if let Some(bb_signal) = self.calculate_bollinger_strategy(bot, current_price) {
+                signal.buy_strength += bb_signal.0 * bot.bollinger_exponent * indicator_cfg.bollinger_weight;
+                signal.sell_strength += bb_signal.1 * bot.bollinger_exponent * indicator_cfg.bollinger_weight;
+                if bb_signal.0 > Decimal::ZERO {
+                    signal.reasons.push("Bollinger Bands oversold".to_string());
+                }
+                if bb_signal.1 > Decimal::ZERO {
+                    signal.reasons.push("Bollinger Bands overbought".to_string());
+                }
             }
         }
 
         // MACD Strategy
-        if let Some(macd_signal) = self.calculate_macd_strategy(bot) {
-            signal.buy_strength += macd_signal.0 * bot.macd_exponent;
-            signal.sell_strength += macd_signal.1 * bot.macd_exponent;
-            if macd_signal.0 > Decimal::ZERO {
-                signal.reasons.push("MACD bullish crossover".to_string());
-            }
-            if macd_signal.1 > Decimal::ZERO {
-                signal.reasons.push("MACD bearish crossover".to_string());
+        if indicator_cfg.macd_weight > Decimal::ZERO {
+            if let Some(macd_signal) = self.calculate_macd_strategy(bot) {
+                signal.buy_strength += macd_signal.0 * bot.macd_exponent * indicator_cfg.macd_weight;
+                signal.sell_strength += macd_signal.1 * bot.macd_exponent * indicator_cfg.macd_weight;
+                if macd_signal.0 > Decimal::ZERO {
+                    signal.reasons.push("MACD bullish crossover".to_string());
+                }
+                if macd_signal.1 > Decimal::ZERO {
+                    signal.reasons.push("MACD bearish crossover".to_string());
+                }
             }
         }
 
         // RSI Strategy
-        if let Some(rsi_signal) = self.calculate_rsi_strategy(bot) {
-            signal.buy_strength += rsi_signal.0 * bot.rsi_exponent;
-            signal.sell_strength += rsi_signal.1 * bot.rsi_exponent;
-            if rsi_signal.0 > Decimal::ZERO {
-                signal.reasons.push("RSI oversold".to_string());
-            }
-            if rsi_signal.1 > Decimal::ZERO {
-                signal.reasons.push("RSI overbought".to_string());
+        if indicator_cfg.rsi_weight > Decimal::ZERO {
+            if let Some(rsi_signal) = self.calculate_rsi_strategy(bot) {
+                signal.buy_strength += rsi_signal.0 * bot.rsi_exponent * indicator_cfg.rsi_weight;
+                signal.sell_strength += rsi_signal.1 * bot.rsi_exponent * indicator_cfg.rsi_weight;
+                if rsi_signal.0 > Decimal::ZERO {
+                    signal.reasons.push("RSI oversold".to_string());
+                }
+                if rsi_signal.1 > Decimal::ZERO {
+                    signal.reasons.push("RSI overbought".to_string());
+                }
             }
         }
 
         // VWAP Strategy
-        if let Some(vwap_signal) = self.calculate_vwap_strategy(bot, current_price) {
-            signal.buy_strength += vwap_signal.0 * bot.vwap_exponent;
-            signal.sell_strength += vwap_signal.1 * bot.vwap_exponent;
-            if vwap_signal.0 > Decimal::ZERO {
-                signal.reasons.push("Price above VWAP".to_string());
-            }
-            if vwap_signal.1 > Decimal::ZERO {
-                signal.reasons.push("Price below VWAP".to_string());
+        if indicator_cfg.vwma_weight > Decimal::ZERO || indicator_cfg.vwap_weight > Decimal::ZERO {
+            let weight = if indicator_cfg.vwap_weight > Decimal::ZERO { indicator_cfg.vwap_weight } else { indicator_cfg.vwma_weight };
+            if let Some(vwap_signal) = self.calculate_vwap_strategy(bot, current_price) {
+                signal.buy_strength += vwap_signal.0 * bot.vwap_exponent * weight;
+                signal.sell_strength += vwap_signal.1 * bot.vwap_exponent * weight;
+                if vwap_signal.0 > Decimal::ZERO {
+                    signal.reasons.push("Price above VWAP".to_string());
+                }
+                if vwap_signal.1 > Decimal::ZERO {
+                    signal.reasons.push("Price below VWAP".to_string());
+                }
             }
         }
 
         // Enhanced Ichimoku Cloud Strategy (Fixed)
-        if let Some(ichimoku_signal) = self.calculate_ichimoku_strategy(bot, current_price) {
-            signal.buy_strength += ichimoku_signal.0 * bot.ichimoku_exponent;
-            signal.sell_strength += ichimoku_signal.1 * bot.ichimoku_exponent;
-            if ichimoku_signal.0 > Decimal::ZERO {
-                signal.reasons.push("Ichimoku bullish signal".to_string());
-            }
-            if ichimoku_signal.1 > Decimal::ZERO {
-                signal.reasons.push("Ichimoku bearish signal".to_string());
+        if indicator_cfg.ichimoku_weight > Decimal::ZERO {
+            if let Some(ichimoku_signal) = self.calculate_ichimoku_strategy(bot, current_price) {
+                signal.buy_strength += ichimoku_signal.0 * bot.ichimoku_exponent * indicator_cfg.ichimoku_weight;
+                signal.sell_strength += ichimoku_signal.1 * bot.ichimoku_exponent * indicator_cfg.ichimoku_weight;
+                if ichimoku_signal.0 > Decimal::ZERO {
+                    signal.reasons.push("Ichimoku bullish signal".to_string());
+                }
+                if ichimoku_signal.1 > Decimal::ZERO {
+                    signal.reasons.push("Ichimoku bearish signal".to_string());
+                }
             }
         }
 
@@ -175,14 +273,112 @@ impl EnhancedTradingStrategy {
         }
 
         // Momentum Strategy (New)
-        if let Some(momentum_signal) = self.calculate_momentum_strategy(current_price) {
-            signal.buy_strength += momentum_signal.0;
-            signal.sell_strength += momentum_signal.1;
-            if momentum_signal.0 > Decimal::ZERO {
-                signal.reasons.push("Positive momentum".to_string());
+        if indicator_cfg.momentum_weight > Decimal::ZERO {
+            if let Some(momentum_signal) = self.calculate_momentum_strategy(current_price) {
+                signal.buy_strength += momentum_signal.0 * indicator_cfg.momentum_weight;
+                signal.sell_strength += momentum_signal.1 * indicator_cfg.momentum_weight;
+                if momentum_signal.0 > Decimal::ZERO {
+                    signal.reasons.push("Positive momentum".to_string());
+                }
+                if momentum_signal.1 > Decimal::ZERO {
+                    signal.reasons.push("Negative momentum".to_string());
+                }
             }
-            if momentum_signal.1 > Decimal::ZERO {
-                signal.reasons.push("Negative momentum".to_string());
+        }
+
+        // Stochastic RSI
+        if indicator_cfg.stoch_rsi_weight > Decimal::ZERO {
+            if let Some(stoch_signal) = self.calculate_stoch_rsi_strategy() {
+                signal.buy_strength += stoch_signal.0 * indicator_cfg.stoch_rsi_weight;
+                signal.sell_strength += stoch_signal.1 * indicator_cfg.stoch_rsi_weight;
+            }
+        }
+
+        // MFI
+        if indicator_cfg.mfi_weight > Decimal::ZERO {
+            if let Some(mfi_signal) = self.calculate_mfi_strategy() {
+                signal.buy_strength += mfi_signal.0 * indicator_cfg.mfi_weight;
+                signal.sell_strength += mfi_signal.1 * indicator_cfg.mfi_weight;
+            }
+        }
+
+        // CCI
+        if indicator_cfg.cci_weight > Decimal::ZERO {
+            if let Some(cci_signal) = self.calculate_cci_strategy() {
+                signal.buy_strength += cci_signal.0 * indicator_cfg.cci_weight;
+                signal.sell_strength += cci_signal.1 * indicator_cfg.cci_weight;
+            }
+        }
+
+        // ADX trend filter
+        if indicator_cfg.adx_weight > Decimal::ZERO {
+            if let Some(adx_signal) = self.calculate_adx_strategy() {
+                signal.buy_strength += adx_signal.0 * indicator_cfg.adx_weight;
+                signal.sell_strength += adx_signal.1 * indicator_cfg.adx_weight;
+            }
+        }
+
+        // Supertrend
+        if indicator_cfg.supertrend_weight > Decimal::ZERO {
+            if let Some(st_signal) = self.calculate_supertrend_strategy(current_price) {
+                signal.buy_strength += st_signal.0 * indicator_cfg.supertrend_weight;
+                signal.sell_strength += st_signal.1 * indicator_cfg.supertrend_weight;
+            }
+        }
+
+        // Breakout/volatility: Donchian + Keltner
+        if indicator_cfg.donchian_weight > Decimal::ZERO {
+            if let Some(dc_signal) = self.calculate_donchian_strategy(current_price) {
+                signal.buy_strength += dc_signal.0 * indicator_cfg.donchian_weight;
+                signal.sell_strength += dc_signal.1 * indicator_cfg.donchian_weight;
+            }
+        }
+        if indicator_cfg.keltner_weight > Decimal::ZERO {
+            if let Some(kc_signal) = self.calculate_keltner_strategy(current_price) {
+                signal.buy_strength += kc_signal.0 * indicator_cfg.keltner_weight;
+                signal.sell_strength += kc_signal.1 * indicator_cfg.keltner_weight;
+            }
+        }
+
+        // Volume-based
+        if indicator_cfg.volume_osc_weight > Decimal::ZERO {
+            if let Some(vo_signal) = self.calculate_volume_osc_strategy() {
+                signal.buy_strength += vo_signal.0 * indicator_cfg.volume_osc_weight;
+                signal.sell_strength += vo_signal.1 * indicator_cfg.volume_osc_weight;
+            }
+        }
+        if indicator_cfg.obv_weight > Decimal::ZERO {
+            if let Some(obv_signal) = self.calculate_obv_strategy() {
+                signal.buy_strength += obv_signal.0 * indicator_cfg.obv_weight;
+                signal.sell_strength += obv_signal.1 * indicator_cfg.obv_weight;
+            }
+        }
+        if indicator_cfg.cmf_weight > Decimal::ZERO {
+            if let Some(cmf_signal) = self.calculate_cmf_strategy() {
+                signal.buy_strength += cmf_signal.0 * indicator_cfg.cmf_weight;
+                signal.sell_strength += cmf_signal.1 * indicator_cfg.cmf_weight;
+            }
+        }
+
+        // Market structure
+        if indicator_cfg.support_resistance_weight > Decimal::ZERO {
+            if let Some(sr_signal) = self.calculate_support_resistance_strategy(current_price) {
+                signal.buy_strength += sr_signal.0 * indicator_cfg.support_resistance_weight;
+                signal.sell_strength += sr_signal.1 * indicator_cfg.support_resistance_weight;
+            }
+        }
+        if indicator_cfg.pivot_points_weight > Decimal::ZERO {
+            if let Some(pivot_signal) = self.calculate_pivot_strategy(current_price) {
+                signal.buy_strength += pivot_signal.0 * indicator_cfg.pivot_points_weight;
+                signal.sell_strength += pivot_signal.1 * indicator_cfg.pivot_points_weight;
+            }
+        }
+
+        // Candle patterns
+        if indicator_cfg.candles_weight > Decimal::ZERO {
+            if let Some(pattern_signal) = self.calculate_candle_pattern_strategy(current_price) {
+                signal.buy_strength += pattern_signal.0 * indicator_cfg.candles_weight;
+                signal.sell_strength += pattern_signal.1 * indicator_cfg.candles_weight;
             }
         }
 
@@ -223,7 +419,7 @@ impl EnhancedTradingStrategy {
     fn calculate_bollinger_strategy(&self, bot: &TradingBot, current_price: Decimal) -> Option<(Decimal, Decimal)> {
         let (upper_band, lower_band, middle_band) = self.calculator.calculate_bollinger_bands(
             bot.bollinger_period as usize, 
-            2.0
+            self.params.bollinger_stddev
         )?;
 
         let mut buy_signal = Decimal::ZERO;
@@ -257,7 +453,11 @@ impl EnhancedTradingStrategy {
 
     // MACD Strategy
     fn calculate_macd_strategy(&mut self, bot: &TradingBot) -> Option<(Decimal, Decimal)> {
-        let (macd_line, signal_line, histogram) = self.calculator.calculate_macd(12, 26, bot.signal_period as usize)?;
+        let (macd_line, signal_line, histogram) = self.calculator.calculate_macd(
+            self.params.macd_fast,
+            self.params.macd_slow,
+            self.params.macd_signal,
+        )?;
 
         let mut buy_signal = Decimal::ZERO;
         let mut sell_signal = Decimal::ZERO;
@@ -283,16 +483,16 @@ impl EnhancedTradingStrategy {
 
     // RSI Strategy
     fn calculate_rsi_strategy(&mut self, bot: &TradingBot) -> Option<(Decimal, Decimal)> {
-        let rsi = self.calculator.calculate_rsi(14)?;
+        let rsi = self.calculator.calculate_rsi(self.params.rsi_period)?;
 
         let mut buy_signal = Decimal::ZERO;
         let mut sell_signal = Decimal::ZERO;
 
         // Traditional RSI levels
-        if rsi < Decimal::from(30) {
-            buy_signal += (Decimal::from(30) - rsi) / Decimal::from(10);
-        } else if rsi > Decimal::from(70) {
-            sell_signal += (rsi - Decimal::from(70)) / Decimal::from(10);
+        if rsi < self.params.rsi_oversold {
+            buy_signal += (self.params.rsi_oversold - rsi) / Decimal::from(10);
+        } else if rsi > self.params.rsi_overbought {
+            sell_signal += (rsi - self.params.rsi_overbought) / Decimal::from(10);
         }
 
         // Dynamic RSI levels for more sensitive trading
@@ -365,11 +565,12 @@ impl EnhancedTradingStrategy {
 
     // Mean Reversion Strategy
     fn calculate_mean_reversion_strategy(&self, current_price: Decimal) -> Option<(Decimal, Decimal)> {
-        if self.calculator.prices.len() < 20 {
+        if self.calculator.prices.len() < self.params.roc_period {
             return None;
         }
 
-        let recent_prices: Vec<Decimal> = self.calculator.prices.iter().rev().take(20).cloned().collect();
+        let lookback = self.params.roc_period;
+        let recent_prices: Vec<Decimal> = self.calculator.prices.iter().rev().take(lookback).cloned().collect();
         let mean_price = recent_prices.iter().sum::<Decimal>() / Decimal::from(recent_prices.len());
         
         let mut buy_signal = Decimal::ZERO;
@@ -388,32 +589,217 @@ impl EnhancedTradingStrategy {
     }
 
     // Momentum Strategy
-    fn calculate_momentum_strategy(&self, _current_price: Decimal) -> Option<(Decimal, Decimal)> {
-        if self.calculator.prices.len() < 5 {
+    fn calculate_momentum_strategy(&self, current_price: Decimal) -> Option<(Decimal, Decimal)> {
+        if self.calculator.prices.len() <= self.params.momentum_period {
             return None;
         }
 
-        let prices: Vec<Decimal> = self.calculator.prices.iter().rev().take(5).cloned().collect();
-        let mut momentum_score = Decimal::ZERO;
-
-        // Calculate momentum based on recent price changes
-        for i in 1..prices.len() {
-            let change = (prices[i-1] - prices[i]) / prices[i] * Decimal::from(100);
-            momentum_score += change;
-        }
+        let past = *self.calculator.prices.get(self.calculator.prices.len() - 1 - self.params.momentum_period)?;
+        let momentum = current_price - past;
 
         let mut buy_signal = Decimal::ZERO;
         let mut sell_signal = Decimal::ZERO;
 
-        if momentum_score > Decimal::ZERO {
-            buy_signal += momentum_score.min(Decimal::from(2));
-        } else if momentum_score < Decimal::ZERO {
-            sell_signal += momentum_score.abs().min(Decimal::from(2));
+        if momentum > Decimal::ZERO {
+            buy_signal += (momentum / past).min(Decimal::from(2));
+        } else if momentum < Decimal::ZERO {
+            sell_signal += ((-momentum) / past).min(Decimal::from(2));
         }
 
         Some((buy_signal, sell_signal))
     }
 
+    fn calculate_stoch_rsi_strategy(&mut self) -> Option<(Decimal, Decimal)> {
+        let stoch = self.calculator.calculate_stochastic_rsi(self.params.stoch_rsi_period)?;
+        let mut buy = Decimal::ZERO;
+        let mut sell = Decimal::ZERO;
+        if stoch < self.params.stoch_oversold {
+            buy += (self.params.stoch_oversold - stoch) / Decimal::from(10);
+        } else if stoch > self.params.stoch_overbought {
+            sell += (stoch - self.params.stoch_overbought) / Decimal::from(10);
+        }
+        Some((buy, sell))
+    }
+
+    fn calculate_mfi_strategy(&mut self) -> Option<(Decimal, Decimal)> {
+        let mfi = self.calculator.calculate_mfi(self.params.mfi_period)?;
+        let mut buy = Decimal::ZERO;
+        let mut sell = Decimal::ZERO;
+        if mfi < self.params.mfi_oversold {
+            buy += (self.params.mfi_oversold - mfi) / Decimal::from(10);
+        } else if mfi > self.params.mfi_overbought {
+            sell += (mfi - self.params.mfi_overbought) / Decimal::from(10);
+        }
+        Some((buy, sell))
+    }
+
+    fn calculate_cci_strategy(&mut self) -> Option<(Decimal, Decimal)> {
+        let cci = self.calculator.calculate_cci(self.params.cci_period)?;
+        let mut buy = Decimal::ZERO;
+        let mut sell = Decimal::ZERO;
+        if cci > self.params.cci_overbought {
+            sell += (cci - self.params.cci_overbought) / Decimal::from(100);
+        } else if cci < self.params.cci_oversold {
+            buy += (self.params.cci_oversold - cci) / Decimal::from(100);
+        }
+        Some((buy, sell))
+    }
+
+    fn calculate_adx_strategy(&mut self) -> Option<(Decimal, Decimal)> {
+        let adx = self.calculator.calculate_adx(self.params.adx_period)?;
+        if adx < self.params.adx_trend_threshold {
+            return Some((Decimal::ZERO, Decimal::ZERO));
+        }
+        let macd_hist = self.calculator.macd_history.back().copied().unwrap_or(Decimal::ZERO);
+        if macd_hist > Decimal::ZERO {
+            Some((Decimal::from_f64(0.5).unwrap_or(Decimal::ZERO), Decimal::ZERO))
+        } else if macd_hist < Decimal::ZERO {
+            Some((Decimal::ZERO, Decimal::from_f64(0.5).unwrap_or(Decimal::ZERO)))
+        } else {
+            Some((Decimal::ZERO, Decimal::ZERO))
+        }
+    }
+
+    fn calculate_supertrend_strategy(&self, current_price: Decimal) -> Option<(Decimal, Decimal)> {
+        let (upper, lower) = self.calculator.calculate_supertrend(
+            self.params.supertrend_period,
+            self.params.supertrend_multiplier,
+        )?;
+        let mut buy = Decimal::ZERO;
+        let mut sell = Decimal::ZERO;
+        if current_price > upper {
+            buy += Decimal::ONE;
+        } else if current_price < lower {
+            sell += Decimal::ONE;
+        }
+        Some((buy, sell))
+    }
+
+    fn calculate_donchian_strategy(&self, current_price: Decimal) -> Option<(Decimal, Decimal)> {
+        let Bands { upper, lower, .. } = self.calculator.calculate_donchian_channels(self.params.donchian_period)?;
+        let mut buy = Decimal::ZERO;
+        let mut sell = Decimal::ZERO;
+        if current_price >= upper {
+            buy += Decimal::from_f64(1.2).unwrap_or(Decimal::ONE);
+        }
+        if current_price <= lower {
+            sell += Decimal::from_f64(1.2).unwrap_or(Decimal::ONE);
+        }
+        Some((buy, sell))
+    }
+
+    fn calculate_keltner_strategy(&self, current_price: Decimal) -> Option<(Decimal, Decimal)> {
+        let Bands { upper, lower, .. } = self.calculator.calculate_keltner_channels(
+            self.params.atr_period,
+            self.params.keltner_multiplier,
+        )?;
+        let mut buy = Decimal::ZERO;
+        let mut sell = Decimal::ZERO;
+        if current_price > upper {
+            buy += Decimal::from_f64(0.5).unwrap_or(Decimal::ZERO);
+        }
+        if current_price < lower {
+            sell += Decimal::from_f64(0.5).unwrap_or(Decimal::ZERO);
+        }
+        Some((buy, sell))
+    }
+
+    fn calculate_volume_osc_strategy(&self) -> Option<(Decimal, Decimal)> {
+        let osc = self.calculator.calculate_volume_oscillator(self.params.volume_osc_short, self.params.volume_osc_long)?;
+        let mut buy = Decimal::ZERO;
+        let mut sell = Decimal::ZERO;
+        if osc > Decimal::ZERO {
+            buy += (osc / Decimal::from(100)).min(Decimal::from(1));
+        } else if osc < Decimal::ZERO {
+            sell += ((-osc) / Decimal::from(100)).min(Decimal::from(1));
+        }
+        Some((buy, sell))
+    }
+
+    fn calculate_obv_strategy(&mut self) -> Option<(Decimal, Decimal)> {
+        let obv = self.calculator.calculate_obv()?;
+        let mut buy = Decimal::ZERO;
+        let mut sell = Decimal::ZERO;
+        if let Some(prev) = self.last_obv {
+            if obv > prev {
+                buy += Decimal::from_f64(0.3).unwrap_or(Decimal::ZERO);
+            } else if obv < prev {
+                sell += Decimal::from_f64(0.3).unwrap_or(Decimal::ZERO);
+            }
+        }
+        self.last_obv = Some(obv);
+        Some((buy, sell))
+    }
+
+    fn calculate_cmf_strategy(&mut self) -> Option<(Decimal, Decimal)> {
+        let cmf = self.calculator.calculate_chaikin_money_flow(self.params.cmf_period)?;
+        let mut buy = Decimal::ZERO;
+        let mut sell = Decimal::ZERO;
+        if cmf > Decimal::ZERO {
+            buy += cmf.min(Decimal::from_f64(1.0).unwrap_or(Decimal::ONE));
+        } else if cmf < Decimal::ZERO {
+            sell += (-cmf).min(Decimal::from_f64(1.0).unwrap_or(Decimal::ONE));
+        }
+        self.last_cmf = Some(cmf);
+        Some((buy, sell))
+    }
+
+    fn calculate_support_resistance_strategy(&self, current_price: Decimal) -> Option<(Decimal, Decimal)> {
+        let (support, resistance) = self.calculator.detect_support_resistance(self.params.support_resistance_lookback)?;
+        let mut buy = Decimal::ZERO;
+        let mut sell = Decimal::ZERO;
+        let band = (resistance - support).max(Decimal::ONE);
+        if current_price <= support + band * Decimal::new(5, 2) {
+            buy += Decimal::from_f64(0.5).unwrap_or(Decimal::ZERO);
+        }
+        if current_price >= resistance - band * Decimal::new(5, 2) {
+            sell += Decimal::from_f64(0.5).unwrap_or(Decimal::ZERO);
+        }
+        Some((buy, sell))
+    }
+
+    fn calculate_pivot_strategy(&self, current_price: Decimal) -> Option<(Decimal, Decimal)> {
+        let PivotPoints { pivot, r1, r2, s1, s2, .. } = self.calculator.calculate_pivot_points()?;
+        let mut buy = Decimal::ZERO;
+        let mut sell = Decimal::ZERO;
+        if current_price < s1 {
+            buy += Decimal::from_f64(0.4).unwrap_or(Decimal::ZERO);
+        }
+        if current_price < s2 {
+            buy += Decimal::from_f64(0.4).unwrap_or(Decimal::ZERO);
+        }
+        if current_price > r1 {
+            sell += Decimal::from_f64(0.4).unwrap_or(Decimal::ZERO);
+        }
+        if current_price > r2 {
+            sell += Decimal::from_f64(0.4).unwrap_or(Decimal::ZERO);
+        }
+        let diff = (current_price - pivot).abs();
+        if diff < Decimal::from_f64(0.002).unwrap_or(Decimal::ZERO) * pivot {
+            buy += Decimal::from_f64(0.1).unwrap_or(Decimal::ZERO);
+            sell += Decimal::from_f64(0.1).unwrap_or(Decimal::ZERO);
+        }
+        Some((buy, sell))
+    }
+
+    fn calculate_candle_pattern_strategy(&self, current_price: Decimal) -> Option<(Decimal, Decimal)> {
+        let pattern = self.calculator.recognize_candle_pattern()?;
+        let mut buy = Decimal::ZERO;
+        let mut sell = Decimal::ZERO;
+        match pattern {
+            "ShootingStar/Hammer" => {
+                if current_price < *self.calculator.prices.back().unwrap_or(&current_price) {
+                    buy += Decimal::from_f64(0.3).unwrap_or(Decimal::ZERO);
+                } else {
+                    sell += Decimal::from_f64(0.3).unwrap_or(Decimal::ZERO);
+                }
+            }
+            "BullishEngulfingLike" => buy += Decimal::from_f64(0.6).unwrap_or(Decimal::ZERO),
+            "BearishEngulfingLike" => sell += Decimal::from_f64(0.6).unwrap_or(Decimal::ZERO),
+            _ => {}
+        }
+        Some((buy, sell))
+    }
     pub fn should_execute_trade(&self, signal: &TradingSignal, bot: &TradingBot) -> bool {
         match signal.recommendation.as_str() {
             "STRONG_BUY" | "BUY" => signal.confidence > bot.threshold,

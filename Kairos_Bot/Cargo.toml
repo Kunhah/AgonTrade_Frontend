@@ -31,13 +31,15 @@ futures-util = "0.3"
 futures = "0.3.31"
 
 # Web framework and HTTP
-axum = { version = "0.8.3", features = ["ws"] }
+axum = { version = "0.8.7", features = ["ws", "macros"] }
 tower = "0.5"
-tower-http = { version = "0.6.2", features = ["fs", "cors"] }
+tower-http = { version = "0.6.6", features = ["fs", "cors"] }
 hyper = { version = "1.8.1", features = ["server"] }
 
 # HTTP client
 reqwest = { version = "0.12.24", features = ["json", "rustls-tls"] }
+rustls = "0.23"
+clearscreen = "2.0"
 
 # Database
 sqlx = { version = "0.8", features = ["runtime-tokio-rustls", "postgres", "chrono", "uuid", "migrate", "macros", "rust_decimal"] }
@@ -115,7 +117,7 @@ bb8 = "0.8"
 # GraphQL for real-time data updates (replacing WebSockets)
 async-graphql = { version = "7.0", features = ["dataloader"] }
 async-graphql-axum = "7.0"
-tokio-stream = "0.1"
+tokio-stream = { version = "0.1", features = ["sync"] }
 
 # Solana blockchain integration (TODO: Add for production on-chain swaps)
 # solana-sdk = "2.1"

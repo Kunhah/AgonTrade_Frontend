@@ -4,6 +4,69 @@ use sqlx::FromRow;
 use uuid::Uuid;
 use rust_decimal::Decimal;
 
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct IndicatorConfig {
+    pub sma_weight: Decimal,
+    pub ema_weight: Decimal,
+    pub wma_weight: Decimal,
+    pub hma_weight: Decimal,
+    pub vwma_weight: Decimal,
+    pub macd_weight: Decimal,
+    pub adx_weight: Decimal,
+    pub parabolic_sar_weight: Decimal,
+    pub ichimoku_weight: Decimal,
+    pub supertrend_weight: Decimal,
+    pub rsi_weight: Decimal,
+    pub stoch_rsi_weight: Decimal,
+    pub mfi_weight: Decimal,
+    pub cci_weight: Decimal,
+    pub momentum_weight: Decimal,
+    pub roc_weight: Decimal,
+    pub bollinger_weight: Decimal,
+    pub atr_weight: Decimal,
+    pub keltner_weight: Decimal,
+    pub donchian_weight: Decimal,
+    pub obv_weight: Decimal,
+    pub vwap_weight: Decimal,
+    pub volume_osc_weight: Decimal,
+    pub cmf_weight: Decimal,
+    pub support_resistance_weight: Decimal,
+    pub pivot_points_weight: Decimal,
+    pub fibonacci_weight: Decimal,
+    pub candles_weight: Decimal,
+
+    pub bollinger_stddev: Option<f64>,
+    pub macd_fast: Option<usize>,
+    pub macd_slow: Option<usize>,
+    pub macd_signal: Option<usize>,
+    pub rsi_period: Option<usize>,
+    pub rsi_overbought: Option<Decimal>,
+    pub rsi_oversold: Option<Decimal>,
+    pub stoch_rsi_period: Option<usize>,
+    pub stoch_overbought: Option<Decimal>,
+    pub stoch_oversold: Option<Decimal>,
+    pub mfi_period: Option<usize>,
+    pub mfi_overbought: Option<Decimal>,
+    pub mfi_oversold: Option<Decimal>,
+    pub cci_period: Option<usize>,
+    pub cci_overbought: Option<Decimal>,
+    pub cci_oversold: Option<Decimal>,
+    pub momentum_period: Option<usize>,
+    pub roc_period: Option<usize>,
+    pub adx_period: Option<usize>,
+    pub adx_trend_threshold: Option<Decimal>,
+    pub supertrend_period: Option<usize>,
+    pub supertrend_multiplier: Option<Decimal>,
+    pub atr_period: Option<usize>,
+    pub keltner_multiplier: Option<Decimal>,
+    pub donchian_period: Option<usize>,
+    pub volume_osc_short: Option<usize>,
+    pub volume_osc_long: Option<usize>,
+    pub cmf_period: Option<usize>,
+    pub support_resistance_lookback: Option<usize>,
+}
+
 #[derive(Debug, Clone, FromRow, Serialize, Deserialize)]
 pub struct TradingBot {
     pub id: Uuid,
@@ -80,6 +143,7 @@ pub struct TradingBot {
     
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
+    pub indicator_config: Option<IndicatorConfig>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -139,6 +203,7 @@ pub struct CreateTradingBot {
     pub margin_type: Option<String>,
     pub position_side: Option<String>, // BOTH, LONG, SHORT
     pub timeframe: Option<String>,
+    pub indicator_config: Option<IndicatorConfig>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -155,12 +220,15 @@ pub struct UpdateTradingBot {
     pub passphrase: Option<String>,
     pub leverage: Option<i32>,
     pub margin_type: Option<String>,
+    pub indicator_config: Option<IndicatorConfig>,
 }
 
 #[derive(Debug, Serialize)]
 pub struct TradingBotSummary {
     pub id: Uuid,
+    pub user_id: Uuid,
     pub name: String,
+    pub broker: String,
     pub symbol: String,
     pub is_active: bool,
     pub simulation_mode: bool,
@@ -181,7 +249,9 @@ impl From<TradingBot> for TradingBotSummary {
         
         Self {
             id: bot.id,
+            user_id: bot.user_id,
             name: bot.name,
+            broker: bot.broker,
             symbol: bot.symbol,
             is_active: bot.is_active,
             simulation_mode: bot.simulation_mode,

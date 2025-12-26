@@ -4,3 +4,8 @@ resolver = "2"
 
 # Top-level workspace-only Cargo.toml. Per-crate dependencies live in each member's
 # `Cargo.toml` (see `frontend/Cargo.toml` and `backend/Cargo.toml`).
+
+[patch.crates-io]
+# Use a local copy of tray-icon with libxdo disabled to avoid needing the system library.
+tray-icon = { path = "vendor/tray-icon" }
+muda = { path = "vendor/muda" }

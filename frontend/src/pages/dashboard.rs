@@ -1,12 +1,22 @@
 use dioxus::prelude::*;
 use crate::components::trading_bot::TradingBotCard;
 use crate::components::market_data::MarketDataWidget;
+use crate::components::bot_form::BotForm;
+use crate::components::strategy_forms::{LimitOrderFormCard, DCAFormCard};
+
+#[derive(Clone, Debug, PartialEq)]
+struct IndicatorDescriptor {
+    name: &'static str,
+    category: &'static str,
+    description: &'static str,
+}
 
 #[component]
 pub fn DashboardPage() -> Element {
     let mut bots = use_signal(|| Vec::<TradingBotData>::new());
     let mut is_loading = use_signal(|| true);
     let mut selected_bot = use_signal(|| None::<String>);
+    let indicators: Vec<IndicatorDescriptor> = available_indicators();
     
     // Load bots on component mount
     use_effect(move || {
@@ -155,6 +165,33 @@ pub fn DashboardPage() -> Element {
                             }
                         }
                     }
+
+                    // Indicators
+                    div { class: "card",
+                        style: "margin-top: 1rem;",
+                        h3 { 
+                            style: "color: var(--accent-green); margin-bottom: 1rem;",
+                            "Supported Indicators"
+                        }
+                        for ind in indicators.iter() {
+                            div { class: "indicator-row",
+                                style: "margin-bottom: 0.75rem;",
+                                div { style: "font-weight: 600; color: var(--text-light);", "{ind.name}" }
+                                div { style: "color: var(--text-muted); font-size: 0.9rem;", "{ind.category} · {ind.description}" }
+                            }
+                        }
+                    }
+
+                    // Bot builder
+                    div { class: "card", style: "margin-top: 1rem;",
+                        BotForm {}
+                    }
+
+                    // Limit orders
+                    LimitOrderFormCard {}
+
+                    // DCA strategies
+                    DCAFormCard {}
                 }
             }
         }
@@ -170,4 +207,37 @@ pub struct TradingBotData {
     pub profit: f64,
     pub total_trades: i32,
     pub win_rate: f64,
+}
+
+fn available_indicators() -> Vec<IndicatorDescriptor> {
+    vec![
+        IndicatorDescriptor { name: "SMA", category: "Trend", description: "Simple Moving Average" },
+        IndicatorDescriptor { name: "EMA", category: "Trend", description: "Exponential Moving Average" },
+        IndicatorDescriptor { name: "WMA", category: "Trend", description: "Weighted Moving Average" },
+        IndicatorDescriptor { name: "HMA", category: "Trend", description: "Hull Moving Average" },
+        IndicatorDescriptor { name: "VWMA", category: "Trend", description: "Volume Weighted Moving Average" },
+        IndicatorDescriptor { name: "MACD", category: "Trend", description: "Moving Average Convergence Divergence" },
+        IndicatorDescriptor { name: "ADX/DMI", category: "Trend", description: "Average Directional Index / Directional Movement" },
+        IndicatorDescriptor { name: "Parabolic SAR", category: "Trend", description: "Stop and Reverse" },
+        IndicatorDescriptor { name: "Ichimoku Cloud", category: "Trend", description: "Multi-line cloud indicator" },
+        IndicatorDescriptor { name: "Supertrend", category: "Trend", description: "ATR-based trailing bands" },
+        IndicatorDescriptor { name: "RSI", category: "Momentum", description: "Relative Strength Index" },
+        IndicatorDescriptor { name: "Stochastic RSI", category: "Momentum", description: "Stochastically scaled RSI" },
+        IndicatorDescriptor { name: "MFI", category: "Momentum", description: "Money Flow Index" },
+        IndicatorDescriptor { name: "CCI", category: "Momentum", description: "Commodity Channel Index" },
+        IndicatorDescriptor { name: "MOM", category: "Momentum", description: "Momentum change" },
+        IndicatorDescriptor { name: "ROC", category: "Momentum", description: "Rate of Change" },
+        IndicatorDescriptor { name: "Bollinger Bands", category: "Volatility", description: "SMA ± StdDev bands" },
+        IndicatorDescriptor { name: "ATR", category: "Volatility", description: "Average True Range" },
+        IndicatorDescriptor { name: "Keltner Channels", category: "Volatility", description: "EMA ± ATR bands" },
+        IndicatorDescriptor { name: "Donchian Channels", category: "Volatility", description: "High/Low channel" },
+        IndicatorDescriptor { name: "OBV", category: "Volume", description: "On-Balance Volume" },
+        IndicatorDescriptor { name: "VWAP", category: "Volume", description: "Volume Weighted Average Price" },
+        IndicatorDescriptor { name: "Volume Oscillator", category: "Volume", description: "Short vs long volume" },
+        IndicatorDescriptor { name: "Chaikin Money Flow", category: "Volume", description: "Accumulation/distribution flow" },
+        IndicatorDescriptor { name: "Support/Resistance", category: "Market Structure", description: "Auto-detected levels" },
+        IndicatorDescriptor { name: "Pivot Points", category: "Market Structure", description: "Classic floor pivots" },
+        IndicatorDescriptor { name: "Fibonacci Retracements", category: "Market Structure", description: "Fib retracement levels" },
+        IndicatorDescriptor { name: "Candle Patterns", category: "Market Structure", description: "Engulfing, hammer-like patterns" },
+    ]
 }

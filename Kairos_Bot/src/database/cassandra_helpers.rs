@@ -1,4 +1,4 @@
-use scylla::macros::FromRow;
+use scylla::DeserializeRow;
 use uuid::Uuid;
 use rust_decimal::Decimal;
 use anyhow::{Context, Result};
@@ -6,29 +6,27 @@ use scylla::value::CqlDecimal;
 
 /// Convert rust_decimal::Decimal to Cassandra Decimal
 pub fn to_cassandra_decimal(value: &Decimal) -> Result<CqlDecimal> {
-    // Get the decimal representation (unscaled value and scale)
     let scale = value.scale() as i32;
     let mantissa = value.mantissa();
-    
-    Ok(CqlDecimal::new(mantissa, scale))
+    let bytes = mantissa.to_be_bytes().to_vec();
+    Ok(CqlDecimal::from_signed_be_bytes_and_exponent(bytes, scale))
 }
 
 /// Convert Cassandra Decimal to rust_decimal::Decimal
 pub fn from_cassandra_decimal(value: CqlDecimal) -> Result<Decimal> {
-    // For now, convert via string representation
-    // This is a simplified implementation - production code might need more robust conversion
-    // Use public getters instead of direct field access
-    let bytes = value.as_signed_bytes_be();  // or similar method
-    let scale = value.scale();  // public getter method
-    
-    let int_val = num_bigint::BigInt::from_signed_bytes_be(&bytes);
-    let string_val = format!("{}e-{}", int_val, scale);
-    
-    Decimal::from_scientific(&string_val)
+    let (bytes, scale) = value.as_signed_be_bytes_slice_and_exponent();
+    if bytes.len() > 16 {
+        return Err(anyhow::anyhow!("Decimal value too large for rust_decimal"));
+    }
+    let mut arr = [0u8; 16];
+    let start = 16 - bytes.len();
+    arr[start..].copy_from_slice(bytes);
+    let mantissa = i128::from_be_bytes(arr);
+    Decimal::try_from_i128_with_scale(mantissa, scale as u32)
         .context("Failed to convert Cassandra decimal to Decimal")
 }
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, DeserializeRow)]
 pub struct LimitOrderRow {
     pub user_id: Uuid,
     pub order_id: Uuid,
@@ -54,7 +52,7 @@ pub struct LimitOrderRow {
     pub expires_at: Option<i64>,
 }
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, DeserializeRow)]
 pub struct DCAStrategyRow {
     pub user_id: Uuid,
     pub strategy_id: Uuid,
@@ -80,7 +78,7 @@ pub struct DCAStrategyRow {
     pub expires_at: Option<i64>,
 }
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, DeserializeRow)]
 pub struct PortfolioHoldingRow {
     pub user_id: Uuid,
     pub holding_id: Uuid,
@@ -100,7 +98,7 @@ pub struct PortfolioHoldingRow {
     pub updated_at: Option<i64>,
 }
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, DeserializeRow)]
 pub struct CopyTradingConfigRow {
     pub user_id: Uuid,
     pub config_id: Uuid,
@@ -124,7 +122,7 @@ pub struct CopyTradingConfigRow {
     pub updated_at: Option<i64>,
 }
 
-#[derive(Debug, Clone, FromRow)]
+#[derive(Debug, Clone, DeserializeRow)]
 pub struct SniperConfigRow {
     pub user_id: Uuid,
     pub sniper_id: Uuid,
@@ -149,4 +147,36 @@ pub struct SniperConfigRow {
     pub last_snipe_at: Option<i64>,
     pub created_at: i64,
     pub updated_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, DeserializeRow)]
+pub struct UserRow {
+    pub id: Uuid,
+    pub username: String,
+    pub password_hash: String,
+    pub email: Option<String>,
+    pub tier: i32,
+    pub max_active_bots: i32,
+    pub max_active_bots_full: i32,
+    pub amount_tradeable: CqlDecimal,
+    pub amount_traded: CqlDecimal,
+    pub max_online_backtests: i32,
+    pub amount_online_backtests: i32,
+    pub reset_timestamp: i64,
+    pub created_at: i64,
+    pub updated_at: i64,
+    pub is_active: bool,
+}
+
+#[derive(Debug, Clone, DeserializeRow)]
+pub struct BotRow {
+    pub id: Uuid,
+    pub user_id: Uuid,
+    pub symbol: String,
+    pub simulation_mode: bool,
+    pub is_active: bool,
+    pub broker: String,
+    pub api_key_encrypted: Option<String>,
+    pub secret_key_encrypted: Option<String>,
+    pub passphrase_encrypted: Option<String>,
 }
