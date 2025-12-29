@@ -1,9 +1,7 @@
-# Multi-stage Dockerfile for building workspace services (backend or frontend)
-# Usage:
-#  Build backend image: docker build --build-arg SERVICE=backend -t kairos/backend:latest .
-#  Build frontend image: docker build --build-arg SERVICE=frontend -t kairos/frontend:latest .
+# Multi-stage Dockerfile for building backend binary and bundling the frontend (wasm + assets).
+# Usage: docker build -t kairos/full:latest .
 
-ARG RUST_VERSION=1.71
+ARG RUST_VERSION=1.78
 FROM rust:${RUST_VERSION}-slim AS builder
 WORKDIR /usr/src/app
 
@@ -25,7 +23,7 @@ RUN apt-get update \
 
 # Install wasm target and wasm-bindgen for web builds
 RUN rustup target add wasm32-unknown-unknown \
- && cargo install --locked wasm-bindgen-cli --version 0.2.103
+ && cargo install --locked wasm-bindgen-cli --version 0.2.106
 
 # Copy workspace manifests first to leverage Docker layer cache for dependencies
 COPY Cargo.toml Cargo.lock ./
@@ -48,7 +46,8 @@ RUN cargo build --release -p kairos_frontend --target wasm32-unknown-unknown --n
  && wasm-bindgen target/wasm32-unknown-unknown/release/kairos_frontend.wasm \
       --out-dir frontend/dist \
       --target web \
- && cp -r css images fonts frontend/dist/
+ && mkdir -p frontend/dist/static \
+ && cp -r css images fonts static frontend/dist/ || true
 
 FROM debian:bookworm-slim
 WORKDIR /app
@@ -57,11 +56,7 @@ WORKDIR /app
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     ca-certificates \
-    libssl1.1 \
-    libglib2.0-0 \
-    libgdk-pixbuf2.0-0 \
-    libgtk-3-0 \
-    libwebkit2gtk-4.0-37 \
+    libssl3 \
  && rm -rf /var/lib/apt/lists/*
 
 # Copy the compiled binaries from builder

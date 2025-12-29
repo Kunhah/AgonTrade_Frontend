@@ -1,8 +1,9 @@
-use dioxus::prelude::*;
 use crate::components::trading_bot::TradingBotCard;
 use crate::components::market_data::MarketDataWidget;
 use crate::components::bot_form::BotForm;
 use crate::components::strategy_forms::{LimitOrderFormCard, DCAFormCard};
+use crate::i18n::{language_from_path, t};
+use dioxus::prelude::*;
 
 #[derive(Clone, Debug, PartialEq)]
 struct IndicatorDescriptor {
@@ -12,7 +13,8 @@ struct IndicatorDescriptor {
 }
 
 #[component]
-pub fn DashboardPage() -> Element {
+pub fn DashboardPage(lang: String) -> Element {
+    let language = language_from_path(&lang);
     let mut bots = use_signal(|| Vec::<TradingBotData>::new());
     let mut is_loading = use_signal(|| true);
     let mut selected_bot = use_signal(|| None::<String>);
@@ -57,14 +59,14 @@ pub fn DashboardPage() -> Element {
                 style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;",
                 h1 { 
                     style: "color: var(--text-light); font-size: 2.5rem; font-weight: 700;",
-                    "Trading Dashboard"
+                    { t(language, "dashboard.title") }
                 }
                 button { 
                     class: "btn-primary",
                     onclick: move |_| {
                         // TODO: Open create bot modal
                     },
-                    "+ Create New Bot"
+                    { t(language, "dashboard.create_new_bot") }
                 }
             }
             
@@ -73,19 +75,19 @@ pub fn DashboardPage() -> Element {
                 style: "margin-bottom: 3rem;",
                 div { class: "stat-card",
                     span { class: "stat-number", "2" }
-                    span { class: "stat-label", "Active Bots" }
+                    span { class: "stat-label", { t(language, "dashboard.stat.active_bots") } }
                 }
                 div { class: "stat-card",
                     span { class: "stat-number", "$102.40" }
-                    span { class: "stat-label", "Total Profit" }
+                    span { class: "stat-label", { t(language, "dashboard.stat.total_profit") } }
                 }
                 div { class: "stat-card",
                     span { class: "stat-number", "57" }
-                    span { class: "stat-label", "Total Trades" }
+                    span { class: "stat-label", { t(language, "dashboard.stat.total_trades") } }
                 }
                 div { class: "stat-card",
                     span { class: "stat-number", "68.4%" }
-                    span { class: "stat-label", "Win Rate" }
+                    span { class: "stat-label", { t(language, "dashboard.stat.win_rate") } }
                 }
             }
             
@@ -97,28 +99,28 @@ pub fn DashboardPage() -> Element {
                 div {
                     h2 { 
                         style: "color: var(--accent-green); margin-bottom: 1.5rem; font-size: 1.8rem;",
-                        "Your Trading Bots"
+                        { t(language, "dashboard.your_bots") }
                     }
                     
                     if is_loading.read().clone() {
                         div { 
                             style: "text-align: center; padding: 3rem; color: var(--text-muted);",
-                            "Loading your trading bots..."
+                            { t(language, "dashboard.loading") }
                         }
                     } else if bots.read().is_empty() {
                         div { class: "card",
                             style: "text-align: center; padding: 3rem;",
                             h3 { 
                                 style: "color: var(--text-muted); margin-bottom: 1rem;",
-                                "No Trading Bots Yet"
+                                { t(language, "dashboard.no_bots") }
                             }
                             p { 
                                 style: "color: var(--text-muted); margin-bottom: 2rem;",
-                                "Create your first trading bot to start automated cryptocurrency trading."
+                                { t(language, "dashboard.no_bots_helper") }
                             }
                             button { 
                                 class: "btn-primary",
-                                "Create Your First Bot"
+                                { t(language, "dashboard.create_first_bot") }
                             }
                         }
                     } else {
@@ -144,24 +146,24 @@ pub fn DashboardPage() -> Element {
                         style: "margin-top: 1rem;",
                         h3 { 
                             style: "color: var(--accent-green); margin-bottom: 1rem;",
-                            "Quick Actions"
+                            { t(language, "dashboard.quick_actions") }
                         }
                         div { 
                             style: "display: flex; flex-direction: column; gap: 0.5rem;",
                             button { 
                                 class: "btn-primary",
                                 style: "width: 100%; justify-content: center;",
-                                "View All Analytics"
+                                { t(language, "dashboard.quick.view_analytics") }
                             }
                             button { 
                                 class: "btn-primary",
                                 style: "width: 100%; background-color: transparent; border: 1px solid var(--accent-green);",
-                                "Download Reports"
+                                { t(language, "dashboard.quick.download_reports") }
                             }
                             button { 
                                 class: "btn-primary",
                                 style: "width: 100%; background-color: transparent; border: 1px solid var(--accent-green);",
-                                "API Documentation"
+                                { t(language, "dashboard.quick.api_docs") }
                             }
                         }
                     }
@@ -171,7 +173,7 @@ pub fn DashboardPage() -> Element {
                         style: "margin-top: 1rem;",
                         h3 { 
                             style: "color: var(--accent-green); margin-bottom: 1rem;",
-                            "Supported Indicators"
+                            { t(language, "dashboard.supported_indicators") }
                         }
                         for ind in indicators.iter() {
                             div { class: "indicator-row",

@@ -1,12 +1,23 @@
 use dioxus::prelude::*;
-use crate::pages::dashboard::TradingBotData;
+use crate::{i18n::{t, Language}, pages::dashboard::TradingBotData};
 
 #[component]
 pub fn TradingBotCard(
     bot: TradingBotData,
     on_select: EventHandler<String>
 ) -> Element {
+    let language: Language = use_context();
     let mut is_expanded = use_signal(|| false);
+    let status_label = if bot.is_active {
+        t(language, "bot.status.active")
+    } else {
+        t(language, "bot.status.inactive")
+    };
+    let toggle_label = if bot.is_active {
+        t(language, "bot.stop")
+    } else {
+        t(language, "bot.start")
+    };
     
     rsx! {
         div { class: "card",
@@ -41,7 +52,7 @@ pub fn TradingBotCard(
                             } else {
                                 "background-color: #ff4757; color: white; padding: 0.25rem 0.5rem; border-radius: 4px; font-size: 0.75rem; font-weight: 600;"
                             },
-                            if bot.is_active { "ACTIVE" } else { "INACTIVE" }
+                            "{status_label}"
                         }
                     }
                 }
@@ -59,7 +70,7 @@ pub fn TradingBotCard(
                             e.stop_propagation();
                             // TODO: Implement start/stop bot functionality
                         },
-                        if bot.is_active { "Stop" } else { "Start" }
+                        "{toggle_label}"
                     }
                     button { 
                         style: "background-color: transparent; color: var(--text-muted); border: 1px solid var(--border-color); padding: 0.5rem; border-radius: 4px; font-size: 0.8rem;",
@@ -86,7 +97,7 @@ pub fn TradingBotCard(
                                 style: profit_style,
                                 "{profit_str}"
                             }
-                            div { style: "color: var(--text-muted); font-size: 0.8rem;", "Profit" }
+                            div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "bot.metrics.profit") } }
                         }
                     }
                 }
@@ -96,7 +107,7 @@ pub fn TradingBotCard(
                         style: "font-size: 1.5rem; font-weight: 700; color: var(--text-light);",
                         "{bot.total_trades}"
                     }
-                    div { style: "color: var(--text-muted); font-size: 0.8rem;", "Trades" }
+                    div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "bot.metrics.trades") } }
                 }
                 div { 
                     style: "text-align: center;",
@@ -104,7 +115,7 @@ pub fn TradingBotCard(
                         style: "font-size: 1.5rem; font-weight: 700; color: var(--accent-green);",
                         "{bot.win_rate:.1}%"
                     }
-                    div { style: "color: var(--text-muted); font-size: 0.8rem;", "Win Rate" }
+                    div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "bot.metrics.win_rate") } }
                 }
             }
             
@@ -116,19 +127,19 @@ pub fn TradingBotCard(
                     // Recent Activity
                     h4 { 
                         style: "color: var(--accent-green); margin-bottom: 1rem; font-size: 1rem;",
-                        "Recent Activity"
+                        { t(language, "bot.recent_activity") }
                     }
                     
                     div { 
                         style: "display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1rem;",
                         div { 
                             style: "display: flex; justify-content: space-between; align-items: center; padding: 0.5rem; background-color: var(--primary-dark); border-radius: 4px; font-size: 0.85rem;",
-                            span { style: "color: var(--text-muted);", "Last trade: BUY at $43,250" }
+                            span { style: "color: var(--text-muted);", { t(language, "bot.activity.last_trade") } }
                             span { style: "color: var(--accent-green);", "2 min ago" }
                         }
                         div { 
                             style: "display: flex; justify-content: space-between; align-items: center; padding: 0.5rem; background-color: var(--primary-dark); border-radius: 4px; font-size: 0.85rem;",
-                            span { style: "color: var(--text-muted);", "Strategy update: EMA crossover" }
+                            span { style: "color: var(--text-muted);", { t(language, "bot.activity.strategy_update") } }
                             span { style: "color: var(--text-muted);", "5 min ago" }
                         }
                     }
@@ -139,17 +150,17 @@ pub fn TradingBotCard(
                         button { 
                             class: "btn-primary",
                             style: "font-size: 0.8rem; padding: 0.5rem 1rem;",
-                            "View Details"
+                            { t(language, "bot.actions.view_details") }
                         }
                         button { 
                             class: "btn-primary",
                             style: "font-size: 0.8rem; padding: 0.5rem 1rem; background-color: transparent; border: 1px solid var(--accent-green);",
-                            "Edit Settings"
+                            { t(language, "bot.actions.edit") }
                         }
                         button { 
                             class: "btn-primary",
                             style: "font-size: 0.8rem; padding: 0.5rem 1rem; background-color: transparent; border: 1px solid var(--accent-green);",
-                            "Download Report"
+                            { t(language, "bot.actions.download") }
                         }
                     }
                 }

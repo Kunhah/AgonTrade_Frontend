@@ -1,8 +1,10 @@
 /* tslint:disable */
 /* eslint-disable */
+
 export class JSOwner {
   private constructor();
   free(): void;
+  [Symbol.dispose](): void;
 }
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
@@ -11,22 +13,24 @@ export interface InitOutput {
   readonly memory: WebAssembly.Memory;
   readonly main: (a: number, b: number) => number;
   readonly __wbg_jsowner_free: (a: number, b: number) => void;
+  readonly wasm_bindgen_45f6ee9d60bdfd26___convert__closures________invoke___web_sys_6a42387ede08c19___features__gen_Event__Event_____: (a: number, b: number, c: any) => void;
+  readonly wasm_bindgen_45f6ee9d60bdfd26___closure__destroy___dyn_for__a__core_360e5577283b395f___ops__function__Fn____a_web_sys_6a42387ede08c19___features__gen_Event__Event____Output_______: (a: number, b: number) => void;
+  readonly wasm_bindgen_45f6ee9d60bdfd26___convert__closures_____invoke______: (a: number, b: number) => void;
+  readonly wasm_bindgen_45f6ee9d60bdfd26___convert__closures_____invoke___web_sys_6a42387ede08c19___features__gen_Event__Event_____: (a: number, b: number, c: any) => void;
+  readonly wasm_bindgen_45f6ee9d60bdfd26___convert__closures_____invoke___wasm_bindgen_45f6ee9d60bdfd26___JsValue_____: (a: number, b: number, c: any) => void;
+  readonly wasm_bindgen_45f6ee9d60bdfd26___closure__destroy___dyn_core_360e5577283b395f___ops__function__FnMut__wasm_bindgen_45f6ee9d60bdfd26___JsValue____Output_______: (a: number, b: number) => void;
   readonly __wbindgen_malloc: (a: number, b: number) => number;
   readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
   readonly __wbindgen_exn_store: (a: number) => void;
   readonly __externref_table_alloc: () => number;
-  readonly __wbindgen_export_4: WebAssembly.Table;
+  readonly __wbindgen_externrefs: WebAssembly.Table;
   readonly __externref_drop_slice: (a: number, b: number) => void;
   readonly __wbindgen_free: (a: number, b: number, c: number) => void;
-  readonly __wbindgen_export_7: WebAssembly.Table;
-  readonly closure666_externref_shim: (a: number, b: number, c: any) => void;
-  readonly closure1033_externref_shim: (a: number, b: number, c: any) => void;
-  readonly closure664_externref_shim: (a: number, b: number, c: any) => void;
-  readonly wasm_bindgen_c6f0659ca90143d9___convert__closures_____invoke______: (a: number, b: number) => void;
   readonly __wbindgen_start: () => void;
 }
 
 export type SyncInitInput = BufferSource | WebAssembly.Module;
+
 /**
 * Instantiates the given `module`, which can either be bytes or
 * a precompiled `WebAssembly.Module`.

@@ -1,6 +1,8 @@
 mod app;
 mod pages;
 mod components;
+mod i18n;
+mod seo;
 use app::App;
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]

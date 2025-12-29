@@ -12,14 +12,19 @@ web = ["dioxus-web"]
 [dependencies]
 dioxus = { version = "0.7.1", features = ["router"] }
 dioxus-web = { version = "0.7.1", optional = true }
-dioxus-desktop = { version = "0.7.1", optional = true }
-dioxus-mobile = { version = "0.7.0-alpha.2", optional = true }
 dioxus-router = "0.7.1"
 
 # Optional utilities
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
+wasm-bindgen = "0.2.106"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+dioxus-desktop = { version = "0.7.1", optional = true }
+dioxus-mobile = { version = "0.7.0-alpha.2", optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # Ensure getrandom works on wasm targets.
 getrandom = { version = "0.3.3", features = ["wasm_js"] }
+js-sys = "0.3"
+web-sys = { version = "0.3", features = ["Document", "Element", "HtmlElement", "HtmlHeadElement", "Location", "Navigator", "Node", "Window"] }

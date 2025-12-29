@@ -1,9 +1,12 @@
 use dioxus::prelude::*;
 
+use crate::i18n::{t, Language};
+
 #[component]
 pub fn MarketDataWidget() -> Element {
+    let language: Language = use_context();
     let market_data = use_signal(|| get_mock_market_data());
-    let last_updated = use_signal(|| "Just now".to_string());
+    let last_updated = use_signal(|| t(language, "market.updated_now").to_string());
     
     // Real-time update simulation removed to avoid a tokio dependency in the frontend.
     // TODO: reintroduce a compatibility timer (gloo_timers or desktop timer) if needed.
@@ -12,10 +15,10 @@ pub fn MarketDataWidget() -> Element {
         div { class: "card",
             h3 { 
                 style: "color: var(--accent-green); margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: center;",
-                span { "Market Overview" }
+                span { { t(language, "market.overview") } }
                 span { 
                     style: "font-size: 0.7rem; color: var(--text-muted); font-weight: normal;",
-                    {format!("Updated {:.1}", *last_updated.read())} 
+                    {format!("{} {}", t(language, "market.updated"), last_updated.read())} 
                 }
             }
             
@@ -63,28 +66,28 @@ pub fn MarketDataWidget() -> Element {
                 style: "margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color);",
                 h4 { 
                     style: "color: var(--accent-green); margin-bottom: 1rem; font-size: 0.9rem;",
-                    "Market Summary"
+                    { t(language, "market.summary") }
                 }
                 div { 
                     style: "display: flex; flex-direction: column; gap: 0.5rem;",
                     div { 
                         style: "display: flex; justify-content: space-between; font-size: 0.8rem;",
-                        span { style: "color: var(--text-muted);", "Total Market Cap" }
+                        span { style: "color: var(--text-muted);", { t(language, "market.total_cap") } }
                         span { style: "color: var(--text-light);", "$1.23T" }
                     }
                     div { 
                         style: "display: flex; justify-content: space-between; font-size: 0.8rem;",
-                        span { style: "color: var(--text-muted);", "24h Volume" }
+                        span { style: "color: var(--text-muted);", { t(language, "market.volume_24h") } }
                         span { style: "color: var(--text-light);", "$67.8B" }
                     }
                     div { 
                         style: "display: flex; justify-content: space-between; font-size: 0.8rem;",
-                        span { style: "color: var(--text-muted);", "BTC Dominance" }
+                        span { style: "color: var(--text-muted);", { t(language, "market.btc_dom") } }
                         span { style: "color: var(--accent-green);", "52.3%" }
                     }
                     div { 
                         style: "display: flex; justify-content: space-between; font-size: 0.8rem;",
-                        span { style: "color: var(--text-muted);", "Fear & Greed" }
+                        span { style: "color: var(--text-muted);", { t(language, "market.fear_greed") } }
                         span { style: "color: var(--accent-green);", "Greed (72)" }
                     }
                 }
@@ -96,7 +99,7 @@ pub fn MarketDataWidget() -> Element {
                 button { 
                     class: "btn-primary",
                     style: "width: 100%; padding: 0.75rem; font-size: 0.9rem;",
-                    "🚀 Quick Trade"
+                    { t(language, "market.quick_trade") }
                 }
             }
         }

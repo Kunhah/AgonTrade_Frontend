@@ -1,8 +1,11 @@
 use dioxus::prelude::*;
 use std::fmt;
 
+use crate::i18n::{language_from_path, t};
+
 #[component]
-pub fn AnalyticsPage() -> Element {
+pub fn AnalyticsPage(lang: String) -> Element {
+    let language = language_from_path(&lang);
     let mut selected_timeframe = use_signal(|| "24h".to_string());
     let trading_data = use_signal(|| get_mock_trading_data());
 
@@ -33,7 +36,7 @@ pub fn AnalyticsPage() -> Element {
                 style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;",
                 h1 { 
                     style: "color: var(--text-light); font-size: 2.5rem; font-weight: 700;",
-                    "Trading Analytics"
+                    { t(language, "analytics.title") }
                 }
                 
                 // Timeframe Selector
@@ -59,22 +62,22 @@ pub fn AnalyticsPage() -> Element {
                 style: "margin-bottom: 3rem;",
                 div { class: "stat-card",
                     span { class: "stat-number", style: "color: var(--accent-green);", { format!("+${:.2}", *total_profit.read()) } }
-                    span { class: "stat-label", "Total Profit (30d)" }
+                    span { class: "stat-label", { t(language, "analytics.stat.total_profit") } }
                     small { style: "color: var(--accent-green); font-size: 0.8rem;", "+12.4% ↗" }
                 }
                 div { class: "stat-card",
                     span { class: "stat-number", { format!("{}", *total_trades.read()) } }
-                    span { class: "stat-label", "Total Trades" }
+                    span { class: "stat-label", { t(language, "analytics.stat.total_trades") } }
                     small { style: "color: var(--accent-green); font-size: 0.8rem;", "+15 this week" }
                 }
                 div { class: "stat-card",
                     span { class: "stat-number", { format!("{:.1}%", *avg_win_rate.read()) } }
-                    span { class: "stat-label", "Win Rate" }
+                    span { class: "stat-label", { t(language, "analytics.stat.win_rate") } }
                     small { style: "color: var(--text-muted); font-size: 0.8rem;", "-2.1% from last month" }
                 }
                 div { class: "stat-card",
                     span { class: "stat-number", "1.34" }
-                    span { class: "stat-label", "Sharpe Ratio" }
+                    span { class: "stat-label", { t(language, "analytics.stat.sharpe") } }
                     small { style: "color: var(--accent-green); font-size: 0.8rem;", "Excellent ✓" }
                 }
             }
@@ -87,7 +90,7 @@ pub fn AnalyticsPage() -> Element {
                 div { class: "card",
                     h3 { 
                         style: "color: var(--accent-green); margin-bottom: 1.5rem;",
-                        "Profit & Loss Over Time"
+                        { t(language, "analytics.chart_title") }
                     }
                     div { 
                         style: "height: 400px; background-color: var(--primary-dark); border-radius: 8px; padding: 1rem; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border-color);",
@@ -102,7 +105,7 @@ pub fn AnalyticsPage() -> Element {
                 div { class: "card",
                     h3 { 
                         style: "color: var(--accent-green); margin-bottom: 1.5rem;",
-                        "Top Performing Assets"
+                        { t(language, "analytics.top_assets") }
                     }
                     div { 
                         style: "display: flex; flex-direction: column; gap: 1rem;",
@@ -117,7 +120,7 @@ pub fn AnalyticsPage() -> Element {
                                     }
                                     div {
                                         style: "font-size: 0.85rem; color: var(--text-muted);",
-                                        "{asset.trades} trades"
+                                        { format!("{} {}", asset.trades, t(language, "analytics.trades_label")) }
                                     }
                                 }
 
@@ -139,7 +142,7 @@ pub fn AnalyticsPage() -> Element {
                                     }
                                     div {
                                         style: "font-size: 0.85rem; color: var(--text-muted);",
-                                        {format!("{:.1}% win rate", asset.win_rate)}
+                                        {format!("{:.1}% {}", asset.win_rate, t(language, "analytics.win_rate"))}
 
                                     }
                                 }
@@ -157,7 +160,7 @@ pub fn AnalyticsPage() -> Element {
                 div { class: "card",
                     h3 { 
                         style: "color: var(--accent-green); margin-bottom: 1.5rem;",
-                        "Recent Trades"
+                        { t(language, "analytics.recent_trades") }
                     }
                     div { 
                         style: "overflow-x: auto;",
@@ -165,10 +168,10 @@ pub fn AnalyticsPage() -> Element {
                             style: "width: 100%; border-collapse: collapse;",
                             thead {
                                 tr {
-                                    th { style: "text-align: left; padding: 0.75rem; color: var(--text-muted); font-size: 0.85rem; border-bottom: 1px solid var(--border-color);", "Symbol" }
-                                    th { style: "text-align: left; padding: 0.75rem; color: var(--text-muted); font-size: 0.85rem; border-bottom: 1px solid var(--border-color);", "Type" }
-                                    th { style: "text-align: right; padding: 0.75rem; color: var(--text-muted); font-size: 0.85rem; border-bottom: 1px solid var(--border-color);", "P&L" }
-                                    th { style: "text-align: right; padding: 0.75rem; color: var(--text-muted); font-size: 0.85rem; border-bottom: 1px solid var(--border-color);", "Time" }
+                                    th { style: "text-align: left; padding: 0.75rem; color: var(--text-muted); font-size: 0.85rem; border-bottom: 1px solid var(--border-color);", { t(language, "analytics.table.symbol") } }
+                                    th { style: "text-align: left; padding: 0.75rem; color: var(--text-muted); font-size: 0.85rem; border-bottom: 1px solid var(--border-color);", { t(language, "analytics.table.type") } }
+                                    th { style: "text-align: right; padding: 0.75rem; color: var(--text-muted); font-size: 0.85rem; border-bottom: 1px solid var(--border-color);", { t(language, "analytics.table.pnl") } }
+                                    th { style: "text-align: right; padding: 0.75rem; color: var(--text-muted); font-size: 0.85rem; border-bottom: 1px solid var(--border-color);", { t(language, "analytics.table.time") } }
                                 }
                             }
                             tbody {
@@ -224,7 +227,7 @@ pub fn AnalyticsPage() -> Element {
                 div { class: "card",
                     h3 { 
                         style: "color: var(--accent-green); margin-bottom: 1.5rem;",
-                        "Risk Metrics"
+                        { t(language, "analytics.risk_metrics") }
                     }
                     div { 
                         style: "display: flex; flex-direction: column; gap: 1rem;",

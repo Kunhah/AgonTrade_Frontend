@@ -1,7 +1,10 @@
 use dioxus::prelude::*;
 
+use crate::i18n::{language_from_path, t};
+
 #[component]
-pub fn BlogPage() -> Element {
+pub fn BlogPage(lang: String) -> Element {
+    let language = language_from_path(&lang);
     let blog_posts = use_signal(|| get_blog_posts());
     
     rsx! {
@@ -13,11 +16,11 @@ pub fn BlogPage() -> Element {
                 style: "text-align: center; margin-bottom: 3rem;",
                 h1 { 
                     style: "color: var(--text-light); font-size: 3rem; font-weight: 700; margin-bottom: 1rem;",
-                    "Kairos Trading Blog"
+                    { t(language, "blog.title") }
                 }
                 p { 
                     style: "color: var(--text-muted); font-size: 1.2rem; max-width: 600px; margin: 0 auto;",
-                    "Insights, strategies, and updates from the world of cryptocurrency trading and automated trading bots."
+                    { t(language, "blog.subtitle") }
                 }
             }
             
@@ -29,7 +32,7 @@ pub fn BlogPage() -> Element {
                     div {
                         span { 
                             style: "background-color: var(--accent-green); color: var(--primary-dark); padding: 0.25rem 0.75rem; border-radius: 4px; font-size: 0.8rem; font-weight: 600;",
-                            "FEATURED"
+                            { t(language, "blog.featured.badge") }
                         }
                         h2 { 
                             style: "color: var(--text-light); font-size: 2rem; margin: 1rem 0; line-height: 1.3;",
@@ -49,7 +52,7 @@ pub fn BlogPage() -> Element {
                             a { 
                                 href: "/blog/advanced-trading-strategies",
                                 class: "btn-primary",
-                                "Read Full Article"
+                                { t(language, "blog.featured.cta") }
                             }
                         }
                     }
@@ -108,7 +111,7 @@ pub fn BlogPage() -> Element {
                                     href: "/blog/{post.slug}",
                                     class: "btn-primary",
                                     style: "padding: 0.5rem 1rem; font-size: 0.9rem;",
-                                    "Read More"
+                                    { t(language, "blog.post.read_more") }
                                 }
                             }
                         }
@@ -121,23 +124,23 @@ pub fn BlogPage() -> Element {
                 style: "text-align: center; margin-top: 4rem; padding: 3rem;",
                 h2 { 
                     style: "color: var(--accent-green); margin-bottom: 1rem; font-size: 2rem;",
-                    "Stay Updated"
+                    { t(language, "blog.newsletter.title") }
                 }
                 p { 
                     style: "color: var(--text-muted); margin-bottom: 2rem; max-width: 500px; margin-left: auto; margin-right: auto;",
-                    "Subscribe to our newsletter to receive the latest trading insights, platform updates, and market analysis directly in your inbox."
+                    { t(language, "blog.newsletter.copy") }
                 }
                 div { 
                     style: "display: flex; gap: 1rem; max-width: 400px; margin: 0 auto; flex-wrap: wrap;",
                     input { 
                         r#type: "email",
-                        placeholder: "Enter your email address",
+                        placeholder: t(language, "blog.newsletter.placeholder"),
                         style: "flex: 1; min-width: 200px; padding: 0.75rem; border-radius: 6px; border: 1px solid var(--border-color); background-color: var(--primary-dark); color: var(--text-light);"
                     }
                     button { 
                         class: "btn-primary",
                         style: "white-space: nowrap;",
-                        "Subscribe"
+                        { t(language, "blog.newsletter.cta") }
                     }
                 }
             }

@@ -28,7 +28,7 @@ pub struct DCAForm {
 
 #[component]
 pub fn LimitOrderFormCard() -> Element {
-    let mut form = use_signal(LimitOrderForm::default);
+    let form = use_signal(LimitOrderForm::default);
     let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
 
     rsx! {
@@ -55,7 +55,7 @@ pub fn LimitOrderFormCard() -> Element {
 
 #[component]
 pub fn DCAFormCard() -> Element {
-    let mut form = use_signal(DCAForm::default);
+    let form = use_signal(DCAForm::default);
     let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
 
     rsx! {
