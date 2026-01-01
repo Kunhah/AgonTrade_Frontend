@@ -14,7 +14,7 @@ pub struct SeoAlternateLocale {
     pub path: String,
 }
 
-pub fn apply_seo(content: &SeoContent) {
+pub fn apply_seo(_content: &SeoContent) {
     #[cfg(target_arch = "wasm32")]
     {
         apply_seo_web(content);
