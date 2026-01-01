@@ -19,6 +19,6 @@ mkdir -p "$ROOT_DIR/web-dist"
   --target web
 
 # Copy static assets (including SEO-ready index.html) into the distribution folder
-cp -a "$ROOT_DIR/static/." "$ROOT_DIR/web-dist/"
+# cp -a "$ROOT_DIR/static/." "$ROOT_DIR/web-dist/"
 
 echo "Build complete. Output written to web-dist/"

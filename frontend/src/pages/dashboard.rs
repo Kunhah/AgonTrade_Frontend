@@ -1,245 +1,955 @@
-use crate::components::trading_bot::TradingBotCard;
-use crate::components::market_data::MarketDataWidget;
-use crate::components::bot_form::BotForm;
-use crate::components::strategy_forms::{LimitOrderFormCard, DCAFormCard};
-use crate::i18n::{language_from_path, t};
 use dioxus::prelude::*;
+use serde::Deserialize;
 
-#[derive(Clone, Debug, PartialEq)]
-struct IndicatorDescriptor {
-    name: &'static str,
-    category: &'static str,
-    description: &'static str,
+#[cfg(target_arch = "wasm32")]
+use serde_json::Value;
+
+#[cfg(target_arch = "wasm32")]
+use std::collections::HashMap;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::{closure::Closure, JsCast, JsValue};
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::{spawn_local, JsFuture};
+#[cfg(target_arch = "wasm32")]
+use web_sys::{Event, Headers, MessageEvent, Request, RequestInit, RequestMode, Response, WebSocket};
+
+use crate::i18n::{language_from_path, t};
+
+pub use legacy::TradingBotData;
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+struct Bot {
+    id: String,
+    name: String,
+    symbol: String,
+    broker: Option<String>,
+    is_active: bool,
+    profit: Option<f64>,
+    total_trades: Option<i32>,
+    winning_trades: Option<i32>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Stats {
+    total_bots: usize,
+    active_bots: usize,
+    total_profit: f64,
+    win_rate: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct Indicators {
+    rsi: Option<f64>,
+    macd: Option<f64>,
+    ema: Option<f64>,
+    vwap: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct MarketDataState {
+    price: Option<f64>,
+    volume: Option<f64>,
+    change_24h: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct LoginState {
+    username_input: String,
+    password_input: String,
+    error: Option<String>,
+}
+
+#[cfg(target_arch = "wasm32")]
+struct WsHandle {
+    socket: web_sys::WebSocket,
+    _on_message: wasm_bindgen::closure::Closure<dyn FnMut(web_sys::MessageEvent)>,
+    _on_close: wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>,
 }
 
 #[component]
 pub fn DashboardPage(lang: String) -> Element {
     let language = language_from_path(&lang);
-    let mut bots = use_signal(|| Vec::<TradingBotData>::new());
-    let mut is_loading = use_signal(|| true);
-    let mut selected_bot = use_signal(|| None::<String>);
-    let indicators: Vec<IndicatorDescriptor> = available_indicators();
-    
-    // Load bots on component mount
-    use_effect(move || {
-        spawn(async move {
-            // TODO: Replace with actual API call
-            // let api_bots = crate::api::trading_bots::get_user_bots().await;
-            let mock_bots = vec![
-                TradingBotData {
-                    id: "bot-1".to_string(),
-                    name: "BTC/USDT Bot".to_string(),
-                    symbol: "BTCUSDT".to_string(),
-                    is_active: true,
-                    profit: 125.50,
-                    total_trades: 45,
-                    win_rate: 78.2,
-                },
-                TradingBotData {
-                    id: "bot-2".to_string(),
-                    name: "ETH/USDT Bot".to_string(),
-                    symbol: "ETHUSDT".to_string(),
-                    is_active: false,
-                    profit: -23.10,
-                    total_trades: 12,
-                    win_rate: 41.7,
-                },
-            ];
-            bots.set(mock_bots);
-            is_loading.set(false);
-        });
+    let lang_path = language.as_path().to_string();
+
+    let token = use_signal(|| Option::<String>::None);
+    let username = use_signal(String::new);
+    let mut login = use_signal(LoginState::default);
+    let bots = use_signal(Vec::<Bot>::new);
+    let bots_loading = use_signal(|| false);
+    let stats = use_signal(Stats::default);
+    let indicators = use_signal(Indicators::default);
+    let market_data = use_signal(MarketDataState::default);
+    let recent_trades = use_signal(Vec::<String>::new);
+
+#[cfg(target_arch = "wasm32")]
+let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
+
+    // On mount, attempt to restore token and load dashboard.
+    use_effect({
+        to_owned![token, bots_loading, bots, stats, username, indicators, market_data, recent_trades];
+        move || {
+            #[cfg(target_arch = "wasm32")]
+            {
+                if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                    if let Ok(Some(saved)) = storage.get_item("kairos_auth_token") {
+                        token.set(Some(saved.clone()));
+                        load_dashboard_data(
+                            saved,
+                            bots_loading,
+                            bots,
+                            stats,
+                            indicators,
+                            market_data,
+                            recent_trades,
+                        );
+                    }
+                }
+            }
+        }
     });
 
-    rsx! {
-        div { class: "container",
-            style: "padding: 2rem 0;",
-            
-            // Dashboard Header
-            div { 
-                style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;",
-                h1 { 
-                    style: "color: var(--text-light); font-size: 2.5rem; font-weight: 700;",
-                    { t(language, "dashboard.title") }
-                }
-                button { 
-                    class: "btn-primary",
-                    onclick: move |_| {
-                        // TODO: Open create bot modal
-                    },
-                    { t(language, "dashboard.create_new_bot") }
+    // Keep WebSockets in sync with active bots.
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
+            to_owned![bots, token];
+            let ws_handles = ws_handles.clone();
+            move || {
+                if let Some(tok) = token.read().clone() {
+                    let active: Vec<String> = bots
+                        .read()
+                        .iter()
+                        .filter(|b| b.is_active)
+                        .map(|b| b.id.clone())
+                        .collect();
+                    synchronize_websockets(active, tok, indicators, market_data, recent_trades, ws_handles.clone());
                 }
             }
-            
-            // Quick Stats
-            div { class: "stats-grid",
-                style: "margin-bottom: 3rem;",
-                div { class: "stat-card",
-                    span { class: "stat-number", "2" }
-                    span { class: "stat-label", { t(language, "dashboard.stat.active_bots") } }
-                }
-                div { class: "stat-card",
-                    span { class: "stat-number", "$102.40" }
-                    span { class: "stat-label", { t(language, "dashboard.stat.total_profit") } }
-                }
-                div { class: "stat-card",
-                    span { class: "stat-number", "57" }
-                    span { class: "stat-label", { t(language, "dashboard.stat.total_trades") } }
-                }
-                div { class: "stat-card",
-                    span { class: "stat-number", "68.4%" }
-                    span { class: "stat-label", { t(language, "dashboard.stat.win_rate") } }
-                }
-            }
-            
-            // Main Dashboard Content
-            div { 
-                style: "display: grid; grid-template-columns: 1fr 300px; gap: 2rem;",
-                
-                // Trading Bots Section
-                div {
-                    h2 { 
-                        style: "color: var(--accent-green); margin-bottom: 1.5rem; font-size: 1.8rem;",
-                        { t(language, "dashboard.your_bots") }
+        });
+    }
+
+    let is_authed = token.read().is_some();
+    let bot_items = bots.read().clone();
+    let stats_state = stats.read().clone();
+    let indicator_state = indicators.read().clone();
+    let market_state = market_data.read().clone();
+    let recent_items = recent_trades.read().clone();
+
+    let handle_login = {
+        to_owned![login, token, bots_loading, bots, stats, username, indicators, market_data, recent_trades];
+        move |evt: FormEvent| {
+            evt.prevent_default();
+            #[cfg(target_arch = "wasm32")]
+            {
+                let form = login.read().clone();
+                bots_loading.set(true);
+                spawn_local({
+                    let form = form.clone();
+                    to_owned![token, bots_loading, bots, stats, username, indicators, market_data, recent_trades, login];
+                    let ws_handles = ws_handles.clone();
+                    async move {
+                        match perform_login(&form.username_input, &form.password_input).await {
+                            Ok((tok, user)) => {
+                                if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                                    let _ = storage.set_item("kairos_auth_token", &tok);
+                                }
+                                username.set(user);
+                                token.set(Some(tok.clone()));
+                                login.set(LoginState { error: None, username_input: String::new(), password_input: String::new() });
+                                load_dashboard_data(
+                                    tok,
+                                    bots_loading,
+                                    bots,
+                                    stats,
+                                    indicators,
+                                    market_data,
+                                    recent_trades,
+                                );
+                            }
+                            Err(err) => {
+                                bots_loading.set(false);
+                                login.write().error = Some(err);
+                            }
+                        }
                     }
-                    
-                    if is_loading.read().clone() {
-                        div { 
-                            style: "text-align: center; padding: 3rem; color: var(--text-muted);",
-                            { t(language, "dashboard.loading") }
+                });
+            }
+        }
+    };
+
+    let logout = {
+        to_owned![token, bots, stats, username, indicators, market_data, recent_trades, login];
+        #[cfg(target_arch = "wasm32")]
+        let mut ws_handles = ws_handles.clone();
+        move |_| {
+            token.set(None);
+            username.set(String::new());
+            bots.set(Vec::new());
+            stats.set(Stats::default());
+            indicators.set(Indicators::default());
+            market_data.set(MarketDataState::default());
+            recent_trades.set(Vec::new());
+            login.set(LoginState::default());
+            #[cfg(target_arch = "wasm32")]
+            {
+                if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
+                    let _ = storage.remove_item("kairos_auth_token");
+                }
+                let mut map = ws_handles.write();
+                for (_id, handle) in map.drain() {
+                    let _ = handle.socket.close();
+                }
+            }
+        }
+    };
+
+    rsx! {
+        div { class: "dashboard-page",
+            header { class: "header",
+                nav { class: "nav container",
+                    div { class: "nav-brand",
+                        img { src: "/images/KairosLogoV2.svg", alt: "Kairos Trading Bot", style: "height: 40px; width: auto;" }
+                        span { style: "margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);", { t(language, "brand.name") } }
+                    }
+                    ul { class: "nav-links",
+                        li { a { href: format!("/{}", lang_path), { t(language, "nav.home") } } }
+                        li { a { class: "active", href: format!("/{}/dashboard", lang_path), { t(language, "dashboard.title") } } }
+                        li { a { href: format!("/{}/analytics", lang_path), { t(language, "analytics.title") } } }
+                        li { a { href: format!("/{}/blog", lang_path), { t(language, "nav.blog") } } }
+                        li { id: "user-menu", class: if is_authed { "" } else { "hidden" },
+                            span { id: "username", "{username.read()}" }
+                            button { id: "logout-btn", class: "btn btn-secondary", onclick: logout, { t(language, "nav.logout") } }
                         }
-                    } else if bots.read().is_empty() {
-                        div { class: "card",
-                            style: "text-align: center; padding: 3rem;",
-                            h3 { 
-                                style: "color: var(--text-muted); margin-bottom: 1rem;",
-                                { t(language, "dashboard.no_bots") }
-                            }
-                            p { 
-                                style: "color: var(--text-muted); margin-bottom: 2rem;",
-                                { t(language, "dashboard.no_bots_helper") }
-                            }
-                            button { 
-                                class: "btn-primary",
-                                { t(language, "dashboard.create_first_bot") }
+                        li { id: "login-link", class: if is_authed { "hidden" } else { "" },
+                            button { id: "login-toggle", class: "btn btn-primary", onclick: move |_| {}, { t(language, "nav.login") } }
+                        }
+                    }
+                }
+            }
+
+            main { class: "main-content",
+                div { class: "container",
+                    div { id: "auth-section", class: if is_authed { "hidden" } else { "" },
+                        div { class: "auth-form",
+                            h2 { style: "color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;", { t(language, "dashboard.auth.title") } }
+                            form { id: "login-form", onsubmit: handle_login,
+                                div { class: "form-group",
+                                    label { class: "form-label", r#for: "username", { t(language, "dashboard.auth.username") } }
+                                    input {
+                                        r#type: "text",
+                                        id: "username",
+                                        name: "username",
+                                        class: "form-input",
+                                        required: true,
+                                        value: "{login.read().username_input}",
+                                        oninput: move |e| login.write().username_input = e.value(),
+                                    }
+                                }
+                                div { class: "form-group",
+                                    label { class: "form-label", r#for: "password", { t(language, "dashboard.auth.password") } }
+                                    input {
+                                        r#type: "password",
+                                        id: "password",
+                                        name: "password",
+                                        class: "form-input",
+                                        required: true,
+                                        value: "{login.read().password_input}",
+                                        oninput: move |e| login.write().password_input = e.value(),
+                                    }
+                                }
+                                div { class: "form-group",
+                                    button { r#type: "submit", class: "btn btn-primary", style: "width: 100%;", { t(language, "dashboard.auth.login_button") } }
+                                }
+                                if let Some(err) = &login.read().error {
+                                    div { id: "auth-error", class: "error-message", "{err}" }
+                                } else {
+                                    div { id: "auth-error", class: "error-message hidden" }
+                                }
                             }
                         }
-                    } else {
-                        div {
-                            for bot in bots.read().iter() {
-                                TradingBotCard { 
-                                    bot: bot.clone(),
-                                    on_select: move |bot_id: String| {
-                                        selected_bot.set(Some(bot_id));
+                    }
+
+                    div { id: "dashboard-content", class: if is_authed { "" } else { "hidden" },
+                        div { class: "stats-overview",
+                            div { class: "stat-card",
+                                span { class: "stat-number", id: "total-bots", "{stats_state.total_bots}" }
+                                span { class: "stat-label", { t(language, "dashboard.stat.total_bots") } }
+                            }
+                            div { class: "stat-card",
+                                span { class: "stat-number", id: "active-bots", "{stats_state.active_bots}" }
+                                span { class: "stat-label", { t(language, "dashboard.stat.active_bots") } }
+                            }
+                            div { class: "stat-card",
+                                span { class: "stat-number", id: "total-profit", { format!("${:.2}", stats_state.total_profit) } }
+                                span { class: "stat-label", { t(language, "dashboard.stat.total_profit") } }
+                            }
+                            div { class: "stat-card",
+                                span { class: "stat-number", id: "win-rate", { format!("{:.1}%", stats_state.win_rate) } }
+                                span { class: "stat-label", { t(language, "dashboard.stat.win_rate") } }
+                            }
+                        }
+
+                        div { class: "dashboard-grid",
+                            div { class: "main-panel",
+                                div { class: "card",
+                                    div { class: "card-header",
+                                        h3 { class: "card-title", { t(language, "dashboard.trading_bots") } }
+                                        button { class: "btn btn-primary", { t(language, "dashboard.create_new_bot") } }
+                                    }
+                                    div { id: "bot-list", class: "bot-list",
+                                        if *bots_loading.read() {
+                                            div { class: "loading", { t(language, "dashboard.loading_short") } }
+                                        } else if bot_items.is_empty() {
+                                            div { class: "loading", { t(language, "dashboard.no_bots") } }
+                                        } else {
+                                            for bot in bot_items.iter().cloned() {
+                                                div { class: "bot-item",
+                                                    div { class: "bot-info",
+                                                        div { class: "bot-name", "{bot.name}" }
+                                                        div { class: "bot-symbol", { format!("{} • {}", bot.symbol, bot.broker.clone().unwrap_or_default()) } }
+                                                        div { style: "font-size: 0.8rem; color: var(--text-muted); margin-top: 0.25rem;",
+                                                            "Profit: $",
+                                                            { format!("{:.2}", bot.profit.unwrap_or(0.0)) },
+                                                            " • Trades: ",
+                                                            { bot.total_trades.unwrap_or(0).to_string() }
+                                                        }
+                                                    }
+                                                    div { class: "bot-status",
+                                                        div { class: format!("status-indicator {}", if bot.is_active { "status-active" } else { "status-inactive" }) }
+                                                        span { style: "font-size: 0.9rem; margin-right: 1rem;", { if bot.is_active { "Active" } else { "Inactive" } } }
+                                                        div { class: "bot-controls",
+                                                            if let Some(tok) = token.read().clone() {
+                                                                if bot.is_active {
+                                                                    button {
+                                                                        class: "btn btn-danger",
+                                                                        onclick: move |_| start_bot_action(false, tok.clone(), bot.id.clone(), bots_loading, bots, stats, indicators, market_data, recent_trades),
+                                                                        { t(language, "bot.stop") }
+                                                                    }
+                                                                } else {
+                                                                    button {
+                                                                        class: "btn btn-success",
+                                                                        onclick: move |_| start_bot_action(true, tok.clone(), bot.id.clone(), bots_loading, bots, stats, indicators, market_data, recent_trades),
+                                                                        { t(language, "bot.start") }
+                                                                    }
+                                                                }
+                                                            }
+                                                            button { class: "btn btn-secondary", onclick: move |_| {}, { t(language, "bot.actions.view_details") } }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                div { class: "card",
+                                    div { class: "card-header",
+                                        h3 { class: "card-title", { t(language, "dashboard.market_data") } }
+                                    }
+                                    div { id: "market-data", class: "real-time-data",
+                                        if let Some(price) = market_state.price {
+                                            div { class: "indicator-grid",
+                                                div { class: "indicator",
+                                                    div { class: "indicator-label", "Price" }
+                                                    div { class: "indicator-value", { format!("${:.2}", price) } }
+                                                }
+                                                div { class: "indicator",
+                                                    div { class: "indicator-label", "Volume" }
+                                                    div { class: "indicator-value", { format!("{:.0}", market_state.volume.unwrap_or(0.0)) } }
+                                                }
+                                                div { class: "indicator",
+                                                    div { class: "indicator-label", "24h Change" }
+                                                    div { class: "indicator-value", style: format!("color: {}", if market_state.change_24h.unwrap_or(0.0) >= 0.0 { "var(--success-color)" } else { "var(--warning-color)" }),
+                                                        { if let Some(change) = market_state.change_24h { format!("{:.2}%", change) } else { "--".to_string() } }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            div { class: "loading", { t(language, "dashboard.connecting_market") } }
+                                        }
+                                    }
+                                }
+                            }
+
+                            div { class: "sidebar",
+                                div { class: "card-header",
+                                    h3 { class: "card-title", { t(language, "dashboard.live_indicators") } }
+                                }
+                                div { id: "live-indicators",
+                                    div { class: "indicator-grid",
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", "RSI" }
+                                            div { class: "indicator-value", id: "rsi-value",
+                                                { indicator_state.rsi.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".into()) }
+                                            }
+                                        }
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", "MACD" }
+                                            div { class: "indicator-value", id: "macd-value",
+                                                { indicator_state.macd.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "--".into()) }
+                                            }
+                                        }
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", "EMA" }
+                                            div { class: "indicator-value", id: "ema-value",
+                                                { indicator_state.ema.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".into()) }
+                                            }
+                                        }
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", "VWAP" }
+                                            div { class: "indicator-value", id: "vwap-value",
+                                                { indicator_state.vwap.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".into()) }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                div { style: "margin-top: 2rem;",
+                                    div { class: "card-header",
+                                        h3 { class: "card-title", { t(language, "dashboard.recent_trades") } }
+                                    }
+                                    div { id: "recent-trades",
+                                        if recent_items.is_empty() {
+                                            div { class: "loading", { t(language, "dashboard.loading") } }
+                                        } else {
+                                            for trade in recent_items.iter().rev() {
+                                                div { class: "indicator",
+                                                    div { class: "indicator-value", "{trade}" }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
                 }
-                
-                // Sidebar with Market Data
-                div {
-                    MarketDataWidget {}
-                    
-                    // Quick Actions
-                    div { class: "card",
-                        style: "margin-top: 1rem;",
-                        h3 { 
-                            style: "color: var(--accent-green); margin-bottom: 1rem;",
-                            { t(language, "dashboard.quick_actions") }
-                        }
-                        div { 
-                            style: "display: flex; flex-direction: column; gap: 0.5rem;",
-                            button { 
-                                class: "btn-primary",
-                                style: "width: 100%; justify-content: center;",
-                                { t(language, "dashboard.quick.view_analytics") }
-                            }
-                            button { 
-                                class: "btn-primary",
-                                style: "width: 100%; background-color: transparent; border: 1px solid var(--accent-green);",
-                                { t(language, "dashboard.quick.download_reports") }
-                            }
-                            button { 
-                                class: "btn-primary",
-                                style: "width: 100%; background-color: transparent; border: 1px solid var(--accent-green);",
-                                { t(language, "dashboard.quick.api_docs") }
-                            }
-                        }
-                    }
-
-                    // Indicators
-                    div { class: "card",
-                        style: "margin-top: 1rem;",
-                        h3 { 
-                            style: "color: var(--accent-green); margin-bottom: 1rem;",
-                            { t(language, "dashboard.supported_indicators") }
-                        }
-                        for ind in indicators.iter() {
-                            div { class: "indicator-row",
-                                style: "margin-bottom: 0.75rem;",
-                                div { style: "font-weight: 600; color: var(--text-light);", "{ind.name}" }
-                                div { style: "color: var(--text-muted); font-size: 0.9rem;", "{ind.category} · {ind.description}" }
-                            }
-                        }
-                    }
-
-                    // Bot builder
-                    div { class: "card", style: "margin-top: 1rem;",
-                        BotForm {}
-                    }
-
-                    // Limit orders
-                    LimitOrderFormCard {}
-
-                    // DCA strategies
-                    DCAFormCard {}
-                }
             }
         }
     }
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct TradingBotData {
-    pub id: String,
-    pub name: String,
-    pub symbol: String,
-    pub is_active: bool,
-    pub profit: f64,
-    pub total_trades: i32,
-    pub win_rate: f64,
+fn compute_stats(bots: &[Bot]) -> Stats {
+    let total_bots = bots.len();
+    let active_bots = bots.iter().filter(|b| b.is_active).count();
+    let total_profit: f64 = bots.iter().map(|b| b.profit.unwrap_or(0.0)).sum();
+    let total_trades: i32 = bots.iter().map(|b| b.total_trades.unwrap_or(0)).sum();
+    let winning_trades: i32 = bots.iter().map(|b| b.winning_trades.unwrap_or(0)).sum();
+    let win_rate = if total_trades > 0 {
+        (winning_trades as f64 / total_trades as f64) * 100.0
+    } else {
+        0.0
+    };
+    Stats { total_bots, active_bots, total_profit, win_rate }
 }
 
-fn available_indicators() -> Vec<IndicatorDescriptor> {
-    vec![
-        IndicatorDescriptor { name: "SMA", category: "Trend", description: "Simple Moving Average" },
-        IndicatorDescriptor { name: "EMA", category: "Trend", description: "Exponential Moving Average" },
-        IndicatorDescriptor { name: "WMA", category: "Trend", description: "Weighted Moving Average" },
-        IndicatorDescriptor { name: "HMA", category: "Trend", description: "Hull Moving Average" },
-        IndicatorDescriptor { name: "VWMA", category: "Trend", description: "Volume Weighted Moving Average" },
-        IndicatorDescriptor { name: "MACD", category: "Trend", description: "Moving Average Convergence Divergence" },
-        IndicatorDescriptor { name: "ADX/DMI", category: "Trend", description: "Average Directional Index / Directional Movement" },
-        IndicatorDescriptor { name: "Parabolic SAR", category: "Trend", description: "Stop and Reverse" },
-        IndicatorDescriptor { name: "Ichimoku Cloud", category: "Trend", description: "Multi-line cloud indicator" },
-        IndicatorDescriptor { name: "Supertrend", category: "Trend", description: "ATR-based trailing bands" },
-        IndicatorDescriptor { name: "RSI", category: "Momentum", description: "Relative Strength Index" },
-        IndicatorDescriptor { name: "Stochastic RSI", category: "Momentum", description: "Stochastically scaled RSI" },
-        IndicatorDescriptor { name: "MFI", category: "Momentum", description: "Money Flow Index" },
-        IndicatorDescriptor { name: "CCI", category: "Momentum", description: "Commodity Channel Index" },
-        IndicatorDescriptor { name: "MOM", category: "Momentum", description: "Momentum change" },
-        IndicatorDescriptor { name: "ROC", category: "Momentum", description: "Rate of Change" },
-        IndicatorDescriptor { name: "Bollinger Bands", category: "Volatility", description: "SMA ± StdDev bands" },
-        IndicatorDescriptor { name: "ATR", category: "Volatility", description: "Average True Range" },
-        IndicatorDescriptor { name: "Keltner Channels", category: "Volatility", description: "EMA ± ATR bands" },
-        IndicatorDescriptor { name: "Donchian Channels", category: "Volatility", description: "High/Low channel" },
-        IndicatorDescriptor { name: "OBV", category: "Volume", description: "On-Balance Volume" },
-        IndicatorDescriptor { name: "VWAP", category: "Volume", description: "Volume Weighted Average Price" },
-        IndicatorDescriptor { name: "Volume Oscillator", category: "Volume", description: "Short vs long volume" },
-        IndicatorDescriptor { name: "Chaikin Money Flow", category: "Volume", description: "Accumulation/distribution flow" },
-        IndicatorDescriptor { name: "Support/Resistance", category: "Market Structure", description: "Auto-detected levels" },
-        IndicatorDescriptor { name: "Pivot Points", category: "Market Structure", description: "Classic floor pivots" },
-        IndicatorDescriptor { name: "Fibonacci Retracements", category: "Market Structure", description: "Fib retracement levels" },
-        IndicatorDescriptor { name: "Candle Patterns", category: "Market Structure", description: "Engulfing, hammer-like patterns" },
-    ]
+#[cfg(target_arch = "wasm32")]
+async fn perform_login(username: &str, password: &str) -> Result<(String, String), String> {
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    opts.set_mode(RequestMode::Cors);
+
+    let body = serde_json::json!({ "username": username, "password": password });
+    opts.set_body(&JsValue::from_str(&body.to_string()));
+
+    let request = Request::new_with_str_and_init("/api/auth/login", &opts).map_err(|e| format!("{e:?}"))?;
+    let headers = Headers::new().map_err(|e| format!("{e:?}"))?;
+    headers.append("Content-Type", "application/json").ok();
+    request.headers().set("Content-Type", "application/json").ok();
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
+            .await
+            .ok()
+            .and_then(|t| t.as_string())
+            .unwrap_or_else(|| "Invalid credentials".into());
+        return Err(text);
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: Value = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    let token = value
+        .get("access_token")
+        .and_then(|v| v.as_str())
+        .ok_or("Missing token")?
+        .to_string();
+    let user = value
+        .get("username")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    Ok((token, user))
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_bots(token: &str) -> Result<Vec<Bot>, String> {
+    let mut opts = RequestInit::new();
+    opts.set_method("GET");
+    opts.set_mode(RequestMode::Cors);
+
+    let request = Request::new_with_str_and_init("/api/bots", &opts).map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Authorization", &format!("Bearer {token}"))
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let bots: Vec<Bot> = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    Ok(bots)
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn start_stop_bot(token: &str, bot_id: &str, start: bool) -> Result<(), String> {
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    opts.set_mode(RequestMode::Cors);
+
+    let endpoint = if start { "start" } else { "stop" };
+    let url = format!("/api/bots/{bot_id}/{endpoint}");
+    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Authorization", &format!("Bearer {token}"))
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn load_dashboard_data(
+    token: String,
+    mut bots_loading: Signal<bool>,
+    mut bots: Signal<Vec<Bot>>,
+    mut stats: Signal<Stats>,
+    mut indicators: Signal<Indicators>,
+    mut market_data: Signal<MarketDataState>,
+    mut recent_trades: Signal<Vec<String>>,
+) {
+    bots_loading.set(true);
+    spawn_local(async move {
+        match fetch_bots(&token).await {
+            Ok(list) => {
+                let computed = compute_stats(&list);
+                bots.set(list);
+                stats.set(computed);
+            }
+            Err(_err) => {}
+        }
+        bots_loading.set(false);
+        // WebSockets are handled by effect on bots.
+        // Reset indicator values when reloading.
+        indicators.set(Indicators::default());
+        market_data.set(MarketDataState::default());
+        recent_trades.set(Vec::new());
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn synchronize_websockets(
+    active_bot_ids: Vec<String>,
+    token: String,
+    indicators: Signal<Indicators>,
+    market_data: Signal<MarketDataState>,
+    recent_trades: Signal<Vec<String>>,
+    handles: Signal<HashMap<String, WsHandle>>,
+) {
+    let mut handles = handles;
+    let mut map = handles.write();
+    // Close sockets for inactive bots.
+    map.retain(|bot_id, handle| {
+        if active_bot_ids.contains(bot_id) {
+            true
+        } else {
+            let _ = handle.socket.close();
+            false
+        }
+    });
+
+    for bot_id in active_bot_ids {
+        if map.contains_key(&bot_id) {
+            continue;
+        }
+        if let Some(ws) = connect_websocket(
+            &bot_id,
+            &token,
+            indicators.clone(),
+            market_data.clone(),
+            recent_trades.clone(),
+        ) {
+            map.insert(bot_id, ws);
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn connect_websocket(
+    bot_id: &str,
+    _token: &str,
+    mut indicators: Signal<Indicators>,
+    mut market_data: Signal<MarketDataState>,
+    mut recent_trades: Signal<Vec<String>>,
+) -> Option<WsHandle> {
+    let window = web_sys::window()?;
+    let location = window.location();
+    let protocol = if location.protocol().ok()?.contains("https") { "wss" } else { "ws" };
+    let host = location.host().ok()?;
+    let url = format!("{protocol}://{host}/ws/{bot_id}");
+    let ws = WebSocket::new(&url).ok()?;
+
+    let on_message = {
+        let mut indicators = indicators.clone();
+        let mut market_data = market_data.clone();
+        let mut recent_trades = recent_trades.clone();
+        Closure::wrap(Box::new(move |event: MessageEvent| {
+            if let Some(text) = event.data().as_string() {
+                if let Ok(value) = serde_json::from_str::<Value>(&text) {
+                    if let Some(kind) = value.get("type").and_then(|v| v.as_str()) {
+                        match kind {
+                            "technical_indicators" => {
+                                if let Some(data) = value.get("data") {
+                                    let mut ind = indicators.write();
+                                    ind.rsi = data.get("rsi").and_then(|v| v.as_f64());
+                                    ind.macd = data.get("macd").and_then(|v| v.as_f64());
+                                    ind.ema = data.get("ema_short").and_then(|v| v.as_f64());
+                                    ind.vwap = data.get("vwap").and_then(|v| v.as_f64());
+                                }
+                            }
+                            "market_data" => {
+                                if let Some(data) = value.get("data") {
+                                    let mut md = market_data.write();
+                                    md.price = data.get("price").and_then(|v| v.as_f64());
+                                    md.volume = data.get("volume").and_then(|v| v.as_f64());
+                                    md.change_24h = data.get("change_percent_24h").and_then(|v| v.as_f64());
+                                }
+                            }
+                            "trade_execution" => {
+                                let desc = value
+                                    .get("data")
+                                    .and_then(|d| d.get("symbol").and_then(|s| s.as_str()))
+                                    .map(|s| format!("Trade executed: {s}"))
+                                    .unwrap_or_else(|| "Trade executed".into());
+                                let mut list = recent_trades.write();
+                                list.push(desc);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+            }
+        }) as Box<dyn FnMut(_)>)
+    };
+    ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+
+    let on_close = Closure::wrap(Box::new(move |_event: Event| {
+        // Let effect recreate if still active.
+    }) as Box<dyn FnMut(_)>);
+    ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
+
+    Some(WsHandle {
+        socket: ws,
+        _on_message: on_message,
+        _on_close: on_close,
+    })
+}
+
+fn start_bot_action(
+    _start: bool,
+    _token: String,
+    _bot_id: String,
+    _bots_loading: Signal<bool>,
+    _bots: Signal<Vec<Bot>>,
+    _stats: Signal<Stats>,
+    _indicators: Signal<Indicators>,
+    _market_data: Signal<MarketDataState>,
+    _recent_trades: Signal<Vec<String>>,
+) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let start = _start;
+        let token = _token;
+        let bot_id = _bot_id;
+        let mut bots_loading = _bots_loading;
+        let mut bots = _bots;
+        let mut stats = _stats;
+        let mut indicators = _indicators;
+        let mut market_data = _market_data;
+        let mut recent_trades = _recent_trades;
+        bots_loading.set(true);
+        spawn_local(async move {
+            let _ = start_stop_bot(&token, &bot_id, start).await;
+            match fetch_bots(&token).await {
+                Ok(list) => {
+                    stats.set(compute_stats(&list));
+                    bots.set(list);
+                }
+                Err(_err) => {}
+            }
+            bots_loading.set(false);
+            indicators.set(Indicators::default());
+            market_data.set(MarketDataState::default());
+            recent_trades.set(Vec::new());
+        });
+    }
+}
+
+pub mod legacy {
+    use crate::components::bot_form::BotForm;
+    use crate::components::market_data::MarketDataWidget;
+    use crate::components::strategy_forms::{DCAFormCard, LimitOrderFormCard};
+    use crate::components::trading_bot::TradingBotCard;
+    use crate::i18n::{language_from_path, t};
+    use dioxus::prelude::*;
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct IndicatorDescriptor {
+        pub name: &'static str,
+        pub category: &'static str,
+        pub description: &'static str,
+    }
+
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct TradingBotData {
+        pub id: String,
+        pub name: String,
+        pub symbol: String,
+        pub is_active: bool,
+        pub profit: f64,
+        pub total_trades: i32,
+        pub win_rate: f64,
+    }
+
+    #[component]
+    pub fn LegacyDashboardPage(lang: String) -> Element {
+        let language = language_from_path(&lang);
+        let mut bots = use_signal(|| Vec::<TradingBotData>::new());
+        let mut is_loading = use_signal(|| true);
+        let mut selected_bot = use_signal(|| None::<String>);
+        let indicators: Vec<IndicatorDescriptor> = available_indicators();
+
+        use_effect(move || {
+            spawn(async move {
+                let mock_bots = vec![
+                    TradingBotData {
+                        id: "bot-1".to_string(),
+                        name: "BTC/USDT Bot".to_string(),
+                        symbol: "BTCUSDT".to_string(),
+                        is_active: true,
+                        profit: 125.50,
+                        total_trades: 45,
+                        win_rate: 78.2,
+                    },
+                    TradingBotData {
+                        id: "bot-2".to_string(),
+                        name: "ETH/USDT Bot".to_string(),
+                        symbol: "ETHUSDT".to_string(),
+                        is_active: false,
+                        profit: -23.10,
+                        total_trades: 12,
+                        win_rate: 41.7,
+                    },
+                ];
+                bots.set(mock_bots);
+                is_loading.set(false);
+            });
+        });
+
+        rsx! {
+            div { class: "container",
+                style: "padding: 2rem 0;",
+
+                div {
+                    style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;",
+                    h1 {
+                        style: "color: var(--text-light); font-size: 2.5rem; font-weight: 700;",
+                        { t(language, "dashboard.title") }
+                    }
+                    button {
+                        class: "btn-primary",
+                        onclick: move |_| {},
+                        { t(language, "dashboard.create_new_bot") }
+                    }
+                }
+
+                div { class: "stats-grid",
+                    style: "margin-bottom: 3rem;",
+                    div { class: "stat-card",
+                        span { class: "stat-number", "2" }
+                        span { class: "stat-label", { t(language, "dashboard.stat.active_bots") } }
+                    }
+                    div { class: "stat-card",
+                        span { class: "stat-number", "$102.40" }
+                        span { class: "stat-label", { t(language, "dashboard.stat.total_profit") } }
+                    }
+                    div { class: "stat-card",
+                        span { class: "stat-number", "57" }
+                        span { class: "stat-label", { t(language, "dashboard.stat.total_trades") } }
+                    }
+                    div { class: "stat-card",
+                        span { class: "stat-number", "68.4%" }
+                        span { class: "stat-label", { t(language, "dashboard.stat.win_rate") } }
+                    }
+                }
+
+                div {
+                    style: "display: grid; grid-template-columns: 1fr 300px; gap: 2rem;",
+
+                    div {
+                        h2 {
+                            style: "color: var(--accent-green); margin-bottom: 1.5rem; font-size: 1.8rem;",
+                            { t(language, "dashboard.your_bots") }
+                        }
+
+                        if is_loading.read().clone() {
+                            div {
+                                style: "text-align: center; padding: 3rem; color: var(--text-muted);",
+                                { t(language, "dashboard.loading") }
+                            }
+                        } else if bots.read().is_empty() {
+                            div { class: "card",
+                                style: "text-align: center; padding: 3rem;",
+                                h3 {
+                                    style: "color: var(--text-muted); margin-bottom: 1rem;",
+                                    { t(language, "dashboard.no_bots") }
+                                }
+                                p {
+                                    style: "color: var(--text-muted); margin-bottom: 2rem;",
+                                    { t(language, "dashboard.no_bots_helper") }
+                                }
+                                button {
+                                    class: "btn-primary",
+                                    { t(language, "dashboard.create_first_bot") }
+                                }
+                            }
+                        } else {
+                            div {
+                                for bot in bots.read().iter() {
+                                    TradingBotCard {
+                                        bot: bot.clone(),
+                                        on_select: move |bot_id: String| {
+                                            selected_bot.set(Some(bot_id));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    div {
+                        MarketDataWidget {}
+
+                        div { class: "card",
+                            style: "margin-top: 1rem;",
+                            h3 {
+                                style: "color: var(--accent-green); margin-bottom: 1rem;",
+                                { t(language, "dashboard.quick_actions") }
+                            }
+                            div {
+                                style: "display: flex; flex-direction: column; gap: 0.5rem;",
+                                button {
+                                    class: "btn-primary",
+                                    style: "width: 100%; justify-content: center;",
+                                    { t(language, "dashboard.quick.view_analytics") }
+                                }
+                                button {
+                                    class: "btn-primary",
+                                    style: "width: 100%; background-color: transparent; border: 1px solid var(--accent-green);",
+                                    { t(language, "dashboard.quick.download_reports") }
+                                }
+                                button {
+                                    class: "btn-primary",
+                                    style: "width: 100%; background-color: transparent; border: 1px solid var(--accent-green);",
+                                    { t(language, "dashboard.quick.api_docs") }
+                                }
+                            }
+                        }
+
+                        div { class: "card",
+                            style: "margin-top: 1rem;",
+                            h3 {
+                                style: "color: var(--accent-green); margin-bottom: 1rem;",
+                                { t(language, "dashboard.supported_indicators") }
+                            }
+                            for ind in indicators.iter() {
+                                div { class: "indicator-row",
+                                    style: "margin-bottom: 0.75rem;",
+                                    div { style: "font-weight: 600; color: var(--text-light);", "{ind.name}" }
+                                    div { style: "color: var(--text-muted); font-size: 0.9rem;", "{ind.category} · {ind.description}" }
+                                }
+                            }
+                        }
+
+                        div { class: "card", style: "margin-top: 1rem;",
+                            BotForm {}
+                        }
+
+                        LimitOrderFormCard {}
+
+                        DCAFormCard {}
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn available_indicators() -> Vec<IndicatorDescriptor> {
+        vec![
+            IndicatorDescriptor { name: "SMA", category: "Trend", description: "Simple Moving Average" },
+            IndicatorDescriptor { name: "EMA", category: "Trend", description: "Exponential Moving Average" },
+            IndicatorDescriptor { name: "WMA", category: "Trend", description: "Weighted Moving Average" },
+            IndicatorDescriptor { name: "HMA", category: "Trend", description: "Hull Moving Average" },
+            IndicatorDescriptor { name: "VWMA", category: "Trend", description: "Volume Weighted Moving Average" },
+            IndicatorDescriptor { name: "MACD", category: "Trend", description: "Moving Average Convergence Divergence" },
+            IndicatorDescriptor { name: "ADX/DMI", category: "Trend", description: "Average Directional Index / Directional Movement" },
+            IndicatorDescriptor { name: "Parabolic SAR", category: "Trend", description: "Stop and Reverse" },
+            IndicatorDescriptor { name: "Ichimoku Cloud", category: "Trend", description: "Multi-line cloud indicator" },
+            IndicatorDescriptor { name: "Supertrend", category: "Trend", description: "ATR-based trailing bands" },
+            IndicatorDescriptor { name: "RSI", category: "Momentum", description: "Relative Strength Index" },
+            IndicatorDescriptor { name: "Stochastic RSI", category: "Momentum", description: "Stochastically scaled RSI" },
+            IndicatorDescriptor { name: "MFI", category: "Momentum", description: "Money Flow Index" },
+            IndicatorDescriptor { name: "CCI", category: "Momentum", description: "Commodity Channel Index" },
+            IndicatorDescriptor { name: "MOM", category: "Momentum", description: "Momentum change" },
+            IndicatorDescriptor { name: "ROC", category: "Momentum", description: "Rate of Change" },
+            IndicatorDescriptor { name: "Bollinger Bands", category: "Volatility", description: "SMA ± StdDev bands" },
+            IndicatorDescriptor { name: "ATR", category: "Volatility", description: "Average True Range" },
+            IndicatorDescriptor { name: "Keltner Channels", category: "Volatility", description: "EMA ± ATR bands" },
+            IndicatorDescriptor { name: "Donchian Channels", category: "Volatility", description: "High/Low channel" },
+            IndicatorDescriptor { name: "OBV", category: "Volume", description: "On-Balance Volume" },
+            IndicatorDescriptor { name: "VWAP", category: "Volume", description: "Volume Weighted Average Price" },
+            IndicatorDescriptor { name: "Volume Oscillator", category: "Volume", description: "Short vs long volume" },
+            IndicatorDescriptor { name: "Chaikin Money Flow", category: "Volume", description: "Accumulation/distribution flow" },
+            IndicatorDescriptor { name: "Support/Resistance", category: "Market Structure", description: "Auto-detected levels" },
+            IndicatorDescriptor { name: "Pivot Points", category: "Market Structure", description: "Classic floor pivots" },
+            IndicatorDescriptor { name: "Fibonacci Retracements", category: "Market Structure", description: "Fib retracement levels" },
+            IndicatorDescriptor { name: "Candle Patterns", category: "Market Structure", description: "Engulfing, hammer-like patterns" },
+        ]
+    }
 }

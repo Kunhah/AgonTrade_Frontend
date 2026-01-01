@@ -2355,10 +2355,12 @@ dependencies = [
  "dioxus-router",
  "dioxus-web",
  "getrandom 0.3.3",
+ "gloo-timers",
  "js-sys",
  "serde",
  "serde_json",
  "wasm-bindgen",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 
@@ -5021,6 +5023,8 @@ dependencies = [
  "cfg-if",
  "once_cell",
  "rustversion",
+ "serde",
+ "serde_json",
  "wasm-bindgen-macro",
  "wasm-bindgen-shared",
 ]
