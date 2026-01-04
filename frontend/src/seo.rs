@@ -14,10 +14,12 @@ pub struct SeoAlternateLocale {
     pub path: String,
 }
 
+use crate::i18n::{available_languages, Language, t};
+
 pub fn apply_seo(_content: &SeoContent) {
     #[cfg(target_arch = "wasm32")]
     {
-        apply_seo_web(content);
+        apply_seo_web(_content);
     }
 }
 
@@ -138,3 +140,97 @@ fn set_alternate_link(document: &web_sys::Document, hreflang: &str, href: &str) 
 }
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsCast;
+
+pub fn home_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.home.title").to_string(),
+        description: t(lang, "meta.home.description").to_string(),
+        path: page_path(lang, ""),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales(""),
+    }
+}
+
+pub fn blog_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.blog.title").to_string(),
+        description: t(lang, "meta.blog.description").to_string(),
+        path: page_path(lang, "blog"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("blog"),
+    }
+}
+
+pub fn dashboard_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.dashboard.title").to_string(),
+        description: t(lang, "meta.dashboard.description").to_string(),
+        path: page_path(lang, "dashboard"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("dashboard"),
+    }
+}
+
+pub fn analytics_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.analytics.title").to_string(),
+        description: t(lang, "meta.analytics.description").to_string(),
+        path: page_path(lang, "analytics"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("analytics"),
+    }
+}
+
+pub fn register_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.register.title").to_string(),
+        description: t(lang, "meta.register.description").to_string(),
+        path: page_path(lang, "register"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("register"),
+    }
+}
+
+pub fn admin_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.admin.title").to_string(),
+        description: t(lang, "meta.admin.description").to_string(),
+        path: page_path(lang, "admin"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("admin"),
+    }
+}
+
+fn page_path(lang: Language, slug: &str) -> String {
+    if slug.is_empty() {
+        format!("/{}/", lang.as_path())
+    } else {
+        format!("/{}/{}/", lang.as_path(), slug.trim_matches('/'))
+    }
+}
+
+fn alternate_locales(slug: &str) -> Vec<SeoAlternateLocale> {
+    let clean_slug = slug.trim_matches('/');
+    let mut alternates: Vec<SeoAlternateLocale> = available_languages()
+        .iter()
+        .map(|lang| SeoAlternateLocale {
+            hreflang: lang.hreflang().to_string(),
+            path: page_path(*lang, clean_slug),
+        })
+        .collect();
+
+    if let Some(default_lang) = available_languages().first() {
+        alternates.push(SeoAlternateLocale {
+            hreflang: "x-default".to_string(),
+            path: page_path(*default_lang, clean_slug),
+        });
+    }
+
+    alternates
+}

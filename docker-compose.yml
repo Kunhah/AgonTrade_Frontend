@@ -1,0 +1,36 @@
+version: "3.9"
+
+services:
+  kairos:
+    build:
+      context: .
+    image: kairos-app:latest
+    environment:
+      # Point these at the upstream Kairos backend and WebSocket endpoints
+      - KAIROS_BACKEND_URL=${KAIROS_BACKEND_URL:-http://localhost:8080}
+      - KAIROS_BACKEND_WS_URL=${KAIROS_BACKEND_WS_URL:-ws://localhost:8080}
+      - RUST_LOG=${RUST_LOG:-info}
+      - CASSANDRA_CONTACT_POINTS=${CASSANDRA_CONTACT_POINTS:-cassandra:9042}
+      - CASSANDRA_KEYSPACE=${CASSANDRA_KEYSPACE:-kairos_auth}
+      - APP_BASE_URL=${APP_BASE_URL:-http://localhost:5000}
+      - RESEND_API_KEY=${RESEND_API_KEY}
+    depends_on:
+      - cassandra
+    ports:
+      - "5000:5000"
+    restart: unless-stopped
+
+  cassandra:
+    image: cassandra:4.1
+    container_name: kairos-cassandra
+    environment:
+      - CASSANDRA_CLUSTER_NAME=KairosCluster
+      - CASSANDRA_NUM_TOKENS=16
+    ports:
+      - "9042:9042"
+    healthcheck:
+      test: ["CMD", "cqlsh", "-e", "describe keyspaces"]
+      interval: 20s
+      timeout: 10s
+      retries: 5
+    restart: unless-stopped

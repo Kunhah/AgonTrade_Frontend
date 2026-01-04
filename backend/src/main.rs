@@ -1,30 +1,33 @@
 // Kairos Backend Server with API proxy, WebSocket forwarding, and Dioxus frontend serving
 use axum::{
-    routing::{get, post, put, delete},
-    Router,
     extract::{Json, Path},
-    http::{StatusCode, HeaderMap},
-    Extension,
+    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
+    routing::{delete, get, post, put},
+    Extension, Router,
 };
+use std::sync::Arc;
+use tokio::net::TcpListener;
 use tower_http::{
     cors::CorsLayer,
     services::{ServeDir, ServeFile},
 };
-use tokio::net::TcpListener;
-use std::sync::Arc;
 use serde_json::Value;
 use uuid::Uuid;
 use serde::{Serialize};
 
 mod api_client;
+mod auth;
 mod websocket_proxy;
 mod statistics;
 mod email_service;
-// mod stripe_payment;  // DISABLED - uncomment when Stripe integration is enabled
+mod stripe_payment;
+mod affiliate;
 
-use api_client::{ApiClient, LoginRequest, CreateLimitOrder, UpdateLimitOrder, CreateDCAStrategy, UpdateDCAStrategy, DCAStrategyResponse, LimitOrderResponse};
+use api_client::{ApiClient, CreateLimitOrder, UpdateLimitOrder, CreateDCAStrategy, UpdateDCAStrategy, DCAStrategyResponse, LimitOrderResponse};
+use auth::{AuthService, LoginRequest as AuthLoginRequest, LoginResponse as AuthLoginResponse, RegisterRequest, RegisterResponse, ConfirmationResponse, CurrentUserResponse};
 use websocket_proxy::websocket_handler;
-// use stripe_payment::StripeService;  // DISABLED
+use stripe_payment::StripeService;
+use affiliate::{AffiliateRegisterRequest, AffiliateService};
 
 #[derive(Debug, Serialize, Clone)]
 struct IndicatorDescriptor {
@@ -66,6 +69,26 @@ fn available_indicators() -> Vec<IndicatorDescriptor> {
     ]
 }
 
+fn build_cors_layer() -> CorsLayer {
+    let allowed_origins_env = std::env::var("ALLOWED_ORIGINS")
+        .unwrap_or_else(|_| "http://localhost:3000,http://127.0.0.1:3000".to_string());
+
+    let origins: Vec<HeaderValue> = allowed_origins_env
+        .split(',')
+        .filter_map(|o| HeaderValue::from_str(o.trim()).ok())
+        .collect();
+
+    if origins.is_empty() {
+        CorsLayer::permissive()
+    } else {
+        CorsLayer::new()
+            .allow_origin(origins)
+            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+            .allow_credentials(true)
+    }
+}
+
 #[tokio::main]
 async fn main() {
     // Enable logging
@@ -78,15 +101,34 @@ async fn main() {
         .unwrap_or_else(|_| "http://localhost:8080".to_string());
 
     let api_client = Arc::new(ApiClient::new(backend_url));
+    let stripe_service = Arc::new(
+        StripeService::new()
+            .expect("Failed to initialize Stripe service. Check STRIPE_SECRET_KEY environment variable."),
+    );
+    let auth_service = Arc::new(
+        AuthService::new_from_env()
+            .await
+            .expect("Failed to init Cassandra auth"),
+    );
+    let affiliate_service = Arc::new(AffiliateService::new());
 
     // ServeDir points to your Dioxus build output folder
-    let frontend_dir = ServeDir::new("../frontend/dist")
-        .fallback(ServeFile::new("../frontend/dist/index.html"));
+    // Serve the wasm/web build output (scripts/build_web.sh writes to web-dist/ at repo root).
+    const WEB_DIST_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../web-dist");
+    const WEB_DIST_INDEX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../web-dist/index.html");
+    const IMAGES_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../images");
+    const STATIC_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../static");
+
+    let frontend_dir = ServeDir::new(WEB_DIST_DIR).fallback(ServeFile::new(WEB_DIST_INDEX));
+    let cors = build_cors_layer();
 
     // Create router
     let app = Router::new()
         // API routes
-        .route("/api/auth/login", post(proxy_login))
+        .route("/api/auth/login", post(login_handler))
+        .route("/api/auth/register", post(register_handler))
+        .route("/api/auth/confirm/:token", get(confirm_handler))
+        .route("/api/users/me", get(current_user_handler))
         .route("/api/bots", get(proxy_get_bots))
         .route("/api/bots", post(proxy_create_bot))
         .route("/api/bots/{id}", get(proxy_get_bot))
@@ -161,20 +203,26 @@ async fn main() {
         .route("/api/tiers", get(proxy_public_tiers))
         .route("/api/tiers/free", get(proxy_public_tiers_free))
         .route("/api/tier/usage", get(proxy_tier_usage))
-        .route("/api/payment/create-checkout", post(stripe_placeholder))
-        .route("/api/payment/webhook", post(stripe_placeholder))
-        .route("/payment/success", get(stripe_placeholder))
-        .route("/payment/cancel", get(stripe_placeholder))
+        .route("/api/payment/create-checkout", post(stripe_payment::create_checkout_session))
+        .route("/api/payment/create-crypto", post(stripe_payment::create_crypto_invoice))
+        .route("/api/payment/webhook", post(stripe_payment::handle_webhook))
+        .route("/payment/success", get(stripe_payment::payment_success))
+        .route("/payment/cancel", get(stripe_payment::payment_cancel))
+        .route("/api/affiliate/register", post(affiliate_register_handler))
+        .route("/api/config/referral", get(referral_config_handler))
         // WebSocket proxy
         .route("/ws/{bot_id}", get(websocket_handler))
         // Static assets
-        .nest_service("/images", ServeDir::new("images"))
-        .nest_service("/static", ServeDir::new("static"))
+        .nest_service("/images", ServeDir::new(IMAGES_DIR))
+        .nest_service("/static", ServeDir::new(STATIC_DIR))
         // Serve the Dioxus frontend (index.html and assets) as the router fallback
         .fallback_service(frontend_dir)
         // Middleware and extensions
+        .layer(Extension(auth_service))
         .layer(Extension(api_client))
-        .layer(CorsLayer::permissive());
+        .layer(Extension(stripe_service))
+        .layer(Extension(affiliate_service))
+        .layer(cors);
 
     // Start server
     let listener = TcpListener::bind("0.0.0.0:5000").await.unwrap();
@@ -187,13 +235,98 @@ async fn main() {
 // API Proxy Handlers
 // ------------------------------
 
-async fn proxy_login(
-    Extension(api_client): Extension<Arc<ApiClient>>,
-    Json(login_req): Json<LoginRequest>,
-) -> Result<Json<Value>, StatusCode> {
-    match api_client.login(&login_req.username, &login_req.password).await {
-        Ok(response) => Ok(Json(serde_json::to_value(response).unwrap())),
-        Err(_) => Err(StatusCode::UNAUTHORIZED),
+async fn login_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Json(login_req): Json<AuthLoginRequest>,
+) -> Result<Json<AuthLoginResponse>, (StatusCode, String)> {
+    auth_service
+        .authenticate(login_req)
+        .await
+        .map(Json)
+        .map_err(map_auth_error)
+}
+
+async fn register_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+    Json(payload): Json<RegisterRequest>,
+) -> Result<Json<RegisterResponse>, (StatusCode, String)> {
+    let affiliate = payload.affiliate_address.clone();
+    let username = payload.username.clone();
+    let email = payload.email.clone();
+    let response = auth_service
+        .register_user(payload)
+        .await
+        .map_err(map_auth_error)?;
+
+    if let Some(address) = affiliate {
+        affiliate_service.record_attribution(AffiliateRegisterRequest {
+            affiliate_address: address,
+            username,
+            email,
+            source: Some("onchain_register".to_string()),
+        });
+    }
+
+    Ok(Json(response))
+}
+
+async fn affiliate_register_handler(
+    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+    Json(payload): Json<AffiliateRegisterRequest>,
+) -> Result<Json<affiliate::AffiliateAttribution>, StatusCode> {
+    if payload.affiliate_address.trim().is_empty() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let record = affiliate_service.record_attribution(payload);
+    Ok(Json(record))
+}
+
+async fn referral_config_handler() -> impl IntoResponse {
+    #[derive(Serialize)]
+    struct ReferralConfigResponse {
+        contract_address: String,
+    }
+
+    let contract_address = std::env::var("REFERRAL_CONTRACT_ADDRESS")
+        .unwrap_or_else(|_| "0x0000000000000000000000000000000000000000".to_string());
+
+    Json(ReferralConfigResponse { contract_address })
+}
+
+async fn confirm_handler(
+    Path(token): Path<String>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+) -> Result<Json<ConfirmationResponse>, (StatusCode, String)> {
+    auth_service
+        .confirm_user(&token)
+        .await
+        .map(Json)
+        .map_err(map_auth_error)
+}
+
+async fn current_user_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> Result<Json<CurrentUserResponse>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, "".into()))?;
+    auth_service
+        .get_current_user(&token)
+        .await
+        .map(Json)
+        .map_err(map_auth_error)
+}
+
+fn map_auth_error(err: auth::AuthError) -> (StatusCode, String) {
+    match err {
+        auth::AuthError::InvalidCredentials => (StatusCode::UNAUTHORIZED, "Invalid credentials".into()),
+        auth::AuthError::Unconfirmed => (StatusCode::FORBIDDEN, "Please confirm your email before logging in.".into()),
+        auth::AuthError::AlreadyExists(msg) => (StatusCode::CONFLICT, msg),
+        auth::AuthError::Validation(msg) => (StatusCode::BAD_REQUEST, msg),
+        auth::AuthError::Email(msg) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Email error: {msg}")),
+        auth::AuthError::Configuration(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg),
+        auth::AuthError::NotFound => (StatusCode::NOT_FOUND, "Not found".into()),
+        auth::AuthError::Database(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg),
     }
 }
 
@@ -688,12 +821,4 @@ fn extract_auth_token(headers: &HeaderMap) -> Result<String, StatusCode> {
     } else {
         Err(StatusCode::UNAUTHORIZED)
     }
-}
-
-// Stripe placeholder
-async fn stripe_placeholder() -> Result<Json<Value>, StatusCode> {
-    Ok(Json(serde_json::json!({
-        "error": "Stripe integration is currently disabled. To enable it, uncomment async-stripe in Cargo.toml, enable stripe_payment module, and rebuild.",
-        "note": "First build with Stripe may take 10–15 minutes."
-    })))
 }

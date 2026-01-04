@@ -2,28 +2,42 @@ use dioxus::prelude::*;
 
 #[cfg(target_arch = "wasm32")]
 use js_sys::Math;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::{JsCast, JsValue};
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::{spawn_local, JsFuture};
+#[cfg(target_arch = "wasm32")]
+use web_sys::{Request, RequestInit, RequestMode, Response};
+#[cfg(target_arch = "wasm32")]
+use serde_json::Value;
 
 use crate::{
     components::candle_graph::{Candle, CandleGraph},
-    i18n::{language_from_path, t},
+    i18n::{t, Language},
+    seo::{apply_seo, home_seo},
 };
 
 #[component]
-pub fn HomePage(lang: String) -> Element {
-    let language = language_from_path(&lang);
+pub fn HomePage(lang: Language) -> Element {
+    let language = lang;
     let lang_path = language.as_path().to_string();
 
-    let mut nav_open = use_signal(|| false);
-    let candles = use_signal(|| sample_candles());
+    let seo_content = home_seo(language);
+    use_effect(move || {
+        apply_seo(&seo_content);
+    });
 
-    // Live candle loop (web only).
+    let candles = use_signal(|| sample_candles());
+    let live_pair = use_signal(|| "BTC/USDT".to_string());
+
+    // Live candle loop: wasm uses browser timers; desktop uses a worker thread + channel.
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
             to_owned![candles];
             move || {
                 use gloo_timers::callback::Interval;
-                Interval::new(1800, move || {
+                Interval::new(900, move || {
                     let mut data = candles.read().clone();
                     let next = next_candle(data.last().cloned().unwrap_or_else(default_candle));
                     data.push(next);
@@ -35,7 +49,54 @@ pub fn HomePage(lang: String) -> Element {
                 .forget();
             }
         });
+
+        // Fetch a real market price as the anchor for the hero chart
+        use_effect({
+            to_owned![candles, live_pair];
+            move || {
+                spawn_local(async move {
+                    if let Some((pair, price)) = fetch_random_price_anchor().await {
+                        live_pair.set(pair.clone());
+                        candles.set(rescale_candles(sample_candles(), price));
+                    }
+                });
+            }
+        });
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use_future(move || {
+            to_owned![candles];
+            async move {
+                use async_std::channel;
+                use std::thread;
+                use std::time::Duration;
+
+                let (tx, rx) = channel::unbounded::<Vec<Candle>>();
+                thread::spawn(move || {
+                    let mut data = sample_candles();
+                    loop {
+                        let next = next_candle(data.last().cloned().unwrap_or_else(default_candle));
+                        data.push(next);
+                        if data.len() > 32 {
+                            data.remove(0);
+                        }
+                        if tx.send_blocking(data.clone()).is_err() {
+                            break;
+                        }
+                        thread::sleep(Duration::from_millis(900));
+                    }
+                });
+
+                while let Ok(updated) = rx.recv().await {
+                    candles.set(updated);
+                }
+            }
+        });
+    }
+
+    let change_pct = candle_change(&candles.read());
+    let change_label = format!("{:+.2}% today", change_pct);
 
     let features = vec![
         ("fas fa-brain", t(language, "home.feature.ai_title"), t(language, "home.feature.ai_desc")),
@@ -46,11 +107,39 @@ pub fn HomePage(lang: String) -> Element {
         ("fas fa-cog", t(language, "home.feature.strategy_title"), t(language, "home.feature.strategy_desc")),
     ];
 
+    let mut billing_period = use_signal(|| BillingPeriod::Monthly);
+    let mut selected_payment = use_signal(|| "card".to_string());
+    let selected_plan = use_signal(|| None::<SelectedPlan>);
+    let payment_methods = vec![
+        PaymentMethod {
+            id: "card",
+            label: "Card / Apple Pay / Google Pay",
+            detail: "Secure checkout with cards and wallets",
+        },
+        PaymentMethod {
+            id: "link",
+            label: "Link",
+            detail: "Use saved details with Stripe Link",
+        },
+        PaymentMethod {
+            id: "wallet",
+            label: "Digital wallets",
+            detail: "Supports Link and network wallets when available",
+        },
+        PaymentMethod {
+            id: "crypto",
+            label: "Pay with crypto",
+            detail: "Send stablecoins from your wallet via our crypto gateway",
+        },
+    ];
+
     let plans = vec![
         PricingPlan {
             id: "free",
             tier: t(language, "home.pricing.free.tier"),
-            amount: "$0",
+            monthly_amount: "$0",
+            monthly_value: Some(0.0),
+            annual_amount: "$0",
             period: t(language, "home.pricing.free.period"),
             yearly_hint: None,
             features: vec![
@@ -67,7 +156,9 @@ pub fn HomePage(lang: String) -> Element {
         PricingPlan {
             id: "basic",
             tier: t(language, "home.pricing.basic.tier"),
-            amount: "$29",
+            monthly_amount: "$29",
+            monthly_value: Some(29.0),
+            annual_amount: "$295.80",
             period: t(language, "home.pricing.basic.period"),
             yearly_hint: Some(t(language, "home.pricing.basic.yearly")),
             features: vec![
@@ -84,7 +175,9 @@ pub fn HomePage(lang: String) -> Element {
         PricingPlan {
             id: "pro",
             tier: t(language, "home.pricing.pro.tier"),
-            amount: "$79",
+            monthly_amount: "$79",
+            monthly_value: Some(79.0),
+            annual_amount: "$805.80",
             period: t(language, "home.pricing.pro.period"),
             yearly_hint: Some(t(language, "home.pricing.pro.yearly")),
             features: vec![
@@ -101,7 +194,9 @@ pub fn HomePage(lang: String) -> Element {
         PricingPlan {
             id: "advanced",
             tier: t(language, "home.pricing.advanced.tier"),
-            amount: "$149",
+            monthly_amount: "$149",
+            monthly_value: Some(149.0),
+            annual_amount: "$1,519.80",
             period: t(language, "home.pricing.advanced.period"),
             yearly_hint: Some(t(language, "home.pricing.advanced.yearly")),
             features: vec![
@@ -118,7 +213,9 @@ pub fn HomePage(lang: String) -> Element {
         PricingPlan {
             id: "vip",
             tier: t(language, "home.pricing.vip.tier"),
-            amount: "$299",
+            monthly_amount: "$299",
+            monthly_value: Some(299.0),
+            annual_amount: "$3,052.20",
             period: t(language, "home.pricing.vip.period"),
             yearly_hint: Some(t(language, "home.pricing.vip.yearly")),
             features: vec![
@@ -135,7 +232,9 @@ pub fn HomePage(lang: String) -> Element {
         PricingPlan {
             id: "enterprise",
             tier: t(language, "home.pricing.enterprise.tier"),
-            amount: t(language, "home.pricing.enterprise.amount"),
+            monthly_amount: t(language, "home.pricing.enterprise.amount"),
+            monthly_value: None,
+            annual_amount: t(language, "home.pricing.enterprise.amount"),
             period: t(language, "home.pricing.enterprise.period"),
             yearly_hint: None,
             features: vec![
@@ -172,38 +271,28 @@ pub fn HomePage(lang: String) -> Element {
         },
     ];
 
+    let current_billing = *billing_period.read();
+    let current_payment = selected_payment.read().clone();
+    let chosen_plan = selected_plan.read().clone();
+    let selected_summary = chosen_plan.as_ref().and_then(|selection| {
+        plans.iter().find(|p| p.id == selection.id).map(|plan| {
+            let (amount, suffix) = display_amount(plan, current_billing);
+            let detail_text = match current_billing {
+                BillingPeriod::Annual => plan.yearly_hint.unwrap_or(plan.period),
+                BillingPeriod::Monthly => plan.period,
+            };
+            (
+                selection.clone(),
+                amount,
+                suffix,
+                detail_text,
+            )
+        })
+    });
+
     rsx! {
         div {
             class: "home-page",
-
-            // Navigation
-            nav { class: "navbar navbar-expand-lg fixed-top", id: "mainNav",
-                div { class: "container",
-                    a { class: "navbar-brand", href: format!("/{}", lang_path),
-                        i { class: "fas fa-chart-line" }
-                        span { style: "margin-left: 0.5rem;", { t(language, "brand.name") } }
-                    }
-                    button {
-                        class: "navbar-toggler",
-                        onclick: move |_| {
-                            let open = *nav_open.read();
-                            nav_open.set(!open);
-                        },
-                        i { class: "fas fa-bars", style: "color: var(--accent-green);" }
-                    }
-                    div { class: format!("collapse navbar-collapse {}", if *nav_open.read() { "show" } else { "" }), id: "navbarNav",
-                        ul { class: "navbar-nav ml-auto align-items-center",
-                            li { class: "nav-item", a { class: "nav-link", href: "#features", { t(language, "home.nav.features") } } }
-                            li { class: "nav-item", a { class: "nav-link", href: "#pricing", { t(language, "home.nav.pricing") } } }
-                            li { class: "nav-item", a { class: "nav-link", href: "#testimonials", { t(language, "home.nav.testimonials") } } }
-                            li { class: "nav-item", a { class: "nav-link", href: format!("/{}/dashboard", lang_path), { t(language, "dashboard.title") } } }
-                            li { class: "nav-item ml-3",
-                                a { class: "btn btn-primary-custom", href: format!("/{}/dashboard", lang_path), { t(language, "home.cta.start") } }
-                            }
-                        }
-                    }
-                }
-            }
 
             // Hero
             section { class: "hero-section gradient-bg",
@@ -211,8 +300,13 @@ pub fn HomePage(lang: String) -> Element {
                     div { class: "row align-items-center",
                         div { class: "col-lg-6 fade-in-up",
                             p { class: "hero-subtitle", { t(language, "home.hero.eyebrow") } }
-                            h1 { class: "hero-title", { t(language, "home.hero.title") } }
-                            p { class: "hero-description", { t(language, "home.hero.subtitle") } }
+                            h1 { class: "hero-title",
+                                "Trade on the right moment."
+                            }
+                            p { class: "hero-description",
+                                { t(language, "home.hero.subtitle") }
+                                " Build, test, and launch automated strategies with real-time guidance from Kairos."
+                            }
                             div { class: "d-flex flex-wrap gap-3 mb-4",
                                 a { class: "btn btn-primary-custom mr-3 mb-2", href: format!("/{}/dashboard", lang_path), { t(language, "home.cta.start") } }
                                 a { class: "btn btn-outline-custom mb-2", href: "#features", { t(language, "home.cta.learn") } }
@@ -229,11 +323,26 @@ pub fn HomePage(lang: String) -> Element {
                             }
                         }
                         div { class: "col-lg-6",
-                            div { class: "glass-card p-4", style: "margin-top: 2rem;",
-                                div { class: "text-center mb-3",
-                                    i { class: "fas fa-chart-line", style: "font-size: 4rem; color: var(--accent-green);" }
+                            div { class: "glass-card p-4", style: "margin-top: 2rem; border-radius: 18px;",
+                                div { class: "d-flex justify-content-between align-items-center mb-3",
+                                    div {
+                                        p { style: "margin: 0; color: rgba(255,255,255,0.6); font-size: 0.9rem;", "Live signal" }
+                                        h4 { style: "margin: 0; color: var(--text-light);", { t(language, "home.hero.widget_title") } }
+                                    }
+                                    span { style: "color: var(--accent-green); font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.25); padding: 0.35rem 0.75rem; border-radius: 10px;",
+                                        i { class: "fas fa-bolt" }
+                                        " ",
+                                        {change_label.clone()}
+                                    }
                                 }
-                                h4 { class: "text-center mb-4", { t(language, "home.hero.widget_title") } }
+                                div { class: "mb-3",
+                                    CandleGraph {
+                                        pair: live_pair.read().clone(),
+                                        timeframe: "1m".to_string(),
+                                        data: candles.read().clone(),
+                                        height: 260,
+                                    }
+                                }
                                 div { class: "row text-center",
                                     { stat_block("98%", t(language, "home.stat.uptime")) }
                                     { stat_block("24/7", t(language, "home.stat.trading")) }
@@ -248,8 +357,8 @@ pub fn HomePage(lang: String) -> Element {
 
             // Stats
             section { class: "stats-section",
-                div { class: "container",
-                    div { class: "row",
+                div { class: "container", style: "padding-top: 2.5rem; padding-bottom: 2rem;",
+                    div { class: "row", style: "row-gap: 1rem;",
                         { stat_card("$10M+", t(language, "home.stats.volume")) }
                         { stat_card("5,000+", t(language, "home.stats.traders")) }
                         { stat_card("73%", t(language, "home.stats.winrate")) }
@@ -260,16 +369,16 @@ pub fn HomePage(lang: String) -> Element {
 
             // Features
             section { class: "features-section", id: "features",
-                div { class: "container",
+                div { class: "container", style: "padding-top: 1.5rem;",
                     h2 { class: "section-title", { t(language, "home.features.title") } }
-                    p { class: "section-subtitle", { t(language, "home.features.subtitle") } }
-                    div { class: "row",
+                    p { class: "section-subtitle", style: "margin-bottom: 2rem;", { t(language, "home.features.subtitle") } }
+                    div { class: "row", style: "row-gap: 1.25rem;",
                         for (icon, title, desc) in features {
-                            div { class: "col-lg-4 col-md-6 mb-4",
-                                div { class: "glass-card feature-card",
+                            div { class: "col-lg-4 col-md-6",
+                                div { class: "glass-card feature-card", style: "height: 100%; display: flex; flex-direction: column; padding: 1.5rem;",
                                     div { class: "feature-icon", i { class: icon } }
                                     h3 { class: "feature-title", "{title}" }
-                                    p { class: "feature-description", "{desc}" }
+                                    p { class: "feature-description", style: "margin-bottom: 0;", "{desc}" }
                                 }
                             }
                         }
@@ -278,21 +387,21 @@ pub fn HomePage(lang: String) -> Element {
             }
 
             // Live candle preview
-            section { class: "features-section", id: "live-candles",
-                div { class: "container",
-                    h2 { class: "section-title", { t(language, "home.live.title") } }
-                    p { class: "section-subtitle", { t(language, "home.live.subtitle") } }
-                    div { class: "glass-card feature-card", style: "padding: 1.5rem;",
-                        CandleGraph {
-                            pair: "BTC/USDT".to_string(),
-                            timeframe: "1m".to_string(),
-                            data: candles.read().clone(),
-                            height: 320,
-                        }
-                        p { class: "mt-3", style: "color: rgba(255,255,255,0.6); font-size: 0.95rem;", { t(language, "home.live.caption") } }
-                    }
-                }
-            }
+            // section { class: "features-section", id: "live-candles",
+            //     div { class: "container",
+            //         h2 { class: "section-title", { t(language, "home.live.title") } }
+            //         p { class: "section-subtitle", { t(language, "home.live.subtitle") } }
+            //         div { class: "glass-card feature-card", style: "padding: 1.5rem;",
+            //             CandleGraph {
+            //                 pair: "BTC/USDT".to_string(),
+            //                 timeframe: "1m".to_string(),
+            //                 data: candles.read().clone(),
+            //                 height: 320,
+            //             }
+            //             p { class: "mt-3", style: "color: rgba(255,255,255,0.6); font-size: 0.95rem;", { t(language, "home.live.caption") } }
+            //         }
+            //     }
+            // }
 
             // Success stories
             section { class: "success-section", id: "testimonials",
@@ -313,9 +422,88 @@ pub fn HomePage(lang: String) -> Element {
                 div { class: "container",
                     h2 { class: "section-title", { t(language, "home.pricing.title") } }
                     p { class: "section-subtitle", { t(language, "home.pricing.subtitle") } }
-                    div { class: "row justify-content-center mt-5",
-                        for plan in plans {
-                            { pricing_card(plan, lang_path.clone()) }
+                    div {
+                        class: "d-flex flex-wrap align-items-start justify-content-between",
+                        style: "gap: 1rem; margin-top: 1.5rem;",
+                        div {
+                            class: "glass-card",
+                            style: "padding: 1rem 1.25rem; min-width: 260px; flex: 1;",
+                            p { class: "mb-2 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Billing cycle" }
+                            div { class: "d-flex", style: "gap: 0.5rem;",
+                                button {
+                                    class: format!("btn {}", if matches!(current_billing, BillingPeriod::Monthly) { "btn-primary-custom" } else { "btn-outline-custom" }),
+                                    style: "flex: 1; padding: 0.65rem 0.75rem; border-radius: 12px;",
+                                    onclick: move |_| billing_period.set(BillingPeriod::Monthly),
+                                    "Monthly"
+                                }
+                                button {
+                                    class: format!("btn {}", if matches!(current_billing, BillingPeriod::Annual) { "btn-primary-custom" } else { "btn-outline-custom" }),
+                                    style: "flex: 1; padding: 0.65rem 0.75rem; border-radius: 12px;",
+                                    onclick: move |_| billing_period.set(BillingPeriod::Annual),
+                                    "Annual"
+                                }
+                            }
+                            p { class: "mt-2", style: "color: rgba(255,255,255,0.65); font-size: 0.9rem;", "Annual subscriptions bill recurringly and include 15% savings." }
+                        }
+                    }
+                    div { class: "mt-5",
+                        style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;",
+                        for plan in plans.iter().cloned() {
+                            { pricing_card(plan, lang_path.clone(), current_billing, selected_plan) }
+                        }
+                    }
+                    if let Some((selection, selected_amount, selected_suffix, detail_text)) = selected_summary {
+                        div {
+                            class: "glass-card mt-4",
+                            style: "padding: 1.25rem; border-radius: 16px;",
+                            p { class: "mb-1 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Selected plan" }
+                            div { class: "d-flex flex-wrap align-items-baseline justify-content-between",
+                                h4 { class: "mb-1", style: "color: var(--text-light);", "{selection.tier}" }
+                                h4 { class: "mb-1", style: "color: var(--text-light);",
+                                    "{selected_amount}"
+                                    span { style: "font-size: 1rem; color: rgba(255,255,255,0.7); margin-left: 0.25rem;", "{selected_suffix}" }
+                                }
+                            }
+                            p { class: "mb-3", style: "color: rgba(255,255,255,0.7);", "{detail_text}" }
+                            p { class: "mb-2 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Payment method" }
+                            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.65rem;",
+                                for method in payment_methods.clone() {
+                                    button {
+                                        class: if current_payment == method.id { "btn btn-primary-custom" } else { "btn btn-outline-custom" },
+                                        style: "width: 100%; text-align: left; border-radius: 12px; padding: 0.65rem 0.8rem;",
+                                        onclick: move |_| selected_payment.set(method.id.to_string()),
+                                        div { style: "font-weight: 700;", "{method.label}" }
+                                        p { style: "margin: 0; color: rgba(255,255,255,0.7); font-size: 0.9rem;", "{method.detail}" }
+                                    }
+                                }
+                            }
+                            p { class: "mt-2", style: "color: rgba(255,255,255,0.65); font-size: 0.9rem;", "Cards, Link, wallets, and crypto are supported after you pick a plan." }
+                            button {
+                                class: "btn btn-primary-custom mt-3",
+                                style: "width: 100%; padding: 0.75rem; border-radius: 12px;",
+                                onclick: move |_| {
+                                    #[cfg(target_arch = "wasm32")]
+                                    {
+                                        let billing_value = match current_billing {
+                                            BillingPeriod::Annual => "annual",
+                                            BillingPeriod::Monthly => "monthly",
+                                        };
+                                        let payment_pref = current_payment.clone();
+                                        let plan_id = selection.id.clone();
+                                        wasm_bindgen_futures::spawn_local(async move {
+                                            let result = if payment_pref == "crypto" {
+                                                start_crypto_checkout(&plan_id, billing_value).await
+                                            } else {
+                                                start_checkout(&plan_id, billing_value, &payment_pref).await
+                                            };
+                                            if let Err(err) = result {
+                                                web_sys::console::error_1(&wasm_bindgen::JsValue::from_str(&err));
+                                            }
+                                        });
+                                    }
+                                },
+                                "Proceed to checkout"
+                            }
                         }
                     }
                 }
@@ -445,11 +633,19 @@ fn success_card(percentage: &'static str, label: &'static str, quote: &'static s
     }
 }
 
+#[derive(Clone, Copy, PartialEq)]
+enum BillingPeriod {
+    Monthly,
+    Annual,
+}
+
 #[derive(Clone)]
 struct PricingPlan {
     id: &'static str,
     tier: &'static str,
-    amount: &'static str,
+    monthly_amount: &'static str,
+    monthly_value: Option<f64>,
+    annual_amount: &'static str,
     period: &'static str,
     yearly_hint: Option<&'static str>,
     features: Vec<&'static str>,
@@ -467,45 +663,81 @@ struct Testimonial {
     text: &'static str,
 }
 
-fn pricing_card(plan: PricingPlan, lang_path: String) -> Element {
+#[derive(Clone, Copy)]
+struct PaymentMethod {
+    id: &'static str,
+    label: &'static str,
+    detail: &'static str,
+}
+
+#[derive(Clone)]
+struct SelectedPlan {
+    id: String,
+    tier: String,
+}
+
+const ANNUAL_DISCOUNT: f64 = 0.15;
+
+fn display_amount(plan: &PricingPlan, billing_period: BillingPeriod) -> (String, &'static str) {
+    match billing_period {
+        BillingPeriod::Monthly => (plan.monthly_amount.to_string(), "/mo"),
+        BillingPeriod::Annual => {
+            if let Some(base) = plan.monthly_value {
+                let annual_total = base * 12.0 * (1.0 - ANNUAL_DISCOUNT);
+                (format!("${:.2}", annual_total), "/yr")
+            } else {
+                (plan.annual_amount.to_string(), "/yr")
+            }
+        }
+    }
+}
+
+fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingPeriod, mut selected_plan: Signal<Option<SelectedPlan>>) -> Element {
     let bg_class = if plan.featured { "glass-card pricing-card featured" } else { "glass-card pricing-card" };
     let button_class = if plan.primary { "btn btn-primary-custom w-100" } else { "btn btn-outline-custom w-100" };
     let plan_id = plan.id;
     let is_contact = plan.contact;
+    let (display_amount, display_suffix) = display_amount(&plan, billing_period);
+    let detail_text = match billing_period {
+        BillingPeriod::Annual => plan.yearly_hint.unwrap_or(plan.period),
+        BillingPeriod::Monthly => plan.period,
+    };
+    let is_selected = selected_plan
+        .read()
+        .as_ref()
+        .map(|p| p.id == plan_id)
+        .unwrap_or(false);
 
     rsx! {
-        div { class: "col-xl-2 col-lg-4 col-md-6 mb-4",
-            div { class: bg_class,
+        div { style: "width: 100%;",
+            div { class: bg_class, style: format!("height: 100%; display: flex; flex-direction: column;{}", if is_selected { " box-shadow: 0 0 0 2px rgba(0,182,133,0.35);" } else { "" }),
                 if plan.featured {
                     div { class: "pricing-badge", "POPULAR" }
                 }
                 p { class: "pricing-tier", "{plan.tier}" }
-                h3 { class: "pricing-amount", "{plan.amount}", span { style: "font-size: 1.5rem;", "/mo" } }
-                p { class: "pricing-period", "{plan.period}" }
-                if let Some(hint) = plan.yearly_hint {
-                    p { class: "pricing-period", style: "color: rgba(255,255,255,0.6); font-size: 0.9rem;", "{hint}" }
-                }
+                h3 { class: "pricing-amount", "{display_amount}", span { style: "font-size: 1.5rem;", "{display_suffix}" } }
+                p { class: "pricing-period", "{detail_text}" }
                 ul { class: "pricing-features",
                     for feat in plan.features {
                         li { i { class: "fas fa-check" } " {feat}" }
                     }
                 }
-                if is_contact {
-                    a { class: "btn btn-outline-custom w-100", href: "mailto:sales@kairos.trading", { plan.cta } }
-                } else if plan_id == "free" {
-                    a { class: button_class, href: format!("/{}/dashboard", lang_path), { plan.cta } }
-                } else {
-                    button {
-                        class: button_class,
-                        onclick: move |_| {
-                            #[cfg(target_arch = "wasm32")]
-                            {
-                                wasm_bindgen_futures::spawn_local(async move {
-                                    let _ = start_checkout(plan_id, "monthly").await;
-                                });
-                            }
-                        },
-                        { plan.cta }
+                div { style: "margin-top: auto;",
+                    if is_contact {
+                        a { class: "btn btn-outline-custom w-100", href: "mailto:sales@kairos.trading", { plan.cta } }
+                    } else if plan_id == "free" {
+                        a { class: button_class, href: format!("/{}/dashboard", lang_path), { plan.cta } }
+                    } else {
+                        button {
+                            class: button_class,
+                            onclick: move |_| {
+                                selected_plan.set(Some(SelectedPlan {
+                                    id: plan_id.to_string(),
+                                    tier: plan.tier.to_string(),
+                                }));
+                            },
+                            { plan.cta }
+                        }
                     }
                 }
             }
@@ -549,7 +781,7 @@ fn footer_col(title: &'static str, links: Vec<(&str, &'static str)>) -> Element 
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn start_checkout(tier: &'static str, billing: &'static str) -> Result<(), String> {
+async fn start_checkout(tier: &str, billing: &str, payment_method: &str) -> Result<(), String> {
     use wasm_bindgen::{JsCast, JsValue};
     use wasm_bindgen_futures::JsFuture;
     use web_sys::{Request, RequestInit, RequestMode, Response};
@@ -558,7 +790,11 @@ async fn start_checkout(tier: &'static str, billing: &'static str) -> Result<(),
     opts.set_method("POST");
     opts.set_mode(RequestMode::Cors);
 
-    let body = serde_json::json!({ "tier": tier, "billing_period": billing });
+    let body = serde_json::json!({
+        "tier": tier,
+        "billing_period": billing,
+        "payment_method": payment_method,
+    });
     opts.set_body(&wasm_bindgen::JsValue::from_str(&body.to_string()));
 
     let request = Request::new_with_str_and_init("/api/payment/create-checkout", &opts).map_err(|e| format!("{e:?}"))?;
@@ -584,6 +820,109 @@ async fn start_checkout(tier: &'static str, billing: &'static str) -> Result<(),
         }
     }
     Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn start_crypto_checkout(tier: &str, billing: &str) -> Result<(), String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    opts.set_mode(RequestMode::Cors);
+
+    let body = serde_json::json!({
+        "tier": tier,
+        "billing_period": billing,
+        "payment_method": "crypto",
+    });
+    opts.set_body(&wasm_bindgen::JsValue::from_str(&body.to_string()));
+
+    let request = Request::new_with_str_and_init("/api/payment/create-crypto", &opts).map_err(|e| format!("{e:?}"))?;
+    request.headers().set("Content-Type", "application/json").ok();
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: serde_json::Value = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    if let Some(url) = value.get("url").and_then(|v: &serde_json::Value| v.as_str()) {
+        if let Some(win) = web_sys::window() {
+            win.location().set_href(url).ok();
+        }
+    }
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_random_price_anchor() -> Option<(String, f64)> {
+    let mut opts = RequestInit::new();
+    opts.set_method("GET");
+    opts.set_mode(RequestMode::Cors);
+
+    let request = Request::new_with_str_and_init("/api/public/prices", &opts).ok()?;
+    let window = web_sys::window()?;
+    let resp_value = JsFuture::from(window.fetch_with_request(&request)).await.ok()?;
+    let resp: Response = resp_value.dyn_into().ok()?;
+    if !resp.ok() {
+        return None;
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().ok()?).await.ok()?;
+    let value: Value = json.into_serde().ok()?;
+    let arr = value.as_array()?;
+    if arr.is_empty() {
+        return None;
+    }
+    let idx = ((Math::random() * arr.len() as f64).floor() as usize).min(arr.len() - 1);
+    let entry = &arr[idx];
+    let price = entry
+        .get("price")
+        .and_then(|v| v.as_f64())
+        .or_else(|| entry.get("current_price").and_then(|v| v.as_f64()))?;
+    let symbol = entry
+        .get("symbol")
+        .and_then(|v| v.as_str())
+        .unwrap_or("LIVE")
+        .to_string();
+    Some((symbol, price))
+}
+
+fn rescale_candles(mut candles: Vec<Candle>, anchor_price: f64) -> Vec<Candle> {
+    if candles.is_empty() || anchor_price <= 0.0 {
+        return candles;
+    }
+    let current = candles.last().map(|c| c.close).unwrap_or(1.0).max(0.0001);
+    let factor = anchor_price / current;
+    for c in candles.iter_mut() {
+        c.open *= factor;
+        c.high *= factor;
+        c.low *= factor;
+        c.close *= factor;
+    }
+    candles
+}
+
+fn candle_change(candles: &[Candle]) -> f64 {
+    if candles.len() < 2 {
+        return 0.0;
+    }
+    let first = candles.first().map(|c| c.close).unwrap_or(0.0);
+    let last = candles.last().map(|c| c.close).unwrap_or(first);
+    if first.abs() < f64::EPSILON {
+        return 0.0;
+    }
+    (last - first) / first * 100.0
 }
 
 fn sample_candles() -> Vec<Candle> {

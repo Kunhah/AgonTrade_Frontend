@@ -1,3 +1,4 @@
+use ammonia::Builder;
 use dioxus::prelude::*;
 
 use crate::i18n::{language_from_path, Language};
@@ -2034,10 +2035,15 @@ fn localized_home_html(lang: Language) -> String {
 pub fn HomePage(lang: String) -> Element {
     let language = language_from_path(&lang);
     let body_html = localized_home_html(language);
+    let safe_html = sanitize_html(&body_html);
 
     rsx! {
         div { class: "home-page-wrapper",
-            div { dangerous_inner_html: "{body_html}" }
+            div { dangerous_inner_html: "{safe_html}" }
         }
     }
+}
+
+fn sanitize_html(raw: &str) -> String {
+    Builder::default().clean(raw).to_string()
 }

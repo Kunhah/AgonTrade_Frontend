@@ -1,8 +1,9 @@
 use axum::{
     extract::{
         ws::{Message, WebSocket, WebSocketUpgrade},
-        Path,
+        Path, Query,
     },
+    http::{HeaderMap, StatusCode},
     response::Response,
 };
 use futures::{sink::SinkExt, stream::StreamExt};
@@ -10,15 +11,67 @@ use serde_json::Value;
 use tokio_tungstenite::{connect_async, tungstenite::Message as TungsteniteMessage};
 use tracing::{error, info};
 use uuid::Uuid;
+use serde::Deserialize;
+
+#[derive(Debug, Deserialize)]
+pub struct WsQuery {
+    pub token: Option<String>,
+}
+
+fn parse_allowed_origins() -> Vec<String> {
+    std::env::var("ALLOWED_ORIGINS")
+        .unwrap_or_else(|_| "http://localhost:3000,http://127.0.0.1:3000".to_string())
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn origin_allowed(headers: &HeaderMap, allowed: &[String]) -> bool {
+    if allowed.is_empty() {
+        return true;
+    }
+
+    match headers.get("origin").and_then(|h| h.to_str().ok()) {
+        Some(origin) => allowed.iter().any(|o| o.eq_ignore_ascii_case(origin)),
+        None => false,
+    }
+}
+
+fn extract_auth_token(headers: &HeaderMap, token_query: Option<String>) -> Result<String, StatusCode> {
+    if let Some(token) = token_query {
+        return Ok(token);
+    }
+
+    let auth_header = headers
+        .get("authorization")
+        .and_then(|header| header.to_str().ok())
+        .ok_or(StatusCode::UNAUTHORIZED)?;
+
+    if let Some(token) = auth_header.strip_prefix("Bearer ") {
+        Ok(token.to_string())
+    } else {
+        Err(StatusCode::UNAUTHORIZED)
+    }
+}
 
 pub async fn websocket_handler(
     ws: WebSocketUpgrade,
     Path(bot_id): Path<Uuid>,
-) -> Response {
-    ws.on_upgrade(move |socket| handle_websocket(socket, bot_id))
+    Query(params): Query<WsQuery>,
+    headers: HeaderMap,
+) -> Result<Response, StatusCode> {
+    let allowed_origins = parse_allowed_origins();
+    if !origin_allowed(&headers, &allowed_origins) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    let token = extract_auth_token(&headers, params.token)?;
+
+    Ok(ws.on_upgrade(move |socket| handle_websocket(socket, bot_id, token)))
 }
 
-async fn handle_websocket(socket: WebSocket, bot_id: Uuid) {
+async fn handle_websocket(socket: WebSocket, bot_id: Uuid, _token: String) {
     info!("WebSocket connection established for bot {}", bot_id);
 
     // Get backend WebSocket URL from environment or default

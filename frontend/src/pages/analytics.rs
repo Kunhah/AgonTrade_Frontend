@@ -1,11 +1,11 @@
 use dioxus::prelude::*;
 use std::fmt;
 
-use crate::i18n::{language_from_path, t};
+use crate::i18n::{t, Language};
 
 #[component]
-pub fn AnalyticsPage(lang: String) -> Element {
-    let language = language_from_path(&lang);
+pub fn AnalyticsPage(lang: Language) -> Element {
+    let language = lang;
     let mut selected_timeframe = use_signal(|| "24h".to_string());
     let trading_data = use_signal(|| get_mock_trading_data());
 

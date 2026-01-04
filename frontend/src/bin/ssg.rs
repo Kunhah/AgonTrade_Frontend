@@ -1,0 +1,290 @@
+use std::{
+    fs,
+    path::{Path, PathBuf},
+};
+
+use dioxus::prelude::*;
+use kairos_frontend::{
+    app::{AppWithHistory, BOOTSTRAP_CSS, FONT_AWESOME_CSS, LANDING_CSS, RESPONSIVE_CSS, STYLE_CSS},
+    i18n::{available_languages, t, Language},
+    pages::blog::get_blog_posts,
+    seo::{analytics_seo, blog_seo, dashboard_seo, home_seo, SeoContent},
+};
+use dioxus_fullstack_core::serialize_context;
+use serde_json::json;
+
+const SITE_NAME: &str = "Kairos Trading";
+const OG_IMAGE: &str = "/images/TradingUpscaled.jpeg";
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let out_dir = PathBuf::from(std::env::var("SSG_OUT_DIR").unwrap_or_else(|_| "../web-dist".into()));
+    fs::create_dir_all(&out_dir)?;
+
+    // Default root landing page (English) plus language-prefixed variants.
+    let default_lang = available_languages().first().copied().unwrap_or(Language::EnUs);
+    render_home(default_lang, "", &out_dir)?;
+    render_blog(default_lang, "blog", &out_dir)?;
+    render_dashboard(default_lang, "dashboard", &out_dir)?;
+    render_analytics(default_lang, "analytics", &out_dir)?;
+
+    for lang in available_languages() {
+        let lang_path = lang.as_path();
+        render_home(*lang, lang_path, &out_dir)?;
+        render_blog(*lang, &format!("{}/blog", lang_path), &out_dir)?;
+        render_dashboard(*lang, &format!("{}/dashboard", lang_path), &out_dir)?;
+        render_analytics(*lang, &format!("{}/analytics", lang_path), &out_dir)?;
+    }
+
+    Ok(())
+}
+
+fn render_home(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}", lang.as_path());
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    dom.rebuild_in_place();
+    let body = render_prerendered(&mut dom);
+    let seo = home_seo(lang);
+    let hydration = hydration_payload(&dom);
+    let doc = render_document(lang, &seo, &body, Some(organization_schema(lang)), &hydration);
+    write_page(out_dir, relative_path, &doc)
+}
+
+fn render_blog(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}", format!("{}/blog", lang.as_path()));
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    dom.rebuild_in_place();
+    let body = render_prerendered(&mut dom);
+    let seo = blog_seo(lang);
+    let schema = blog_schema(lang);
+    let hydration = hydration_payload(&dom);
+    let doc = render_document(lang, &seo, &body, Some(schema), &hydration);
+    write_page(out_dir, relative_path, &doc)
+}
+
+fn render_dashboard(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}", format!("{}/dashboard", lang.as_path()));
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    dom.rebuild_in_place();
+    let body = render_prerendered(&mut dom);
+    let seo = dashboard_seo(lang);
+    let hydration = hydration_payload(&dom);
+    let doc = render_document(lang, &seo, &body, None, &hydration);
+    write_page(out_dir, relative_path, &doc)
+}
+
+fn render_analytics(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}", format!("{}/analytics", lang.as_path()));
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    dom.rebuild_in_place();
+    let body = render_prerendered(&mut dom);
+    let seo = analytics_seo(lang);
+    let hydration = hydration_payload(&dom);
+    let doc = render_document(lang, &seo, &body, None, &hydration);
+    write_page(out_dir, relative_path, &doc)
+}
+
+fn render_prerendered(dom: &mut VirtualDom) -> String {
+    let mut renderer = dioxus_ssr::Renderer::new();
+    renderer.pre_render = true;
+    renderer.render(dom)
+}
+
+struct HydrationPayload {
+    data: String,
+    #[cfg(debug_assertions)]
+    debug_types: String,
+    #[cfg(debug_assertions)]
+    debug_locations: String,
+}
+
+fn hydration_payload(dom: &VirtualDom) -> HydrationPayload {
+    let serialized = dom.in_scope(ScopeId::ROOT, || serialize_context().serialized());
+    HydrationPayload {
+        data: serialized.data,
+        #[cfg(debug_assertions)]
+        debug_types: serialized.debug_types,
+        #[cfg(debug_assertions)]
+        debug_locations: serialized.debug_locations,
+    }
+}
+
+fn render_document(
+    lang: Language,
+    seo: &SeoContent,
+    body: &str,
+    schema: Option<String>,
+    hydration: &HydrationPayload,
+) -> String {
+    let image = seo.image.clone().unwrap_or_else(|| OG_IMAGE.to_string());
+    let schema_block = schema.unwrap_or_else(|| organization_schema(lang));
+    let bootstrap_css = BOOTSTRAP_CSS;
+    let font_awesome_css = FONT_AWESOME_CSS;
+    let style_css = STYLE_CSS;
+    let responsive_css = RESPONSIVE_CSS;
+    let landing_css = LANDING_CSS;
+
+    use std::fmt::Write;
+
+    let mut doc = String::new();
+    let _ = writeln!(&mut doc, "<!doctype html>");
+    let _ = writeln!(&mut doc, "<html lang=\"{}\">", lang.hreflang());
+    let _ = writeln!(&mut doc, "<head>");
+    let _ = writeln!(&mut doc, "    <meta charset=\"UTF-8\">");
+    let _ = writeln!(&mut doc, "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">");
+    let _ = writeln!(&mut doc, "    <title>{}</title>", escape_attr(&seo.title));
+    let _ = writeln!(&mut doc, "    <meta name=\"description\" content=\"{}\">", escape_attr(&seo.description));
+    let _ = writeln!(&mut doc, "    <meta name=\"robots\" content=\"index, follow\">");
+    let _ = writeln!(&mut doc, "    <meta name=\"theme-color\" content=\"#00b685\">");
+    let _ = writeln!(&mut doc, "    <link rel=\"canonical\" href=\"{}\">", seo.path);
+
+    for alt in seo.alternates.iter() {
+        let _ = writeln!(
+            &mut doc,
+            "    <link rel=\"alternate\" hreflang=\"{}\" href=\"{}\">",
+            alt.hreflang, alt.path
+        );
+    }
+
+    let _ = writeln!(&mut doc, "    <meta property=\"og:type\" content=\"website\">");
+    let _ = writeln!(&mut doc, "    <meta property=\"og:site_name\" content=\"{}\">", SITE_NAME);
+    let _ = writeln!(&mut doc, "    <meta property=\"og:title\" content=\"{}\">", escape_attr(&seo.title));
+    let _ = writeln!(
+        &mut doc,
+        "    <meta property=\"og:description\" content=\"{}\">",
+        escape_attr(&seo.description)
+    );
+    let _ = writeln!(&mut doc, "    <meta property=\"og:image\" content=\"{}\">", image);
+    let _ = writeln!(
+        &mut doc,
+        "    <meta property=\"og:locale\" content=\"{}\">",
+        seo.locale.replace('-', "_")
+    );
+    let _ = writeln!(&mut doc, "    <meta name=\"twitter:card\" content=\"summary_large_image\">");
+    let _ = writeln!(&mut doc, "    <meta name=\"twitter:title\" content=\"{}\">", escape_attr(&seo.title));
+    let _ = writeln!(
+        &mut doc,
+        "    <meta name=\"twitter:description\" content=\"{}\">",
+        escape_attr(&seo.description)
+    );
+    let _ = writeln!(&mut doc, "    <meta name=\"twitter:image\" content=\"{}\">", image);
+    let _ = writeln!(&mut doc, "    <script type=\"application/ld+json\">");
+    let _ = writeln!(&mut doc, "{}", schema_block);
+    let _ = writeln!(&mut doc, "    </script>");
+    let _ = writeln!(&mut doc, "    <style>{}</style>", bootstrap_css);
+    let _ = writeln!(&mut doc, "    <style>{}</style>", font_awesome_css);
+    let _ = writeln!(&mut doc, "    <style>{}</style>", style_css);
+    let _ = writeln!(&mut doc, "    <style>{}</style>", responsive_css);
+    let _ = writeln!(&mut doc, "    <style>{}</style>", landing_css);
+    let _ = writeln!(
+        &mut doc,
+        r#"    <script>
+        window.hydrate_queue = window.hydrate_queue || [];
+        window.initial_dioxus_hydration_data = "{data}";
+        {debug_types}
+        {debug_locations}
+    </script>"#,
+        data = hydration.data,
+        debug_types = {
+            #[cfg(debug_assertions)]
+            {
+                format!(
+                    r#"window.initial_dioxus_hydration_debug_types = {}; "#,
+                    hydration.debug_types
+                )
+            }
+            #[cfg(not(debug_assertions))]
+            {
+                String::new()
+            }
+        },
+        debug_locations = {
+            #[cfg(debug_assertions)]
+            {
+                format!(
+                    r#"window.initial_dioxus_hydration_debug_locations = {}; "#,
+                    hydration.debug_locations
+                )
+            }
+            #[cfg(not(debug_assertions))]
+            {
+                String::new()
+            }
+        }
+    );
+    let _ = writeln!(&mut doc, "</head>");
+    let _ = writeln!(&mut doc, "<body>");
+    let _ = writeln!(&mut doc, "    <noscript>This application requires JavaScript to run.</noscript>");
+    let _ = writeln!(&mut doc, "    <div id=\"main\">{}</div>", body);
+    let _ = writeln!(&mut doc, "    <script type=\"module\">");
+    let _ = writeln!(&mut doc, "        import init from \"/kairos_frontend.js\";");
+    let _ = writeln!(&mut doc, "        init();");
+    let _ = writeln!(&mut doc, "    </script>");
+    let _ = writeln!(&mut doc, "</body>");
+    let _ = writeln!(&mut doc, "</html>");
+
+    doc
+}
+
+fn write_page(out_dir: &Path, relative_path: &str, contents: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let target = if relative_path.is_empty() {
+        out_dir.join("index.html")
+    } else {
+        out_dir.join(relative_path).join("index.html")
+    };
+    if let Some(parent) = target.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    fs::write(&target, contents)?;
+    println!("wrote {}", target.display());
+    Ok(())
+}
+
+fn organization_schema(lang: Language) -> String {
+    let schema = json!({
+        "@context": "https://schema.org",
+        "@type": "Organization",
+        "name": SITE_NAME,
+        "url": "/",
+        "logo": "/images/KairosLogoV2(nobg).svg",
+        "description": t(lang, "meta.home.description"),
+    });
+    serde_json::to_string_pretty(&schema).unwrap_or_default()
+}
+
+fn blog_schema(lang: Language) -> String {
+    let posts = get_blog_posts();
+    let items: Vec<_> = posts
+        .iter()
+        .map(|post| {
+            json!({
+                "@type": "BlogPosting",
+                "headline": post.title,
+                "description": post.excerpt,
+                "url": format!("/{}/blog/{}", lang.as_path(), post.slug),
+                "datePublished": post.date,
+                "image": OG_IMAGE,
+                "author": {
+                    "@type": "Organization",
+                    "name": SITE_NAME,
+                },
+                "timeRequired": format!("PT{}M", post.read_time),
+            })
+        })
+        .collect();
+
+    let schema = json!({
+        "@context": "https://schema.org",
+        "@type": "Blog",
+        "name": t(lang, "meta.blog.title"),
+        "url": format!("/{}/blog/", lang.as_path()),
+        "inLanguage": lang.hreflang(),
+        "description": t(lang, "meta.blog.description"),
+        "blogPost": items,
+    });
+
+    serde_json::to_string_pretty(&schema).unwrap_or_default()
+}
+
+fn escape_attr(value: &str) -> String {
+    value.replace('"', "&quot;")
+}

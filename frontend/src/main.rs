@@ -1,12 +1,18 @@
-mod app;
-mod pages;
-mod components;
-mod i18n;
-mod seo;
-use app::App;
+use kairos_frontend::app::App;
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
-use dioxus_web::launch::launch;
+use wasm_bindgen::prelude::*;
+
+// Ensure the hydration queue exists before any Dioxus hydration code runs.
+// This provides a safety net in case HTML wrappers are missing the guard script.
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+#[wasm_bindgen(inline_js = "export function ensure_hydrate_queue(){ if(!window.hydrate_queue){ window.hydrate_queue = []; } }")]
+extern "C" {
+    fn ensure_hydrate_queue();
+}
+
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+use dioxus_web::{launch::launch_cfg, Config, WebHistory};
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 use dioxus_desktop::launch::launch;
@@ -14,10 +20,24 @@ use dioxus_desktop::launch::launch;
 #[cfg(all(not(target_arch = "wasm32"), feature = "mobile"))]
 use dioxus_mobile::launch::launch;
 
+// When compiling for non-wasm targets with only the `web` feature, provide a stub main to satisfy the linker.
+#[cfg(all(not(target_arch = "wasm32"), feature = "web", not(feature = "desktop"), not(feature = "mobile")))]
+fn main() {
+    eprintln!("The web feature is intended for wasm32-unknown-unknown. Build with --target wasm32-unknown-unknown or enable the desktop/mobile features.");
+}
+
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 fn main() {
-    // Build the web target when compiling to wasm32.
-    launch(App, Vec::new(), Vec::new());
+    // Guard against undefined hydrate_queue seen in streaming hydration.
+    ensure_hydrate_queue();
+
+    // Build the web target when compiling to wasm32. Mount to our root div (#main).
+    // Explicitly provide WebHistory so routing works during hydration.
+    let cfg = Config::new()
+        .hydrate(true)
+        .history(std::rc::Rc::new(WebHistory::default()))
+        .rootname("main");
+    launch_cfg(App, cfg);
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]

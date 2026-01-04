@@ -1,8 +1,27 @@
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Serialize, Deserialize)]
 pub enum Language {
     EnUs,
     PtBr,
     Es,
+}
+
+impl std::fmt::Display for Language {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.as_path())
+    }
+}
+
+impl std::str::FromStr for Language {
+    type Err = String;
+
+    fn from_str(value: &str) -> Result<Self, Self::Err> {
+        match match_supported_language(value) {
+            Some(lang) => Ok(lang),
+            None => Err(format!("unsupported language: {value}")),
+        }
+    }
 }
 
 pub fn available_languages() -> &'static [Language] {
@@ -98,12 +117,18 @@ fn translate_en_us(key: &'static str) -> &'static str {
         "nav.logout" => "Logout",
         "nav.language" => "Language",
         "nav.pricing" => "Pricing",
+        "nav.admin" => "Admin",
+        "nav.register" => "Register",
         "meta.home.title" => "Kairos Trading | Automated Crypto Trading Bots",
         "meta.home.description" => "Automate cryptocurrency trading with multilingual dashboards, analytics, and bot controls that work across desktop, web, and mobile.",
         "meta.analytics.title" => "Trading Analytics | Kairos",
         "meta.analytics.description" => "Monitor crypto bot performance with real-time profit and loss, win rates, risk metrics, and market insights from Kairos Trading.",
         "meta.dashboard.title" => "Trading Dashboard | Kairos",
         "meta.dashboard.description" => "Manage crypto trading bots, adjust strategies, and review performance from a unified Kairos dashboard.",
+        "meta.register.title" => "Register & Link Affiliate | Kairos",
+        "meta.register.description" => "Create your Kairos account and automatically link your affiliate referrer for payouts.",
+        "meta.admin.title" => "Admin Console | Kairos",
+        "meta.admin.description" => "Control user access, terminate bots, and review security events across Kairos.",
         "meta.blog.title" => "Kairos Trading Blog | Automation Insights",
         "meta.blog.description" => "Guides and updates on crypto trading bots, automation strategies, and market analysis from the Kairos team.",
         "home.eyebrow" => "Kairos Trading",
@@ -300,6 +325,32 @@ fn translate_en_us(key: &'static str) -> &'static str {
         "market.btc_dom" => "BTC Dominance",
         "market.fear_greed" => "Fear & Greed",
         "market.quick_trade" => "🚀 Quick Trade",
+        "admin.title" => "Admin Control Center",
+        "admin.subtitle" => "Manage user access, bot sessions, and compliance actions from one console.",
+        "admin.stat.users" => "Users",
+        "admin.stat.locked" => "Locked Accounts",
+        "admin.stat.bot_sessions" => "Active Bot Sessions",
+        "admin.section.access" => "User Access Control",
+        "admin.section.bots" => "Bot Sessions",
+        "admin.section.audit" => "Audit Log",
+        "admin.action.cycle_access" => "Cycle Access",
+        "admin.action.suspend" => "Suspend",
+        "admin.action.promote" => "Promote",
+        "admin.action.terminate_bot" => "Terminate",
+        "admin.action.terminate_all" => "Terminate All",
+        "admin.audit.empty" => "No recent admin actions.",
+        "register.title" => "Register & Credit Your Affiliate",
+        "register.subtitle" => "Create your account and we will call the on-chain referral plus record off-chain payouts for CEX subscriptions.",
+        "register.username" => "Username",
+        "register.email" => "Email",
+        "register.password" => "Password",
+        "register.affiliate.detected" => "Affiliate detected",
+        "register.affiliate.none" => "No affiliate code detected. Add ?ref=0xABC on the URL to credit your partner.",
+        "register.submit" => "Create account",
+        "register.onchain.success" => "On-chain referral submitted",
+        "register.onchain.error" => "Could not submit on-chain referral",
+        "register.offchain.logged" => "Off-chain payout recorded for CEX billing.",
+        "register.contract.missing" => "Referral contract address missing on server config.",
         _ => key,
     }
 }
@@ -314,12 +365,15 @@ fn translate_pt_br(key: &'static str) -> Option<&'static str> {
         "nav.logout" => Some("Sair"),
         "nav.language" => Some("Idioma"),
         "nav.pricing" => Some("Planos"),
+        "nav.register" => Some("Registrar"),
         "meta.home.title" => Some("Kairos Trading | Bots de trading de cripto automatizados"),
         "meta.home.description" => Some("Automatize negociações de criptomoedas com painéis multilíngues, análises e controles de bots que funcionam no desktop, web e mobile."),
         "meta.analytics.title" => Some("Análises de Trading | Kairos"),
         "meta.analytics.description" => Some("Acompanhe o desempenho dos bots com lucro e perda em tempo real, taxa de acerto, métricas de risco e insights de mercado da Kairos Trading."),
         "meta.dashboard.title" => Some("Painel de Trading | Kairos"),
         "meta.dashboard.description" => Some("Gerencie bots de trading de cripto, ajuste estratégias e revise o desempenho em um painel unificado da Kairos."),
+        "meta.register.title" => Some("Registrar e vincular afiliado | Kairos"),
+        "meta.register.description" => Some("Crie sua conta na Kairos e vincule automaticamente seu afiliado para pagamentos."),
         "meta.blog.title" => Some("Blog da Kairos Trading | Insights de automação"),
         "meta.blog.description" => Some("Guias e novidades sobre bots de trading de cripto, estratégias de automação e análise de mercado da equipe Kairos."),
         "home.eyebrow" => Some("Kairos Trading"),
@@ -516,6 +570,18 @@ fn translate_pt_br(key: &'static str) -> Option<&'static str> {
         "market.btc_dom" => Some("Dominância do BTC"),
         "market.fear_greed" => Some("Medo & Ganância"),
         "market.quick_trade" => Some("🚀 Trade rápido"),
+        "register.title" => Some("Registrar e creditar seu afiliado"),
+        "register.subtitle" => Some("Crie sua conta e chamaremos o referral on-chain e registraremos pagamentos off-chain para assinaturas em CEX."),
+        "register.username" => Some("Usuário"),
+        "register.email" => Some("Email"),
+        "register.password" => Some("Senha"),
+        "register.affiliate.detected" => Some("Afiliado detectado"),
+        "register.affiliate.none" => Some("Nenhum afiliado detectado. Adicione ?ref=0xABC na URL para creditar seu parceiro."),
+        "register.submit" => Some("Criar conta"),
+        "register.onchain.success" => Some("Referral on-chain enviado"),
+        "register.onchain.error" => Some("Não foi possível enviar o referral on-chain"),
+        "register.offchain.logged" => Some("Pagamento off-chain registrado para cobrança em CEX."),
+        "register.contract.missing" => Some("Endereço do contrato de referral não configurado no servidor."),
         _ => None,
     }
 }
@@ -530,12 +596,15 @@ fn translate_es(key: &'static str) -> Option<&'static str> {
         "nav.logout" => Some("Salir"),
         "nav.language" => Some("Idioma"),
         "nav.pricing" => Some("Precios"),
+        "nav.register" => Some("Registrar"),
         "meta.home.title" => Some("Kairos Trading | Bots de trading de cripto automatizados"),
         "meta.home.description" => Some("Automatiza el trading de criptomonedas con paneles multilingües, analíticas y controles de bots en desktop, web y móvil."),
         "meta.analytics.title" => Some("Analítica de Trading | Kairos"),
         "meta.analytics.description" => Some("Supervisa el rendimiento de bots con P&L en tiempo real, tasa de acierto, métricas de riesgo e insights de mercado de Kairos Trading."),
         "meta.dashboard.title" => Some("Panel de Trading | Kairos"),
         "meta.dashboard.description" => Some("Administra bots de trading de cripto, ajusta estrategias y revisa el rendimiento desde un panel unificado de Kairos."),
+        "meta.register.title" => Some("Registrar y vincular afiliado | Kairos"),
+        "meta.register.description" => Some("Crea tu cuenta Kairos y vincula automáticamente a tu afiliado para pagos."),
         "meta.blog.title" => Some("Blog de Kairos Trading | Insights de automatización"),
         "meta.blog.description" => Some("Guías y novedades sobre bots de trading de cripto, estrategias de automatización y análisis de mercado del equipo Kairos."),
         "home.eyebrow" => Some("Kairos Trading"),
@@ -732,6 +801,18 @@ fn translate_es(key: &'static str) -> Option<&'static str> {
         "market.btc_dom" => Some("Dominancia de BTC"),
         "market.fear_greed" => Some("Miedo y Codicia"),
         "market.quick_trade" => Some("🚀 Operación rápida"),
+        "register.title" => Some("Regístrate y acredita a tu afiliado"),
+        "register.subtitle" => Some("Crea tu cuenta y llamaremos al referral on-chain y registraremos pagos off-chain para suscripciones en CEX."),
+        "register.username" => Some("Usuario"),
+        "register.email" => Some("Correo"),
+        "register.password" => Some("Contraseña"),
+        "register.affiliate.detected" => Some("Afiliado detectado"),
+        "register.affiliate.none" => Some("Sin afiliado detectado. Agrega ?ref=0xABC en la URL para acreditarlo."),
+        "register.submit" => Some("Crear cuenta"),
+        "register.onchain.success" => Some("Referral on-chain enviado"),
+        "register.onchain.error" => Some("No se pudo enviar el referral on-chain"),
+        "register.offchain.logged" => Some("Pago off-chain registrado para cobro en CEX."),
+        "register.contract.missing" => Some("Dirección del contrato de referral no configurada en el servidor."),
         _ => None,
     }
 }

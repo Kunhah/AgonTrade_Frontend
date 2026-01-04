@@ -1,11 +1,13 @@
 use dioxus::prelude::*;
+use std::collections::HashMap;
 use serde::Deserialize;
 
 #[cfg(target_arch = "wasm32")]
 use serde_json::Value;
-
 #[cfg(target_arch = "wasm32")]
-use std::collections::HashMap;
+use js_sys::Date;
+#[cfg(target_arch = "wasm32")]
+use js_sys::encode_uri_component;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::{closure::Closure, JsCast, JsValue};
 #[cfg(target_arch = "wasm32")]
@@ -13,7 +15,8 @@ use wasm_bindgen_futures::{spawn_local, JsFuture};
 #[cfg(target_arch = "wasm32")]
 use web_sys::{Event, Headers, MessageEvent, Request, RequestInit, RequestMode, Response, WebSocket};
 
-use crate::i18n::{language_from_path, t};
+use crate::i18n::{t, Language};
+use crate::components::candle_graph::{CandleGraph, Candle};
 
 pub use legacy::TradingBotData;
 
@@ -27,6 +30,17 @@ struct Bot {
     profit: Option<f64>,
     total_trades: Option<i32>,
     winning_trades: Option<i32>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+struct BrokerInfo {
+    slug: String,
+    broker_type: String,
+    name: String,
+    supports_futures: bool,
+    supports_leverage: bool,
+    leverage_limits: Option<(u32, u32)>,
+    required_fields: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -55,8 +69,11 @@ struct MarketDataState {
 #[derive(Clone, Debug, Default, PartialEq)]
 struct LoginState {
     username_input: String,
+    email_input: String,
     password_input: String,
     error: Option<String>,
+    info: Option<String>,
+    is_registering: bool,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -67,8 +84,8 @@ struct WsHandle {
 }
 
 #[component]
-pub fn DashboardPage(lang: String) -> Element {
-    let language = language_from_path(&lang);
+pub fn DashboardPage(lang: Language) -> Element {
+    let language = lang;
     let lang_path = language.as_path().to_string();
 
     let token = use_signal(|| Option::<String>::None);
@@ -80,32 +97,15 @@ pub fn DashboardPage(lang: String) -> Element {
     let indicators = use_signal(Indicators::default);
     let market_data = use_signal(MarketDataState::default);
     let recent_trades = use_signal(Vec::<String>::new);
+    let brokers = use_signal(Vec::<BrokerInfo>::new);
+    let candle_series = use_signal(HashMap::<String, Vec<Candle>>::new);
 
 #[cfg(target_arch = "wasm32")]
 let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
 
     // On mount, attempt to restore token and load dashboard.
     use_effect({
-        to_owned![token, bots_loading, bots, stats, username, indicators, market_data, recent_trades];
-        move || {
-            #[cfg(target_arch = "wasm32")]
-            {
-                if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-                    if let Ok(Some(saved)) = storage.get_item("kairos_auth_token") {
-                        token.set(Some(saved.clone()));
-                        load_dashboard_data(
-                            saved,
-                            bots_loading,
-                            bots,
-                            stats,
-                            indicators,
-                            market_data,
-                            recent_trades,
-                        );
-                    }
-                }
-            }
-        }
+        move || {}
     });
 
     // Keep WebSockets in sync with active bots.
@@ -122,7 +122,7 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                         .filter(|b| b.is_active)
                         .map(|b| b.id.clone())
                         .collect();
-                    synchronize_websockets(active, tok, indicators, market_data, recent_trades, ws_handles.clone());
+                    synchronize_websockets(active, tok, indicators, market_data, recent_trades, ws_handles.clone(), candle_series.clone());
                 }
             }
         });
@@ -134,14 +134,57 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
     let indicator_state = indicators.read().clone();
     let market_state = market_data.read().clone();
     let recent_items = recent_trades.read().clone();
+    let broker_list = brokers.read().clone();
+    let candle_map = candle_series.read().clone();
+    let (chart_pair, chart_data) = {
+        let selected = bot_items
+            .iter()
+            .find(|b| b.is_active)
+            .or_else(|| bot_items.first());
+        if let Some(bot) = selected {
+            let label = format!("{} • {}", bot.symbol, bot.broker.clone().unwrap_or_default());
+            let data = candle_map
+                .get(&bot.id)
+                .cloned()
+                .unwrap_or_default();
+            (label, data)
+        } else {
+            ("Live price".to_string(), Vec::new())
+        }
+    };
 
     let handle_login = {
-        to_owned![login, token, bots_loading, bots, stats, username, indicators, market_data, recent_trades];
+        to_owned![login, token, bots_loading, bots, stats, username, indicators, market_data, recent_trades, brokers];
         move |evt: FormEvent| {
             evt.prevent_default();
             #[cfg(target_arch = "wasm32")]
             {
                 let form = login.read().clone();
+                if form.is_registering {
+                    spawn_local({
+                        let form = form.clone();
+                        to_owned![login];
+                        async move {
+                            match perform_register(&form.username_input, &form.email_input, &form.password_input).await {
+                                Ok(message) => {
+                                    login.set(LoginState {
+                                        username_input: form.username_input,
+                                        email_input: form.email_input,
+                                        password_input: String::new(),
+                                        error: None,
+                                        info: Some(format!("{message} Once confirmed, sign in below.")),
+                                        is_registering: false,
+                                    });
+                                }
+                                Err(err) => {
+                                    login.write().error = Some(err);
+                                    login.write().info = None;
+                                }
+                            }
+                        }
+                    });
+                    return;
+                }
                 bots_loading.set(true);
                 spawn_local({
                     let form = form.clone();
@@ -150,12 +193,16 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                     async move {
                         match perform_login(&form.username_input, &form.password_input).await {
                             Ok((tok, user)) => {
-                                if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-                                    let _ = storage.set_item("kairos_auth_token", &tok);
-                                }
                                 username.set(user);
                                 token.set(Some(tok.clone()));
-                                login.set(LoginState { error: None, username_input: String::new(), password_input: String::new() });
+                                login.set(LoginState {
+                                    error: None,
+                                    info: None,
+                                    username_input: String::new(),
+                                    email_input: String::new(),
+                                    password_input: String::new(),
+                                    is_registering: false,
+                                });
                                 load_dashboard_data(
                                     tok,
                                     bots_loading,
@@ -164,11 +211,14 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                                     indicators,
                                     market_data,
                                     recent_trades,
+                                    brokers,
+                                    candle_series,
                                 );
                             }
                             Err(err) => {
                                 bots_loading.set(false);
                                 login.write().error = Some(err);
+                                login.write().info = None;
                             }
                         }
                     }
@@ -178,7 +228,7 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
     };
 
     let logout = {
-        to_owned![token, bots, stats, username, indicators, market_data, recent_trades, login];
+        to_owned![token, bots, stats, username, indicators, market_data, recent_trades, login, brokers, candle_series];
         #[cfg(target_arch = "wasm32")]
         let mut ws_handles = ws_handles.clone();
         move |_| {
@@ -189,12 +239,11 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
             indicators.set(Indicators::default());
             market_data.set(MarketDataState::default());
             recent_trades.set(Vec::new());
+            brokers.set(Vec::new());
+            candle_series.set(HashMap::new());
             login.set(LoginState::default());
             #[cfg(target_arch = "wasm32")]
             {
-                if let Some(storage) = web_sys::window().and_then(|w| w.local_storage().ok().flatten()) {
-                    let _ = storage.remove_item("kairos_auth_token");
-                }
                 let mut map = ws_handles.write();
                 for (_id, handle) in map.drain() {
                     let _ = handle.socket.close();
@@ -245,6 +294,20 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                                         oninput: move |e| login.write().username_input = e.value(),
                                     }
                                 }
+                                if login.read().is_registering {
+                                    div { class: "form-group",
+                                        label { class: "form-label", r#for: "email", "Email" }
+                                        input {
+                                            r#type: "email",
+                                            id: "email",
+                                            name: "email",
+                                            class: "form-input",
+                                            required: true,
+                                            value: "{login.read().email_input}",
+                                            oninput: move |e| login.write().email_input = e.value(),
+                                        }
+                                    }
+                                }
                                 div { class: "form-group",
                                     label { class: "form-label", r#for: "password", { t(language, "dashboard.auth.password") } }
                                     input {
@@ -258,7 +321,26 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                                     }
                                 }
                                 div { class: "form-group",
-                                    button { r#type: "submit", class: "btn btn-primary", style: "width: 100%;", { t(language, "dashboard.auth.login_button") } }
+                                    button { r#type: "submit", class: "btn btn-primary", style: "width: 100%;",
+                                        { if login.read().is_registering { "Create account" } else { t(language, "dashboard.auth.login_button") } }
+                                    }
+                                }
+                                div { class: "form-group", style: "text-align: center; margin-top: 0.5rem;",
+                                    button {
+                                        r#type: "button",
+                                        class: "btn btn-secondary",
+                                        style: "width: 100%;",
+                                        onclick: move |_| {
+                                            let mut state = login.write();
+                                            state.is_registering = !state.is_registering;
+                                            state.error = None;
+                                            state.info = None;
+                                        },
+                                        { if login.read().is_registering { "Back to login" } else { "Create account" } }
+                                    }
+                                }
+                                if let Some(info) = &login.read().info {
+                                    div { class: "info-message", style: "color: var(--accent-green); margin-top: 0.75rem; text-align: center;", "{info}" }
                                 }
                                 if let Some(err) = &login.read().error {
                                     div { id: "auth-error", class: "error-message", "{err}" }
@@ -344,6 +426,21 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
 
                                 div { class: "card",
                                     div { class: "card-header",
+                                        h3 { class: "card-title", "Live price" }
+                                        span { style: "color: var(--text-muted); font-size: 0.9rem;", "{chart_pair.clone()}" }
+                                    }
+                                    div { style: "margin-bottom: 0.5rem;",
+                                        CandleGraph {
+                                            pair: chart_pair.clone(),
+                                            timeframe: "1m".to_string(),
+                                            data: chart_data.clone(),
+                                            height: 260,
+                                        }
+                                    }
+                                }
+
+                                div { class: "card",
+                                    div { class: "card-header",
                                         h3 { class: "card-title", { t(language, "dashboard.market_data") } }
                                     }
                                     div { id: "market-data", class: "real-time-data",
@@ -372,6 +469,38 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                             }
 
                             div { class: "sidebar",
+                                div { class: "card-header",
+                                    h3 { class: "card-title", "Supported brokers" }
+                                }
+                                div { class: "indicator-grid",
+                                    if broker_list.is_empty() {
+                                        div { class: "loading", "Sign in to load brokers" }
+                                    } else {
+                                        for broker in broker_list.iter() {
+                                            {
+                                                let caps = {
+                                                    let mut items = Vec::new();
+                                                    if broker.supports_futures { items.push("futures"); }
+                                                    if broker.supports_leverage { items.push("leverage"); }
+                                                    if items.is_empty() { "spot only".to_string() } else { items.join(" • ") }
+                                                };
+                                                let requirements = if broker.required_fields.is_empty() {
+                                                    "Public endpoints".to_string()
+                                                } else {
+                                                    format!("Keys: {}", broker.required_fields.join(", "))
+                                                };
+                                                rsx! {
+                                                    div { class: "indicator",
+                                                        div { class: "indicator-label", "{broker.name}" }
+                                                        div { class: "indicator-value", { format!("{} • {}", broker.slug, caps) } }
+                                                        div { class: "indicator-label", style: "color: var(--text-muted); font-size: 0.8rem;", "{requirements}" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
                                 div { class: "card-header",
                                     h3 { class: "card-title", { t(language, "dashboard.live_indicators") } }
                                 }
@@ -441,6 +570,45 @@ fn compute_stats(bots: &[Bot]) -> Stats {
         0.0
     };
     Stats { total_bots, active_bots, total_profit, win_rate }
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn perform_register(username: &str, email: &str, password: &str) -> Result<String, String> {
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    opts.set_mode(RequestMode::Cors);
+
+    let body = serde_json::json!({ "username": username, "email": email, "password": password });
+    opts.set_body(&JsValue::from_str(&body.to_string()));
+
+    let request = Request::new_with_str_and_init("/api/auth/register", &opts).map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Content-Type", "application/json")
+        .ok();
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
+        .await
+        .ok()
+        .and_then(|t| t.as_string())
+        .unwrap_or_else(|| "Unexpected server response".into());
+
+    if resp.ok() {
+        if let Ok(value) = serde_json::from_str::<Value>(&text) {
+            if let Some(msg) = value.get("message").and_then(|m| m.as_str()) {
+                return Ok(msg.to_string());
+            }
+        }
+        return Ok(text);
+    }
+
+    Err(text)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -519,6 +687,40 @@ async fn fetch_bots(token: &str) -> Result<Vec<Bot>, String> {
 }
 
 #[cfg(target_arch = "wasm32")]
+async fn fetch_brokers(token: &str) -> Result<Vec<BrokerInfo>, String> {
+    let mut opts = RequestInit::new();
+    opts.set_method("GET");
+    opts.set_mode(RequestMode::Cors);
+
+    let request = Request::new_with_str_and_init("/api/brokers", &opts).map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Authorization", &format!("Bearer {token}"))
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: Value = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    let brokers = value
+        .get("brokers")
+        .ok_or("Missing brokers field")?
+        .clone();
+    let list: Vec<BrokerInfo> = serde_json::from_value(brokers).map_err(|e| format!("{e:?}"))?;
+    Ok(list)
+}
+
+#[cfg(target_arch = "wasm32")]
 async fn start_stop_bot(token: &str, bot_id: &str, start: bool) -> Result<(), String> {
     let mut opts = RequestInit::new();
     opts.set_method("POST");
@@ -553,6 +755,8 @@ fn load_dashboard_data(
     mut indicators: Signal<Indicators>,
     mut market_data: Signal<MarketDataState>,
     mut recent_trades: Signal<Vec<String>>,
+    mut brokers: Signal<Vec<BrokerInfo>>,
+    mut candle_series: Signal<HashMap<String, Vec<Candle>>>,
 ) {
     bots_loading.set(true);
     spawn_local(async move {
@@ -564,6 +768,10 @@ fn load_dashboard_data(
             }
             Err(_err) => {}
         }
+        if let Ok(list) = fetch_brokers(&token).await {
+            brokers.set(list);
+        }
+        candle_series.set(HashMap::new());
         bots_loading.set(false);
         // WebSockets are handled by effect on bots.
         // Reset indicator values when reloading.
@@ -581,6 +789,7 @@ fn synchronize_websockets(
     market_data: Signal<MarketDataState>,
     recent_trades: Signal<Vec<String>>,
     handles: Signal<HashMap<String, WsHandle>>,
+    candle_series: Signal<HashMap<String, Vec<Candle>>>,
 ) {
     let mut handles = handles;
     let mut map = handles.write();
@@ -604,6 +813,7 @@ fn synchronize_websockets(
             indicators.clone(),
             market_data.clone(),
             recent_trades.clone(),
+            candle_series.clone(),
         ) {
             map.insert(bot_id, ws);
         }
@@ -613,22 +823,26 @@ fn synchronize_websockets(
 #[cfg(target_arch = "wasm32")]
 fn connect_websocket(
     bot_id: &str,
-    _token: &str,
+    token: &str,
     mut indicators: Signal<Indicators>,
     mut market_data: Signal<MarketDataState>,
     mut recent_trades: Signal<Vec<String>>,
+    mut candle_series: Signal<HashMap<String, Vec<Candle>>>,
 ) -> Option<WsHandle> {
     let window = web_sys::window()?;
     let location = window.location();
     let protocol = if location.protocol().ok()?.contains("https") { "wss" } else { "ws" };
     let host = location.host().ok()?;
-    let url = format!("{protocol}://{host}/ws/{bot_id}");
+    let token_param = encode_uri_component(token).as_string().unwrap_or_else(|| token.to_string());
+    let url = format!("{protocol}://{host}/ws/{bot_id}?token={token_param}");
     let ws = WebSocket::new(&url).ok()?;
 
     let on_message = {
         let mut indicators = indicators.clone();
         let mut market_data = market_data.clone();
         let mut recent_trades = recent_trades.clone();
+        let bot_id_owned = bot_id.to_string();
+        let mut candles = candle_series.clone();
         Closure::wrap(Box::new(move |event: MessageEvent| {
             if let Some(text) = event.data().as_string() {
                 if let Ok(value) = serde_json::from_str::<Value>(&text) {
@@ -649,6 +863,11 @@ fn connect_websocket(
                                     md.price = data.get("price").and_then(|v| v.as_f64());
                                     md.volume = data.get("volume").and_then(|v| v.as_f64());
                                     md.change_24h = data.get("change_percent_24h").and_then(|v| v.as_f64());
+
+                                    if let Some(price) = md.price {
+                                        let vol = md.volume.unwrap_or(0.0);
+                                        push_price_candle(&bot_id_owned, price, vol, candles.clone());
+                                    }
                                 }
                             }
                             "trade_execution" => {
@@ -679,6 +898,47 @@ fn connect_websocket(
         _on_message: on_message,
         _on_close: on_close,
     })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn push_price_candle(
+    bot_id: &str,
+    price: f64,
+    volume: f64,
+    mut candle_series: Signal<HashMap<String, Vec<Candle>>>,
+) {
+    let now = Date::new_0().get_time();
+    let label = {
+        let date = Date::new(&JsValue::from_f64(now));
+        format!("{:02}:{:02}", date.get_hours(), date.get_minutes())
+    };
+
+    let mut map = candle_series.write();
+    let entry = map.entry(bot_id.to_string()).or_insert_with(Vec::new);
+    if let Some(last) = entry.last_mut() {
+        if last.time == label {
+            last.high = last.high.max(price);
+            last.low = last.low.min(price);
+            last.close = price;
+            last.volume += volume;
+            return;
+        }
+    }
+
+    entry.push(Candle {
+        time: label,
+        open: price,
+        high: price,
+        low: price,
+        close: price,
+        volume,
+    });
+
+    // Keep recent window small for rendering
+    if entry.len() > 120 {
+        let excess = entry.len() - 120;
+        entry.drain(0..excess);
+    }
 }
 
 fn start_bot_action(
@@ -726,7 +986,7 @@ pub mod legacy {
     use crate::components::market_data::MarketDataWidget;
     use crate::components::strategy_forms::{DCAFormCard, LimitOrderFormCard};
     use crate::components::trading_bot::TradingBotCard;
-    use crate::i18n::{language_from_path, t};
+    use crate::i18n::{t, Language};
     use dioxus::prelude::*;
 
     #[derive(Clone, Debug, PartialEq)]
@@ -748,8 +1008,8 @@ pub mod legacy {
     }
 
     #[component]
-    pub fn LegacyDashboardPage(lang: String) -> Element {
-        let language = language_from_path(&lang);
+    pub fn LegacyDashboardPage(lang: Language) -> Element {
+        let language = lang;
         let mut bots = use_signal(|| Vec::<TradingBotData>::new());
         let mut is_loading = use_signal(|| true);
         let mut selected_bot = use_signal(|| None::<String>);

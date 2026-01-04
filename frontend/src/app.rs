@@ -1,20 +1,26 @@
 use dioxus::prelude::*;
-use dioxus_router::{use_navigator, use_route, Link, Outlet, Routable, Router};
+use dioxus_router::{
+    router, use_navigator, use_route, Link, Outlet, Routable, Router, RouterConfig,
+};
+#[cfg(feature = "ssg")]
+use dioxus_router::components::HistoryProvider;
+#[cfg(feature = "ssg")]
+use dioxus_history::{History, MemoryHistory};
 
 use crate::{
     i18n::{
         available_languages, detect_preferred_language, language_from_path, match_supported_language,
         t, Language,
     },
-    pages::{analytics::AnalyticsPage, blog::BlogPage, dashboard::DashboardPage, home::HomePage},
+    pages::{admin::AdminPage, analytics::AnalyticsPage, blog::BlogPage, dashboard::DashboardPage, home::HomePage, register::RegisterPage},
 };
 
 // Global CSS bundled into the binary so it works across desktop, mobile, and wasm builds.
-const BOOTSTRAP_CSS: &str = include_str!("../../css/bootstrap.css");
-const STYLE_CSS: &str = include_str!("../../css/style.css");
-const RESPONSIVE_CSS: &str = include_str!("../../css/responsive.css");
-const FONT_AWESOME_CSS: &str = include_str!("../../css/font-awesome.min.css");
-const LANDING_CSS: &str = include_str!("../../css/landing.css");
+pub const BOOTSTRAP_CSS: &str = include_str!("../../css/bootstrap.css");
+pub const STYLE_CSS: &str = include_str!("../../css/style.css");
+pub const RESPONSIVE_CSS: &str = include_str!("../../css/responsive.css");
+pub const FONT_AWESOME_CSS: &str = include_str!("../../css/font-awesome.min.css");
+pub const LANDING_CSS: &str = include_str!("../../css/landing.css");
 
 #[derive(Clone, Routable, PartialEq, Debug)]
 pub enum Route {
@@ -22,18 +28,47 @@ pub enum Route {
     RootRedirect {},
 
     #[layout(AppShell)]
+    #[route("/blog")]
+    BlogAuto {},
+
+    #[layout(AppShell)]
+    #[route("/dashboard")]
+    DashboardAuto {},
+
+    #[layout(AppShell)]
+    #[route("/analytics")]
+    AnalyticsAuto {},
+
+    #[layout(AppShell)]
+    #[route("/admin")]
+    AdminAuto {},
+
+    #[layout(AppShell)]
+    #[route("/register")]
+    RegisterAuto {},
+
+    #[layout(AppShell)]
     #[route("/:lang/analytics")]
-    AnalyticsPage { lang: String },
+    AnalyticsPage { lang: Language },
 
     #[route("/:lang/dashboard")]
-    DashboardPage { lang: String },
+    DashboardPage { lang: Language },
+
+    #[layout(AppShell)]
+    #[route("/:lang/admin")]
+    AdminPage { lang: Language },
+
+    #[layout(AppShell)]
+    #[route("/:lang/register")]
+    RegisterPage { lang: Language },
 
     #[route("/:lang/blog")]
-    BlogPage { lang: String },
+    BlogPage { lang: Language },
 
     #[route("/:lang")]
-    HomePage { lang: String },
+    HomePage { lang: Language },
 
+    #[layout(AppShell)]
     #[route("/:.._rest")]
     NotFoundPage { _rest: Vec<String> },
 }
@@ -42,60 +77,102 @@ pub enum Route {
 pub fn App() -> Element {
     rsx! {
         GlobalStyles {}
-        Router::<Route> {}
+        Router::<Route> {
+            config: move |_| RouterConfig::default()
+        }
+    }
+}
+
+#[cfg(feature = "ssg")]
+#[component]
+pub fn AppWithHistory(path: String) -> Element {
+    use std::rc::Rc;
+
+    rsx! {
+        GlobalStyles {}
+        HistoryProvider {
+            history: move |_| Rc::new(MemoryHistory::with_initial_path(path.clone())) as Rc<dyn History>,
+            Router::<Route> {}
+        }
     }
 }
 
 #[component]
 fn AppShell() -> Element {
     let route: Route = use_route();
+    let router_ctx = router();
     let language = current_language(&route);
     use_context_provider(|| language);
+    let lang_path = language.as_path().to_string();
+    let mut nav_open = use_signal(|| false);
+    let navigator = use_navigator();
+    let route_for_lang_switch = route.clone();
+
+    {
+        let route = route.clone();
+        use_effect(move || {
+            let full = router_ctx.full_route_string();
+            let prefix = router_ctx.prefix();
+            debug_log(format!(
+                "[router] matched route: {:?} | full_path: {} | prefix: {:?}",
+                route, full, prefix
+            ));
+        });
+    }
 
     rsx! {
         div { class: "app-root",
-            NavBar { route: route.clone(), language }
-            Outlet::<Route> {}
-        }
-    }
-}
-
-#[component]
-fn NavBar(route: Route, language: Language) -> Element {
-    let navigator = use_navigator();
-
-    let switch_language = move |new_lang: Language| {
-        let target = route_for_language(&route, new_lang);
-        navigator.replace(target);
-    };
-
-    rsx! {
-        nav { class: "navbar glass-nav",
-            div { class: "brand",
-                img { src: "/images/KairosLogoV2(nobg).svg", alt: "Kairos logo", class: "brand-mark" }
-                span { class: "brand-name", { t(language, "brand.name") } }
-            }
-            div { class: "nav-links",
-                Link { class: "nav-link", to: Route::HomePage { lang: language.as_path().to_string() }, { t(language, "nav.about") } }
-                Link { class: "nav-link", to: Route::HomePage { lang: language.as_path().to_string() }, { t(language, "nav.home") } }
-                Link { class: "nav-link", to: Route::BlogPage { lang: language.as_path().to_string() }, { t(language, "nav.blog") } }
-                Link { class: "nav-link", to: Route::DashboardPage { lang: language.as_path().to_string() }, { t(language, "nav.login") } }
-            }
-            div { class: "nav-lang", style: "display:flex; align-items:center; gap:0.35rem;",
-                span { class: "nav-lang-label", { t(language, "nav.language") } }
-                select {
-                    style: "background: transparent; color: var(--text-light); border: 1px solid var(--border-color); padding: 0.35rem 0.5rem; border-radius: 6px;",
-                    value: language.as_path(),
-                    onchange: move |evt| {
-                        let value = evt.value().clone();
-                        let next_lang = language_from_path(&value);
-                        switch_language(next_lang);
-                    },
-                    for lang in available_languages().iter() {
-                        option { value: lang.as_path(), selected: *lang == language, { lang.label() } }
+            nav { class: "navbar navbar-expand-lg fixed-top", id: "mainNav",
+                div { class: "container",
+                    Link { class: "navbar-brand", to: Route::HomePage { lang: language },
+                        i { class: "fas fa-chart-line" }
+                        span { style: "margin-left: 0.5rem;", { t(language, "brand.name") } }
+                    }
+                    button {
+                        class: "navbar-toggler",
+                        onclick: move |_| {
+                            let open = *nav_open.read();
+                            nav_open.set(!open);
+                        },
+                        i { class: "fas fa-bars", style: "color: var(--accent-green);" }
+                    }
+                    div { class: format!("collapse navbar-collapse {}", if *nav_open.read() { "show" } else { "" }), id: "navbarNav",
+                        ul { class: "navbar-nav ml-auto align-items-center",
+                            li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#features", lang_path), { t(language, "home.nav.features") } } }
+                            li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#pricing", lang_path), { t(language, "home.nav.pricing") } } }
+                            li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#testimonials", lang_path), { t(language, "home.nav.testimonials") } } }
+                            li { class: "nav-item", Link { class: "nav-link", to: Route::BlogPage { lang: language }, { t(language, "nav.blog") } } }
+                            li { class: "nav-item", Link { class: "nav-link", to: Route::DashboardPage { lang: language }, { t(language, "dashboard.title") } } }
+                            li { class: "nav-item", Link { class: "nav-link", to: Route::AdminPage { lang: language }, { t(language, "nav.admin") } } }
+                            li { class: "nav-item", Link { class: "nav-link", to: Route::RegisterPage { lang: language }, { t(language, "nav.register") } } }
+                            li { class: "nav-item ml-2",
+                                Link { class: "btn btn-outline-custom", to: Route::DashboardPage { lang: language }, { t(language, "nav.login") } }
+                            }
+                            li { class: "nav-item ml-2",
+                                Link { class: "btn btn-primary-custom", style: "padding: 0.6rem 1.2rem; box-shadow: 0 4px 10px rgba(0, 182, 133, 0.25);", to: Route::DashboardPage { lang: language }, { t(language, "home.cta.start") } }
+                            }
+                            li { class: "nav-item ml-3 d-flex align-items-center",
+                                span { style: "color: rgba(255,255,255,0.7); margin-right: 0.4rem; font-size: 0.9rem;", { t(language, "nav.language") } }
+                                select {
+                                    style: "background: transparent; color: var(--text-light); border: 1px solid var(--border-color); padding: 0.35rem 0.5rem; border-radius: 6px;",
+                                    value: language.as_path(),
+                                    onchange: move |evt| {
+                                        let value = evt.value().clone();
+                                        let next_lang = language_from_path(&value);
+                                        let target = route_for_language(&route_for_lang_switch, next_lang);
+                                        navigator.replace(target);
+                                    },
+                                    for lang in available_languages().iter() {
+                                        option { value: lang.as_path(), selected: *lang == language, { lang.label() } }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
+            Outlet::<Route> {}
+            DebugOverlay { route: route.clone(), lang: language }
         }
     }
 }
@@ -103,23 +180,35 @@ fn NavBar(route: Route, language: Language) -> Element {
 #[component]
 fn NotFoundPage(_rest: Vec<String>) -> Element {
     let navigator = use_navigator();
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
     let lang = _rest
         .first()
         .and_then(|f| match_supported_language(f))
-        .unwrap_or(Language::EnUs);
-    let lang_str = lang.as_path().to_string();
+        .unwrap_or(preferred);
+    let attempted_path = if _rest.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/{}", _rest.join("/"))
+    };
 
-    use_effect(move || {
-        let target = match _rest.get(1).map(|s| s.as_str()) {
-            Some("analytics") => Route::AnalyticsPage { lang: lang_str.clone() },
-            Some("dashboard") => Route::DashboardPage { lang: lang_str.clone() },
-            Some("blog") => Route::BlogPage { lang: lang_str.clone() },
-            _ => Route::HomePage { lang: lang_str.clone() },
-        };
-        navigator.replace(target);
-    });
-
-    rsx!( div {} )
+    rsx! {
+        div { class: "container", style: "padding: 6rem 0 3rem;",
+            div { class: "text-center",
+                h1 { style: "color: var(--text-light); font-size: 3rem; font-weight: 700; margin-bottom: 0.5rem;", "404" }
+                p { style: "color: var(--text-muted); margin-bottom: 1.5rem;", "The page you are looking for could not be found." }
+                div { class: "d-flex justify-content-center", style: "gap: 0.75rem;",
+                    Link { class: "btn btn-primary-custom", to: Route::HomePage { lang }, "Go home" }
+                    Link { class: "btn btn-outline-custom", to: Route::DashboardPage { lang }, "Open dashboard" }
+                    button {
+                        class: "btn btn-outline-custom",
+                        onclick: move |_| navigator.go_back(),
+                        "Go back"
+                    }
+                }
+                p { style: "color: var(--text-muted); margin-top: 1rem;", "Tried: {attempted_path}" }
+            }
+        }
+    }
 }
 
 #[component]
@@ -129,11 +218,132 @@ fn RootRedirect() -> Element {
     use_effect(move || {
         let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
         navigator.replace(Route::HomePage {
-            lang: preferred.as_path().to_string(),
+            lang: preferred,
         });
     });
 
     rsx!( div {} )
+}
+
+#[component]
+fn BlogAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    rsx!( BlogPage { lang: preferred } )
+}
+
+#[component]
+fn DashboardAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    rsx!( DashboardPage { lang: preferred } )
+}
+
+#[component]
+fn AnalyticsAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    rsx!( AnalyticsPage { lang: preferred } )
+}
+
+#[component]
+fn DebugOverlay(route: Route, lang: Language) -> Element {
+    // Collect runtime info to render on screen for debugging navigation/hydration.
+    let href = current_location();
+    let route_str = route.to_string();
+    rsx! {
+        div {
+            class: "router-debug-overlay",
+            style: "position: fixed; bottom: 12px; left: 12px; z-index: 9999; background: rgba(10,10,10,0.85); color: #9ef8c7; padding: 10px 12px; border: 1px solid rgba(0,182,133,0.35); border-radius: 8px; font-family: monospace; font-size: 12px; max-width: 320px; word-break: break-all;",
+            div { "route: {route:?}" }
+            div { "route string: {route_str}" }
+            div { "lang: {lang:?}" }
+            if let Some(href) = href {
+                div { "location.href: {href}" }
+            }
+            div { "history prefix: {router().prefix().unwrap_or_else(|| \"<none>\".into())}" }
+            div { "history current: {router().full_route_string()}" }
+        }
+    }
+}
+
+fn current_location() -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        use wasm_bindgen::JsCast;
+        use web_sys::Window;
+        let win: Window = web_sys::window()?;
+        Some(win.location().href().ok()?)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        None
+    }
+}
+
+fn debug_log(msg: impl std::fmt::Display) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::console::log_1(&format!("{}", msg).into());
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        println!("{}", msg);
+    }
+}
+
+#[component]
+fn AdminAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    rsx!( AdminPage { lang: preferred } )
+}
+
+#[component]
+fn RegisterAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    rsx!( RegisterPage { lang: preferred } )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Route;
+    use crate::i18n::Language;
+    use std::str::FromStr;
+
+    #[test]
+    fn parses_known_static_routes() {
+        assert!(matches!(Route::from_str("/"), Ok(Route::RootRedirect {})));
+        assert!(matches!(Route::from_str("/blog"), Ok(Route::BlogAuto {})));
+        assert!(matches!(Route::from_str("/dashboard"), Ok(Route::DashboardAuto {})));
+        assert!(matches!(Route::from_str("/analytics"), Ok(Route::AnalyticsAuto {})));
+        assert!(matches!(Route::from_str("/admin"), Ok(Route::AdminAuto {})));
+        assert!(matches!(Route::from_str("/register"), Ok(Route::RegisterAuto {})));
+    }
+
+    #[test]
+    fn parses_language_routes() {
+        assert!(matches!(
+            Route::from_str("/en-us/dashboard"),
+            Ok(Route::DashboardPage { lang }) if lang == Language::EnUs
+        ));
+        assert!(matches!(
+            Route::from_str("/pt-br/analytics"),
+            Ok(Route::AnalyticsPage { lang }) if lang == Language::PtBr
+        ));
+        assert!(matches!(
+            Route::from_str("/en-us/admin"),
+            Ok(Route::AdminPage { lang }) if lang == Language::EnUs
+        ));
+        assert!(matches!(
+            Route::from_str("/en-us/register"),
+            Ok(Route::RegisterPage { lang }) if lang == Language::EnUs
+        ));
+    }
+
+    #[test]
+    fn falls_back_to_not_found_for_unknown() {
+        assert!(matches!(
+            Route::from_str("/made-up/segment"),
+            Ok(Route::NotFoundPage { _rest }) if _rest == vec!["made-up".to_string(), "segment".to_string()]
+        ));
+    }
 }
 
 #[component]
@@ -152,7 +362,14 @@ fn current_language(route: &Route) -> Language {
         Route::HomePage { lang }
         | Route::AnalyticsPage { lang }
         | Route::DashboardPage { lang }
-        | Route::BlogPage { lang } => language_from_path(lang),
+        | Route::BlogPage { lang }
+        | Route::AdminPage { lang }
+        | Route::RegisterPage { lang } => *lang,
+        Route::BlogAuto {}
+        | Route::DashboardAuto {}
+        | Route::AnalyticsAuto {}
+        | Route::AdminAuto {}
+        | Route::RegisterAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
         Route::NotFoundPage { _rest } => {
             if let Some(first) = _rest.first() {
                 language_from_path(first)
@@ -165,12 +382,13 @@ fn current_language(route: &Route) -> Language {
 }
 
 fn route_for_language(route: &Route, language: Language) -> Route {
-    let lang = language.as_path().to_string();
     match route {
-        Route::HomePage { .. } | Route::RootRedirect {} => Route::HomePage { lang },
-        Route::AnalyticsPage { .. } => Route::AnalyticsPage { lang },
-        Route::DashboardPage { .. } => Route::DashboardPage { lang },
-        Route::BlogPage { .. } => Route::BlogPage { lang },
-        Route::NotFoundPage { .. } => Route::HomePage { lang },
+        Route::HomePage { .. } | Route::RootRedirect {} => Route::HomePage { lang: language },
+        Route::BlogAuto {} | Route::BlogPage { .. } => Route::BlogPage { lang: language },
+        Route::DashboardAuto {} | Route::DashboardPage { .. } => Route::DashboardPage { lang: language },
+        Route::AnalyticsAuto {} | Route::AnalyticsPage { .. } => Route::AnalyticsPage { lang: language },
+        Route::AdminAuto {} | Route::AdminPage { .. } => Route::AdminPage { lang: language },
+        Route::RegisterAuto {} | Route::RegisterPage { .. } => Route::RegisterPage { lang: language },
+        Route::NotFoundPage { .. } => Route::HomePage { lang: language },
     }
 }
