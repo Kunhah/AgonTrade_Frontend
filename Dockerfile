@@ -1,7 +1,7 @@
 # Multi-stage Dockerfile for building backend binary and bundling the frontend (wasm + assets).
 # Usage: docker build -t kairos/full:latest .
 
-ARG RUST_VERSION=1.78
+ARG RUST_VERSION=1.88
 FROM rust:${RUST_VERSION}-slim AS builder
 WORKDIR /usr/src/app
 
