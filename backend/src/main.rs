@@ -128,12 +128,16 @@ async fn main() {
 
     // ServeDir points to your Dioxus build output folder
     // Serve the wasm/web build output (scripts/build_web.sh writes to web-dist/ at repo root).
-    const WEB_DIST_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../web-dist");
-    const WEB_DIST_INDEX: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../web-dist/index.html");
-    const IMAGES_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../images");
-    const STATIC_DIR: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../static");
+    // Use environment variable for Docker deployments, fallback to compile-time path for development
+    let web_dist_dir = std::env::var("WEB_DIST_DIR")
+        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../web-dist").to_string());
+    let web_dist_index = format!("{}/index.html", web_dist_dir);
+    let images_dir = std::env::var("IMAGES_DIR")
+        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../images").to_string());
+    let static_dir = std::env::var("STATIC_DIR")
+        .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../static").to_string());
 
-    let frontend_dir = ServeDir::new(WEB_DIST_DIR).fallback(ServeFile::new(WEB_DIST_INDEX));
+    let frontend_dir = ServeDir::new(&web_dist_dir).fallback(ServeFile::new(&web_dist_index));
     let cors = build_cors_layer();
 
     // Create router
@@ -237,8 +241,8 @@ async fn main() {
         // WebSocket proxy
         .route("/ws/{bot_id}", get(websocket_handler))
         // Static assets
-        .nest_service("/images", ServeDir::new(IMAGES_DIR))
-        .nest_service("/static", ServeDir::new(STATIC_DIR))
+        .nest_service("/images", ServeDir::new(&images_dir))
+        .nest_service("/static", ServeDir::new(&static_dir))
         // Serve the Dioxus frontend (index.html and assets) as the router fallback
         .fallback_service(frontend_dir)
         // Middleware and extensions
