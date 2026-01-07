@@ -1,4 +1,8 @@
 use dioxus::prelude::*;
+use serde::{Deserialize, Serialize};
+
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::spawn_local;
 
 use crate::{
     i18n::{t, Language},
@@ -14,6 +18,22 @@ pub fn BlogPage(lang: Language) -> Element {
     use_effect(move || {
         apply_seo(&seo_content);
     });
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
+            to_owned![blog_posts];
+            move || {
+                spawn_local(async move {
+                    if let Ok(posts) = fetch_blog_posts().await {
+                        blog_posts.set(posts);
+                    }
+                });
+            }
+        });
+    }
+
+    let featured_post = blog_posts.read().first().cloned();
     
     rsx! {
         div { class: "gradient-bg",
@@ -90,44 +110,76 @@ pub fn BlogPage(lang: Language) -> Element {
                                 i { class: "fa fa-star", style: "font-size: 0.9rem;" }
                                 { t(language, "blog.featured.badge") }
                             }
-                            h2 {
-                                style: "color: var(--text-light); font-size: clamp(1.6rem, 2vw, 2.2rem); margin: 1rem 0 0.7rem; line-height: 1.35;",
-                                "Advanced Trading Strategies: Maximizing Profits with Technical Indicators"
-                            }
-                            p {
-                                style: "color: var(--text-muted); margin-bottom: 1.4rem; line-height: 1.65;",
-                                "Learn how to layer EMA, Bollinger Bands, and Ichimoku Cloud into a single playbook that adapts to regime shifts without overfitting."
-                            }
-                            div {
-                                style: "display: flex; gap: 1rem; align-items: center; color: var(--text-muted); font-size: 0.95rem;",
-                                span { "March 15, 2024" }
-                                span { style: "color: var(--accent-green);", "• 8 min read" }
-                            }
-                            div {
-                                style: "margin-top: 1.25rem; display: flex; gap: 0.75rem; flex-wrap: wrap;",
-                                a {
-                                    href: "/blog/advanced-trading-strategies",
-                                    class: "btn-primary",
-                                    style: "padding: 0.65rem 1.2rem; border-radius: 10px;",
-                                    { t(language, "blog.featured.cta") }
+                            if let Some(post) = featured_post.clone() {
+                                let featured_date = if post.date.is_empty() {
+                                    "Recent".to_string()
+                                } else {
+                                    post.date.clone()
+                                };
+                                let featured_read = if post.read_time > 0 {
+                                    format!("• {} min read", post.read_time)
+                                } else {
+                                    "".to_string()
+                                };
+                                h2 {
+                                    style: "color: var(--text-light); font-size: clamp(1.6rem, 2vw, 2.2rem); margin: 1rem 0 0.7rem; line-height: 1.35;",
+                                    "{post.title}"
                                 }
-                                a {
-                                    href: "/blog/advanced-trading-strategies",
-                                    style: "color: var(--accent-green); font-weight: 600; display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none;",
-                                    "See strategy notes"
-                                    i { class: "fa fa-arrow-right" }
+                                p {
+                                    style: "color: var(--text-muted); margin-bottom: 1.4rem; line-height: 1.65;",
+                                    "{post.excerpt}"
+                                }
+                                div {
+                                    style: "display: flex; gap: 1rem; align-items: center; color: var(--text-muted); font-size: 0.95rem;",
+                                    span { "{featured_date}" }
+                                    if !featured_read.is_empty() {
+                                        span { style: "color: var(--accent-green);", "{featured_read}" }
+                                    }
+                                }
+                                div {
+                                    style: "margin-top: 1.25rem; display: flex; gap: 0.75rem; flex-wrap: wrap;",
+                                    a {
+                                        href: "/blog/{post.slug}",
+                                        class: "btn-primary",
+                                        style: "padding: 0.65rem 1.2rem; border-radius: 10px;",
+                                        { t(language, "blog.featured.cta") }
+                                    }
+                                    a {
+                                        href: "/blog/{post.slug}",
+                                        style: "color: var(--accent-green); font-weight: 600; display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none;",
+                                        "See strategy notes"
+                                        i { class: "fa fa-arrow-right" }
+                                    }
+                                }
+                            } else {
+                                h2 {
+                                    style: "color: var(--text-light); font-size: clamp(1.6rem, 2vw, 2.2rem); margin: 1rem 0 0.7rem; line-height: 1.35;",
+                                    "Kairos research updates"
+                                }
+                                p {
+                                    style: "color: var(--text-muted); margin-bottom: 1.4rem; line-height: 1.65;",
+                                    "Insights, strategy notes, and infrastructure updates from the Kairos team."
                                 }
                             }
                         }
                         div {
                             style: "position: relative;",
-                            div {
-                                style: "position: absolute; inset: 0; background: radial-gradient(circle at 30% 30%, rgba(0, 182, 133, 0.25), transparent 50%); filter: blur(30px); opacity: 0.6;",
-                            }
-                            img {
-                                src: "/images/crypto.png",
-                                alt: "Trading Strategies",
-                                style: "width: 100%; height: 220px; object-fit: cover; border-radius: 14px; border: 1px solid var(--glass-border); position: relative; z-index: 1; box-shadow: 0 15px 40px rgba(0, 0, 0, 0.35);"
+                            if let Some(post) = featured_post.clone() {
+                                if let Some(image) = post.image_url.clone() {
+                                    img {
+                                        src: "{image}",
+                                        alt: "{post.title}",
+                                        style: "width: 100%; height: 220px; object-fit: cover; border-radius: 14px; border: 1px solid var(--glass-border); position: relative; z-index: 1; box-shadow: 0 15px 40px rgba(0, 0, 0, 0.35);"
+                                    }
+                                } else {
+                                    div {
+                                        style: "height: 220px; border-radius: 14px; border: 1px solid var(--glass-border); background: linear-gradient(135deg, rgba(0, 182, 133, 0.28), rgba(7, 14, 30, 0.6));"
+                                    }
+                                }
+                            } else {
+                                div {
+                                    style: "height: 220px; border-radius: 14px; border: 1px solid var(--glass-border); background: linear-gradient(135deg, rgba(0, 182, 133, 0.28), rgba(7, 14, 30, 0.6));"
+                                }
                             }
                         }
                     }
@@ -136,14 +188,30 @@ pub fn BlogPage(lang: Language) -> Element {
                 // Blog Posts Grid
                 div { 
                     style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.75rem;",
-                    for post in blog_posts.read().iter() {
-                        article { class: "glass-card",
-                            style: "display: flex; flex-direction: column; height: 100%; padding: 1.25rem; border-radius: 14px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.02); transition: transform 0.2s ease;",
+                        for post in blog_posts.read().iter() {
+                            let date_label = if post.date.is_empty() {
+                                "Recent".to_string()
+                            } else {
+                                post.date.clone()
+                            };
+                            let read_label = if post.read_time > 0 {
+                                format!("{} min read", post.read_time)
+                            } else {
+                                "Fresh drop".to_string()
+                            };
+                            article { class: "glass-card",
+                                style: "display: flex; flex-direction: column; height: 100%; padding: 1.25rem; border-radius: 14px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.02); transition: transform 0.2s ease;",
                             
-                            img {
-                                src: "/images/crypto.png",
-                                alt: "{post.title}",
-                                style: "width: 100%; height: 190px; object-fit: cover; border-radius: 12px; margin-bottom: 1.25rem; border: 1px solid var(--glass-border);"
+                            if let Some(image) = post.image_url.clone() {
+                                img {
+                                    src: "{image}",
+                                    alt: "{post.title}",
+                                    style: "width: 100%; height: 190px; object-fit: cover; border-radius: 12px; margin-bottom: 1.25rem; border: 1px solid var(--glass-border);"
+                                }
+                            } else {
+                                div {
+                                    style: "height: 190px; border-radius: 12px; margin-bottom: 1.25rem; border: 1px solid var(--glass-border); background: linear-gradient(135deg, rgba(0, 182, 133, 0.22), rgba(7, 14, 30, 0.55));"
+                                }
                             }
                             
                             div { 
@@ -171,8 +239,8 @@ pub fn BlogPage(lang: Language) -> Element {
                                 div { 
                                     style: "display: flex; justify-content: space-between; align-items: center; margin-top: auto; gap: 1rem;",
                                     div {
-                                        div { style: "color: var(--text-muted); font-size: 0.85rem;", "{post.date}" }
-                                        div { style: "color: var(--accent-green); font-size: 0.85rem;", "{post.read_time} min read" }
+                                        div { style: "color: var(--text-muted); font-size: 0.85rem;", "{date_label}" }
+                                        div { style: "color: var(--accent-green); font-size: 0.85rem;", "{read_label}" }
                                     }
                                     a { 
                                         href: "/blog/{post.slug}",
@@ -216,14 +284,21 @@ pub fn BlogPage(lang: Language) -> Element {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct BlogPost {
     pub title: String,
     pub excerpt: String,
     pub slug: String,
+    #[serde(default)]
     pub date: String,
+    #[serde(default)]
     pub read_time: i32,
+    #[serde(default)]
     pub tags: Vec<String>,
+    pub image_url: Option<String>,
+    pub content: String,
+    #[serde(default)]
+    pub published: bool,
 }
 
 pub fn get_blog_posts() -> Vec<BlogPost> {
@@ -235,6 +310,9 @@ pub fn get_blog_posts() -> Vec<BlogPost> {
             date: "March 12, 2024".to_string(),
             read_time: 6,
             tags: vec!["Market Analysis".to_string(), "Risk Management".to_string()],
+            image_url: None,
+            content: "".to_string(),
+            published: true,
         },
         BlogPost {
             title: "The Power of Monte Carlo Simulations in Trading Strategy Optimization".to_string(),
@@ -243,6 +321,9 @@ pub fn get_blog_posts() -> Vec<BlogPost> {
             date: "March 10, 2024".to_string(),
             read_time: 7,
             tags: vec!["Strategy".to_string(), "Analytics".to_string()],
+            image_url: None,
+            content: "".to_string(),
+            published: true,
         },
         BlogPost {
             title: "Multi-Exchange Trading: Maximizing Opportunities Across Platforms".to_string(),
@@ -251,6 +332,9 @@ pub fn get_blog_posts() -> Vec<BlogPost> {
             date: "March 8, 2024".to_string(),
             read_time: 5,
             tags: vec!["Trading".to_string(), "Exchanges".to_string()],
+            image_url: None,
+            content: "".to_string(),
+            published: true,
         },
         BlogPost {
             title: "Building Your First Automated Trading Strategy with Kairos".to_string(),
@@ -259,6 +343,9 @@ pub fn get_blog_posts() -> Vec<BlogPost> {
             date: "March 5, 2024".to_string(),
             read_time: 9,
             tags: vec!["Tutorial".to_string(), "Beginner".to_string()],
+            image_url: None,
+            content: "".to_string(),
+            published: true,
         },
         BlogPost {
             title: "Real-time Analytics: Making Data-Driven Trading Decisions".to_string(),
@@ -267,6 +354,9 @@ pub fn get_blog_posts() -> Vec<BlogPost> {
             date: "March 3, 2024".to_string(),
             read_time: 6,
             tags: vec!["Analytics".to_string(), "Data Science".to_string()],
+            image_url: None,
+            content: "".to_string(),
+            published: true,
         },
         BlogPost {
             title: "Security Best Practices for Cryptocurrency Trading Bots".to_string(),
@@ -275,6 +365,44 @@ pub fn get_blog_posts() -> Vec<BlogPost> {
             date: "March 1, 2024".to_string(),
             read_time: 8,
             tags: vec!["Security".to_string(), "Best Practices".to_string()],
+            image_url: None,
+            content: "".to_string(),
+            published: true,
         },
     ]
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_blog_posts() -> Result<Vec<BlogPost>, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("GET");
+    opts.set_mode(RequestMode::Cors);
+
+    let request = Request::new_with_str_and_init("/api/blog/posts", &opts)
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: Vec<BlogPost> = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    Ok(value)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_blog_posts() -> Result<Vec<BlogPost>, String> {
+    Err("Blog fetch only supported in web build.".into())
 }

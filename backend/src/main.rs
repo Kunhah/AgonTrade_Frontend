@@ -19,6 +19,7 @@ use serde::{Serialize};
 mod api_client;
 mod auth;
 mod coupons;
+mod blog;
 mod websocket_proxy;
 mod statistics;
 mod email_service;
@@ -27,6 +28,7 @@ mod affiliate;
 
 use api_client::{ApiClient, CreateLimitOrder, UpdateLimitOrder, CreateDCAStrategy, UpdateDCAStrategy, DCAStrategyResponse, LimitOrderResponse};
 use auth::{AuthService, LoginRequest as AuthLoginRequest, LoginResponse as AuthLoginResponse, RegisterRequest, RegisterResponse, ConfirmationResponse, CurrentUserResponse};
+use blog::BlogService;
 use coupons::CouponService;
 use email_service::EmailService;
 use websocket_proxy::websocket_handler;
@@ -108,6 +110,11 @@ async fn main() {
     let stripe_service = Arc::new(
         StripeService::new()
             .expect("Failed to initialize Stripe service. Check STRIPE_SECRET_KEY environment variable."),
+    );
+    let blog_service = Arc::new(
+        BlogService::new_from_env()
+            .await
+            .expect("Failed to init blog service"),
     );
     let email_service = Arc::new(
         EmailService::new_from_env()
@@ -226,6 +233,11 @@ async fn main() {
         .route("/api/payment/webhook", post(stripe_payment::handle_webhook))
         .route("/payment/success", get(stripe_payment::payment_success))
         .route("/payment/cancel", get(stripe_payment::payment_cancel))
+        .route("/api/blog/posts", get(blog::list_public_posts))
+        .route("/api/admin/blog/posts", get(blog::list_admin_posts))
+        .route("/api/admin/blog/posts", post(blog::create_admin_post))
+        .route("/api/admin/blog/posts/{slug}", put(blog::update_admin_post))
+        .route("/api/admin/blog/posts/{slug}", delete(blog::delete_admin_post))
         .route("/api/newsletter/subscribe", post(email_service::subscribe_newsletter))
         .route("/api/newsletter/unsubscribe", post(email_service::unsubscribe_newsletter))
         .route("/api/admin/newsletter/subscribers", get(email_service::list_newsletter_subscribers))
@@ -249,6 +261,7 @@ async fn main() {
         .layer(Extension(auth_service))
         .layer(Extension(api_client))
         .layer(Extension(stripe_service))
+        .layer(Extension(blog_service))
         .layer(Extension(coupon_service))
         .layer(Extension(email_service))
         .layer(Extension(affiliate_service))

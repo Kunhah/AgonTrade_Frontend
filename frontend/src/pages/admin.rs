@@ -101,6 +101,38 @@ struct CampaignSummary {
     recipient_count: i32,
 }
 
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+struct BlogPostAdmin {
+    slug: String,
+    title: String,
+    excerpt: String,
+    content: String,
+    image_url: Option<String>,
+    tags: Vec<String>,
+    published: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct BlogPostCreatePayload {
+    slug: String,
+    title: String,
+    excerpt: String,
+    content: String,
+    image_url: Option<String>,
+    tags: Vec<String>,
+    published: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct BlogPostUpdatePayload {
+    title: Option<String>,
+    excerpt: Option<String>,
+    content: Option<String>,
+    image_url: Option<String>,
+    tags: Option<Vec<String>>,
+    published: Option<bool>,
+}
+
 #[component]
 pub fn AdminPage(lang: Language) -> Element {
     let language = lang;
@@ -122,6 +154,16 @@ pub fn AdminPage(lang: Language) -> Element {
     let newsletter_subject = use_signal(String::new);
     let newsletter_html = use_signal(String::new);
     let newsletter_status = use_signal(|| Option::<String>::None);
+    let blog_posts = use_signal(|| Vec::<BlogPostAdmin>::new());
+    let blog_error = use_signal(|| Option::<String>::None);
+    let blog_loading = use_signal(|| false);
+    let new_post_slug = use_signal(String::new);
+    let new_post_title = use_signal(String::new);
+    let new_post_excerpt = use_signal(String::new);
+    let new_post_content = use_signal(String::new);
+    let new_post_image = use_signal(String::new);
+    let new_post_tags = use_signal(String::new);
+    let new_post_published = use_signal(|| false);
 
     let total_users = users.read().len();
     let locked_accounts = users.read().iter().filter(|u| u.access == AccessLevel::Suspended).count();
@@ -318,6 +360,135 @@ pub fn AdminPage(lang: Language) -> Element {
         }
     };
 
+    let create_blog_post_action = {
+        to_owned![
+            blog_posts,
+            blog_error,
+            new_post_slug,
+            new_post_title,
+            new_post_excerpt,
+            new_post_content,
+            new_post_image,
+            new_post_tags,
+            new_post_published
+        ];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let slug = new_post_slug.read().trim().to_string();
+                let title = new_post_title.read().trim().to_string();
+                let excerpt = new_post_excerpt.read().trim().to_string();
+                let content = new_post_content.read().trim().to_string();
+                let image_url = normalize_optional_input(&new_post_image.read());
+                let tags = parse_tags(&new_post_tags.read());
+                let published = *new_post_published.read();
+                if slug.is_empty() || title.is_empty() || excerpt.is_empty() {
+                    blog_error.set(Some("Slug, title, and excerpt are required.".to_string()));
+                    return;
+                }
+                blog_error.set(None);
+                spawn_local(async move {
+                    let payload = BlogPostCreatePayload {
+                        slug,
+                        title,
+                        excerpt,
+                        content,
+                        image_url,
+                        tags,
+                        published,
+                    };
+                    match create_blog_post(payload).await {
+                        Ok(post) => {
+                            let mut list = blog_posts.write();
+                            list.insert(0, post);
+                        }
+                        Err(err) => blog_error.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let update_blog_post_action = {
+        to_owned![blog_posts, blog_error];
+        move |slug: String| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let current = {
+                    let list = blog_posts.read();
+                    list.iter().find(|p| p.slug == slug).cloned()
+                };
+                let Some(current) = current else {
+                    return;
+                };
+                spawn_local(async move {
+                    let payload = BlogPostUpdatePayload {
+                        title: Some(current.title),
+                        excerpt: Some(current.excerpt),
+                        content: Some(current.content),
+                        image_url: current.image_url,
+                        tags: Some(current.tags),
+                        published: Some(current.published),
+                    };
+                    match update_blog_post(slug.clone(), payload).await {
+                        Ok(updated) => {
+                            let mut list = blog_posts.write();
+                            if let Some(existing) = list.iter_mut().find(|p| p.slug == slug) {
+                                *existing = updated;
+                            }
+                        }
+                        Err(err) => blog_error.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let delete_blog_post_action = {
+        to_owned![blog_posts, blog_error];
+        move |slug: String| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                spawn_local(async move {
+                    match delete_blog_post(slug.clone()).await {
+                        Ok(()) => {
+                            let mut list = blog_posts.write();
+                            list.retain(|p| p.slug != slug);
+                        }
+                        Err(err) => blog_error.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let set_blog_post_field = {
+        to_owned![blog_posts];
+        move |slug: String, field: &str, value: String| {
+            let mut list = blog_posts.write();
+            if let Some(post) = list.iter_mut().find(|p| p.slug == slug) {
+                match field {
+                    "title" => post.title = value,
+                    "excerpt" => post.excerpt = value,
+                    "content" => post.content = value,
+                    "image_url" => post.image_url = normalize_optional_input(&value),
+                    "tags" => post.tags = parse_tags(&value),
+                    _ => {}
+                }
+            }
+        }
+    };
+
+    let set_blog_post_published = {
+        to_owned![blog_posts];
+        move |slug: String, value: bool| {
+            let mut list = blog_posts.write();
+            if let Some(post) = list.iter_mut().find(|p| p.slug == slug) {
+                post.published = value;
+            }
+        }
+    };
+
     let set_coupon_discount = {
         to_owned![coupons];
         move |code: String, value: i32| {
@@ -350,6 +521,23 @@ pub fn AdminPage(lang: Language) -> Element {
                         Err(err) => coupon_error.set(Some(err)),
                     }
                     coupon_loading.set(false);
+                });
+            }
+        });
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
+            to_owned![blog_posts, blog_error, blog_loading];
+            move || {
+                spawn_local(async move {
+                    blog_loading.set(true);
+                    match fetch_blog_posts_admin().await {
+                        Ok(list) => blog_posts.set(list),
+                        Err(err) => blog_error.set(Some(err)),
+                    }
+                    blog_loading.set(false);
                 });
             }
         });
@@ -631,6 +819,153 @@ pub fn AdminPage(lang: Language) -> Element {
                                         class: "btn btn-outline-danger",
                                         onclick: move |_| delete_coupon_action(code_for_delete.clone()),
                                         "Remove"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Blog Posts" }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Create, edit, and publish blog posts with custom images." }
+                if let Some(err) = blog_error.read().clone() {
+                    div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
+                }
+                div { style: "display: grid; gap: 0.75rem; margin-bottom: 1rem;",
+                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem;",
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "Slug (e.g. market-volatility)",
+                            value: "{new_post_slug.read()}",
+                            oninput: move |evt| new_post_slug.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "Title",
+                            value: "{new_post_title.read()}",
+                            oninput: move |evt| new_post_title.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "Image URL (optional)",
+                            value: "{new_post_image.read()}",
+                            oninput: move |evt| new_post_image.set(evt.value()),
+                        }
+                    }
+                    textarea {
+                        class: "form-control",
+                        rows: "3",
+                        placeholder: "Excerpt",
+                        value: "{new_post_excerpt.read()}",
+                        oninput: move |evt| new_post_excerpt.set(evt.value()),
+                    }
+                    textarea {
+                        class: "form-control",
+                        rows: "5",
+                        placeholder: "Content",
+                        value: "{new_post_content.read()}",
+                        oninput: move |evt| new_post_content.set(evt.value()),
+                    }
+                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; align-items: center;",
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "Tags (comma separated)",
+                            value: "{new_post_tags.read()}",
+                            oninput: move |evt| new_post_tags.set(evt.value()),
+                        }
+                        div { style: "display: flex; align-items: center; gap: 0.5rem;",
+                            input {
+                                r#type: "checkbox",
+                                checked: *new_post_published.read(),
+                                onclick: move |_| new_post_published.set(!*new_post_published.read()),
+                            }
+                            span { style: "color: var(--text-muted);", "Published" }
+                        }
+                        button {
+                            class: "btn btn-primary-custom",
+                            onclick: create_blog_post_action,
+                            "Add post"
+                        }
+                    }
+                }
+                if *blog_loading.read() {
+                    p { style: "color: var(--text-muted); margin: 0;", "Loading posts..." }
+                } else if blog_posts.read().is_empty() {
+                    p { style: "color: var(--text-muted); margin: 0;", "No blog posts yet." }
+                } else {
+                    div { style: "display: grid; gap: 0.9rem;",
+                        for post in blog_posts.read().iter().cloned() {
+                            let slug = post.slug.clone();
+                            let slug_for_title = slug.clone();
+                            let slug_for_excerpt = slug.clone();
+                            let slug_for_content = slug.clone();
+                            let slug_for_tags = slug.clone();
+                            let slug_for_image = slug.clone();
+                            let slug_for_publish = slug.clone();
+                            let slug_for_save = slug.clone();
+                            let slug_for_delete = slug.clone();
+                            let tags_value = post.tags.join(", ");
+                            div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.9rem; display: grid; gap: 0.6rem;",
+                                div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;",
+                                    span { style: "font-weight: 700; color: var(--text-light);", "{post.slug}" }
+                                    span { style: "color: var(--text-muted); font-size: 0.85rem;", if post.published { "Published" } else { "Draft" } }
+                                }
+                                input {
+                                    class: "form-control",
+                                    r#type: "text",
+                                    value: "{post.title}",
+                                    oninput: move |evt| set_blog_post_field(slug_for_title.clone(), "title", evt.value()),
+                                }
+                                textarea {
+                                    class: "form-control",
+                                    rows: "3",
+                                    value: "{post.excerpt}",
+                                    oninput: move |evt| set_blog_post_field(slug_for_excerpt.clone(), "excerpt", evt.value()),
+                                }
+                                textarea {
+                                    class: "form-control",
+                                    rows: "5",
+                                    value: "{post.content}",
+                                    oninput: move |evt| set_blog_post_field(slug_for_content.clone(), "content", evt.value()),
+                                }
+                                input {
+                                    class: "form-control",
+                                    r#type: "text",
+                                    placeholder: "Image URL (optional)",
+                                    value: "{post.image_url.clone().unwrap_or_default()}",
+                                    oninput: move |evt| set_blog_post_field(slug_for_image.clone(), "image_url", evt.value()),
+                                }
+                                input {
+                                    class: "form-control",
+                                    r#type: "text",
+                                    placeholder: "Tags (comma separated)",
+                                    value: "{tags_value}",
+                                    oninput: move |evt| set_blog_post_field(slug_for_tags.clone(), "tags", evt.value()),
+                                }
+                                div { style: "display: flex; align-items: center; gap: 0.5rem;",
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: post.published,
+                                        onclick: move |_| set_blog_post_published(slug_for_publish.clone(), !post.published),
+                                    }
+                                    span { style: "color: var(--text-muted);", "Published" }
+                                }
+                                div { style: "display: flex; gap: 0.5rem;",
+                                    button {
+                                        class: "btn btn-outline-custom",
+                                        onclick: move |_| update_blog_post_action(slug_for_save.clone()),
+                                        "Save"
+                                    }
+                                    button {
+                                        class: "btn btn-outline-danger",
+                                        onclick: move |_| delete_blog_post_action(slug_for_delete.clone()),
+                                        "Delete"
                                     }
                                 }
                             }
@@ -922,6 +1257,180 @@ async fn delete_coupon(code: String) -> Result<(), String> {
 #[cfg(not(target_arch = "wasm32"))]
 async fn delete_coupon(_code: String) -> Result<(), String> {
     Err("Coupon delete only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_blog_posts_admin() -> Result<Vec<BlogPostAdmin>, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("GET");
+    opts.set_mode(RequestMode::Cors);
+
+    let request = Request::new_with_str_and_init("/api/admin/blog/posts", &opts)
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: Vec<BlogPostAdmin> = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    Ok(value)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_blog_posts_admin() -> Result<Vec<BlogPostAdmin>, String> {
+    Err("Blog admin fetch only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_blog_post(payload: BlogPostCreatePayload) -> Result<BlogPostAdmin, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    opts.set_mode(RequestMode::Cors);
+    let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
+    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
+
+    let request = Request::new_with_str_and_init("/api/admin/blog/posts", &opts)
+        .map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Content-Type", "application/json")
+        .ok();
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: BlogPostAdmin = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    Ok(value)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn create_blog_post(_payload: BlogPostCreatePayload) -> Result<BlogPostAdmin, String> {
+    Err("Blog post create only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn update_blog_post(
+    slug: String,
+    payload: BlogPostUpdatePayload,
+) -> Result<BlogPostAdmin, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("PUT");
+    opts.set_mode(RequestMode::Cors);
+    let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
+    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
+
+    let url = format!("/api/admin/blog/posts/{slug}");
+    let request = Request::new_with_str_and_init(&url, &opts)
+        .map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Content-Type", "application/json")
+        .ok();
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: BlogPostAdmin = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    Ok(value)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn update_blog_post(
+    _slug: String,
+    _payload: BlogPostUpdatePayload,
+) -> Result<BlogPostAdmin, String> {
+    Err("Blog post update only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn delete_blog_post(slug: String) -> Result<(), String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("DELETE");
+    opts.set_mode(RequestMode::Cors);
+
+    let url = format!("/api/admin/blog/posts/{slug}");
+    let request = Request::new_with_str_and_init(&url, &opts)
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn delete_blog_post(_slug: String) -> Result<(), String> {
+    Err("Blog post delete only supported in web build.".into())
+}
+
+fn parse_tags(value: &str) -> Vec<String> {
+    value
+        .split(',')
+        .map(|tag| tag.trim())
+        .filter(|tag| !tag.is_empty())
+        .map(|tag| tag.to_string())
+        .collect()
+}
+
+fn normalize_optional_input(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
