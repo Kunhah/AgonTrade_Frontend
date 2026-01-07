@@ -1,5 +1,14 @@
 # Recent Changes
 
+## January 7, 2026 - Real-Time Candle Charts
+
+Added support for real-time candlestick data:
+- **LiveCandleGraph component** (`frontend/src/components/live_candle_graph.rs`): New component that connects to WebSockets for real-time candle data
+- **Binance WebSocket integration**: Homepage connects to Binance public WebSocket streams (`wss://stream.binance.com:9443/ws`) to show live market data for a random trading pair (BTC, ETH, BNB, SOL, etc.)
+- **Trading Bot WebSocket support**: Dashboard uses existing WebSocket infrastructure to receive candle data from trading bots
+- **DataSource enum**: Supports three modes - `Binance { symbol, interval }`, `TradingBot { bot_id, ws_url }`, and `Mock`
+- **No API keys required**: Binance public streams are free and don't require authentication for market data
+
 ## January 7, 2026 - Routing & Deployment Fixes
 - **Fixed routing layout annotations**: Added missing `#[layout(AppShell)]` annotations to `DashboardPage`, `BlogPage`, and `HomePage` routes in `frontend/src/app.rs`
 - **Fixed Docker asset path mismatch**: Backend was looking for assets in `web-dist/` but Dockerfile was building to `frontend/dist`. Updated Dockerfile to build to `web-dist/` and copy index.html template

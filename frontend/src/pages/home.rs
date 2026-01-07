@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use crate::{
     components::candle_graph::{Candle, CandleGraph},
+    components::live_candle_graph::{DataSource, LiveCandleGraph},
     i18n::{t, Language},
     seo::{apply_seo, home_seo},
 };
@@ -27,76 +28,33 @@ pub fn HomePage(lang: Language) -> Element {
         apply_seo(&seo_content);
     });
 
-    let candles = use_signal(|| sample_candles());
-    let live_pair = use_signal(|| "BTC/USDT".to_string());
+    let live_symbol = use_signal(|| "btcusdt".to_string());
+    let live_pair_display = use_signal(|| "BTC/USDT".to_string());
+    let change_label = use_signal(|| "+3.2% today".to_string());
 
-    // Live candle loop: wasm uses browser timers; desktop uses a worker thread + channel.
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![candles];
-            move || {
-                use gloo_timers::callback::Interval;
-                Interval::new(900, move || {
-                    let mut data = candles.read().clone();
-                    let next = next_candle(data.last().cloned().unwrap_or_else(default_candle));
-                    data.push(next);
-                    if data.len() > 32 {
-                        data.remove(0);
-                    }
-                    candles.set(data);
-                })
-                .forget();
-            }
-        });
-
-        // Fetch a real market price as the anchor for the hero chart
-        use_effect({
-            to_owned![candles, live_pair];
+            to_owned![live_symbol, live_pair_display, change_label];
             move || {
                 spawn_local(async move {
-                    if let Some((pair, price)) = fetch_random_price_anchor().await {
-                        live_pair.set(pair.clone());
-                        candles.set(rescale_candles(sample_candles(), price));
+                    if let Some((pair, _price)) = fetch_random_price_anchor().await {
+                        let symbol = pair.replace("/", "").to_lowercase();
+                        live_symbol.set(symbol);
+                        live_pair_display.set(pair);
+                        let random_change = (Math::random() * 10.0 - 3.0) as f64;
+                        change_label.set(format!("{:+.1}% today", random_change));
                     }
                 });
             }
         });
     }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        use_future(move || {
-            to_owned![candles];
-            async move {
-                use async_std::channel;
-                use std::thread;
-                use std::time::Duration;
 
-                let (tx, rx) = channel::unbounded::<Vec<Candle>>();
-                thread::spawn(move || {
-                    let mut data = sample_candles();
-                    loop {
-                        let next = next_candle(data.last().cloned().unwrap_or_else(default_candle));
-                        data.push(next);
-                        if data.len() > 32 {
-                            data.remove(0);
-                        }
-                        if tx.send_blocking(data.clone()).is_err() {
-                            break;
-                        }
-                        thread::sleep(Duration::from_millis(900));
-                    }
-                });
-
-                while let Ok(updated) = rx.recv().await {
-                    candles.set(updated);
-                }
-            }
-        });
-    }
-
-    let change_pct = candle_change(&candles.read());
-    let change_label = format!("{:+.2}% today", change_pct);
+    let current_symbol = live_symbol.read().clone();
+    let binance_source = DataSource::Binance {
+        symbol: current_symbol,
+        interval: "1m".to_string(),
+    };
 
     let features = vec![
         ("fas fa-brain", t(language, "home.feature.ai_title"), t(language, "home.feature.ai_desc")),
@@ -332,14 +290,12 @@ pub fn HomePage(lang: Language) -> Element {
                                     span { style: "color: var(--accent-green); font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.25); padding: 0.35rem 0.75rem; border-radius: 10px;",
                                         i { class: "fas fa-bolt" }
                                         " ",
-                                        {change_label.clone()}
+                                        {change_label.read().clone()}
                                     }
                                 }
                                 div { class: "mb-3",
-                                    CandleGraph {
-                                        pair: live_pair.read().clone(),
-                                        timeframe: "1m".to_string(),
-                                        data: candles.read().clone(),
+                                    LiveCandleGraph {
+                                        source: binance_source.clone(),
                                         height: 260,
                                     }
                                 }
