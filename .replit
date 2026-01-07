@@ -5,7 +5,7 @@ integrations = ["replitmail:1.0.0"]
 
 [nix]
 channel = "stable-25_05"
-packages = ["openssl", "pkg-config", "gtk3", "webkitgtk_4_0", "libsoup_3", "glib", "wasm-pack"]
+packages = ["openssl", "pkg-config", "gtk3", "webkitgtk_4_0", "libsoup_3", "glib", "wasm-pack", "python3"]
 
 [workflows]
 runButton = "Project"
@@ -37,4 +37,4 @@ externalPort = 80
 
 [deployment]
 deploymentTarget = "autoscale"
-run = ["cargo", "run", "--release", "--bin", "frontend"]
+run = ["cargo", "run", "--release", "--bin", "kairos_backend"]
