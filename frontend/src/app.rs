@@ -125,55 +125,55 @@ fn AppShell() -> Element {
 
     rsx! {
         div { class: "app-root",
-            // nav { class: "navbar navbar-expand-lg fixed-top", id: "mainNav",
-            //     div { class: "container",
-            //         Link { class: "navbar-brand", to: Route::HomePage { lang: language },
-            //             i { class: "fas fa-chart-line" }
-            //             span { style: "margin-left: 0.5rem;", { t(language, "brand.name") } }
-            //         }
-            //         button {
-            //             class: "navbar-toggler",
-            //             onclick: move |_| {
-            //                 let open = *nav_open.read();
-            //                 nav_open.set(!open);
-            //             },
-            //             i { class: "fas fa-bars", style: "color: var(--accent-green);" }
-            //         }
-            //         div { class: format!("collapse navbar-collapse {}", if *nav_open.read() { "show" } else { "" }), id: "navbarNav",
-            //             ul { class: "navbar-nav ml-auto align-items-center",
-            //                 li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#features", lang_path), { t(language, "home.nav.features") } } }
-            //                 li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#pricing", lang_path), { t(language, "home.nav.pricing") } } }
-            //                 li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#testimonials", lang_path), { t(language, "home.nav.testimonials") } } }
-            //                 li { class: "nav-item", Link { class: "nav-link", to: Route::BlogPage { lang: language }, { t(language, "nav.blog") } } }
-            //                 li { class: "nav-item", Link { class: "nav-link", to: Route::DashboardPage { lang: language }, { t(language, "dashboard.title") } } }
-            //                 li { class: "nav-item", Link { class: "nav-link", to: Route::AdminPage { lang: language }, { t(language, "nav.admin") } } }
-            //                 li { class: "nav-item", Link { class: "nav-link", to: Route::RegisterPage { lang: language }, { t(language, "nav.register") } } }
-            //                 li { class: "nav-item ml-2",
-            //                     Link { class: "btn btn-outline-custom", to: Route::DashboardPage { lang: language }, { t(language, "nav.login") } }
-            //                 }
-            //                 li { class: "nav-item ml-2",
-            //                     Link { class: "btn btn-primary-custom", style: "padding: 0.6rem 1.2rem; box-shadow: 0 4px 10px rgba(0, 182, 133, 0.25);", to: Route::DashboardPage { lang: language }, { t(language, "home.cta.start") } }
-            //                 }
-            //                 li { class: "nav-item ml-3 d-flex align-items-center",
-            //                     span { style: "color: rgba(255,255,255,0.7); margin-right: 0.4rem; font-size: 0.9rem;", { t(language, "nav.language") } }
-            //                     select {
-            //                         style: "background: transparent; color: var(--text-light); border: 1px solid var(--border-color); padding: 0.35rem 0.5rem; border-radius: 6px;",
-            //                         value: language.as_path(),
-            //                         onchange: move |evt| {
-            //                             let value = evt.value().clone();
-            //                             let next_lang = language_from_path(&value);
-            //                             let target = route_for_language(&route_for_lang_switch, next_lang);
-            //                             navigator.replace(target);
-            //                         },
-            //                         for lang in available_languages().iter() {
-            //                             option { value: lang.as_path(), selected: *lang == language, { lang.label() } }
-            //                         }
-            //                     }
-            //                 }
-            //             }
-            //         }
-            //     }
-            // }
+            nav { class: "navbar navbar-expand-lg fixed-top", id: "mainNav",
+                div { class: "container",
+                    Link { class: "navbar-brand", to: Route::HomePage { lang: language },
+                        i { class: "fas fa-chart-line" }
+                        span { style: "margin-left: 0.5rem;", { t(language, "brand.name") } }
+                    }
+                    button {
+                        class: "navbar-toggler",
+                        onclick: move |_| {
+                            let open = *nav_open.read();
+                            nav_open.set(!open);
+                        },
+                        i { class: "fas fa-bars", style: "color: var(--accent-green);" }
+                    }
+                    div { class: format!("collapse navbar-collapse {}", if *nav_open.read() { "show" } else { "" }), id: "navbarNav",
+                        ul { class: "navbar-nav ml-auto align-items-center",
+                            li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#features", lang_path), { t(language, "home.nav.features") } } }
+                            li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#pricing", lang_path), { t(language, "home.nav.pricing") } } }
+                            li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#testimonials", lang_path), { t(language, "home.nav.testimonials") } } }
+                            li { class: "nav-item", Link { class: "nav-link", to: Route::BlogPage { lang: language }, { t(language, "nav.blog") } } }
+                            li { class: "nav-item", Link { class: "nav-link", to: Route::DashboardPage { lang: language }, { t(language, "dashboard.title") } } }
+                            li { class: "nav-item", Link { class: "nav-link", to: Route::AdminPage { lang: language }, { t(language, "nav.admin") } } }
+                            li { class: "nav-item", Link { class: "nav-link", to: Route::RegisterPage { lang: language }, { t(language, "nav.register") } } }
+                            li { class: "nav-item ml-2",
+                                Link { class: "btn btn-outline-custom", to: Route::DashboardPage { lang: language }, { t(language, "nav.login") } }
+                            }
+                            li { class: "nav-item ml-2",
+                                Link { class: "btn btn-primary-custom", style: "padding: 0.6rem 1.2rem; box-shadow: 0 4px 10px rgba(0, 182, 133, 0.25);", to: Route::DashboardPage { lang: language }, { t(language, "home.cta.start") } }
+                            }
+                            li { class: "nav-item ml-3 d-flex align-items-center",
+                                span { style: "color: rgba(255,255,255,0.7); margin-right: 0.4rem; font-size: 0.9rem;", { t(language, "nav.language") } }
+                                select {
+                                    style: "background: transparent; color: var(--text-light); border: 1px solid var(--border-color); padding: 0.35rem 0.5rem; border-radius: 6px;",
+                                    value: language.as_path(),
+                                    onchange: move |evt| {
+                                        let value = evt.value().clone();
+                                        let next_lang = language_from_path(&value);
+                                        let target = route_for_language(&route_for_lang_switch, next_lang);
+                                        navigator.replace(target);
+                                    },
+                                    for lang in available_languages().iter() {
+                                        option { value: lang.as_path(), selected: *lang == language, { lang.label() } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             Outlet::<Route> {}
         }
     }
