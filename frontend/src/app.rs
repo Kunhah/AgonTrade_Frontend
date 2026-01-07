@@ -51,6 +51,7 @@ pub enum Route {
     #[route("/:lang/analytics")]
     AnalyticsPage { lang: Language },
 
+    #[layout(AppShell)]
     #[route("/:lang/dashboard")]
     DashboardPage { lang: Language },
 
@@ -62,9 +63,11 @@ pub enum Route {
     #[route("/:lang/register")]
     RegisterPage { lang: Language },
 
+    #[layout(AppShell)]
     #[route("/:lang/blog")]
     BlogPage { lang: Language },
 
+    #[layout(AppShell)]
     #[route("/:lang")]
     HomePage { lang: Language },
 
