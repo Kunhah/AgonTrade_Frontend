@@ -175,7 +175,6 @@ fn AppShell() -> Element {
                 }
             }
             Outlet::<Route> {}
-            DebugOverlay { route: route.clone(), lang: language }
         }
     }
 }
