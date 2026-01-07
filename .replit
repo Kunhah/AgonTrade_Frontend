@@ -5,7 +5,7 @@ integrations = ["replitmail:1.0.0"]
 
 [nix]
 channel = "stable-25_05"
-packages = ["openssl", "pkg-config", "gtk3", "webkitgtk_4_0", "libsoup_3", "glib"]
+packages = ["openssl", "pkg-config", "gtk3", "webkitgtk_4_0", "libsoup_3", "glib", "wasm-pack"]
 
 [workflows]
 runButton = "Project"
