@@ -4,7 +4,7 @@
 - **Fixed routing layout annotations**: Added missing `#[layout(AppShell)]` annotations to `DashboardPage`, `BlogPage`, and `HomePage` routes in `frontend/src/app.rs`
 - **Fixed Docker asset path mismatch**: Backend was looking for assets in `web-dist/` but Dockerfile was building to `frontend/dist`. Updated Dockerfile to build to `web-dist/` and copy index.html template
 - **Made backend paths configurable**: Backend now uses environment variables (`WEB_DIST_DIR`, `IMAGES_DIR`, `STATIC_DIR`) for asset paths, with fallback to compile-time paths for local development
-- **Fixed Dockerfile**: Updated to copy assets to `/web-dist` and set environment variables correctly
+- **Added SSG build to Dockerfile**: Docker build now runs the SSG binary to generate pre-rendered HTML pages with full SEO content (meta tags, Open Graph, structured data) for all languages and routes
 
 ## January 7, 2026 - Replit Migration
 - **Auth Service Refactored**: Replaced ScyllaDB/Cassandra dependency with in-memory storage for development. The auth service now works without external database connections.
