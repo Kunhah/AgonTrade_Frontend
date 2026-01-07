@@ -19,7 +19,6 @@ rust_decimal = { version = "1.39.0", features = ["serde"] }
 reqwest = { version = "0.12.24", features = ["json", "rustls-tls"], default-features = false }
 anyhow = "1.0.100"
 thiserror = "2.0.17"
-scylla = "0.15.1"
 bcrypt = "0.15.1"
 dotenvy = "0.15.7"
 async-stripe = { version = "0.39", features = ["checkout", "webhook-events", "runtime-tokio-hyper-rustls"] }
