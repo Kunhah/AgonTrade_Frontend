@@ -11,4 +11,4 @@ if [ ! -d "web-dist" ]; then
   exit 1
 fi
 
-python scripts/serve_spa.py
+python3 scripts/serve_spa.py
