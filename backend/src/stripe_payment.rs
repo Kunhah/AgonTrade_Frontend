@@ -1,4 +1,4 @@
-use axum::{extract::Json, http::StatusCode, response::IntoResponse, Extension};
+use axum::{extract::{Json, Path}, http::StatusCode, response::IntoResponse, Extension};
 use serde::{Deserialize, Serialize};
 use stripe::{
     CheckoutSession, CheckoutSessionMode, Client, CreateCheckoutSession,
@@ -9,6 +9,8 @@ use stripe::{
 use std::sync::Arc;
 use uuid::Uuid;
 use crate::affiliate::AffiliateService;
+use crate::email_service::EmailService;
+use crate::coupons::{Coupon, CouponService, CouponUpdateRequest, CouponUpsertRequest};
 
 #[derive(Clone)]
 pub struct StripeService {
@@ -46,6 +48,7 @@ pub struct CreateCheckoutRequest {
     pub billing_period: String,
     pub payment_method: Option<String>,
     pub affiliate_address: Option<String>,
+    pub coupon_code: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -58,6 +61,54 @@ pub struct CheckoutResponse {
 pub struct CryptoInvoiceResponse {
     pub invoice_id: String,
     pub url: String,
+}
+
+pub async fn list_coupons(
+    Extension(coupon_service): Extension<Arc<CouponService>>,
+) -> Result<Json<Vec<Coupon>>, StatusCode> {
+    let coupons = coupon_service
+        .list_coupons()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(coupons))
+}
+
+pub async fn create_coupon(
+    Extension(coupon_service): Extension<Arc<CouponService>>,
+    Json(payload): Json<CouponUpsertRequest>,
+) -> Result<Json<Coupon>, StatusCode> {
+    let code = normalize_coupon_code(&payload.code).ok_or(StatusCode::BAD_REQUEST)?;
+    let active = payload.active.unwrap_or(true);
+    let coupon = coupon_service
+        .upsert_coupon(&code, payload.discount_percent, active)
+        .await
+        .map_err(map_coupon_error)?;
+    Ok(Json(coupon))
+}
+
+pub async fn update_coupon(
+    Extension(coupon_service): Extension<Arc<CouponService>>,
+    Path(code): Path<String>,
+    Json(payload): Json<CouponUpdateRequest>,
+) -> Result<Json<Coupon>, StatusCode> {
+    let code = normalize_coupon_code(&code).ok_or(StatusCode::BAD_REQUEST)?;
+    let coupon = coupon_service
+        .update_coupon(&code, payload.discount_percent, payload.active)
+        .await
+        .map_err(map_coupon_error)?;
+    Ok(Json(coupon))
+}
+
+pub async fn delete_coupon(
+    Extension(coupon_service): Extension<Arc<CouponService>>,
+    Path(code): Path<String>,
+) -> Result<StatusCode, StatusCode> {
+    let code = normalize_coupon_code(&code).ok_or(StatusCode::BAD_REQUEST)?;
+    coupon_service
+        .delete_coupon(&code)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 fn get_tier_price(tier: &str, billing_period: &str) -> (i64, &'static str, i32) {
@@ -82,6 +133,9 @@ fn allowed_payment_methods(payment_method: Option<&str>) -> Vec<CreateCheckoutSe
             CreateCheckoutSessionPaymentMethodTypes::Card,
             CreateCheckoutSessionPaymentMethodTypes::Link,
         ],
+        Some("paypal") => vec![
+            CreateCheckoutSessionPaymentMethodTypes::Paypal,
+        ],
         Some("wallet") => vec![
             CreateCheckoutSessionPaymentMethodTypes::Card,
             CreateCheckoutSessionPaymentMethodTypes::Link,
@@ -93,20 +147,27 @@ fn allowed_payment_methods(payment_method: Option<&str>) -> Vec<CreateCheckoutSe
         _ => vec![
             CreateCheckoutSessionPaymentMethodTypes::Card,
             CreateCheckoutSessionPaymentMethodTypes::Link,
+            CreateCheckoutSessionPaymentMethodTypes::Paypal,
         ],
     }
 }
 
 pub async fn create_checkout_session(
     Extension(stripe_service): Extension<Arc<StripeService>>,
+    Extension(coupon_service): Extension<Arc<CouponService>>,
     Extension(_affiliate_service): Extension<Arc<AffiliateService>>,
     Json(request): Json<CreateCheckoutRequest>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    let (price_amount, tier_name, tier_number) = get_tier_price(&request.tier, &request.billing_period);
-    
+    let (price_amount, tier_name, tier_number) =
+        get_tier_price(&request.tier, &request.billing_period);
+
     if price_amount == 0 {
         return Err(StatusCode::BAD_REQUEST);
     }
+
+    let (final_amount, applied_coupon) =
+        apply_coupon_discount(&coupon_service, request.coupon_code.as_deref(), price_amount)
+            .await?;
 
     let interval = match request.billing_period.as_str() {
         "annual" => CreateCheckoutSessionLineItemsPriceDataRecurringInterval::Year,
@@ -119,7 +180,7 @@ pub async fn create_checkout_session(
             name: format!("Kairos {} Plan", tier_name),
             ..Default::default()
         }),
-        unit_amount: Some(price_amount),
+        unit_amount: Some(final_amount),
         recurring: Some(CreateCheckoutSessionLineItemsPriceDataRecurring {
             interval,
             ..Default::default()
@@ -138,29 +199,35 @@ pub async fn create_checkout_session(
         ..Default::default()
     }]);
     
-    params.metadata = Some(
-        vec![
-            ("tier".to_string(), tier_number.to_string()),
-            ("tier_name".to_string(), tier_name.to_string()),
-            ("billing_period".to_string(), request.billing_period.clone()),
-            (
-                "payment_method".to_string(),
-                request
-                    .payment_method
-                    .clone()
-                    .unwrap_or_else(|| "card".to_string()),
-            ),
-            (
-                "affiliate_address".to_string(),
-                request
-                    .affiliate_address
-                    .clone()
-                    .unwrap_or_default(),
-            ),
-        ]
-        .into_iter()
-        .collect(),
-    );
+    let mut metadata = vec![
+        ("tier".to_string(), tier_number.to_string()),
+        ("tier_name".to_string(), tier_name.to_string()),
+        ("billing_period".to_string(), request.billing_period.clone()),
+        (
+            "payment_method".to_string(),
+            request
+                .payment_method
+                .clone()
+                .unwrap_or_else(|| "card".to_string()),
+        ),
+        (
+            "affiliate_address".to_string(),
+            request
+                .affiliate_address
+                .clone()
+                .unwrap_or_default(),
+        ),
+    ];
+
+    if let Some(coupon) = applied_coupon {
+        metadata.push(("coupon_code".to_string(), coupon.code));
+        metadata.push((
+            "coupon_discount_percent".to_string(),
+            coupon.discount_percent.to_string(),
+        ));
+    }
+
+    params.metadata = Some(metadata.into_iter().collect());
 
     let session = CheckoutSession::create(&stripe_service.client, params)
         .await
@@ -188,6 +255,7 @@ pub struct WebhookEvent {
 pub async fn handle_webhook(
     Extension(stripe_service): Extension<Arc<StripeService>>,
     Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+    Extension(email_service): Extension<Arc<EmailService>>,
     headers: axum::http::HeaderMap,
     body: String,
 ) -> Result<impl IntoResponse, StatusCode> {
@@ -252,6 +320,45 @@ pub async fn handle_webhook(
                     );
                 }
 
+                if let Some(email) = customer_email.clone() {
+                    let tier_name = session
+                        .metadata
+                        .as_ref()
+                        .and_then(|m| m.get("tier_name"))
+                        .map(|s| s.as_str())
+                        .unwrap_or("Kairos Plan");
+                    let billing_period = session
+                        .metadata
+                        .as_ref()
+                        .and_then(|m| m.get("billing_period"))
+                        .map(|s| s.as_str())
+                        .unwrap_or("monthly");
+                    let coupon_code = session
+                        .metadata
+                        .as_ref()
+                        .and_then(|m| m.get("coupon_code"))
+                        .map(|s| s.as_str());
+                    let coupon_percent = session
+                        .metadata
+                        .as_ref()
+                        .and_then(|m| m.get("coupon_discount_percent"))
+                        .and_then(|s| s.parse::<i32>().ok());
+
+                    if let Err(err) = email_service
+                        .send_subscription_confirmation_email(
+                            &email,
+                            tier_name,
+                            billing_period,
+                            session.amount_total,
+                            coupon_code,
+                            coupon_percent,
+                        )
+                        .await
+                    {
+                        tracing::warn!("subscription email failed: {}", err);
+                    }
+                }
+
                 let webhook_event = WebhookEvent {
                     event_type: "checkout.session.completed".to_string(),
                     customer_id,
@@ -275,18 +382,36 @@ pub async fn handle_webhook(
     Ok(StatusCode::OK)
 }
 
-pub async fn create_crypto_invoice(Json(request): Json<CreateCheckoutRequest>) -> Result<impl IntoResponse, StatusCode> {
+pub async fn create_crypto_invoice(
+    Extension(coupon_service): Extension<Arc<CouponService>>,
+    Json(request): Json<CreateCheckoutRequest>,
+) -> Result<impl IntoResponse, StatusCode> {
     // Lightweight mock gateway so you can swap in your own provider by changing env vars.
     let gateway_base = std::env::var("CRYPTO_GATEWAY_URL")
         .unwrap_or_else(|_| "https://demo-crypto-gateway.example.com/pay".to_string());
     let _gateway_token = std::env::var("CRYPTO_GATEWAY_TOKEN")
         .unwrap_or_else(|_| "demo_token_change_me".to_string());
 
+    let (price_amount, _, _) = get_tier_price(&request.tier, &request.billing_period);
+    if price_amount == 0 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
+    let (final_amount, applied_coupon) =
+        apply_coupon_discount(&coupon_service, request.coupon_code.as_deref(), price_amount)
+            .await?;
+
     let invoice_id = format!("demo-{}", Uuid::new_v4());
-    let url = format!(
-        "{}?invoice_id={}&tier={}&billing={}",
-        gateway_base, invoice_id, request.tier, request.billing_period
+    let mut url = format!(
+        "{}?invoice_id={}&tier={}&billing={}&amount_cents={}",
+        gateway_base, invoice_id, request.tier, request.billing_period, final_amount
     );
+    if let Some(coupon) = applied_coupon {
+        url = format!(
+            "{}&coupon_code={}&coupon_discount_percent={}",
+            url, coupon.code, coupon.discount_percent
+        );
+    }
 
     Ok(Json(CryptoInvoiceResponse { invoice_id, url }))
 }
@@ -309,4 +434,50 @@ pub async fn payment_cancel() -> impl IntoResponse {
         success: false,
         message: "Payment cancelled. You can try again anytime.".to_string(),
     })
+}
+
+fn normalize_coupon_code(code: &str) -> Option<String> {
+    let trimmed = code.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    Some(trimmed.to_ascii_uppercase())
+}
+
+fn map_coupon_error(err: crate::coupons::CouponError) -> StatusCode {
+    match err {
+        crate::coupons::CouponError::Validation(_) => StatusCode::BAD_REQUEST,
+        crate::coupons::CouponError::NotFound => StatusCode::NOT_FOUND,
+        crate::coupons::CouponError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
+async fn apply_coupon_discount(
+    coupon_service: &CouponService,
+    coupon_code: Option<&str>,
+    price_amount: i64,
+) -> Result<(i64, Option<Coupon>), StatusCode> {
+    let mut final_amount = price_amount;
+    let mut applied_coupon: Option<Coupon> = None;
+
+    if let Some(code) = coupon_code.and_then(normalize_coupon_code) {
+        let coupon = coupon_service
+            .get_coupon(&code)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+        let coupon = match coupon {
+            Some(coupon) if coupon.active => coupon,
+            _ => return Err(StatusCode::BAD_REQUEST),
+        };
+
+        let discount = (price_amount * coupon.discount_percent as i64) / 100;
+        final_amount = price_amount.saturating_sub(discount);
+        if final_amount <= 0 {
+            return Err(StatusCode::BAD_REQUEST);
+        }
+        applied_coupon = Some(coupon);
+    }
+
+    Ok((final_amount, applied_coupon))
 }

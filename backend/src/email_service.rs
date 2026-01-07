@@ -1,389 +1,1070 @@
-// Email service for marketing campaigns, referrals, and alerts
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
+use axum::{extract::Json, http::StatusCode, response::IntoResponse, Extension};
 use chrono::{DateTime, Utc};
+use scylla::{Consistency, IntoTypedRows, Query, Session, SessionBuilder};
+use serde::{Deserialize, Serialize};
+use std::{env, sync::Arc};
+use thiserror::Error;
 use uuid::Uuid;
 
+const EMAIL_CONSISTENCY: Consistency = Consistency::Quorum;
+
+#[derive(Debug, Error)]
+pub enum EmailError {
+    #[error("database error: {0}")]
+    Database(String),
+    #[error("validation error: {0}")]
+    Validation(String),
+    #[error("configuration error: {0}")]
+    Configuration(String),
+    #[error("delivery error: {0}")]
+    Delivery(String),
+}
+
+#[derive(Clone)]
+pub struct EmailService {
+    session: Arc<Session>,
+    resend_api_key: String,
+    from_email: String,
+    app_base_url: String,
+    client: reqwest::Client,
+}
+
 #[derive(Debug, Serialize, Deserialize)]
-pub struct EmailCampaign {
+pub struct NewsletterSubscriber {
+    pub email: String,
+    pub subscribed_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct EmailCampaignSummary {
     pub id: Uuid,
     pub name: String,
     pub subject: String,
-    pub content: String,
-    pub recipient_list: Vec<String>,
-    pub scheduled_at: Option<DateTime<Utc>>,
+    pub status: String,
+    pub recipient_count: i32,
+    pub created_at: DateTime<Utc>,
     pub sent_at: Option<DateTime<Utc>>,
-    pub status: CampaignStatus,
-    pub created_at: DateTime<Utc>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub enum CampaignStatus {
-    Draft,
-    Scheduled,
-    Sending,
-    Sent,
-    Failed,
+#[derive(Debug, Deserialize)]
+pub struct NewsletterSubscribeRequest {
+    pub email: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct ReferralCode {
-    pub code: String,
-    pub user_id: Uuid,
-    pub created_at: DateTime<Utc>,
-    pub uses: i32,
-    pub max_uses: Option<i32>,
-    pub commission_rate: f64, // percentage
-    pub expires_at: Option<DateTime<Utc>>,
+#[derive(Debug, Deserialize)]
+pub struct NewsletterUnsubscribeRequest {
+    pub email: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct AffiliateProgram {
-    pub user_id: Uuid,
-    pub referral_code: String,
-    pub commission_rate: f64,
-    pub total_referrals: i32,
-    pub total_commissions: rust_decimal::Decimal,
-    pub pending_payout: rust_decimal::Decimal,
-    pub last_payout: Option<DateTime<Utc>>,
-}
-
-#[derive(Debug, Serialize, Deserialize)]
-pub struct EmailTemplate {
-    pub id: String,
+#[derive(Debug, Deserialize)]
+pub struct CampaignRequest {
     pub name: String,
-    pub subject_template: String,
-    pub content_template: String,
-    pub variables: Vec<String>,
+    pub subject: String,
+    pub html: String,
+    pub recipients: Option<Vec<String>>,
+    pub send_to_newsletter: Option<bool>,
 }
 
-pub struct EmailService {
-    // In a real implementation, this would connect to the email service
-    campaigns: HashMap<Uuid, EmailCampaign>,
-    templates: HashMap<String, EmailTemplate>,
+#[derive(Debug, Deserialize)]
+pub struct AbandonedCartRequest {
+    pub email: String,
+    pub name: Option<String>,
+    pub checkout_url: String,
+    pub items: Option<Vec<String>>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ActionResponse {
+    pub success: bool,
+    pub message: String,
 }
 
 impl EmailService {
-    pub fn new() -> Self {
-        let mut service = Self {
-            campaigns: HashMap::new(),
-            templates: HashMap::new(),
+    pub async fn new_from_env() -> Result<Self, EmailError> {
+        let contact_points = env::var("CASSANDRA_CONTACT_POINTS")
+            .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
+        let keyspace = env::var("CASSANDRA_KEYSPACE")
+            .unwrap_or_else(|_| "kairos_auth".to_string());
+        let resend_api_key =
+            env::var("RESEND_API_KEY").unwrap_or_else(|_| "".to_string());
+        let from_email =
+            env::var("RESEND_FROM_EMAIL").unwrap_or_else(|_| "Kairos <no-reply@kairos.trading>".to_string());
+        let app_base_url =
+            env::var("APP_BASE_URL").unwrap_or_else(|_| "http://localhost:5000".to_string());
+
+        let session = Arc::new(
+            build_session(&contact_points, &keyspace)
+                .await
+                .map_err(|e| EmailError::Database(e.to_string()))?,
+        );
+
+        Ok(Self {
+            session,
+            resend_api_key,
+            from_email,
+            app_base_url,
+            client: reqwest::Client::new(),
+        })
+    }
+
+    pub async fn send_confirmation_email(
+        &self,
+        email: &str,
+        username: &str,
+        token: &str,
+    ) -> Result<(), EmailError> {
+        let confirmation_link =
+            format!("{}/api/auth/confirm/{}", self.app_base_url, token);
+        let html = confirmation_email_html(username, &confirmation_link);
+        self.send_email(
+            &[email.to_string()],
+            "Confirm your Kairos login",
+            &html,
+        )
+        .await
+    }
+
+    pub async fn send_welcome_email(
+        &self,
+        email: &str,
+        username: &str,
+    ) -> Result<(), EmailError> {
+        let html = welcome_email_html(username);
+        self.send_email(
+            &[email.to_string()],
+            "Welcome to Kairos",
+            &html,
+        )
+        .await
+    }
+
+    pub async fn send_newsletter_welcome_email(
+        &self,
+        email: &str,
+    ) -> Result<(), EmailError> {
+        let html = newsletter_welcome_html();
+        self.send_email(
+            &[email.to_string()],
+            "Welcome to the Kairos newsletter",
+            &html,
+        )
+        .await
+    }
+
+    pub async fn send_subscription_confirmation_email(
+        &self,
+        email: &str,
+        tier_name: &str,
+        billing_period: &str,
+        amount_cents: Option<i64>,
+        coupon_code: Option<&str>,
+        coupon_percent: Option<i32>,
+    ) -> Result<(), EmailError> {
+        let html = subscription_confirmation_html(
+            tier_name,
+            billing_period,
+            amount_cents,
+            coupon_code,
+            coupon_percent,
+        );
+        self.send_email(
+            &[email.to_string()],
+            "Your Kairos subscription is active",
+            &html,
+        )
+        .await
+    }
+
+    pub async fn send_abandoned_cart_email(
+        &self,
+        payload: AbandonedCartRequest,
+    ) -> Result<(), EmailError> {
+        let name = payload
+            .name
+            .clone()
+            .unwrap_or_else(|| "trader".to_string());
+        let items = payload
+            .items
+            .unwrap_or_default()
+            .into_iter()
+            .map(|item| format!("<li>{}</li>", item))
+            .collect::<Vec<String>>()
+            .join("");
+        let items_block = if items.is_empty() {
+            "".to_string()
+        } else {
+            format!("<ul>{}</ul>", items)
         };
-        
-        // Initialize default templates
-        service.init_default_templates();
-        service
+
+        let html = format!(
+            r#"<!doctype html>
+<html>
+<body style="font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; padding: 24px;">
+  <div style="max-width: 640px; margin: 0 auto; background: #0f1a2f; padding: 24px; border-radius: 12px;">
+    <h2 style="margin-top: 0;">Finish your Kairos checkout</h2>
+    <p>Hi {name},</p>
+    <p>You left a subscription checkout in progress. Your plan is still reserved.</p>
+    {items_block}
+    <p style="margin-top: 24px;">
+      <a href="{checkout_url}" style="background: #4ade80; color: #0b1324; padding: 12px 18px; border-radius: 8px; text-decoration: none;">Resume checkout</a>
+    </p>
+    <p style="color: #9fb3c8; font-size: 12px;">If you didn't start this checkout, you can ignore this email.</p>
+  </div>
+</body>
+</html>"#,
+            name = name,
+            checkout_url = payload.checkout_url,
+            items_block = items_block
+        );
+
+        self.send_email(
+            &[payload.email],
+            "Complete your Kairos subscription",
+            &html,
+        )
+        .await
     }
 
-    fn init_default_templates(&mut self) {
-        // Welcome email template
-        self.templates.insert(
-            "welcome".to_string(),
-            EmailTemplate {
-                id: "welcome".to_string(),
-                name: "Welcome Email".to_string(),
-                subject_template: "Welcome to Kairos Trading Platform, {{username}}!".to_string(),
-                content_template: r#"
-Hi {{username}},
+    pub async fn subscribe_newsletter(
+        &self,
+        email: &str,
+    ) -> Result<(), EmailError> {
+        validate_email(email)?;
+        let mut delete_query =
+            Query::new("DELETE FROM newsletter_subscribers WHERE status = ? AND email = ?");
+        delete_query.set_consistency(EMAIL_CONSISTENCY);
+        let _ = self
+            .session
+            .query(delete_query, ("unsubscribed", email))
+            .await;
 
-Welcome to Kairos Trading Platform! We're excited to have you join our community of sophisticated cryptocurrency traders.
-
-Your account is now active and ready to use. Here's what you can do next:
-
-🚀 Create your first trading bot
-📊 Explore our analytics dashboard  
-💡 Read our trading strategy guides
-🎯 Set up performance alerts
-
-Getting Started:
-1. Complete your profile setup
-2. Connect your exchange API keys
-3. Create and configure your first bot
-4. Start trading with confidence
-
-Need help? Our support team is here for you:
-- Documentation: https://docs.kairos.trading
-- Support: support@kairos.trading
-- Community: https://community.kairos.trading
-
-{{#referral_code}}
-Your referral code: {{referral_code}}
-Share it with friends and earn commissions on their trading success!
-{{/referral_code}}
-
-Best regards,
-The Kairos Team
-
----
-Kairos Trading Platform - Fortune's Right Moment
-"#.to_string(),
-                variables: vec!["username".to_string(), "referral_code".to_string()],
-            },
+        let mut insert_query = Query::new(
+            "INSERT INTO newsletter_subscribers (status, email, subscribed_at) VALUES (?, ?, toTimestamp(now()))",
         );
+        insert_query.set_consistency(EMAIL_CONSISTENCY);
+        self.session
+            .query(insert_query, ("subscribed", email))
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
 
-        // Trading alert template
-        self.templates.insert(
-            "trading_alert".to_string(),
-            EmailTemplate {
-                id: "trading_alert".to_string(),
-                name: "Trading Alert".to_string(),
-                subject_template: "🚨 Trading Alert: {{alert_type}} for {{bot_name}}".to_string(),
-                content_template: r#"
-Trading Alert - {{alert_type}}
-
-Bot: {{bot_name}}
-Symbol: {{symbol}}
-Timestamp: {{timestamp}}
-
-{{alert_message}}
-
-Current Performance:
-- Total Profit: ${{total_profit}}
-- Win Rate: {{win_rate}}%
-- Total Trades: {{total_trades}}
-
-{{#action_required}}
-Action Required: {{action_required}}
-{{/action_required}}
-
-View full details in your dashboard:
-https://kairos.trading/dashboard
-
-Best regards,
-Kairos Trading Platform
-"#.to_string(),
-                variables: vec![
-                    "alert_type".to_string(),
-                    "bot_name".to_string(),
-                    "symbol".to_string(),
-                    "timestamp".to_string(),
-                    "alert_message".to_string(),
-                    "total_profit".to_string(),
-                    "win_rate".to_string(),
-                    "total_trades".to_string(),
-                    "action_required".to_string(),
-                ],
-            },
-        );
-
-        // Performance summary template
-        self.templates.insert(
-            "performance_summary".to_string(),
-            EmailTemplate {
-                id: "performance_summary".to_string(),
-                name: "Daily Performance Summary".to_string(),
-                subject_template: "📈 Your Daily Trading Summary - {{date}}".to_string(),
-                content_template: r#"
-Daily Performance Summary - {{date}}
-
-Hi {{username}},
-
-Here's your trading performance summary for today:
-
-📊 Overall Performance:
-- Total Profit: ${{daily_profit}} ({{profit_change}})
-- Active Bots: {{active_bots}}
-- Total Trades: {{daily_trades}}
-- Win Rate: {{win_rate}}%
-
-🏆 Top Performing Bot:
-{{top_bot_name}} ({{top_bot_symbol}})
-Profit: ${{top_bot_profit}}
-
-📈 Market Highlights:
-{{market_summary}}
-
-{{#alerts}}
-⚠️  Alerts:
-{{alerts}}
-{{/alerts}}
-
-{{#recommendations}}
-💡 Recommendations:
-{{recommendations}}
-{{/recommendations}}
-
-View detailed analytics: https://kairos.trading/analytics
-
-Happy trading!
-The Kairos Team
-"#.to_string(),
-                variables: vec![
-                    "username".to_string(),
-                    "date".to_string(),
-                    "daily_profit".to_string(),
-                    "profit_change".to_string(),
-                    "active_bots".to_string(),
-                    "daily_trades".to_string(),
-                    "win_rate".to_string(),
-                    "top_bot_name".to_string(),
-                    "top_bot_symbol".to_string(),
-                    "top_bot_profit".to_string(),
-                    "market_summary".to_string(),
-                    "alerts".to_string(),
-                    "recommendations".to_string(),
-                ],
-            },
-        );
-
-        // Referral email template
-        self.templates.insert(
-            "referral_invitation".to_string(),
-            EmailTemplate {
-                id: "referral_invitation".to_string(),
-                name: "Referral Invitation".to_string(),
-                subject_template: "{{referrer_name}} invited you to join Kairos Trading Platform".to_string(),
-                content_template: r#"
-Hi there!
-
-{{referrer_name}} has invited you to join Kairos Trading Platform - the professional cryptocurrency trading bot platform.
-
-🎁 Special Offer:
-Use referral code: {{referral_code}}
-Get 20% off your first month of premium features!
-
-What you'll get:
-✅ Advanced trading algorithms
-✅ Real-time market analysis  
-✅ Multi-exchange support
-✅ Risk management tools
-✅ 24/7 automated trading
-
-Why traders choose Kairos:
-- Proven track record with {{average_win_rate}}% win rate
-- ${{total_platform_profit}}+ in profits generated
-- {{active_users}}+ active traders
-- Enterprise-grade security
-
-Get started: https://kairos.trading/signup?ref={{referral_code}}
-
-Questions? Reply to this email or visit our help center.
-
-Best regards,
-The Kairos Team
-
----
-This invitation was sent by {{referrer_name}} ({{referrer_email}})
-"#.to_string(),
-                variables: vec![
-                    "referrer_name".to_string(),
-                    "referrer_email".to_string(),
-                    "referral_code".to_string(),
-                    "average_win_rate".to_string(),
-                    "total_platform_profit".to_string(),
-                    "active_users".to_string(),
-                ],
-            },
-        );
+        self.send_newsletter_welcome_email(email).await
     }
 
-    pub async fn create_campaign(&mut self, name: String, subject: String, content: String, recipients: Vec<String>) -> Result<Uuid, Box<dyn std::error::Error>> {
+    pub async fn unsubscribe_newsletter(
+        &self,
+        email: &str,
+    ) -> Result<(), EmailError> {
+        validate_email(email)?;
+        let mut delete_query =
+            Query::new("DELETE FROM newsletter_subscribers WHERE status = ? AND email = ?");
+        delete_query.set_consistency(EMAIL_CONSISTENCY);
+        let _ = self
+            .session
+            .query(delete_query, ("subscribed", email))
+            .await;
+
+        let mut insert_query = Query::new(
+            "INSERT INTO newsletter_subscribers (status, email, unsubscribed_at) VALUES (?, ?, toTimestamp(now()))",
+        );
+        insert_query.set_consistency(EMAIL_CONSISTENCY);
+        self.session
+            .query(insert_query, ("unsubscribed", email))
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+
+        Ok(())
+    }
+
+    pub async fn list_newsletter_subscribers(
+        &self,
+    ) -> Result<Vec<NewsletterSubscriber>, EmailError> {
+        let mut query = Query::new(
+            "SELECT email, subscribed_at FROM newsletter_subscribers WHERE status = ?",
+        );
+        query.set_consistency(EMAIL_CONSISTENCY);
+
+        let result = self
+            .session
+            .query(query, ("subscribed",))
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+
+        let rows = result.rows.unwrap_or_default();
+        let mut subscribers = Vec::with_capacity(rows.len());
+
+        for row in rows
+            .into_typed::<(String, Option<DateTime<Utc>>)>()
+            .map_err(|e| EmailError::Database(e.to_string()))?
+        {
+            let (email, subscribed_at) = row;
+            subscribers.push(NewsletterSubscriber { email, subscribed_at });
+        }
+
+        Ok(subscribers)
+    }
+
+    pub async fn send_campaign(
+        &self,
+        payload: CampaignRequest,
+    ) -> Result<EmailCampaignSummary, EmailError> {
+        if payload.name.trim().is_empty() || payload.subject.trim().is_empty() {
+            return Err(EmailError::Validation(
+                "name and subject are required".into(),
+            ));
+        }
+        if payload.html.trim().is_empty() {
+            return Err(EmailError::Validation("html is required".into()));
+        }
+
+        let mut recipients = payload.recipients.unwrap_or_default();
+        if payload.send_to_newsletter.unwrap_or(false) {
+            let subscribers = self.list_newsletter_subscribers().await?;
+            for sub in subscribers {
+                recipients.push(sub.email);
+            }
+        }
+
+        recipients.retain(|email| !email.trim().is_empty());
+        recipients.sort();
+        recipients.dedup();
+
+        if recipients.is_empty() {
+            return Err(EmailError::Validation(
+                "no recipients available".into(),
+            ));
+        }
+
         let campaign_id = Uuid::new_v4();
-        
-        let campaign = EmailCampaign {
-            id: campaign_id,
-            name,
-            subject,
-            content,
-            recipient_list: recipients,
-            scheduled_at: None,
-            sent_at: None,
-            status: CampaignStatus::Draft,
-            created_at: Utc::now(),
+        let created_at = Utc::now();
+        let mut insert_query = Query::new(
+            "INSERT INTO email_campaigns (id, name, subject, html, status, created_at, recipient_count) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        );
+        insert_query.set_consistency(EMAIL_CONSISTENCY);
+        self.session
+            .query(
+                insert_query,
+                (
+                    campaign_id,
+                    payload.name.clone(),
+                    payload.subject.clone(),
+                    payload.html.clone(),
+                    "sending",
+                    created_at,
+                    recipients.len() as i32,
+                ),
+            )
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+
+        let send_result = self
+            .send_email(&recipients, &payload.subject, &payload.html)
+            .await;
+
+        let (status, sent_at) = match send_result {
+            Ok(_) => ("sent", Some(Utc::now())),
+            Err(_) => ("failed", None),
         };
 
-        self.campaigns.insert(campaign_id, campaign);
-        Ok(campaign_id)
+        let mut update_query = Query::new(
+            "UPDATE email_campaigns SET status = ?, sent_at = ? WHERE id = ?",
+        );
+        update_query.set_consistency(EMAIL_CONSISTENCY);
+        let _ = self
+            .session
+            .query(update_query, (status, sent_at, campaign_id))
+            .await;
+
+        send_result.map_err(|e| e)?;
+
+        Ok(EmailCampaignSummary {
+            id: campaign_id,
+            name: payload.name,
+            subject: payload.subject,
+            status: status.to_string(),
+            recipient_count: recipients.len() as i32,
+            created_at,
+            sent_at,
+        })
     }
 
-    pub async fn send_campaign(&mut self, campaign_id: Uuid) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(campaign) = self.campaigns.get_mut(&campaign_id) {
-            campaign.status = CampaignStatus::Sending;
-            
-            // In a real implementation, this would integrate with the email service
-            // For now, we'll simulate sending
-            println!("Sending campaign '{}' to {} recipients", campaign.name, campaign.recipient_list.len());
-            
-            // Simulate API call to email service
-            tokio::time::sleep(tokio::time::Duration::from_millis(100)).await;
-            
-            campaign.sent_at = Some(Utc::now());
-            campaign.status = CampaignStatus::Sent;
-            
+    pub async fn list_campaigns(
+        &self,
+    ) -> Result<Vec<EmailCampaignSummary>, EmailError> {
+        let mut query = Query::new(
+            "SELECT id, name, subject, status, recipient_count, created_at, sent_at FROM email_campaigns",
+        );
+        query.set_consistency(EMAIL_CONSISTENCY);
+
+        let result = self
+            .session
+            .query(query, ())
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+
+        let rows = result.rows.unwrap_or_default();
+        let mut campaigns = Vec::with_capacity(rows.len());
+
+        for row in rows
+            .into_typed::<(Uuid, String, String, String, i32, DateTime<Utc>, Option<DateTime<Utc>>)>()
+            .map_err(|e| EmailError::Database(e.to_string()))?
+        {
+            let (id, name, subject, status, recipient_count, created_at, sent_at) = row;
+            campaigns.push(EmailCampaignSummary {
+                id,
+                name,
+                subject,
+                status,
+                recipient_count,
+                created_at,
+                sent_at,
+            });
+        }
+
+        Ok(campaigns)
+    }
+
+    async fn send_email(
+        &self,
+        recipients: &[String],
+        subject: &str,
+        html: &str,
+    ) -> Result<(), EmailError> {
+        if self.resend_api_key.trim().is_empty() {
+            return Err(EmailError::Configuration(
+                "RESEND_API_KEY missing".into(),
+            ));
+        }
+        let payload = serde_json::json!({
+            "from": self.from_email,
+            "to": recipients,
+            "subject": subject,
+            "html": html,
+        });
+
+        let response = self
+            .client
+            .post("https://api.resend.com/emails")
+            .header("Authorization", format!("Bearer {}", self.resend_api_key))
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| EmailError::Delivery(e.to_string()))?;
+
+        if response.status().is_success() {
             Ok(())
         } else {
-            Err("Campaign not found".into())
+            let text = response
+                .text()
+                .await
+                .unwrap_or_else(|_| "Unknown error".into());
+            Err(EmailError::Delivery(text))
         }
     }
+}
 
-    pub async fn send_template_email(&self, template_id: &str, recipient: &str, variables: HashMap<String, String>) -> Result<(), Box<dyn std::error::Error>> {
-        if let Some(template) = self.templates.get(template_id) {
-            let subject = self.render_template(&template.subject_template, &variables);
-            let _content = self.render_template(&template.content_template, &variables);
-            
-            // In a real implementation, this would call the email service API
-            println!("Sending email to {}: {}", recipient, subject);
-            
-            Ok(())
-        } else {
-            Err("Template not found".into())
+pub async fn subscribe_newsletter(
+    Extension(email_service): Extension<Arc<EmailService>>,
+    Json(payload): Json<NewsletterSubscribeRequest>,
+) -> Result<impl IntoResponse, StatusCode> {
+    email_service
+        .subscribe_newsletter(&payload.email)
+        .await
+        .map_err(map_email_error)?;
+    Ok(Json(ActionResponse {
+        success: true,
+        message: "Subscribed to newsletter.".to_string(),
+    }))
+}
+
+pub async fn unsubscribe_newsletter(
+    Extension(email_service): Extension<Arc<EmailService>>,
+    Json(payload): Json<NewsletterUnsubscribeRequest>,
+) -> Result<impl IntoResponse, StatusCode> {
+    email_service
+        .unsubscribe_newsletter(&payload.email)
+        .await
+        .map_err(map_email_error)?;
+    Ok(Json(ActionResponse {
+        success: true,
+        message: "Unsubscribed from newsletter.".to_string(),
+    }))
+}
+
+pub async fn list_newsletter_subscribers(
+    Extension(email_service): Extension<Arc<EmailService>>,
+) -> Result<Json<Vec<NewsletterSubscriber>>, StatusCode> {
+    let subscribers = email_service
+        .list_newsletter_subscribers()
+        .await
+        .map_err(map_email_error)?;
+    Ok(Json(subscribers))
+}
+
+pub async fn send_campaign(
+    Extension(email_service): Extension<Arc<EmailService>>,
+    Json(payload): Json<CampaignRequest>,
+) -> Result<Json<EmailCampaignSummary>, StatusCode> {
+    let summary = email_service
+        .send_campaign(payload)
+        .await
+        .map_err(map_email_error)?;
+    Ok(Json(summary))
+}
+
+pub async fn list_campaigns(
+    Extension(email_service): Extension<Arc<EmailService>>,
+) -> Result<Json<Vec<EmailCampaignSummary>>, StatusCode> {
+    let campaigns = email_service
+        .list_campaigns()
+        .await
+        .map_err(map_email_error)?;
+    Ok(Json(campaigns))
+}
+
+pub async fn send_abandoned_cart(
+    Extension(email_service): Extension<Arc<EmailService>>,
+    Json(payload): Json<AbandonedCartRequest>,
+) -> Result<impl IntoResponse, StatusCode> {
+    email_service
+        .send_abandoned_cart_email(payload)
+        .await
+        .map_err(map_email_error)?;
+    Ok(Json(ActionResponse {
+        success: true,
+        message: "Abandoned cart email sent.".to_string(),
+    }))
+}
+
+fn map_email_error(err: EmailError) -> StatusCode {
+    match err {
+        EmailError::Validation(_) => StatusCode::BAD_REQUEST,
+        EmailError::Configuration(_) => StatusCode::FAILED_DEPENDENCY,
+        EmailError::Database(_) | EmailError::Delivery(_) => {
+            StatusCode::INTERNAL_SERVER_ERROR
         }
     }
+}
 
-    fn render_template(&self, template: &str, variables: &HashMap<String, String>) -> String {
-        let mut rendered = template.to_string();
-        
-        for (key, value) in variables {
-            let placeholder = format!("{{{{{}}}}}", key);
-            rendered = rendered.replace(&placeholder, value);
+fn validate_email(email: &str) -> Result<(), EmailError> {
+    if email.trim().is_empty() || !email.contains('@') {
+        return Err(EmailError::Validation("invalid email".into()));
+    }
+    Ok(())
+}
+
+fn confirmation_email_html(username: &str, link: &str) -> String {
+    format!(
+        r#"<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>Confirm your Kairos account</title>
+  <style>
+    :root {{
+      --bg: #0b1324;
+      --panel: #0f1a2f;
+      --accent: #4ade80;
+      --muted: #9fb3c8;
+      --border: #1e2b45;
+    }}
+    body {{
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', Arial, sans-serif;
+      background: radial-gradient(circle at 20% 20%, rgba(74, 222, 128, 0.08), transparent 32%), radial-gradient(circle at 80% 10%, rgba(80, 140, 255, 0.08), transparent 30%), var(--bg);
+      color: #e8f0ff;
+    }}
+    .wrapper {{
+      padding: 32px 12px;
+    }}
+    .card {{
+      max-width: 640px;
+      margin: 0 auto;
+      background: linear-gradient(180deg, rgba(20, 32, 55, 0.85), rgba(12, 19, 34, 0.95));
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: 0 25px 80px rgba(0, 0, 0, 0.35);
+      overflow: hidden;
+    }}
+    .header {{
+      padding: 24px 28px 0 28px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }}
+    .logo {{
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #60f3a6, #2dd4bf);
+      display: grid;
+      place-items: center;
+      color: #0b1324;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+    }}
+    .title {{
+      font-size: 1.4rem;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }}
+    .hero {{
+      padding: 12px 28px 24px 28px;
+    }}
+    .badge {{
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: 999px;
+      background: rgba(74, 222, 128, 0.1);
+      color: var(--accent);
+      font-size: 0.9rem;
+      border: 1px solid rgba(74, 222, 128, 0.2);
+    }}
+    h1 {{
+      margin: 14px 0 6px 0;
+      font-size: 1.9rem;
+      line-height: 1.25;
+    }}
+    p {{
+      margin: 10px 0;
+      color: var(--muted);
+      line-height: 1.6;
+      font-size: 1rem;
+    }}
+    .cta {{
+      display: inline-block;
+      margin-top: 18px;
+      padding: 14px 22px;
+      background: linear-gradient(135deg, #4ade80, #22c55e);
+      color: #0b1324;
+      font-weight: 700;
+      text-decoration: none;
+      border-radius: 12px;
+      box-shadow: 0 18px 45px rgba(34, 197, 94, 0.3);
+    }}
+    .metrics {{
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+      gap: 12px;
+      margin-top: 22px;
+    }}
+    .metric {{
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.02);
+    }}
+    .metric .label {{
+      color: var(--muted);
+      font-size: 0.9rem;
+    }}
+    .metric .value {{
+      color: #e8f0ff;
+      font-size: 1.1rem;
+      font-weight: 700;
+    }}
+    .footer {{
+      padding: 18px 28px 26px 28px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+      background: rgba(255, 255, 255, 0.02);
+    }}
+  </style>
+</head>
+<body>
+  <div class=\"wrapper\">
+    <div class=\"card\">
+      <div class=\"header\">
+        <div class=\"logo\">K</div>
+        <div class=\"title\">Kairos</div>
+      </div>
+      <div class=\"hero\">
+        <div class=\"badge\">Secure login</div>
+        <h1>Hi {username}, confirm your account</h1>
+        <p>Thanks for joining Kairos. We keep your trading cockpit locked until you confirm your email. Click below to activate your account and access your dashboard.</p>
+        <a class=\"cta\" href=\"{link}\">Confirm my account</a>
+        <div class=\"metrics\">
+          <div class=\"metric\">
+            <div class=\"label\">Strategy slots</div>
+            <div class=\"value\">Up to 3 bots on Free</div>
+          </div>
+          <div class=\"metric\">
+            <div class=\"label\">Security first</div>
+            <div class=\"value\">Keyless login & alerts</div>
+          </div>
+          <div class=\"metric\">
+            <div class=\"label\">Live analytics</div>
+            <div class=\"value\">Latency tuned streams</div>
+          </div>
+        </div>
+        <p>If you did not create an account, ignore this email and your login will remain locked.</p>
+      </div>
+      <div class=\"footer\">
+        Kairos · Fortune's Right Moment · https://kairos.trading
+      </div>
+    </div>
+  </div>
+</body>
+</html>
+"#,
+        username = username,
+        link = link
+    )
+}
+
+fn welcome_email_html(username: &str) -> String {
+    format!(
+        r#"<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>Welcome to Kairos</title>
+  <style>
+    :root {{
+      --bg: #0b1324;
+      --panel: #0f1a2f;
+      --accent: #4ade80;
+      --muted: #9fb3c8;
+      --border: #1e2b45;
+    }}
+    body {{
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', Arial, sans-serif;
+      background: radial-gradient(circle at 20% 20%, rgba(74, 222, 128, 0.08), transparent 32%), radial-gradient(circle at 80% 10%, rgba(80, 140, 255, 0.08), transparent 30%), var(--bg);
+      color: #e8f0ff;
+    }}
+    .wrapper {{
+      padding: 32px 12px;
+    }}
+    .card {{
+      max-width: 640px;
+      margin: 0 auto;
+      background: linear-gradient(180deg, rgba(20, 32, 55, 0.85), rgba(12, 19, 34, 0.95));
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: 0 25px 80px rgba(0, 0, 0, 0.35);
+      overflow: hidden;
+    }}
+    .header {{
+      padding: 24px 28px 0 28px;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }}
+    .logo {{
+      width: 40px;
+      height: 40px;
+      border-radius: 12px;
+      background: linear-gradient(135deg, #60f3a6, #2dd4bf);
+      display: grid;
+      place-items: center;
+      color: #0b1324;
+      font-weight: 800;
+      letter-spacing: 0.5px;
+    }}
+    .title {{
+      font-size: 1.4rem;
+      font-weight: 700;
+      letter-spacing: 0.3px;
+    }}
+    .hero {{
+      padding: 12px 28px 24px 28px;
+    }}
+    h1 {{
+      margin: 14px 0 6px 0;
+      font-size: 1.9rem;
+      line-height: 1.25;
+    }}
+    p {{
+      margin: 10px 0;
+      color: var(--muted);
+      line-height: 1.6;
+      font-size: 1rem;
+    }}
+    .cta {{
+      display: inline-block;
+      margin-top: 18px;
+      padding: 14px 22px;
+      background: linear-gradient(135deg, #4ade80, #22c55e);
+      color: #0b1324;
+      font-weight: 700;
+      text-decoration: none;
+      border-radius: 12px;
+      box-shadow: 0 18px 45px rgba(34, 197, 94, 0.3);
+    }}
+    .footer {{
+      padding: 18px 28px 26px 28px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+      background: rgba(255, 255, 255, 0.02);
+    }}
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <div class="card">
+      <div class="header">
+        <div class="logo">K</div>
+        <div class="title">Kairos</div>
+      </div>
+      <div class="hero">
+        <h1>Welcome aboard, {username}</h1>
+        <p>Your cockpit is ready. Explore the dashboard, connect your exchange, and launch your first bot.</p>
+        <a class="cta" href="https://kairos.trading/dashboard">Go to dashboard</a>
+        <p>If you need anything, reply to this email and our team will help.</p>
+      </div>
+      <div class="footer">
+        Kairos · Fortune's Right Moment · https://kairos.trading
+      </div>
+    </div>
+  </div>
+</body>
+</html>
+"#,
+        username = username
+    )
+}
+
+fn newsletter_welcome_html() -> String {
+    r#"<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>Welcome to the Kairos newsletter</title>
+  <style>
+    :root {
+      --bg: #0b1324;
+      --panel: #0f1a2f;
+      --accent: #4ade80;
+      --muted: #9fb3c8;
+      --border: #1e2b45;
+    }
+    body {
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', Arial, sans-serif;
+      background: radial-gradient(circle at 20% 20%, rgba(74, 222, 128, 0.08), transparent 32%), radial-gradient(circle at 80% 10%, rgba(80, 140, 255, 0.08), transparent 30%), var(--bg);
+      color: #e8f0ff;
+    }
+    .wrapper {
+      padding: 32px 12px;
+    }
+    .card {
+      max-width: 640px;
+      margin: 0 auto;
+      background: linear-gradient(180deg, rgba(20, 32, 55, 0.85), rgba(12, 19, 34, 0.95));
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: 0 25px 80px rgba(0, 0, 0, 0.35);
+      overflow: hidden;
+    }
+    .hero {
+      padding: 24px 28px;
+    }
+    h1 {
+      margin: 0 0 10px 0;
+      font-size: 1.9rem;
+    }
+    p {
+      margin: 10px 0;
+      color: var(--muted);
+      line-height: 1.6;
+      font-size: 1rem;
+    }
+    .cta {
+      display: inline-block;
+      margin-top: 16px;
+      padding: 12px 18px;
+      background: linear-gradient(135deg, #4ade80, #22c55e);
+      color: #0b1324;
+      font-weight: 700;
+      text-decoration: none;
+      border-radius: 12px;
+    }
+    .footer {
+      padding: 18px 28px 26px 28px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+      background: rgba(255, 255, 255, 0.02);
+    }
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <div class="card">
+      <div class="hero">
+        <h1>You're in.</h1>
+        <p>Thanks for subscribing. We will send product drops, market signals, and strategy guides.</p>
+        <a class="cta" href="https://kairos.trading/blog">Read the latest</a>
+      </div>
+      <div class="footer">
+        Kairos · Fortune's Right Moment · https://kairos.trading
+      </div>
+    </div>
+  </div>
+</body>
+</html>
+"#
+        .to_string()
+}
+
+fn subscription_confirmation_html(
+    tier_name: &str,
+    billing_period: &str,
+    amount_cents: Option<i64>,
+    coupon_code: Option<&str>,
+    coupon_percent: Option<i32>,
+) -> String {
+    let amount_line = amount_cents
+        .map(|amount| format!("${:.2}", (amount as f64) / 100.0))
+        .unwrap_or_else(|| "N/A".to_string());
+    let coupon_line = match (coupon_code, coupon_percent) {
+        (Some(code), Some(percent)) => {
+            format!("<p>Coupon applied: <strong>{}</strong> ({}% off)</p>", code, percent)
         }
-        
-        // Handle conditional blocks (simplified implementation)
-        // In practice, you'd use a proper templating engine like Handlebars
-        rendered
+        _ => "".to_string(),
+    };
+
+    format!(
+        r#"<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>Your Kairos subscription is active</title>
+  <style>
+    :root {{
+      --bg: #0b1324;
+      --panel: #0f1a2f;
+      --accent: #4ade80;
+      --muted: #9fb3c8;
+      --border: #1e2b45;
+    }}
+    body {{
+      margin: 0;
+      padding: 0;
+      font-family: 'Inter', Arial, sans-serif;
+      background: radial-gradient(circle at 20% 20%, rgba(74, 222, 128, 0.08), transparent 32%), radial-gradient(circle at 80% 10%, rgba(80, 140, 255, 0.08), transparent 30%), var(--bg);
+      color: #e8f0ff;
+    }}
+    .wrapper {{
+      padding: 32px 12px;
+    }}
+    .card {{
+      max-width: 640px;
+      margin: 0 auto;
+      background: linear-gradient(180deg, rgba(20, 32, 55, 0.85), rgba(12, 19, 34, 0.95));
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      box-shadow: 0 25px 80px rgba(0, 0, 0, 0.35);
+      overflow: hidden;
+    }}
+    .hero {{
+      padding: 24px 28px;
+    }}
+    h1 {{
+      margin: 0 0 10px 0;
+      font-size: 1.9rem;
+    }}
+    p {{
+      margin: 10px 0;
+      color: var(--muted);
+      line-height: 1.6;
+      font-size: 1rem;
+    }}
+    .highlight {{
+      color: #e8f0ff;
+      font-weight: 700;
+    }}
+    .cta {{
+      display: inline-block;
+      margin-top: 16px;
+      padding: 12px 18px;
+      background: linear-gradient(135deg, #4ade80, #22c55e);
+      color: #0b1324;
+      font-weight: 700;
+      text-decoration: none;
+      border-radius: 12px;
+    }}
+    .footer {{
+      padding: 18px 28px 26px 28px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 0.9rem;
+      background: rgba(255, 255, 255, 0.02);
+    }}
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <div class="card">
+      <div class="hero">
+        <h1>Subscription active</h1>
+        <p>Plan: <span class="highlight">{tier_name}</span></p>
+        <p>Billing: <span class="highlight">{billing_period}</span></p>
+        <p>Charged: <span class="highlight">{amount_line}</span></p>
+        {coupon_line}
+        <a class="cta" href="https://kairos.trading/dashboard">Open dashboard</a>
+      </div>
+      <div class="footer">
+        Kairos · Fortune's Right Moment · https://kairos.trading
+      </div>
+    </div>
+  </div>
+</body>
+</html>
+"#,
+        tier_name = tier_name,
+        billing_period = billing_period,
+        amount_line = amount_line,
+        coupon_line = coupon_line
+    )
+}
+
+async fn build_session(
+    contact_points: &str,
+    keyspace: &str,
+) -> Result<Session, scylla::transport::errors::NewSessionError> {
+    let mut builder = SessionBuilder::new();
+    for point in contact_points
+        .split(',')
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+    {
+        builder = builder.known_node(point);
     }
 
-    pub fn generate_referral_code(&self, user_id: Uuid) -> ReferralCode {
-        let code = format!("KAIROS{}", &user_id.to_string().replace("-", "")[..8].to_uppercase());
-        
-        ReferralCode {
-            code,
-            user_id,
-            created_at: Utc::now(),
-            uses: 0,
-            max_uses: None,
-            commission_rate: 10.0, // 10% commission
-            expires_at: None,
-        }
-    }
+    let session = builder.build().await?;
 
-    pub async fn send_welcome_email(&self, username: &str, email: &str, referral_code: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
-        let mut variables = HashMap::new();
-        variables.insert("username".to_string(), username.to_string());
-        
-        if let Some(code) = referral_code {
-            variables.insert("referral_code".to_string(), code.to_string());
-        }
-        
-        self.send_template_email("welcome", email, variables).await
-    }
+    let _ = session
+        .query_unpaged(
+            format!(
+                "CREATE KEYSPACE IF NOT EXISTS {} WITH REPLICATION = {{ 'class' : 'SimpleStrategy', 'replication_factor' : 1 }}",
+                keyspace
+            ),
+            &[],
+        )
+        .await;
 
-    pub async fn send_trading_alert(&self, recipient: &str, bot_name: &str, symbol: &str, alert_type: &str, message: &str) -> Result<(), Box<dyn std::error::Error>> {
-        let mut variables = HashMap::new();
-        variables.insert("alert_type".to_string(), alert_type.to_string());
-        variables.insert("bot_name".to_string(), bot_name.to_string());
-        variables.insert("symbol".to_string(), symbol.to_string());
-        variables.insert("timestamp".to_string(), Utc::now().format("%Y-%m-%d %H:%M UTC").to_string());
-        variables.insert("alert_message".to_string(), message.to_string());
-        
-        self.send_template_email("trading_alert", recipient, variables).await
-    }
+    session.use_keyspace(keyspace, true).await.ok();
 
-    pub fn get_campaigns(&self) -> Vec<&EmailCampaign> {
-        self.campaigns.values().collect()
-    }
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS newsletter_subscribers (status text, email text, subscribed_at timestamp, unsubscribed_at timestamp, PRIMARY KEY (status, email))",
+            &[],
+        )
+        .await;
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS email_campaigns (id uuid PRIMARY KEY, name text, subject text, html text, status text, created_at timestamp, sent_at timestamp, recipient_count int)",
+            &[],
+        )
+        .await;
 
-    pub fn get_templates(&self) -> Vec<&EmailTemplate> {
-        self.templates.values().collect()
-    }
+    Ok(session)
 }

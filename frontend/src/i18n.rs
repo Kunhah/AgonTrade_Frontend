@@ -332,6 +332,7 @@ fn translate_en_us(key: &'static str) -> &'static str {
         "admin.stat.bot_sessions" => "Active Bot Sessions",
         "admin.section.access" => "User Access Control",
         "admin.section.bots" => "Bot Sessions",
+        "admin.section.coupons" => "Coupons",
         "admin.section.audit" => "Audit Log",
         "admin.action.cycle_access" => "Cycle Access",
         "admin.action.suspend" => "Suspend",

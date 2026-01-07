@@ -18,6 +18,7 @@ use serde::{Serialize};
 
 mod api_client;
 mod auth;
+mod coupons;
 mod websocket_proxy;
 mod statistics;
 mod email_service;
@@ -26,6 +27,8 @@ mod affiliate;
 
 use api_client::{ApiClient, CreateLimitOrder, UpdateLimitOrder, CreateDCAStrategy, UpdateDCAStrategy, DCAStrategyResponse, LimitOrderResponse};
 use auth::{AuthService, LoginRequest as AuthLoginRequest, LoginResponse as AuthLoginResponse, RegisterRequest, RegisterResponse, ConfirmationResponse, CurrentUserResponse};
+use coupons::CouponService;
+use email_service::EmailService;
 use websocket_proxy::websocket_handler;
 use stripe_payment::StripeService;
 use affiliate::{AffiliateRegisterRequest, AffiliateService};
@@ -106,8 +109,18 @@ async fn main() {
         StripeService::new()
             .expect("Failed to initialize Stripe service. Check STRIPE_SECRET_KEY environment variable."),
     );
+    let email_service = Arc::new(
+        EmailService::new_from_env()
+            .await
+            .expect("Failed to init email service"),
+    );
+    let coupon_service = Arc::new(
+        CouponService::new_from_env()
+            .await
+            .expect("Failed to init Cassandra coupons"),
+    );
     let auth_service = Arc::new(
-        AuthService::new_from_env()
+        AuthService::new_from_env(email_service.clone())
             .await
             .expect("Failed to init Cassandra auth"),
     );
@@ -209,6 +222,16 @@ async fn main() {
         .route("/api/payment/webhook", post(stripe_payment::handle_webhook))
         .route("/payment/success", get(stripe_payment::payment_success))
         .route("/payment/cancel", get(stripe_payment::payment_cancel))
+        .route("/api/newsletter/subscribe", post(email_service::subscribe_newsletter))
+        .route("/api/newsletter/unsubscribe", post(email_service::unsubscribe_newsletter))
+        .route("/api/admin/newsletter/subscribers", get(email_service::list_newsletter_subscribers))
+        .route("/api/admin/email/campaigns", post(email_service::send_campaign))
+        .route("/api/admin/email/campaigns", get(email_service::list_campaigns))
+        .route("/api/email/abandoned-cart", post(email_service::send_abandoned_cart))
+        .route("/api/admin/coupons", get(stripe_payment::list_coupons))
+        .route("/api/admin/coupons", post(stripe_payment::create_coupon))
+        .route("/api/admin/coupons/{code}", put(stripe_payment::update_coupon))
+        .route("/api/admin/coupons/{code}", delete(stripe_payment::delete_coupon))
         .route("/api/affiliate/register", post(affiliate_register_handler))
         .route("/api/config/referral", get(referral_config_handler))
         // WebSocket proxy
@@ -222,6 +245,8 @@ async fn main() {
         .layer(Extension(auth_service))
         .layer(Extension(api_client))
         .layer(Extension(stripe_service))
+        .layer(Extension(coupon_service))
+        .layer(Extension(email_service))
         .layer(Extension(affiliate_service))
         .layer(cors);
 
