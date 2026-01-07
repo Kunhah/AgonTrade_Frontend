@@ -5,7 +5,7 @@ ARG RUST_VERSION=1.88
 FROM rust:${RUST_VERSION}-slim AS builder
 WORKDIR /usr/src/app
 
-# Install build deps including GTK / WebKit dev packages so javascriptcore/webkit2gtk crates can compile
+# Install build deps for backend compilation
 RUN apt-get update \
  && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
     build-essential \
@@ -14,11 +14,6 @@ RUN apt-get update \
     ca-certificates \
     git \
     libc6-dev \
-    libglib2.0-dev \
-    libgdk-pixbuf2.0-dev \
-    libgtk-3-dev \
-    libwebkit2gtk-4.0-dev \
-    libjavascriptcoregtk-4.0-dev \
  && rm -rf /var/lib/apt/lists/*
 
 # Install wasm target and wasm-bindgen for web builds
