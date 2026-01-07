@@ -9,4 +9,3 @@ dist
 *.log
 /.vscode
 .env
-Cargo.lock

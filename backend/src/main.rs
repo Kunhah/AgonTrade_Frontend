@@ -2,6 +2,7 @@
 use axum::{
     extract::{Json, Path},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
+    response::IntoResponse,
     routing::{delete, get, post, put},
     Extension, Router,
 };
@@ -127,7 +128,7 @@ async fn main() {
         // API routes
         .route("/api/auth/login", post(login_handler))
         .route("/api/auth/register", post(register_handler))
-        .route("/api/auth/confirm/:token", get(confirm_handler))
+        .route("/api/auth/confirm/{token}", get(confirm_handler))
         .route("/api/users/me", get(current_user_handler))
         .route("/api/bots", get(proxy_get_bots))
         .route("/api/bots", post(proxy_create_bot))

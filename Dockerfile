@@ -29,9 +29,13 @@ RUN rustup target add wasm32-unknown-unknown \
 COPY Cargo.toml Cargo.lock ./
 COPY backend/Cargo.toml backend/Cargo.toml
 COPY frontend/Cargo.toml frontend/Cargo.toml
+COPY vendor ./vendor
 
-# Provide a minimal src so `cargo fetch` can run and cache dependencies
-RUN mkdir -p src && echo 'fn main() { println!("placeholder"); }' > src/main.rs
+# Provide minimal targets so `cargo fetch` works without full sources
+RUN mkdir -p src backend/src frontend/src \
+ && echo 'fn main() { println!(\"placeholder\"); }' > src/main.rs \
+ && echo 'fn main() { println!(\"placeholder\"); }' > backend/src/main.rs \
+ && echo 'fn main() { println!(\"placeholder\"); }' > frontend/src/main.rs
 
 RUN cargo fetch
 
@@ -39,9 +43,11 @@ RUN cargo fetch
 COPY . .
 
 # Build backend binary
-RUN cargo build --release -p backend
+RUN cargo build --release -p kairos_backend
 
 # Build frontend web bundle (wasm)
+# Ensure wasm target is present in case cache is reused without it
+RUN rustup target add wasm32-unknown-unknown
 RUN cargo build --release -p kairos_frontend --target wasm32-unknown-unknown --no-default-features --features web \
  && wasm-bindgen target/wasm32-unknown-unknown/release/kairos_frontend.wasm \
       --out-dir frontend/dist \
@@ -60,7 +66,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # Copy the compiled binaries from builder
-COPY --from=builder /usr/src/app/target/release/backend /usr/local/bin/backend
+COPY --from=builder /usr/src/app/target/release/kairos_backend /usr/local/bin/backend
 COPY --from=builder /usr/src/app/frontend/dist /frontend/dist
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh

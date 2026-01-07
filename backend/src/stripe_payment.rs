@@ -4,7 +4,7 @@ use stripe::{
     CheckoutSession, CheckoutSessionMode, Client, CreateCheckoutSession,
     CreateCheckoutSessionLineItems, CreateCheckoutSessionLineItemsPriceData,
     CreateCheckoutSessionLineItemsPriceDataRecurring, CreateCheckoutSessionLineItemsPriceDataRecurringInterval,
-    CreateCheckoutSessionPaymentMethodType, Currency, EventObject, EventType, Webhook,
+    CreateCheckoutSessionPaymentMethodTypes, Currency, EventObject, EventType, Webhook,
 };
 use std::sync::Arc;
 use uuid::Uuid;
@@ -76,23 +76,23 @@ fn get_tier_price(tier: &str, billing_period: &str) -> (i64, &'static str, i32) 
     }
 }
 
-fn allowed_payment_methods(payment_method: Option<&str>) -> Vec<CreateCheckoutSessionPaymentMethodType> {
+fn allowed_payment_methods(payment_method: Option<&str>) -> Vec<CreateCheckoutSessionPaymentMethodTypes> {
     match payment_method {
         Some("bank") => vec![
-            CreateCheckoutSessionPaymentMethodType::Card,
-            CreateCheckoutSessionPaymentMethodType::Link,
+            CreateCheckoutSessionPaymentMethodTypes::Card,
+            CreateCheckoutSessionPaymentMethodTypes::Link,
         ],
         Some("wallet") => vec![
-            CreateCheckoutSessionPaymentMethodType::Card,
-            CreateCheckoutSessionPaymentMethodType::Link,
+            CreateCheckoutSessionPaymentMethodTypes::Card,
+            CreateCheckoutSessionPaymentMethodTypes::Link,
         ],
         Some("link") => vec![
-            CreateCheckoutSessionPaymentMethodType::Link,
-            CreateCheckoutSessionPaymentMethodType::Card,
+            CreateCheckoutSessionPaymentMethodTypes::Link,
+            CreateCheckoutSessionPaymentMethodTypes::Card,
         ],
         _ => vec![
-            CreateCheckoutSessionPaymentMethodType::Card,
-            CreateCheckoutSessionPaymentMethodType::Link,
+            CreateCheckoutSessionPaymentMethodTypes::Card,
+            CreateCheckoutSessionPaymentMethodTypes::Link,
         ],
     }
 }
@@ -289,26 +289,6 @@ pub async fn create_crypto_invoice(Json(request): Json<CreateCheckoutRequest>) -
     );
 
     Ok(Json(CryptoInvoiceResponse { invoice_id, url }))
-}
-
-pub async fn payment_success() -> impl IntoResponse {
-    (
-        StatusCode::OK,
-        Json(serde_json::json!({
-            "status": "ok",
-            "message": "Payment completed. You can close this window and return to Kairos."
-        })),
-    )
-}
-
-pub async fn payment_cancel() -> impl IntoResponse {
-    (
-        StatusCode::OK,
-        Json(serde_json::json!({
-            "status": "canceled",
-            "message": "Payment canceled before completion."
-        })),
-    )
 }
 
 #[derive(Debug, Serialize)]
