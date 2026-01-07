@@ -44,11 +44,12 @@ RUN cargo build --release -p kairos_backend
 # Ensure wasm target is present in case cache is reused without it
 RUN rustup target add wasm32-unknown-unknown
 RUN cargo build --release -p kairos_frontend --target wasm32-unknown-unknown --no-default-features --features web \
+ && mkdir -p web-dist \
  && wasm-bindgen target/wasm32-unknown-unknown/release/kairos_frontend.wasm \
-      --out-dir frontend/dist \
+      --out-dir web-dist \
       --target web \
- && mkdir -p frontend/dist/static \
- && cp -r css images fonts static frontend/dist/ || true
+ && cp frontend/index.html web-dist/index.html \
+ && cp -r css images fonts static web-dist/ || true
 
 FROM debian:bookworm-slim
 WORKDIR /app
@@ -62,15 +63,18 @@ RUN apt-get update \
 
 # Copy the compiled binaries from builder
 COPY --from=builder /usr/src/app/target/release/kairos_backend /usr/local/bin/backend
-COPY --from=builder /usr/src/app/frontend/dist /frontend/dist
+# Copy frontend assets to web-dist (matches backend's expected WEB_DIST_DIR path)
+COPY --from=builder /usr/src/app/web-dist /web-dist
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
 
 ENV RUST_LOG=info
+ENV WEB_DIST_DIR=/web-dist
+ENV IMAGES_DIR=/web-dist/images
+ENV STATIC_DIR=/web-dist/static
 
-# Expose both service ports (adjust if your services use different ports)
-EXPOSE 3000
-EXPOSE 8080
+# Expose the server port (Kairos backend serves on 5000)
+EXPOSE 5000
 
 # Start backend (serves the built frontend assets)
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
