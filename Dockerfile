@@ -47,9 +47,16 @@ RUN cargo build --release -p kairos_frontend --target wasm32-unknown-unknown --n
  && mkdir -p web-dist \
  && wasm-bindgen target/wasm32-unknown-unknown/release/kairos_frontend.wasm \
       --out-dir web-dist \
-      --target web \
- && cp frontend/index.html web-dist/index.html \
- && cp -r css images fonts static web-dist/ || true
+      --target web
+
+# Copy assets needed by SSG and the SPA
+RUN cp -r css images fonts static web-dist/ 2>/dev/null || true
+
+# Build and run SSG to generate pre-rendered HTML pages with SEO content
+# This creates index.html files for each route/language with proper meta tags, OG tags, and structured data
+ENV SSG_OUT_DIR=/usr/src/app/web-dist
+RUN cargo build --release -p kairos_frontend --bin ssg --no-default-features --features ssg \
+ && ./target/release/ssg
 
 FROM debian:bookworm-slim
 WORKDIR /app
