@@ -68,6 +68,7 @@ pub fn HomePage(lang: Language) -> Element {
     let mut billing_period = use_signal(|| BillingPeriod::Monthly);
     let mut selected_payment = use_signal(|| "card".to_string());
     let selected_plan = use_signal(|| None::<SelectedPlan>);
+    let coupon_code = use_signal(String::new);
     let payment_methods = vec![
         PaymentMethod {
             id: "card",
@@ -83,6 +84,11 @@ pub fn HomePage(lang: Language) -> Element {
             id: "wallet",
             label: "Digital wallets",
             detail: "Supports Link and network wallets when available",
+        },
+        PaymentMethod {
+            id: "paypal",
+            label: "PayPal",
+            detail: "Checkout with your PayPal balance or linked bank",
         },
         PaymentMethod {
             id: "crypto",
@@ -421,6 +427,18 @@ pub fn HomePage(lang: Language) -> Element {
                                 }
                             }
                             p { class: "mb-3", style: "color: rgba(255,255,255,0.7);", "{detail_text}" }
+                            p { class: "mb-2 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Coupon code" }
+                            div { class: "d-flex", style: "gap: 0.5rem; align-items: center;",
+                                input {
+                                    class: "form-control",
+                                    r#type: "text",
+                                    placeholder: "KAIROS10",
+                                    value: "{coupon_code.read()}",
+                                    oninput: move |evt| coupon_code.set(evt.value()),
+                                    style: "max-width: 260px;",
+                                }
+                                span { style: "color: rgba(255,255,255,0.6); font-size: 0.9rem;", "Optional" }
+                            }
                             p { class: "mb-2 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Payment method" }
                             div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.65rem;",
                                 for method in payment_methods.clone() {
@@ -446,11 +464,17 @@ pub fn HomePage(lang: Language) -> Element {
                                         };
                                         let payment_pref = current_payment.clone();
                                         let plan_id = selection.id.clone();
+                                        let coupon_value = coupon_code.read().trim().to_string();
+                                        let coupon = if coupon_value.is_empty() {
+                                            None
+                                        } else {
+                                            Some(coupon_value)
+                                        };
                                         wasm_bindgen_futures::spawn_local(async move {
                                             let result = if payment_pref == "crypto" {
-                                                start_crypto_checkout(&plan_id, billing_value).await
+                                                start_crypto_checkout(&plan_id, billing_value, coupon).await
                                             } else {
-                                                start_checkout(&plan_id, billing_value, &payment_pref).await
+                                                start_checkout(&plan_id, billing_value, &payment_pref, coupon).await
                                             };
                                             if let Err(err) = result {
                                                 web_sys::console::error_1(&wasm_bindgen::JsValue::from_str(&err));
@@ -737,7 +761,12 @@ fn footer_col(title: &'static str, links: Vec<(&str, &'static str)>) -> Element 
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn start_checkout(tier: &str, billing: &str, payment_method: &str) -> Result<(), String> {
+async fn start_checkout(
+    tier: &str,
+    billing: &str,
+    payment_method: &str,
+    coupon_code: Option<String>,
+) -> Result<(), String> {
     use wasm_bindgen::{JsCast, JsValue};
     use wasm_bindgen_futures::JsFuture;
     use web_sys::{Request, RequestInit, RequestMode, Response};
@@ -746,11 +775,20 @@ async fn start_checkout(tier: &str, billing: &str, payment_method: &str) -> Resu
     opts.set_method("POST");
     opts.set_mode(RequestMode::Cors);
 
-    let body = serde_json::json!({
-        "tier": tier,
-        "billing_period": billing,
-        "payment_method": payment_method,
-    });
+    let body = if let Some(code) = coupon_code {
+        serde_json::json!({
+            "tier": tier,
+            "billing_period": billing,
+            "payment_method": payment_method,
+            "coupon_code": code,
+        })
+    } else {
+        serde_json::json!({
+            "tier": tier,
+            "billing_period": billing,
+            "payment_method": payment_method,
+        })
+    };
     opts.set_body(&wasm_bindgen::JsValue::from_str(&body.to_string()));
 
     let request = Request::new_with_str_and_init("/api/payment/create-checkout", &opts).map_err(|e| format!("{e:?}"))?;
@@ -779,7 +817,11 @@ async fn start_checkout(tier: &str, billing: &str, payment_method: &str) -> Resu
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn start_crypto_checkout(tier: &str, billing: &str) -> Result<(), String> {
+async fn start_crypto_checkout(
+    tier: &str,
+    billing: &str,
+    coupon_code: Option<String>,
+) -> Result<(), String> {
     use wasm_bindgen::{JsCast, JsValue};
     use wasm_bindgen_futures::JsFuture;
     use web_sys::{Request, RequestInit, RequestMode, Response};
@@ -788,11 +830,20 @@ async fn start_crypto_checkout(tier: &str, billing: &str) -> Result<(), String> 
     opts.set_method("POST");
     opts.set_mode(RequestMode::Cors);
 
-    let body = serde_json::json!({
-        "tier": tier,
-        "billing_period": billing,
-        "payment_method": "crypto",
-    });
+    let body = if let Some(code) = coupon_code {
+        serde_json::json!({
+            "tier": tier,
+            "billing_period": billing,
+            "payment_method": "crypto",
+            "coupon_code": code,
+        })
+    } else {
+        serde_json::json!({
+            "tier": tier,
+            "billing_period": billing,
+            "payment_method": "crypto",
+        })
+    };
     opts.set_body(&wasm_bindgen::JsValue::from_str(&body.to_string()));
 
     let request = Request::new_with_str_and_init("/api/payment/create-crypto", &opts).map_err(|e| format!("{e:?}"))?;

@@ -1,5 +1,9 @@
 use dioxus::prelude::*;
+use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::spawn_local;
 
 use crate::{
     i18n::{t, Language},
@@ -59,6 +63,44 @@ struct BotSession {
     risk_score: u8,
 }
 
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+struct Coupon {
+    code: String,
+    discount_percent: i32,
+    active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct CouponUpsertPayload {
+    code: String,
+    discount_percent: i32,
+    active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct CouponUpdatePayload {
+    discount_percent: Option<i32>,
+    active: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct CampaignPayload {
+    name: String,
+    subject: String,
+    html: String,
+    recipients: Option<Vec<String>>,
+    send_to_newsletter: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct CampaignSummary {
+    id: String,
+    name: String,
+    subject: String,
+    status: String,
+    recipient_count: i32,
+}
+
 #[component]
 pub fn AdminPage(lang: Language) -> Element {
     let language = lang;
@@ -71,6 +113,15 @@ pub fn AdminPage(lang: Language) -> Element {
     let bot_sessions = use_signal(seed_bot_sessions);
     let audit_log = use_signal(seed_audit_log);
     let selected_user = use_signal(|| users.read().first().map(|u| u.id.to_string()));
+    let coupons = use_signal(|| Vec::<Coupon>::new());
+    let coupon_error = use_signal(|| Option::<String>::None);
+    let coupon_loading = use_signal(|| false);
+    let new_coupon_code = use_signal(String::new);
+    let new_coupon_discount = use_signal(|| 10_i32);
+    let new_coupon_active = use_signal(|| true);
+    let newsletter_subject = use_signal(String::new);
+    let newsletter_html = use_signal(String::new);
+    let newsletter_status = use_signal(|| Option::<String>::None);
 
     let total_users = users.read().len();
     let locked_accounts = users.read().iter().filter(|u| u.access == AccessLevel::Suspended).count();
@@ -148,6 +199,161 @@ pub fn AdminPage(lang: Language) -> Element {
             }
         }
     };
+
+    let create_coupon_action = {
+        to_owned![coupons, new_coupon_code, new_coupon_discount, new_coupon_active, coupon_error];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let code = new_coupon_code.read().trim().to_string();
+                let discount = *new_coupon_discount.read();
+                let active = *new_coupon_active.read();
+                if code.is_empty() {
+                    coupon_error.set(Some("Coupon code is required.".to_string()));
+                    return;
+                }
+                coupon_error.set(None);
+                spawn_local(async move {
+                    let payload = CouponUpsertPayload {
+                        code,
+                        discount_percent: discount,
+                        active,
+                    };
+                    match create_coupon(payload).await {
+                        Ok(coupon) => {
+                            let mut list = coupons.write();
+                            if let Some(existing) = list.iter_mut().find(|c| c.code == coupon.code) {
+                                *existing = coupon;
+                            } else {
+                                list.push(coupon);
+                            }
+                        }
+                        Err(err) => coupon_error.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let update_coupon_action = {
+        to_owned![coupons, coupon_error];
+        move |code: String| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let (discount_percent, active) = {
+                    let list = coupons.read();
+                    match list.iter().find(|c| c.code == code) {
+                        Some(coupon) => (coupon.discount_percent, coupon.active),
+                        None => return,
+                    }
+                };
+                spawn_local(async move {
+                    let payload = CouponUpdatePayload {
+                        discount_percent: Some(discount_percent),
+                        active: Some(active),
+                    };
+                    match update_coupon(code.clone(), payload).await {
+                        Ok(updated) => {
+                            let mut list = coupons.write();
+                            if let Some(existing) = list.iter_mut().find(|c| c.code == code) {
+                                *existing = updated;
+                            }
+                        }
+                        Err(err) => coupon_error.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let delete_coupon_action = {
+        to_owned![coupons, coupon_error];
+        move |code: String| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                spawn_local(async move {
+                    match delete_coupon(code.clone()).await {
+                        Ok(()) => {
+                            let mut list = coupons.write();
+                            list.retain(|c| c.code != code);
+                        }
+                        Err(err) => coupon_error.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let send_newsletter_action = {
+        to_owned![newsletter_subject, newsletter_html, newsletter_status];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let subject = newsletter_subject.read().trim().to_string();
+                let html = newsletter_html.read().trim().to_string();
+                if subject.is_empty() || html.is_empty() {
+                    newsletter_status.set(Some("Subject and HTML are required.".to_string()));
+                    return;
+                }
+                newsletter_status.set(Some("Sending...".to_string()));
+                spawn_local(async move {
+                    let payload = CampaignPayload {
+                        name: "newsletter".to_string(),
+                        subject,
+                        html,
+                        recipients: None,
+                        send_to_newsletter: Some(true),
+                    };
+                    match send_campaign(payload).await {
+                        Ok(summary) => {
+                            newsletter_status.set(Some(format!(
+                                "Sent campaign to {} subscribers. Status: {}",
+                                summary.recipient_count, summary.status
+                            )));
+                        }
+                        Err(err) => newsletter_status.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let set_coupon_discount = {
+        to_owned![coupons];
+        move |code: String, value: i32| {
+            let mut list = coupons.write();
+            if let Some(coupon) = list.iter_mut().find(|c| c.code == code) {
+                coupon.discount_percent = value;
+            }
+        }
+    };
+
+    let set_coupon_active = {
+        to_owned![coupons];
+        move |code: String, value: bool| {
+            let mut list = coupons.write();
+            if let Some(coupon) = list.iter_mut().find(|c| c.code == code) {
+                coupon.active = value;
+            }
+        }
+    };
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
+            to_owned![coupons, coupon_error, coupon_loading];
+            move || {
+                spawn_local(async move {
+                    coupon_loading.set(true);
+                    match fetch_coupons().await {
+                        Ok(list) => coupons.set(list),
+                        Err(err) => coupon_error.set(Some(err)),
+                    }
+                    coupon_loading.set(false);
+                });
+            }
+        });
+    }
 
     let selected = selected_user.read().clone();
     let selected_user_data = selected
@@ -273,9 +479,9 @@ pub fn AdminPage(lang: Language) -> Element {
                     }
                 }
                 div { class: "col-lg-5 mb-4",
-                    div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                        h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", { t(language, "admin.section.bots") } }
-                        match selected_user_data {
+            div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", { t(language, "admin.section.bots") } }
+                match selected_user_data {
                             Some(user) => rsx! {
                                 div {
                                     div { style: "display: flex; justify-content: space-between; align-items: center;",
@@ -328,6 +534,112 @@ pub fn AdminPage(lang: Language) -> Element {
             }
 
             div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "admin.section.coupons") } }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Create, activate, and adjust coupon discounts." }
+                if let Some(err) = coupon_error.read().clone() {
+                    div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
+                }
+                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; align-items: end; margin-bottom: 1rem;",
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Code" }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "KAIROS10",
+                            value: "{new_coupon_code.read()}",
+                            oninput: move |evt| new_coupon_code.set(evt.value()),
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Discount %" }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            min: "1",
+                            max: "100",
+                            value: "{new_coupon_discount.read()}",
+                            oninput: move |evt| {
+                                if let Ok(value) = evt.value().parse::<i32>() {
+                                    new_coupon_discount.set(value);
+                                }
+                            },
+                        }
+                    }
+                    div { style: "display: flex; align-items: center; gap: 0.5rem; padding-top: 1.5rem;",
+                        input {
+                            r#type: "checkbox",
+                            checked: *new_coupon_active.read(),
+                            onclick: move |_| new_coupon_active.set(!*new_coupon_active.read()),
+                        }
+                        span { style: "color: var(--text-muted);", "Active" }
+                    }
+                    div { style: "display: flex; gap: 0.5rem; padding-top: 1.5rem;",
+                        button {
+                            class: "btn btn-primary-custom",
+                            onclick: create_coupon_action,
+                            "Add coupon"
+                        }
+                    }
+                }
+                if *coupon_loading.read() {
+                    p { style: "color: var(--text-muted); margin: 0;", "Loading coupons..." }
+                } else if coupons.read().is_empty() {
+                    p { style: "color: var(--text-muted); margin: 0;", "No coupons yet." }
+                } else {
+                    div { style: "display: grid; gap: 0.75rem;",
+                        for coupon in coupons.read().iter().cloned() {
+                            let code = coupon.code.clone();
+                            let code_for_discount = code.clone();
+                            let code_for_active = code.clone();
+                            let code_for_save = code.clone();
+                            let code_for_delete = code.clone();
+                            let current_discount = coupon.discount_percent;
+                            let current_active = coupon.active;
+                            div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem;",
+                                div { style: "min-width: 160px; font-weight: 700; color: var(--text-light);", "{coupon.code}" }
+                                div { style: "display: flex; align-items: center; gap: 0.5rem;",
+                                    span { style: "color: var(--text-muted); font-size: 0.85rem;", "Discount %" }
+                                    input {
+                                        class: "form-control",
+                                        r#type: "number",
+                                        min: "1",
+                                        max: "100",
+                                        value: "{current_discount}",
+                                        oninput: move |evt| {
+                                            if let Ok(value) = evt.value().parse::<i32>() {
+                                                set_coupon_discount(code_for_discount.clone(), value);
+                                            }
+                                        },
+                                        style: "width: 90px;",
+                                    }
+                                }
+                                div { style: "display: flex; align-items: center; gap: 0.5rem;",
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: current_active,
+                                        onclick: move |_| set_coupon_active(code_for_active.clone(), !current_active),
+                                    }
+                                    span { style: "color: var(--text-muted); font-size: 0.85rem;", "Active" }
+                                }
+                                div { style: "display: flex; gap: 0.5rem;",
+                                    button {
+                                        class: "btn btn-outline-custom",
+                                        onclick: move |_| update_coupon_action(code_for_save.clone()),
+                                        "Save"
+                                    }
+                                    button {
+                                        class: "btn btn-outline-danger",
+                                        onclick: move |_| delete_coupon_action(code_for_delete.clone()),
+                                        "Remove"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", { t(language, "admin.section.audit") } }
                 if audit_log.read().is_empty() {
                     p { style: "color: var(--text-muted); margin: 0;", { t(language, "admin.audit.empty") } }
@@ -339,6 +651,35 @@ pub fn AdminPage(lang: Language) -> Element {
                                 "{entry}"
                             }
                         }
+                    }
+                }
+            }
+
+            div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", "Newsletter Broadcast" }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Write an email and send it to all newsletter subscribers." }
+                if let Some(status) = newsletter_status.read().clone() {
+                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "{status}" }
+                }
+                div { style: "display: grid; gap: 0.75rem;",
+                    input {
+                        class: "form-control",
+                        r#type: "text",
+                        placeholder: "Subject",
+                        value: "{newsletter_subject.read()}",
+                        oninput: move |evt| newsletter_subject.set(evt.value()),
+                    }
+                    textarea {
+                        class: "form-control",
+                        rows: "6",
+                        placeholder: "<h1>Monthly update</h1><p>...</p>",
+                        value: "{newsletter_html.read()}",
+                        oninput: move |evt| newsletter_html.set(evt.value()),
+                    }
+                    button {
+                        class: "btn btn-primary-custom",
+                        onclick: send_newsletter_action,
+                        "Send newsletter"
                     }
                 }
             }
@@ -431,4 +772,195 @@ fn seed_audit_log() -> Vec<String> {
         "KYC revalidation requested for u-103".to_string(),
         "Permissions synced with IAM provider".to_string(),
     ]
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_coupons() -> Result<Vec<Coupon>, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("GET");
+    opts.set_mode(RequestMode::Cors);
+
+    let request = Request::new_with_str_and_init("/api/admin/coupons", &opts)
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: Vec<Coupon> = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    Ok(value)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_coupons() -> Result<Vec<Coupon>, String> {
+    Err("Coupon fetch only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_coupon(payload: CouponUpsertPayload) -> Result<Coupon, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    opts.set_mode(RequestMode::Cors);
+    let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
+    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
+
+    let request = Request::new_with_str_and_init("/api/admin/coupons", &opts)
+        .map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Content-Type", "application/json")
+        .ok();
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: Coupon = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    Ok(value)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn create_coupon(_payload: CouponUpsertPayload) -> Result<Coupon, String> {
+    Err("Coupon create only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn update_coupon(code: String, payload: CouponUpdatePayload) -> Result<Coupon, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("PUT");
+    opts.set_mode(RequestMode::Cors);
+    let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
+    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
+
+    let url = format!("/api/admin/coupons/{code}");
+    let request = Request::new_with_str_and_init(&url, &opts)
+        .map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Content-Type", "application/json")
+        .ok();
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: Coupon = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    Ok(value)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn update_coupon(_code: String, _payload: CouponUpdatePayload) -> Result<Coupon, String> {
+    Err("Coupon update only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn delete_coupon(code: String) -> Result<(), String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("DELETE");
+    opts.set_mode(RequestMode::Cors);
+
+    let url = format!("/api/admin/coupons/{code}");
+    let request = Request::new_with_str_and_init(&url, &opts)
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn delete_coupon(_code: String) -> Result<(), String> {
+    Err("Coupon delete only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn send_campaign(payload: CampaignPayload) -> Result<CampaignSummary, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    opts.set_mode(RequestMode::Cors);
+    let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
+    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
+
+    let request = Request::new_with_str_and_init("/api/admin/email/campaigns", &opts)
+        .map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Content-Type", "application/json")
+        .ok();
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: CampaignSummary = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    Ok(value)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn send_campaign(_payload: CampaignPayload) -> Result<CampaignSummary, String> {
+    Err("Campaign send only supported in web build.".into())
 }
