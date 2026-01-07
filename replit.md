@@ -1,3 +1,11 @@
+# Recent Changes
+
+## January 7, 2026 - Replit Migration
+- **Auth Service Refactored**: Replaced ScyllaDB/Cassandra dependency with in-memory storage for development. The auth service now works without external database connections.
+- **Removed scylla crate**: The `scylla` dependency was removed from `backend/Cargo.toml` to simplify deployment
+- **Updated docker-compose.yml**: Removed Cassandra service dependency for simpler deployment
+- **Updated Dockerfile**: Removed unnecessary GTK/WebKit build dependencies since we only build for web target
+
 # Overview
 
 Kairos is a comprehensive cryptocurrency trading platform with two main components: a sophisticated Rust-based trading bot backend and a modern web frontend. The trading bot is designed for automated trading across multiple cryptocurrency exchanges with enterprise-grade security, horizontal scaling capabilities, and real-time market data processing. The frontend provides a user interface for managing trading operations and monitoring bot performance.
@@ -44,7 +52,8 @@ Preferred communication style: Simple, everyday language.
 - **Kraken API**: Secure exchange integration for both spot and derivatives trading
 
 ## Database Systems
-- **PostgreSQL**: Primary database for persistent storage, user management, and bot coordination across distributed instances
+- **In-Memory Auth (Development)**: For development/demo purposes, the auth service uses in-memory storage that doesn't require external databases
+- **PostgreSQL**: Primary database for persistent storage, user management, and bot coordination across distributed instances (optional for production)
 
 ## Web Technologies
 - **Dioxus Framework**: Rust-based web framework for building reactive user interfaces
