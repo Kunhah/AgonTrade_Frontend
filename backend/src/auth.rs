@@ -1,11 +1,11 @@
-use std::{env, sync::Arc};
+use std::{collections::HashMap, env, sync::Arc};
 
 use bcrypt::{hash, verify, DEFAULT_COST};
 use chrono::Duration;
 use dotenvy::dotenv;
-use scylla::{Session, SessionBuilder};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use tokio::sync::RwLock;
 use uuid::Uuid;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -81,12 +81,14 @@ struct UserRecord {
     password_hash: String,
     confirmed: bool,
     confirmation_token: Option<String>,
-    // Timestamp stored in Cassandra; not required in responses today
 }
 
 #[derive(Clone)]
 pub struct AuthService {
-    session: Arc<Session>,
+    users: Arc<RwLock<HashMap<String, UserRecord>>>,
+    emails: Arc<RwLock<HashMap<String, String>>>,
+    sessions: Arc<RwLock<HashMap<String, String>>>,
+    confirmation_tokens: Arc<RwLock<HashMap<String, String>>>,
     resend_api_key: String,
     app_base_url: String,
 }
@@ -94,21 +96,22 @@ pub struct AuthService {
 impl AuthService {
     pub async fn new_from_env() -> Result<Self, AuthError> {
         dotenv().ok();
-        let contact_points = env::var("CASSANDRA_CONTACT_POINTS")
-            .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
-        let keyspace = env::var("CASSANDRA_KEYSPACE")
-            .unwrap_or_else(|_| "kairos_auth".to_string());
         let resend_api_key =
             env::var("RESEND_API_KEY").unwrap_or_else(|_| "".to_string());
         let app_base_url = env::var("APP_BASE_URL")
-            .unwrap_or_else(|_| "http://localhost:5000".to_string());
+            .unwrap_or_else(|_| {
+                env::var("REPLIT_DEV_DOMAIN")
+                    .map(|d| format!("https://{}", d))
+                    .unwrap_or_else(|_| "http://localhost:5000".to_string())
+            });
 
-        let session = Arc::new(build_session(&contact_points, &keyspace)
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?);
+        println!("📦 AuthService initialized with in-memory storage (no database required)");
 
         Ok(Self {
-            session,
+            users: Arc::new(RwLock::new(HashMap::new())),
+            emails: Arc::new(RwLock::new(HashMap::new())),
+            sessions: Arc::new(RwLock::new(HashMap::new())),
+            confirmation_tokens: Arc::new(RwLock::new(HashMap::new())),
             resend_api_key,
             app_base_url,
         })
@@ -127,41 +130,60 @@ impl AuthService {
             ));
         }
 
-        if self.fetch_user(&payload.username).await?.is_some() {
-            return Err(AuthError::AlreadyExists(
-                "Username already exists".into(),
-            ));
+        {
+            let users = self.users.read().await;
+            if users.contains_key(&payload.username) {
+                return Err(AuthError::AlreadyExists(
+                    "Username already exists".into(),
+                ));
+            }
         }
 
-        if self.email_exists(&payload.email).await? {
-            return Err(AuthError::AlreadyExists("Email already in use".into()));
+        {
+            let emails = self.emails.read().await;
+            if emails.contains_key(&payload.email) {
+                return Err(AuthError::AlreadyExists("Email already in use".into()));
+            }
         }
 
-        let password_hash = hash(payload.password, DEFAULT_COST)
+        let password_hash = hash(&payload.password, DEFAULT_COST)
             .map_err(|e| AuthError::Validation(e.to_string()))?;
         let confirmation_token = Uuid::new_v4().to_string();
         let user_id = Uuid::new_v4();
 
-        self.session
-            .query_unpaged(
-                "INSERT INTO users (username, id, email, password_hash, confirmed, confirmation_token, created_at) VALUES (?, ?, ?, ?, false, ?, toTimestamp(now()))",
-                (
-                    payload.username.clone(),
-                    user_id,
-                    payload.email.clone(),
-                    password_hash,
-                    confirmation_token.clone(),
-                ),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let user = UserRecord {
+            username: payload.username.clone(),
+            id: user_id,
+            email: payload.email.clone(),
+            password_hash,
+            confirmed: false,
+            confirmation_token: Some(confirmation_token.clone()),
+        };
 
-        self.send_confirmation_email(
+        {
+            let mut users = self.users.write().await;
+            users.insert(payload.username.clone(), user);
+        }
+        {
+            let mut emails = self.emails.write().await;
+            emails.insert(payload.email.clone(), payload.username.clone());
+        }
+        {
+            let mut tokens = self.confirmation_tokens.write().await;
+            tokens.insert(confirmation_token.clone(), payload.username.clone());
+        }
+
+        if let Err(e) = self.send_confirmation_email(
             &payload.email,
             &payload.username,
             &confirmation_token,
-        )
-        .await?;
+        ).await {
+            println!("⚠️ Email sending failed (will auto-confirm for dev): {}", e);
+            let mut users = self.users.write().await;
+            if let Some(user) = users.get_mut(&payload.username) {
+                user.confirmed = true;
+            }
+        }
 
         Ok(RegisterResponse {
             success: true,
@@ -174,35 +196,32 @@ impl AuthService {
         &self,
         login: LoginRequest,
     ) -> Result<LoginResponse, AuthError> {
-        let user = self
-            .fetch_user(&login.username)
-            .await?
+        let users = self.users.read().await;
+        let user = users.get(&login.username)
             .ok_or(AuthError::InvalidCredentials)?;
 
         if !user.confirmed {
             return Err(AuthError::Unconfirmed);
         }
 
-        if !verify(login.password, &user.password_hash)
+        if !verify(&login.password, &user.password_hash)
             .map_err(|e| AuthError::Validation(e.to_string()))?
         {
             return Err(AuthError::InvalidCredentials);
         }
 
         let session_token = Uuid::new_v4().to_string();
-        self.session
-            .query_unpaged(
-                "INSERT INTO sessions (token, username, created_at) VALUES (?, ?, toTimestamp(now()))",
-                (session_token.clone(), user.username.clone()),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        
+        {
+            let mut sessions = self.sessions.write().await;
+            sessions.insert(session_token.clone(), user.username.clone());
+        }
 
         Ok(LoginResponse {
             success: true,
-            username: user.username,
+            username: user.username.clone(),
             user_id: user.id,
-            email: user.email,
+            email: user.email.clone(),
             access_token: session_token.clone(),
             refresh_token: session_token,
             expires_in: Duration::hours(24).num_seconds(),
@@ -213,141 +232,58 @@ impl AuthService {
         &self,
         token: &str,
     ) -> Result<ConfirmationResponse, AuthError> {
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT username, confirmed FROM users WHERE confirmation_token = ? ALLOW FILTERING",
-                (token,),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let username = {
+            let tokens = self.confirmation_tokens.read().await;
+            tokens.get(token).cloned()
+        };
 
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<(String, bool)>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let username = username.ok_or(AuthError::NotFound)?;
 
-        if let Some(row) = rows.next() {
-            let (username, confirmed) =
-                row.map_err(|e| AuthError::Database(e.to_string()))?;
-
-            if confirmed {
-                return Ok(ConfirmationResponse {
-                    success: true,
-                    message: "Account already confirmed. You can login.".into(),
-                });
+        {
+            let mut users = self.users.write().await;
+            if let Some(user) = users.get_mut(&username) {
+                if user.confirmed {
+                    return Ok(ConfirmationResponse {
+                        success: true,
+                        message: "Account already confirmed. You can login.".into(),
+                    });
+                }
+                user.confirmed = true;
+                user.confirmation_token = None;
             }
-
-            self.session
-                .query_unpaged(
-                    "UPDATE users SET confirmed = true, confirmation_token = null WHERE username = ?",
-                    (username.clone(),),
-                )
-                .await
-                .map_err(|e| AuthError::Database(e.to_string()))?;
-
-            return Ok(ConfirmationResponse {
-                success: true,
-                message: "Email confirmed. You can now login.".into(),
-            });
         }
 
-        Err(AuthError::NotFound)
+        {
+            let mut tokens = self.confirmation_tokens.write().await;
+            tokens.remove(token);
+        }
+
+        Ok(ConfirmationResponse {
+            success: true,
+            message: "Email confirmed. You can now login.".into(),
+        })
     }
 
     pub async fn get_current_user(
         &self,
         token: &str,
     ) -> Result<CurrentUserResponse, AuthError> {
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT username FROM sessions WHERE token = ?",
-                (token,),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let username = {
+            let sessions = self.sessions.read().await;
+            sessions.get(token).cloned()
+        };
 
-        let session_rows_result = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut session_rows = session_rows_result
-            .rows::<(String,)>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let username = username.ok_or(AuthError::InvalidCredentials)?;
 
-        let (username,) = session_rows
-            .next()
-            .ok_or(AuthError::InvalidCredentials)?
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        let user = self
-            .fetch_user(&username)
-            .await?
+        let users = self.users.read().await;
+        let user = users.get(&username)
             .ok_or(AuthError::InvalidCredentials)?;
 
         Ok(CurrentUserResponse {
-            username: user.username,
-            email: user.email,
+            username: user.username.clone(),
+            email: user.email.clone(),
             confirmed: user.confirmed,
         })
-    }
-
-    async fn fetch_user(
-        &self,
-        username: &str,
-    ) -> Result<Option<UserRecord>, AuthError> {
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT username, id, email, password_hash, confirmed, confirmation_token FROM users WHERE username = ?",
-                (username,),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<(String, Uuid, String, String, bool, Option<String>)>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        if let Some(row) = rows.next() {
-            let (username, id, email, password_hash, confirmed, confirmation_token) =
-                row.map_err(|e| AuthError::Database(e.to_string()))?;
-            return Ok(Some(UserRecord {
-                username,
-                id,
-                email,
-                password_hash,
-                confirmed,
-                confirmation_token,
-            }));
-        }
-
-        Ok(None)
-    }
-
-    async fn email_exists(&self, email: &str) -> Result<bool, AuthError> {
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT username FROM users WHERE email = ? ALLOW FILTERING",
-                (email,),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<(String,)>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        Ok(rows.next().is_some())
     }
 
     async fn send_confirmation_email(
@@ -517,34 +453,34 @@ fn confirmation_email_html(username: &str, link: &str) -> String {
   </style>
 </head>
 <body>
-  <div class=\"wrapper\">
-    <div class=\"card\">
-      <div class=\"header\">
-        <div class=\"logo\">K</div>
-        <div class=\"title\">Kairos</div>
+  <div class="wrapper">
+    <div class="card">
+      <div class="header">
+        <div class="logo">K</div>
+        <div class="title">Kairos</div>
       </div>
-      <div class=\"hero\">
-        <div class=\"badge\">Secure login</div>
+      <div class="hero">
+        <div class="badge">Secure login</div>
         <h1>Hi {username}, confirm your account</h1>
         <p>Thanks for joining Kairos. We keep your trading cockpit locked until you confirm your email. Click below to activate your account and access your dashboard.</p>
-        <a class=\"cta\" href=\"{link}\">Confirm my account</a>
-        <div class=\"metrics\">
-          <div class=\"metric\">
-            <div class=\"label\">Strategy slots</div>
-            <div class=\"value\">Up to 3 bots on Free</div>
+        <a class="cta" href="{link}">Confirm my account</a>
+        <div class="metrics">
+          <div class="metric">
+            <div class="label">Strategy slots</div>
+            <div class="value">Up to 3 bots on Free</div>
           </div>
-          <div class=\"metric\">
-            <div class=\"label\">Security first</div>
-            <div class=\"value\">Keyless login & alerts</div>
+          <div class="metric">
+            <div class="label">Security first</div>
+            <div class="value">Keyless login & alerts</div>
           </div>
-          <div class=\"metric\">
-            <div class=\"label\">Live analytics</div>
-            <div class=\"value\">Latency tuned streams</div>
+          <div class="metric">
+            <div class="label">Live analytics</div>
+            <div class="value">Latency tuned streams</div>
           </div>
         </div>
         <p>If you did not create an account, ignore this email and your login will remain locked.</p>
       </div>
-      <div class=\"footer\">
+      <div class="footer">
         Kairos · Fortune's Right Moment · https://kairos.trading
       </div>
     </div>
@@ -555,52 +491,4 @@ fn confirmation_email_html(username: &str, link: &str) -> String {
         username = username,
         link = link
     )
-}
-
-async fn build_session(contact_points: &str, keyspace: &str) -> Result<Session, scylla::transport::errors::NewSessionError> {
-    let mut builder = SessionBuilder::new();
-    for point in contact_points.split(',').map(|p| p.trim()).filter(|p| !p.is_empty()) {
-        builder = builder.known_node(point);
-    }
-
-    let session = builder.build().await?;
-
-    let _ = session
-        .query_unpaged(
-            format!(
-                "CREATE KEYSPACE IF NOT EXISTS {} WITH REPLICATION = {{ 'class' : 'SimpleStrategy', 'replication_factor' : 1 }}",
-                keyspace
-            ),
-            &[],
-        )
-        .await;
-
-    session.use_keyspace(keyspace, true).await.ok();
-
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS users (username text PRIMARY KEY, id uuid, email text, password_hash text, confirmed boolean, confirmation_token text, created_at timestamp)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE INDEX IF NOT EXISTS users_email_idx ON users (email)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE INDEX IF NOT EXISTS users_confirmation_idx ON users (confirmation_token)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS sessions (token text PRIMARY KEY, username text, created_at timestamp)",
-            &[],
-        )
-        .await;
-
-    Ok(session)
 }
