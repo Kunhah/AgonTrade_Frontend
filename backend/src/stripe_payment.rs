@@ -22,23 +22,41 @@ pub struct StripeService {
 
 impl StripeService {
     pub fn new() -> Result<Self, Box<dyn std::error::Error>> {
-        let secret_key = std::env::var("STRIPE_SECRET_KEY")
-            .unwrap_or_else(|_| "sk_test_placeholder".to_string());
-        let webhook_secret = std::env::var("STRIPE_WEBHOOK_SECRET")
-            .unwrap_or_else(|_| "whsec_placeholder".to_string());
-        
-        let domain = std::env::var("REPLIT_DEV_DOMAIN")
-            .unwrap_or_else(|_| "localhost:5000".to_string());
-        
-        let success_url = format!("https://{}/payment/success", domain);
-        let cancel_url = format!("https://{}/payment/cancel", domain);
+        let secret_key = std::env::var("STRIPE_SECRET_KEY").ok();
+        let webhook_secret = std::env::var("STRIPE_WEBHOOK_SECRET").ok();
 
-        Ok(Self {
-            client: Client::new(secret_key),
-            webhook_secret,
-            success_url,
-            cancel_url,
-        })
+        match (&secret_key, &webhook_secret) {
+            (Some(sk), Some(ws)) if !sk.starts_with("sk_test_placeholder") && !ws.starts_with("whsec_placeholder") => {
+                let domain = std::env::var("REPLIT_DEV_DOMAIN")
+                    .or_else(|_| std::env::var("APP_BASE_URL"))
+                    .unwrap_or_else(|_| "localhost:5000".to_string());
+                
+                let base_url = if domain.starts_with("http") {
+                    domain
+                } else {
+                    format!("https://{}", domain)
+                };
+                
+                let success_url = format!("{}/payment/success", base_url);
+                let cancel_url = format!("{}/payment/cancel", base_url);
+
+                Ok(Self {
+                    client: Client::new(sk.clone()),
+                    webhook_secret: ws.clone(),
+                    success_url,
+                    cancel_url,
+                })
+            }
+            _ => {
+                println!("⚠️  Stripe not configured: STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET required");
+                println!("   Payment features will be disabled until secrets are provided");
+                Err("Stripe secrets not configured. Set STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET environment variables.".into())
+            }
+        }
+    }
+
+    pub fn is_configured() -> bool {
+        std::env::var("STRIPE_SECRET_KEY").is_ok() && std::env::var("STRIPE_WEBHOOK_SECRET").is_ok()
     }
 }
 
