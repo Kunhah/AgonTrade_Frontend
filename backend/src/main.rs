@@ -6,15 +6,17 @@ use axum::{
     routing::{delete, get, post, put},
     Extension, Router,
 };
+use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 use tower_http::{
     cors::CorsLayer,
     services::{ServeDir, ServeFile},
 };
+use tower_governor::{governor::GovernorConfigBuilder, GovernorLayer};
 use serde_json::Value;
 use uuid::Uuid;
-use serde::{Serialize};
+use serde::Serialize;
 
 mod api_client;
 mod auth;
@@ -154,11 +156,25 @@ async fn main() {
     let frontend_dir = ServeDir::new(&web_dist_dir).fallback(ServeFile::new(&web_dist_index));
     let cors = build_cors_layer();
 
+    // Rate limiting for auth endpoints (1 request per second, burst of 5 to prevent brute force)
+    let auth_rate_limit = Arc::new(
+        GovernorConfigBuilder::default()
+            .per_second(1)
+            .burst_size(5)
+            .finish()
+            .expect("Failed to create rate limit config"),
+    );
+
+    // Sensitive auth routes with rate limiting
+    let auth_routes = Router::new()
+        .route("/login", post(login_handler))
+        .route("/register", post(register_handler))
+        .layer(GovernorLayer::new(auth_rate_limit));
+
     // Create router
     let app = Router::new()
-        // API routes
-        .route("/api/auth/login", post(login_handler))
-        .route("/api/auth/register", post(register_handler))
+        // Rate-limited auth routes
+        .nest("/api/auth", auth_routes)
         .route("/api/auth/confirm/{token}", get(confirm_handler))
         .route("/api/users/me", get(current_user_handler))
         .route("/api/bots", get(proxy_get_bots))
@@ -274,11 +290,13 @@ async fn main() {
         .layer(Extension(affiliate_service))
         .layer(cors);
 
-    // Start server
+    // Start server with connect info for rate limiting IP extraction
     let listener = TcpListener::bind("0.0.0.0:5000").await.unwrap();
     println!("✅ Kairos running at http://0.0.0.0:5000");
 
-    axum::serve(listener, app).await.unwrap();
+    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
+        .await
+        .unwrap();
 }
 
 // ------------------------------
