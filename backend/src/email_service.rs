@@ -85,6 +85,9 @@ impl EmailService {
             .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
         let keyspace = env::var("CASSANDRA_KEYSPACE")
             .unwrap_or_else(|_| "kairos_auth".to_string());
+
+        validate_keyspace(&keyspace).map_err(EmailError::Configuration)?;
+
         let resend_api_key =
             env::var("RESEND_API_KEY").unwrap_or_else(|_| "".to_string());
         let from_email =
@@ -1067,4 +1070,20 @@ async fn build_session(
         .await;
 
     Ok(session)
+}
+
+fn validate_keyspace(keyspace: &str) -> Result<(), String> {
+    let mut chars = keyspace.chars();
+    let first = chars.next().ok_or_else(|| "Keyspace name is empty".to_string())?;
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return Err("Invalid keyspace name: must start with a letter or underscore".to_string());
+    }
+    for ch in chars {
+        if !(ch.is_ascii_alphanumeric() || ch == '_') {
+            return Err(
+                "Invalid keyspace name: only letters, numbers, and underscores allowed".to_string(),
+            );
+        }
+    }
+    Ok(())
 }

@@ -398,3 +398,19 @@ async fn build_session(
 
     Ok(session)
 }
+
+fn validate_keyspace(keyspace: &str) -> Result<(), String> {
+    let mut chars = keyspace.chars();
+    let first = chars.next().ok_or_else(|| "Keyspace name is empty".to_string())?;
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return Err("Invalid keyspace name: must start with a letter or underscore".to_string());
+    }
+    for ch in chars {
+        if !(ch.is_ascii_alphanumeric() || ch == '_') {
+            return Err(
+                "Invalid keyspace name: only letters, numbers, and underscores allowed".to_string(),
+            );
+        }
+    }
+    Ok(())
+}
