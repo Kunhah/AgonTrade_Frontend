@@ -1,12 +1,10 @@
 use axum::{extract::Json, http::StatusCode, response::IntoResponse, Extension};
 use chrono::{DateTime, Utc};
-use scylla::{Consistency, IntoTypedRows, Query, Session, SessionBuilder};
 use serde::{Deserialize, Serialize};
+use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use std::{env, sync::Arc};
 use thiserror::Error;
 use uuid::Uuid;
-
-const EMAIL_CONSISTENCY: Consistency = Consistency::Quorum;
 
 #[derive(Debug, Error)]
 pub enum EmailError {
@@ -22,7 +20,7 @@ pub enum EmailError {
 
 #[derive(Clone)]
 pub struct EmailService {
-    session: Arc<Session>,
+    pool: PgPool,
     resend_api_key: String,
     from_email: String,
     app_base_url: String,
@@ -81,12 +79,10 @@ pub struct ActionResponse {
 
 impl EmailService {
     pub async fn new_from_env() -> Result<Self, EmailError> {
-        let contact_points = env::var("CASSANDRA_CONTACT_POINTS")
-            .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
-        let keyspace = env::var("CASSANDRA_KEYSPACE")
-            .unwrap_or_else(|_| "kairos_auth".to_string());
+        dotenvy::dotenv().ok();
 
-        validate_keyspace(&keyspace).map_err(EmailError::Configuration)?;
+        let database_url = env::var("DATABASE_URL")
+            .map_err(|_| EmailError::Database("DATABASE_URL not set".into()))?;
 
         let resend_api_key =
             env::var("RESEND_API_KEY").unwrap_or_else(|_| "".to_string());
@@ -95,14 +91,48 @@ impl EmailService {
         let app_base_url =
             env::var("APP_BASE_URL").unwrap_or_else(|_| "http://localhost:5000".to_string());
 
-        let session = Arc::new(
-            build_session(&contact_points, &keyspace)
-                .await
-                .map_err(|e| EmailError::Database(e.to_string()))?,
-        );
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .connect(&database_url)
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS newsletter_subscribers (
+                email TEXT PRIMARY KEY,
+                subscribed BOOLEAN DEFAULT TRUE,
+                subscribed_at TIMESTAMPTZ DEFAULT NOW(),
+                unsubscribed_at TIMESTAMPTZ
+            )
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .map_err(|e| EmailError::Database(e.to_string()))?;
+
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS email_campaigns (
+                id UUID PRIMARY KEY,
+                name TEXT NOT NULL,
+                subject TEXT NOT NULL,
+                html TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending',
+                recipient_count INTEGER DEFAULT 0,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                sent_at TIMESTAMPTZ
+            )
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .map_err(|e| EmailError::Database(e.to_string()))?;
+
+        println!("📦 EmailService initialized with PostgreSQL database");
 
         Ok(Self {
-            session,
+            pool,
             resend_api_key,
             from_email,
             app_base_url,
@@ -233,22 +263,21 @@ impl EmailService {
         email: &str,
     ) -> Result<(), EmailError> {
         validate_email(email)?;
-        let mut delete_query =
-            Query::new("DELETE FROM newsletter_subscribers WHERE status = ? AND email = ?");
-        delete_query.set_consistency(EMAIL_CONSISTENCY);
-        let _ = self
-            .session
-            .query(delete_query, ("unsubscribed", email))
-            .await;
 
-        let mut insert_query = Query::new(
-            "INSERT INTO newsletter_subscribers (status, email, subscribed_at) VALUES (?, ?, toTimestamp(now()))",
-        );
-        insert_query.set_consistency(EMAIL_CONSISTENCY);
-        self.session
-            .query(insert_query, ("subscribed", email))
-            .await
-            .map_err(|e| EmailError::Database(e.to_string()))?;
+        sqlx::query(
+            r#"
+            INSERT INTO newsletter_subscribers (email, subscribed, subscribed_at)
+            VALUES ($1, true, NOW())
+            ON CONFLICT (email) DO UPDATE SET
+                subscribed = true,
+                subscribed_at = NOW(),
+                unsubscribed_at = NULL
+            "#,
+        )
+        .bind(email)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| EmailError::Database(e.to_string()))?;
 
         self.send_newsletter_welcome_email(email).await
     }
@@ -258,22 +287,14 @@ impl EmailService {
         email: &str,
     ) -> Result<(), EmailError> {
         validate_email(email)?;
-        let mut delete_query =
-            Query::new("DELETE FROM newsletter_subscribers WHERE status = ? AND email = ?");
-        delete_query.set_consistency(EMAIL_CONSISTENCY);
-        let _ = self
-            .session
-            .query(delete_query, ("subscribed", email))
-            .await;
 
-        let mut insert_query = Query::new(
-            "INSERT INTO newsletter_subscribers (status, email, unsubscribed_at) VALUES (?, ?, toTimestamp(now()))",
-        );
-        insert_query.set_consistency(EMAIL_CONSISTENCY);
-        self.session
-            .query(insert_query, ("unsubscribed", email))
-            .await
-            .map_err(|e| EmailError::Database(e.to_string()))?;
+        sqlx::query(
+            "UPDATE newsletter_subscribers SET subscribed = false, unsubscribed_at = NOW() WHERE email = $1",
+        )
+        .bind(email)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| EmailError::Database(e.to_string()))?;
 
         Ok(())
     }
@@ -281,27 +302,20 @@ impl EmailService {
     pub async fn list_newsletter_subscribers(
         &self,
     ) -> Result<Vec<NewsletterSubscriber>, EmailError> {
-        let mut query = Query::new(
-            "SELECT email, subscribed_at FROM newsletter_subscribers WHERE status = ?",
-        );
-        query.set_consistency(EMAIL_CONSISTENCY);
+        let rows = sqlx::query(
+            "SELECT email, subscribed_at FROM newsletter_subscribers WHERE subscribed = true ORDER BY subscribed_at DESC",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| EmailError::Database(e.to_string()))?;
 
-        let result = self
-            .session
-            .query(query, ("subscribed",))
-            .await
-            .map_err(|e| EmailError::Database(e.to_string()))?;
-
-        let rows = result.rows.unwrap_or_default();
-        let mut subscribers = Vec::with_capacity(rows.len());
-
-        for row in rows
-            .into_typed::<(String, Option<DateTime<Utc>>)>()
-            .map_err(|e| EmailError::Database(e.to_string()))?
-        {
-            let (email, subscribed_at) = row;
-            subscribers.push(NewsletterSubscriber { email, subscribed_at });
-        }
+        let subscribers = rows
+            .iter()
+            .map(|row| NewsletterSubscriber {
+                email: row.get("email"),
+                subscribed_at: row.get("subscribed_at"),
+            })
+            .collect();
 
         Ok(subscribers)
     }
@@ -339,25 +353,22 @@ impl EmailService {
 
         let campaign_id = Uuid::new_v4();
         let created_at = Utc::now();
-        let mut insert_query = Query::new(
-            "INSERT INTO email_campaigns (id, name, subject, html, status, created_at, recipient_count) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        );
-        insert_query.set_consistency(EMAIL_CONSISTENCY);
-        self.session
-            .query(
-                insert_query,
-                (
-                    campaign_id,
-                    payload.name.clone(),
-                    payload.subject.clone(),
-                    payload.html.clone(),
-                    "sending",
-                    created_at,
-                    recipients.len() as i32,
-                ),
-            )
-            .await
-            .map_err(|e| EmailError::Database(e.to_string()))?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO email_campaigns (id, name, subject, html, status, created_at, recipient_count)
+            VALUES ($1, $2, $3, $4, 'sending', $5, $6)
+            "#,
+        )
+        .bind(campaign_id)
+        .bind(&payload.name)
+        .bind(&payload.subject)
+        .bind(&payload.html)
+        .bind(created_at)
+        .bind(recipients.len() as i32)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| EmailError::Database(e.to_string()))?;
 
         let send_result = self
             .send_email(&recipients, &payload.subject, &payload.html)
@@ -368,16 +379,15 @@ impl EmailService {
             Err(_) => ("failed", None),
         };
 
-        let mut update_query = Query::new(
-            "UPDATE email_campaigns SET status = ?, sent_at = ? WHERE id = ?",
-        );
-        update_query.set_consistency(EMAIL_CONSISTENCY);
-        let _ = self
-            .session
-            .query(update_query, (status, sent_at, campaign_id))
-            .await;
+        sqlx::query("UPDATE email_campaigns SET status = $1, sent_at = $2 WHERE id = $3")
+            .bind(status)
+            .bind(sent_at)
+            .bind(campaign_id)
+            .execute(&self.pool)
+            .await
+            .ok();
 
-        send_result.map_err(|e| e)?;
+        send_result?;
 
         Ok(EmailCampaignSummary {
             id: campaign_id,
@@ -393,35 +403,25 @@ impl EmailService {
     pub async fn list_campaigns(
         &self,
     ) -> Result<Vec<EmailCampaignSummary>, EmailError> {
-        let mut query = Query::new(
-            "SELECT id, name, subject, status, recipient_count, created_at, sent_at FROM email_campaigns",
-        );
-        query.set_consistency(EMAIL_CONSISTENCY);
+        let rows = sqlx::query(
+            "SELECT id, name, subject, status, recipient_count, created_at, sent_at FROM email_campaigns ORDER BY created_at DESC",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| EmailError::Database(e.to_string()))?;
 
-        let result = self
-            .session
-            .query(query, ())
-            .await
-            .map_err(|e| EmailError::Database(e.to_string()))?;
-
-        let rows = result.rows.unwrap_or_default();
-        let mut campaigns = Vec::with_capacity(rows.len());
-
-        for row in rows
-            .into_typed::<(Uuid, String, String, String, i32, DateTime<Utc>, Option<DateTime<Utc>>)>()
-            .map_err(|e| EmailError::Database(e.to_string()))?
-        {
-            let (id, name, subject, status, recipient_count, created_at, sent_at) = row;
-            campaigns.push(EmailCampaignSummary {
-                id,
-                name,
-                subject,
-                status,
-                recipient_count,
-                created_at,
-                sent_at,
-            });
-        }
+        let campaigns = rows
+            .iter()
+            .map(|row| EmailCampaignSummary {
+                id: row.get("id"),
+                name: row.get("name"),
+                subject: row.get("subject"),
+                status: row.get("status"),
+                recipient_count: row.get("recipient_count"),
+                created_at: row.get("created_at"),
+                sent_at: row.get("sent_at"),
+            })
+            .collect();
 
         Ok(campaigns)
     }
@@ -563,156 +563,39 @@ fn confirmation_email_html(username: &str, link: &str) -> String {
   <meta charset="UTF-8" />
   <title>Confirm your Kairos account</title>
   <style>
-    :root {{
-      --bg: #0b1324;
-      --panel: #0f1a2f;
-      --accent: #4ade80;
-      --muted: #9fb3c8;
-      --border: #1e2b45;
-    }}
-    body {{
-      margin: 0;
-      padding: 0;
-      font-family: 'Inter', Arial, sans-serif;
-      background: radial-gradient(circle at 20% 20%, rgba(74, 222, 128, 0.08), transparent 32%), radial-gradient(circle at 80% 10%, rgba(80, 140, 255, 0.08), transparent 30%), var(--bg);
-      color: #e8f0ff;
-    }}
-    .wrapper {{
-      padding: 32px 12px;
-    }}
-    .card {{
-      max-width: 640px;
-      margin: 0 auto;
-      background: linear-gradient(180deg, rgba(20, 32, 55, 0.85), rgba(12, 19, 34, 0.95));
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      box-shadow: 0 25px 80px rgba(0, 0, 0, 0.35);
-      overflow: hidden;
-    }}
-    .header {{
-      padding: 24px 28px 0 28px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }}
-    .logo {{
-      width: 40px;
-      height: 40px;
-      border-radius: 12px;
-      background: linear-gradient(135deg, #60f3a6, #2dd4bf);
-      display: grid;
-      place-items: center;
-      color: #0b1324;
-      font-weight: 800;
-      letter-spacing: 0.5px;
-    }}
-    .title {{
-      font-size: 1.4rem;
-      font-weight: 700;
-      letter-spacing: 0.3px;
-    }}
-    .hero {{
-      padding: 12px 28px 24px 28px;
-    }}
-    .badge {{
-      display: inline-flex;
-      align-items: center;
-      gap: 8px;
-      padding: 8px 12px;
-      border-radius: 999px;
-      background: rgba(74, 222, 128, 0.1);
-      color: var(--accent);
-      font-size: 0.9rem;
-      border: 1px solid rgba(74, 222, 128, 0.2);
-    }}
-    h1 {{
-      margin: 14px 0 6px 0;
-      font-size: 1.9rem;
-      line-height: 1.25;
-    }}
-    p {{
-      margin: 10px 0;
-      color: var(--muted);
-      line-height: 1.6;
-      font-size: 1rem;
-    }}
-    .cta {{
-      display: inline-block;
-      margin-top: 18px;
-      padding: 14px 22px;
-      background: linear-gradient(135deg, #4ade80, #22c55e);
-      color: #0b1324;
-      font-weight: 700;
-      text-decoration: none;
-      border-radius: 12px;
-      box-shadow: 0 18px 45px rgba(34, 197, 94, 0.3);
-    }}
-    .metrics {{
-      display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-      gap: 12px;
-      margin-top: 22px;
-    }}
-    .metric {{
-      padding: 12px 14px;
-      border: 1px solid var(--border);
-      border-radius: 12px;
-      background: rgba(255, 255, 255, 0.02);
-    }}
-    .metric .label {{
-      color: var(--muted);
-      font-size: 0.9rem;
-    }}
-    .metric .value {{
-      color: #e8f0ff;
-      font-size: 1.1rem;
-      font-weight: 700;
-    }}
-    .footer {{
-      padding: 18px 28px 26px 28px;
-      border-top: 1px solid var(--border);
-      color: var(--muted);
-      font-size: 0.9rem;
-      background: rgba(255, 255, 255, 0.02);
-    }}
+    body {{ margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }}
+    .wrapper {{ padding: 32px 12px; }}
+    .card {{ max-width: 640px; margin: 0 auto; background: #0f1a2f; border: 1px solid #1e2b45; border-radius: 18px; overflow: hidden; }}
+    .header {{ padding: 24px 28px 0 28px; display: flex; align-items: center; gap: 12px; }}
+    .logo {{ width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg, #60f3a6, #2dd4bf); display: grid; place-items: center; color: #0b1324; font-weight: 800; }}
+    .title {{ font-size: 1.4rem; font-weight: 700; }}
+    .hero {{ padding: 12px 28px 24px 28px; }}
+    h1 {{ margin: 14px 0 6px 0; font-size: 1.9rem; }}
+    p {{ margin: 10px 0; color: #9fb3c8; line-height: 1.6; }}
+    .cta {{ display: inline-block; margin-top: 18px; padding: 14px 22px; background: linear-gradient(135deg, #4ade80, #22c55e); color: #0b1324; font-weight: 700; text-decoration: none; border-radius: 12px; }}
+    .footer {{ padding: 18px 28px 26px 28px; border-top: 1px solid #1e2b45; color: #9fb3c8; font-size: 0.9rem; background: rgba(255, 255, 255, 0.02); }}
   </style>
 </head>
 <body>
-  <div class=\"wrapper\">
-    <div class=\"card\">
-      <div class=\"header\">
-        <div class=\"logo\">K</div>
-        <div class=\"title\">Kairos</div>
+  <div class="wrapper">
+    <div class="card">
+      <div class="header">
+        <div class="logo">K</div>
+        <div class="title">Kairos</div>
       </div>
-      <div class=\"hero\">
-        <div class=\"badge\">Secure login</div>
+      <div class="hero">
         <h1>Hi {username}, confirm your account</h1>
-        <p>Thanks for joining Kairos. We keep your trading cockpit locked until you confirm your email. Click below to activate your account and access your dashboard.</p>
-        <a class=\"cta\" href=\"{link}\">Confirm my account</a>
-        <div class=\"metrics\">
-          <div class=\"metric\">
-            <div class=\"label\">Strategy slots</div>
-            <div class=\"value\">Up to 3 bots on Free</div>
-          </div>
-          <div class=\"metric\">
-            <div class=\"label\">Security first</div>
-            <div class=\"value\">Keyless login & alerts</div>
-          </div>
-          <div class=\"metric\">
-            <div class=\"label\">Live analytics</div>
-            <div class=\"value\">Latency tuned streams</div>
-          </div>
-        </div>
-        <p>If you did not create an account, ignore this email and your login will remain locked.</p>
+        <p>Thanks for joining Kairos. Click below to activate your account and access your dashboard.</p>
+        <a class="cta" href="{link}">Confirm my account</a>
+        <p>If you did not create an account, ignore this email.</p>
       </div>
-      <div class=\"footer\">
+      <div class="footer">
         Kairos · Fortune's Right Moment · https://kairos.trading
       </div>
     </div>
   </div>
 </body>
-</html>
-"#,
+</html>"#,
         username = username,
         link = link
     )
@@ -726,86 +609,17 @@ fn welcome_email_html(username: &str) -> String {
   <meta charset="UTF-8" />
   <title>Welcome to Kairos</title>
   <style>
-    :root {{
-      --bg: #0b1324;
-      --panel: #0f1a2f;
-      --accent: #4ade80;
-      --muted: #9fb3c8;
-      --border: #1e2b45;
-    }}
-    body {{
-      margin: 0;
-      padding: 0;
-      font-family: 'Inter', Arial, sans-serif;
-      background: radial-gradient(circle at 20% 20%, rgba(74, 222, 128, 0.08), transparent 32%), radial-gradient(circle at 80% 10%, rgba(80, 140, 255, 0.08), transparent 30%), var(--bg);
-      color: #e8f0ff;
-    }}
-    .wrapper {{
-      padding: 32px 12px;
-    }}
-    .card {{
-      max-width: 640px;
-      margin: 0 auto;
-      background: linear-gradient(180deg, rgba(20, 32, 55, 0.85), rgba(12, 19, 34, 0.95));
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      box-shadow: 0 25px 80px rgba(0, 0, 0, 0.35);
-      overflow: hidden;
-    }}
-    .header {{
-      padding: 24px 28px 0 28px;
-      display: flex;
-      align-items: center;
-      gap: 12px;
-    }}
-    .logo {{
-      width: 40px;
-      height: 40px;
-      border-radius: 12px;
-      background: linear-gradient(135deg, #60f3a6, #2dd4bf);
-      display: grid;
-      place-items: center;
-      color: #0b1324;
-      font-weight: 800;
-      letter-spacing: 0.5px;
-    }}
-    .title {{
-      font-size: 1.4rem;
-      font-weight: 700;
-      letter-spacing: 0.3px;
-    }}
-    .hero {{
-      padding: 12px 28px 24px 28px;
-    }}
-    h1 {{
-      margin: 14px 0 6px 0;
-      font-size: 1.9rem;
-      line-height: 1.25;
-    }}
-    p {{
-      margin: 10px 0;
-      color: var(--muted);
-      line-height: 1.6;
-      font-size: 1rem;
-    }}
-    .cta {{
-      display: inline-block;
-      margin-top: 18px;
-      padding: 14px 22px;
-      background: linear-gradient(135deg, #4ade80, #22c55e);
-      color: #0b1324;
-      font-weight: 700;
-      text-decoration: none;
-      border-radius: 12px;
-      box-shadow: 0 18px 45px rgba(34, 197, 94, 0.3);
-    }}
-    .footer {{
-      padding: 18px 28px 26px 28px;
-      border-top: 1px solid var(--border);
-      color: var(--muted);
-      font-size: 0.9rem;
-      background: rgba(255, 255, 255, 0.02);
-    }}
+    body {{ margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }}
+    .wrapper {{ padding: 32px 12px; }}
+    .card {{ max-width: 640px; margin: 0 auto; background: #0f1a2f; border: 1px solid #1e2b45; border-radius: 18px; overflow: hidden; }}
+    .header {{ padding: 24px 28px 0 28px; display: flex; align-items: center; gap: 12px; }}
+    .logo {{ width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg, #60f3a6, #2dd4bf); display: grid; place-items: center; color: #0b1324; font-weight: 800; }}
+    .title {{ font-size: 1.4rem; font-weight: 700; }}
+    .hero {{ padding: 12px 28px 24px 28px; }}
+    h1 {{ margin: 14px 0 6px 0; font-size: 1.9rem; }}
+    p {{ margin: 10px 0; color: #9fb3c8; line-height: 1.6; }}
+    .cta {{ display: inline-block; margin-top: 18px; padding: 14px 22px; background: linear-gradient(135deg, #4ade80, #22c55e); color: #0b1324; font-weight: 700; text-decoration: none; border-radius: 12px; }}
+    .footer {{ padding: 18px 28px 26px 28px; border-top: 1px solid #1e2b45; color: #9fb3c8; font-size: 0.9rem; background: rgba(255, 255, 255, 0.02); }}
   </style>
 </head>
 <body>
@@ -827,8 +641,7 @@ fn welcome_email_html(username: &str) -> String {
     </div>
   </div>
 </body>
-</html>
-"#,
+</html>"#,
         username = username
     )
 }
@@ -840,62 +653,14 @@ fn newsletter_welcome_html() -> String {
   <meta charset="UTF-8" />
   <title>Welcome to the Kairos newsletter</title>
   <style>
-    :root {
-      --bg: #0b1324;
-      --panel: #0f1a2f;
-      --accent: #4ade80;
-      --muted: #9fb3c8;
-      --border: #1e2b45;
-    }
-    body {
-      margin: 0;
-      padding: 0;
-      font-family: 'Inter', Arial, sans-serif;
-      background: radial-gradient(circle at 20% 20%, rgba(74, 222, 128, 0.08), transparent 32%), radial-gradient(circle at 80% 10%, rgba(80, 140, 255, 0.08), transparent 30%), var(--bg);
-      color: #e8f0ff;
-    }
-    .wrapper {
-      padding: 32px 12px;
-    }
-    .card {
-      max-width: 640px;
-      margin: 0 auto;
-      background: linear-gradient(180deg, rgba(20, 32, 55, 0.85), rgba(12, 19, 34, 0.95));
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      box-shadow: 0 25px 80px rgba(0, 0, 0, 0.35);
-      overflow: hidden;
-    }
-    .hero {
-      padding: 24px 28px;
-    }
-    h1 {
-      margin: 0 0 10px 0;
-      font-size: 1.9rem;
-    }
-    p {
-      margin: 10px 0;
-      color: var(--muted);
-      line-height: 1.6;
-      font-size: 1rem;
-    }
-    .cta {
-      display: inline-block;
-      margin-top: 16px;
-      padding: 12px 18px;
-      background: linear-gradient(135deg, #4ade80, #22c55e);
-      color: #0b1324;
-      font-weight: 700;
-      text-decoration: none;
-      border-radius: 12px;
-    }
-    .footer {
-      padding: 18px 28px 26px 28px;
-      border-top: 1px solid var(--border);
-      color: var(--muted);
-      font-size: 0.9rem;
-      background: rgba(255, 255, 255, 0.02);
-    }
+    body { margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }
+    .wrapper { padding: 32px 12px; }
+    .card { max-width: 640px; margin: 0 auto; background: #0f1a2f; border: 1px solid #1e2b45; border-radius: 18px; overflow: hidden; }
+    .hero { padding: 24px 28px; }
+    h1 { margin: 0 0 10px 0; font-size: 1.9rem; }
+    p { margin: 10px 0; color: #9fb3c8; line-height: 1.6; }
+    .cta { display: inline-block; margin-top: 16px; padding: 12px 18px; background: linear-gradient(135deg, #4ade80, #22c55e); color: #0b1324; font-weight: 700; text-decoration: none; border-radius: 12px; }
+    .footer { padding: 18px 28px 26px 28px; border-top: 1px solid #1e2b45; color: #9fb3c8; font-size: 0.9rem; background: rgba(255, 255, 255, 0.02); }
   </style>
 </head>
 <body>
@@ -912,9 +677,7 @@ fn newsletter_welcome_html() -> String {
     </div>
   </div>
 </body>
-</html>
-"#
-        .to_string()
+</html>"#.to_string()
 }
 
 fn subscription_confirmation_html(
@@ -941,66 +704,15 @@ fn subscription_confirmation_html(
   <meta charset="UTF-8" />
   <title>Your Kairos subscription is active</title>
   <style>
-    :root {{
-      --bg: #0b1324;
-      --panel: #0f1a2f;
-      --accent: #4ade80;
-      --muted: #9fb3c8;
-      --border: #1e2b45;
-    }}
-    body {{
-      margin: 0;
-      padding: 0;
-      font-family: 'Inter', Arial, sans-serif;
-      background: radial-gradient(circle at 20% 20%, rgba(74, 222, 128, 0.08), transparent 32%), radial-gradient(circle at 80% 10%, rgba(80, 140, 255, 0.08), transparent 30%), var(--bg);
-      color: #e8f0ff;
-    }}
-    .wrapper {{
-      padding: 32px 12px;
-    }}
-    .card {{
-      max-width: 640px;
-      margin: 0 auto;
-      background: linear-gradient(180deg, rgba(20, 32, 55, 0.85), rgba(12, 19, 34, 0.95));
-      border: 1px solid var(--border);
-      border-radius: 18px;
-      box-shadow: 0 25px 80px rgba(0, 0, 0, 0.35);
-      overflow: hidden;
-    }}
-    .hero {{
-      padding: 24px 28px;
-    }}
-    h1 {{
-      margin: 0 0 10px 0;
-      font-size: 1.9rem;
-    }}
-    p {{
-      margin: 10px 0;
-      color: var(--muted);
-      line-height: 1.6;
-      font-size: 1rem;
-    }}
-    .highlight {{
-      color: #e8f0ff;
-      font-weight: 700;
-    }}
-    .cta {{
-      display: inline-block;
-      margin-top: 16px;
-      padding: 12px 18px;
-      background: linear-gradient(135deg, #4ade80, #22c55e);
-      color: #0b1324;
-      font-weight: 700;
-      text-decoration: none;
-      border-radius: 12px;
-    }}
-    .footer {{
-      padding: 18px 28px 26px 28px;
-      border-top: 1px solid var(--border);
-      color: var(--muted);
-      font-size: 0.9rem;
-      background: rgba(255, 255, 255, 0.02);
-    }}
+    body {{ margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }}
+    .wrapper {{ padding: 32px 12px; }}
+    .card {{ max-width: 640px; margin: 0 auto; background: #0f1a2f; border: 1px solid #1e2b45; border-radius: 18px; overflow: hidden; }}
+    .hero {{ padding: 24px 28px; }}
+    h1 {{ margin: 0 0 10px 0; font-size: 1.9rem; }}
+    p {{ margin: 10px 0; color: #9fb3c8; line-height: 1.6; }}
+    .highlight {{ color: #e8f0ff; font-weight: 700; }}
+    .cta {{ display: inline-block; margin-top: 16px; padding: 12px 18px; background: linear-gradient(135deg, #4ade80, #22c55e); color: #0b1324; font-weight: 700; text-decoration: none; border-radius: 12px; }}
+    .footer {{ padding: 18px 28px 26px 28px; border-top: 1px solid #1e2b45; color: #9fb3c8; font-size: 0.9rem; background: rgba(255, 255, 255, 0.02); }}
   </style>
 </head>
 <body>
@@ -1020,70 +732,10 @@ fn subscription_confirmation_html(
     </div>
   </div>
 </body>
-</html>
-"#,
+</html>"#,
         tier_name = tier_name,
         billing_period = billing_period,
         amount_line = amount_line,
         coupon_line = coupon_line
     )
-}
-
-async fn build_session(
-    contact_points: &str,
-    keyspace: &str,
-) -> Result<Session, scylla::transport::errors::NewSessionError> {
-    let mut builder = SessionBuilder::new();
-    for point in contact_points
-        .split(',')
-        .map(|p| p.trim())
-        .filter(|p| !p.is_empty())
-    {
-        builder = builder.known_node(point);
-    }
-
-    let session = builder.build().await?;
-
-    let _ = session
-        .query_unpaged(
-            format!(
-                "CREATE KEYSPACE IF NOT EXISTS {} WITH REPLICATION = {{ 'class' : 'SimpleStrategy', 'replication_factor' : 1 }}",
-                keyspace
-            ),
-            &[],
-        )
-        .await;
-
-    session.use_keyspace(keyspace, true).await.ok();
-
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS newsletter_subscribers (status text, email text, subscribed_at timestamp, unsubscribed_at timestamp, PRIMARY KEY (status, email))",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS email_campaigns (id uuid PRIMARY KEY, name text, subject text, html text, status text, created_at timestamp, sent_at timestamp, recipient_count int)",
-            &[],
-        )
-        .await;
-
-    Ok(session)
-}
-
-fn validate_keyspace(keyspace: &str) -> Result<(), String> {
-    let mut chars = keyspace.chars();
-    let first = chars.next().ok_or_else(|| "Keyspace name is empty".to_string())?;
-    if !(first.is_ascii_alphabetic() || first == '_') {
-        return Err("Invalid keyspace name: must start with a letter or underscore".to_string());
-    }
-    for ch in chars {
-        if !(ch.is_ascii_alphanumeric() || ch == '_') {
-            return Err(
-                "Invalid keyspace name: only letters, numbers, and underscores allowed".to_string(),
-            );
-        }
-    }
-    Ok(())
 }

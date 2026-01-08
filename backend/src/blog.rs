@@ -1,12 +1,10 @@
-use std::{env, sync::Arc};
+use std::sync::Arc;
 
 use axum::{extract::{Json, Path}, http::StatusCode, Extension};
 use chrono::{DateTime, Utc};
-use scylla::{Consistency, IntoTypedRows, Query, Session, SessionBuilder};
 use serde::{Deserialize, Serialize};
+use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use thiserror::Error;
-
-const BLOG_CONSISTENCY: Consistency = Consistency::Quorum;
 
 #[derive(Debug, Error)]
 pub enum BlogError {
@@ -20,7 +18,7 @@ pub enum BlogError {
 
 #[derive(Clone)]
 pub struct BlogService {
-    session: Arc<Session>,
+    pool: PgPool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -118,48 +116,61 @@ fn map_blog_error(err: BlogError) -> StatusCode {
 
 impl BlogService {
     pub async fn new_from_env() -> Result<Self, BlogError> {
-        let contact_points = env::var("CASSANDRA_CONTACT_POINTS")
-            .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
-        let keyspace = env::var("CASSANDRA_KEYSPACE")
-            .unwrap_or_else(|_| "kairos_auth".to_string());
+        dotenvy::dotenv().ok();
 
-        let session = Arc::new(
-            build_session(&contact_points, &keyspace)
-                .await
-                .map_err(|e| BlogError::Database(e.to_string()))?,
-        );
+        let database_url = std::env::var("DATABASE_URL")
+            .map_err(|_| BlogError::Database("DATABASE_URL not set".into()))?;
 
-        Ok(Self { session })
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .connect(&database_url)
+            .await
+            .map_err(|e| BlogError::Database(e.to_string()))?;
+
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS blog_posts (
+                slug TEXT PRIMARY KEY,
+                title TEXT NOT NULL,
+                excerpt TEXT NOT NULL,
+                content TEXT NOT NULL,
+                image_url TEXT,
+                tags TEXT[] DEFAULT '{}',
+                published BOOLEAN DEFAULT FALSE,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                updated_at TIMESTAMPTZ DEFAULT NOW()
+            )
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .map_err(|e| BlogError::Database(e.to_string()))?;
+
+        println!("📦 BlogService initialized with PostgreSQL database");
+
+        Ok(Self { pool })
     }
 
     pub async fn list_published(&self) -> Result<Vec<BlogPost>, BlogError> {
-        let mut query = Query::new(
-            "SELECT slug, title, excerpt, content, image_url, tags, published, created_at, updated_at FROM blog_posts WHERE published = ?",
-        );
-        query.set_consistency(BLOG_CONSISTENCY);
+        let rows = sqlx::query(
+            "SELECT slug, title, excerpt, content, image_url, tags, published, created_at, updated_at FROM blog_posts WHERE published = true ORDER BY created_at DESC",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| BlogError::Database(e.to_string()))?;
 
-        let result = self
-            .session
-            .query(query, (true,))
-            .await
-            .map_err(|e| BlogError::Database(e.to_string()))?;
-
-        rows_to_posts(result.rows)
+        Ok(rows_to_posts(&rows))
     }
 
     pub async fn list_all(&self) -> Result<Vec<BlogPost>, BlogError> {
-        let mut query = Query::new(
-            "SELECT slug, title, excerpt, content, image_url, tags, published, created_at, updated_at FROM blog_posts",
-        );
-        query.set_consistency(BLOG_CONSISTENCY);
+        let rows = sqlx::query(
+            "SELECT slug, title, excerpt, content, image_url, tags, published, created_at, updated_at FROM blog_posts ORDER BY created_at DESC",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| BlogError::Database(e.to_string()))?;
 
-        let result = self
-            .session
-            .query(query, ())
-            .await
-            .map_err(|e| BlogError::Database(e.to_string()))?;
-
-        rows_to_posts(result.rows)
+        Ok(rows_to_posts(&rows))
     }
 
     pub async fn create_post(
@@ -168,27 +179,24 @@ impl BlogService {
     ) -> Result<BlogPost, BlogError> {
         validate_post_fields(&payload.slug, &payload.title, &payload.excerpt)?;
 
-        let mut query = Query::new(
-            "INSERT INTO blog_posts (slug, title, excerpt, content, image_url, tags, published, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, toTimestamp(now()), toTimestamp(now()))",
-        );
-        query.set_consistency(BLOG_CONSISTENCY);
-
         let image_url = normalize_optional(payload.image_url);
-        self.session
-            .query(
-                query,
-                (
-                    payload.slug,
-                    payload.title,
-                    payload.excerpt,
-                    payload.content,
-                    image_url,
-                    payload.tags,
-                    payload.published,
-                ),
-            )
-            .await
-            .map_err(|e| BlogError::Database(e.to_string()))?;
+        
+        sqlx::query(
+            r#"
+            INSERT INTO blog_posts (slug, title, excerpt, content, image_url, tags, published)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            "#,
+        )
+        .bind(&payload.slug)
+        .bind(&payload.title)
+        .bind(&payload.excerpt)
+        .bind(&payload.content)
+        .bind(&image_url)
+        .bind(&payload.tags)
+        .bind(payload.published)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| BlogError::Database(e.to_string()))?;
 
         self.get_post(&payload.slug)
             .await?
@@ -210,25 +218,26 @@ impl BlogService {
         let content = payload.content.unwrap_or(current.content);
         let image_url = payload
             .image_url
-            .map(normalize_optional)
+            .map(|v| normalize_optional(Some(v)))
             .unwrap_or(current.image_url);
         let tags = payload.tags.unwrap_or(current.tags);
         let published = payload.published.unwrap_or(current.published);
 
         validate_post_fields(slug, &title, &excerpt)?;
 
-        let mut query = Query::new(
-            "UPDATE blog_posts SET title = ?, excerpt = ?, content = ?, image_url = ?, tags = ?, published = ?, updated_at = toTimestamp(now()) WHERE slug = ?",
-        );
-        query.set_consistency(BLOG_CONSISTENCY);
-
-        self.session
-            .query(
-                query,
-                (title, excerpt, content, image_url, tags, published, slug),
-            )
-            .await
-            .map_err(|e| BlogError::Database(e.to_string()))?;
+        sqlx::query(
+            "UPDATE blog_posts SET title = $1, excerpt = $2, content = $3, image_url = $4, tags = $5, published = $6, updated_at = NOW() WHERE slug = $7",
+        )
+        .bind(&title)
+        .bind(&excerpt)
+        .bind(&content)
+        .bind(&image_url)
+        .bind(&tags)
+        .bind(published)
+        .bind(slug)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| BlogError::Database(e.to_string()))?;
 
         self.get_post(slug)
             .await?
@@ -236,11 +245,9 @@ impl BlogService {
     }
 
     pub async fn delete_post(&self, slug: &str) -> Result<(), BlogError> {
-        let mut query = Query::new("DELETE FROM blog_posts WHERE slug = ?");
-        query.set_consistency(BLOG_CONSISTENCY);
-
-        self.session
-            .query(query, (slug,))
+        sqlx::query("DELETE FROM blog_posts WHERE slug = $1")
+            .bind(slug)
+            .execute(&self.pool)
             .await
             .map_err(|e| BlogError::Database(e.to_string()))?;
 
@@ -248,92 +255,42 @@ impl BlogService {
     }
 
     pub async fn get_post(&self, slug: &str) -> Result<Option<BlogPost>, BlogError> {
-        let mut query = Query::new(
-            "SELECT slug, title, excerpt, content, image_url, tags, published, created_at, updated_at FROM blog_posts WHERE slug = ?",
-        );
-        query.set_consistency(BLOG_CONSISTENCY);
+        let row = sqlx::query(
+            "SELECT slug, title, excerpt, content, image_url, tags, published, created_at, updated_at FROM blog_posts WHERE slug = $1",
+        )
+        .bind(slug)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| BlogError::Database(e.to_string()))?;
 
-        let result = self
-            .session
-            .query(query, (slug,))
-            .await
-            .map_err(|e| BlogError::Database(e.to_string()))?;
-
-        let rows = result.rows.unwrap_or_default();
-        let mut iter = rows
-            .into_typed::<(
-                String,
-                String,
-                String,
-                String,
-                Option<String>,
-                Vec<String>,
-                bool,
-                Option<DateTime<Utc>>,
-                Option<DateTime<Utc>>,
-            )>()
-            .map_err(|e| BlogError::Database(e.to_string()))?;
-
-        if let Some(row) = iter
-            .next()
-            .transpose()
-            .map_err(|e| BlogError::Database(e.to_string()))?
-        {
-            let (slug, title, excerpt, content, image_url, tags, published, created_at, updated_at) =
-                row;
-            return Ok(Some(BlogPost {
-                slug,
-                title,
-                excerpt,
-                content,
-                image_url,
-                tags,
-                published,
-                created_at,
-                updated_at,
-            }));
-        }
-
-        Ok(None)
+        Ok(row.map(|r| BlogPost {
+            slug: r.get("slug"),
+            title: r.get("title"),
+            excerpt: r.get("excerpt"),
+            content: r.get("content"),
+            image_url: r.get("image_url"),
+            tags: r.get("tags"),
+            published: r.get("published"),
+            created_at: r.get("created_at"),
+            updated_at: r.get("updated_at"),
+        }))
     }
 }
 
-fn rows_to_posts(
-    rows: Option<Vec<scylla::frame::response::result::Row>>,
-) -> Result<Vec<BlogPost>, BlogError> {
-    let rows = rows.unwrap_or_default();
-    let mut posts = Vec::with_capacity(rows.len());
-
-    for row in rows
-        .into_typed::<(
-            String,
-            String,
-            String,
-            String,
-            Option<String>,
-            Vec<String>,
-            bool,
-            Option<DateTime<Utc>>,
-            Option<DateTime<Utc>>,
-        )>()
-        .map_err(|e| BlogError::Database(e.to_string()))?
-    {
-        let (slug, title, excerpt, content, image_url, tags, published, created_at, updated_at) =
-            row;
-        posts.push(BlogPost {
-            slug,
-            title,
-            excerpt,
-            content,
-            image_url,
-            tags,
-            published,
-            created_at,
-            updated_at,
-        });
-    }
-
-    Ok(posts)
+fn rows_to_posts(rows: &[sqlx::postgres::PgRow]) -> Vec<BlogPost> {
+    rows.iter()
+        .map(|r| BlogPost {
+            slug: r.get("slug"),
+            title: r.get("title"),
+            excerpt: r.get("excerpt"),
+            content: r.get("content"),
+            image_url: r.get("image_url"),
+            tags: r.get("tags"),
+            published: r.get("published"),
+            created_at: r.get("created_at"),
+            updated_at: r.get("updated_at"),
+        })
+        .collect()
 }
 
 fn validate_post_fields(slug: &str, title: &str, excerpt: &str) -> Result<(), BlogError> {
@@ -354,63 +311,4 @@ fn normalize_optional(value: Option<String>) -> Option<String> {
             Some(trimmed)
         }
     })
-}
-
-async fn build_session(
-    contact_points: &str,
-    keyspace: &str,
-) -> Result<Session, scylla::transport::errors::NewSessionError> {
-    let mut builder = SessionBuilder::new();
-    for point in contact_points
-        .split(',')
-        .map(|p| p.trim())
-        .filter(|p| !p.is_empty())
-    {
-        builder = builder.known_node(point);
-    }
-
-    let session = builder.build().await?;
-
-    let _ = session
-        .query_unpaged(
-            format!(
-                "CREATE KEYSPACE IF NOT EXISTS {} WITH REPLICATION = {{ 'class' : 'SimpleStrategy', 'replication_factor' : 1 }}",
-                keyspace
-            ),
-            &[],
-        )
-        .await;
-
-    session.use_keyspace(keyspace, true).await.ok();
-
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS blog_posts (slug text PRIMARY KEY, title text, excerpt text, content text, image_url text, tags list<text>, published boolean, created_at timestamp, updated_at timestamp)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE INDEX IF NOT EXISTS blog_posts_published_idx ON blog_posts (published)",
-            &[],
-        )
-        .await;
-
-    Ok(session)
-}
-
-fn validate_keyspace(keyspace: &str) -> Result<(), String> {
-    let mut chars = keyspace.chars();
-    let first = chars.next().ok_or_else(|| "Keyspace name is empty".to_string())?;
-    if !(first.is_ascii_alphabetic() || first == '_') {
-        return Err("Invalid keyspace name: must start with a letter or underscore".to_string());
-    }
-    for ch in chars {
-        if !(ch.is_ascii_alphanumeric() || ch == '_') {
-            return Err(
-                "Invalid keyspace name: only letters, numbers, and underscores allowed".to_string(),
-            );
-        }
-    }
-    Ok(())
 }

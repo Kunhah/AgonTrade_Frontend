@@ -107,10 +107,17 @@ async fn main() {
         .unwrap_or_else(|_| "http://localhost:8080".to_string());
 
     let api_client = Arc::new(ApiClient::new(backend_url));
-    let stripe_service = Arc::new(
-        StripeService::new()
-            .expect("Failed to initialize Stripe service. Check STRIPE_SECRET_KEY environment variable."),
-    );
+    let stripe_service: Option<Arc<StripeService>> = match StripeService::new() {
+        Ok(service) => {
+            println!("✅ Stripe payment service configured");
+            Some(Arc::new(service))
+        }
+        Err(e) => {
+            println!("⚠️  Stripe not configured: {}", e);
+            println!("   Payment endpoints will return 503 Service Unavailable");
+            None
+        }
+    };
     let blog_service = Arc::new(
         BlogService::new_from_env()
             .await
@@ -124,12 +131,12 @@ async fn main() {
     let coupon_service = Arc::new(
         CouponService::new_from_env()
             .await
-            .expect("Failed to init Cassandra coupons"),
+            .expect("Failed to init PostgreSQL coupons"),
     );
     let auth_service = Arc::new(
         AuthService::new_from_env(email_service.clone())
             .await
-            .expect("Failed to init Cassandra auth"),
+            .expect("Failed to init PostgreSQL auth"),
     );
     let affiliate_service = Arc::new(AffiliateService::new());
 

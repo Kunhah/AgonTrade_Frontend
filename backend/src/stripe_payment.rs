@@ -171,11 +171,12 @@ fn allowed_payment_methods(payment_method: Option<&str>) -> Vec<CreateCheckoutSe
 }
 
 pub async fn create_checkout_session(
-    Extension(stripe_service): Extension<Arc<StripeService>>,
+    Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
     Extension(coupon_service): Extension<Arc<CouponService>>,
     Extension(_affiliate_service): Extension<Arc<AffiliateService>>,
     Json(request): Json<CreateCheckoutRequest>,
 ) -> Result<impl IntoResponse, StatusCode> {
+    let stripe_service = stripe_service.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let (price_amount, tier_name, tier_number) =
         get_tier_price(&request.tier, &request.billing_period);
 
@@ -271,12 +272,14 @@ pub struct WebhookEvent {
 }
 
 pub async fn handle_webhook(
-    Extension(stripe_service): Extension<Arc<StripeService>>,
+    Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
     Extension(affiliate_service): Extension<Arc<AffiliateService>>,
     Extension(email_service): Extension<Arc<EmailService>>,
     headers: axum::http::HeaderMap,
     body: String,
 ) -> Result<impl IntoResponse, StatusCode> {
+    let stripe_service = stripe_service.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    
     let signature = headers
         .get("stripe-signature")
         .and_then(|v| v.to_str().ok())

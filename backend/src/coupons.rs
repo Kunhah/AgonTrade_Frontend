@@ -1,11 +1,7 @@
-use std::{env, sync::Arc};
-
 use chrono::{DateTime, Utc};
-use scylla::{Consistency, IntoTypedRows, Query, Session, SessionBuilder};
 use serde::{Deserialize, Serialize};
+use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use thiserror::Error;
-
-const COUPON_CONSISTENCY: Consistency = Consistency::All;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Coupon {
@@ -41,94 +37,80 @@ pub enum CouponError {
 
 #[derive(Clone)]
 pub struct CouponService {
-    session: Arc<Session>,
+    pool: PgPool,
 }
 
 impl CouponService {
     pub async fn new_from_env() -> Result<Self, CouponError> {
-        let contact_points = env::var("CASSANDRA_CONTACT_POINTS")
-            .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
-        let keyspace = env::var("CASSANDRA_KEYSPACE")
-            .unwrap_or_else(|_| "kairos_auth".to_string());
-            
-        validate_keyspace(&keyspace).map_err(CouponError::Validation)?;
+        dotenvy::dotenv().ok();
 
-        let session = Arc::new(
-            build_session(&contact_points, &keyspace)
-                .await
-                .map_err(|e| CouponError::Database(e.to_string()))?,
-        );
+        let database_url = std::env::var("DATABASE_URL")
+            .map_err(|_| CouponError::Database("DATABASE_URL not set".into()))?;
 
-        Ok(Self { session })
-    }
-
-    pub async fn list_coupons(&self) -> Result<Vec<Coupon>, CouponError> {
-        let mut query = Query::new(
-            "SELECT code, discount_percent, active, created_at, updated_at FROM coupons",
-        );
-        query.set_consistency(COUPON_CONSISTENCY);
-
-        let result = self
-            .session
-            .query(query, ())
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .connect(&database_url)
             .await
             .map_err(|e| CouponError::Database(e.to_string()))?;
 
-        let rows = result.rows.unwrap_or_default();
-        let mut coupons = Vec::with_capacity(rows.len());
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS coupons (
+                code TEXT PRIMARY KEY,
+                discount_percent INTEGER NOT NULL,
+                active BOOLEAN DEFAULT TRUE,
+                created_at TIMESTAMPTZ DEFAULT NOW(),
+                updated_at TIMESTAMPTZ DEFAULT NOW()
+            )
+            "#,
+        )
+        .execute(&pool)
+        .await
+        .map_err(|e| CouponError::Database(e.to_string()))?;
 
-        for row in rows.into_typed::<(String, i32, bool, Option<DateTime<Utc>>, Option<DateTime<Utc>>)>()
-            .map_err(|e| CouponError::Database(e.to_string()))?
-        {
-            let (code, discount_percent, active, created_at, updated_at) = row;
-            coupons.push(Coupon {
-                code,
-                discount_percent,
-                active,
-                created_at,
-                updated_at,
-            });
-        }
+        println!("📦 CouponService initialized with PostgreSQL database");
+
+        Ok(Self { pool })
+    }
+
+    pub async fn list_coupons(&self) -> Result<Vec<Coupon>, CouponError> {
+        let rows = sqlx::query(
+            "SELECT code, discount_percent, active, created_at, updated_at FROM coupons ORDER BY created_at DESC",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| CouponError::Database(e.to_string()))?;
+
+        let coupons = rows
+            .iter()
+            .map(|row| Coupon {
+                code: row.get("code"),
+                discount_percent: row.get("discount_percent"),
+                active: row.get("active"),
+                created_at: row.get("created_at"),
+                updated_at: row.get("updated_at"),
+            })
+            .collect();
 
         Ok(coupons)
     }
 
     pub async fn get_coupon(&self, code: &str) -> Result<Option<Coupon>, CouponError> {
-        let mut query = Query::new(
-            "SELECT code, discount_percent, active, created_at, updated_at FROM coupons WHERE code = ?",
-        );
-        query.set_consistency(COUPON_CONSISTENCY);
+        let row = sqlx::query(
+            "SELECT code, discount_percent, active, created_at, updated_at FROM coupons WHERE code = $1",
+        )
+        .bind(code)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| CouponError::Database(e.to_string()))?;
 
-        let result = self
-            .session
-            .query(query, (code,))
-            .await
-            .map_err(|e| CouponError::Database(e.to_string()))?;
-
-        let mut rows = result.rows.unwrap_or_default().into_typed::<(
-            String,
-            i32,
-            bool,
-            Option<DateTime<Utc>>,
-            Option<DateTime<Utc>>,
-        )>();
-
-        if let Some(row) = rows
-            .next()
-            .transpose()
-            .map_err(|e| CouponError::Database(e.to_string()))?
-        {
-            let (code, discount_percent, active, created_at, updated_at) = row;
-            return Ok(Some(Coupon {
-                code,
-                discount_percent,
-                active,
-                created_at,
-                updated_at,
-            }));
-        }
-
-        Ok(None)
+        Ok(row.map(|r| Coupon {
+            code: r.get("code"),
+            discount_percent: r.get("discount_percent"),
+            active: r.get("active"),
+            created_at: r.get("created_at"),
+            updated_at: r.get("updated_at"),
+        }))
     }
 
     pub async fn upsert_coupon(
@@ -139,15 +121,22 @@ impl CouponService {
     ) -> Result<Coupon, CouponError> {
         validate_discount(discount_percent)?;
 
-        let mut query = Query::new(
-            "INSERT INTO coupons (code, discount_percent, active, created_at, updated_at) VALUES (?, ?, ?, toTimestamp(now()), toTimestamp(now()))",
-        );
-        query.set_consistency(COUPON_CONSISTENCY);
-
-        self.session
-            .query(query, (code, discount_percent, active))
-            .await
-            .map_err(|e| CouponError::Database(e.to_string()))?;
+        sqlx::query(
+            r#"
+            INSERT INTO coupons (code, discount_percent, active, created_at, updated_at)
+            VALUES ($1, $2, $3, NOW(), NOW())
+            ON CONFLICT (code) DO UPDATE SET
+                discount_percent = EXCLUDED.discount_percent,
+                active = EXCLUDED.active,
+                updated_at = NOW()
+            "#,
+        )
+        .bind(code)
+        .bind(discount_percent)
+        .bind(active)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| CouponError::Database(e.to_string()))?;
 
         self.get_coupon(code)
             .await?
@@ -169,15 +158,15 @@ impl CouponService {
         let new_active = active.unwrap_or(current.active);
         validate_discount(new_discount)?;
 
-        let mut query = Query::new(
-            "UPDATE coupons SET discount_percent = ?, active = ?, updated_at = toTimestamp(now()) WHERE code = ?",
-        );
-        query.set_consistency(COUPON_CONSISTENCY);
-
-        self.session
-            .query(query, (new_discount, new_active, code))
-            .await
-            .map_err(|e| CouponError::Database(e.to_string()))?;
+        sqlx::query(
+            "UPDATE coupons SET discount_percent = $1, active = $2, updated_at = NOW() WHERE code = $3",
+        )
+        .bind(new_discount)
+        .bind(new_active)
+        .bind(code)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| CouponError::Database(e.to_string()))?;
 
         self.get_coupon(code)
             .await?
@@ -185,11 +174,9 @@ impl CouponService {
     }
 
     pub async fn delete_coupon(&self, code: &str) -> Result<(), CouponError> {
-        let mut query = Query::new("DELETE FROM coupons WHERE code = ?");
-        query.set_consistency(COUPON_CONSISTENCY);
-
-        self.session
-            .query(query, (code,))
+        sqlx::query("DELETE FROM coupons WHERE code = $1")
+            .bind(code)
+            .execute(&self.pool)
             .await
             .map_err(|e| CouponError::Database(e.to_string()))?;
 
@@ -202,59 +189,6 @@ fn validate_discount(discount_percent: i32) -> Result<(), CouponError> {
         return Err(CouponError::Validation(
             "discount_percent must be between 1 and 100".into(),
         ));
-    }
-    Ok(())
-}
-
-async fn build_session(
-    contact_points: &str,
-    keyspace: &str,
-) -> Result<Session, scylla::transport::errors::NewSessionError> {
-    let mut builder = SessionBuilder::new();
-    for point in contact_points
-        .split(',')
-        .map(|p| p.trim())
-        .filter(|p| !p.is_empty())
-    {
-        builder = builder.known_node(point);
-    }
-
-    let session = builder.build().await?;
-
-    let _ = session
-        .query_unpaged(
-            format!(
-                "CREATE KEYSPACE IF NOT EXISTS {} WITH REPLICATION = {{ 'class' : 'SimpleStrategy', 'replication_factor' : 1 }}",
-                keyspace
-            ),
-            &[],
-        )
-        .await;
-
-    session.use_keyspace(keyspace, true).await.ok();
-
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS coupons (code text PRIMARY KEY, discount_percent int, active boolean, created_at timestamp, updated_at timestamp)",
-            &[],
-        )
-        .await;
-
-    Ok(session)
-}
-
-fn validate_keyspace(keyspace: &str) -> Result<(), String> {
-    let mut chars = keyspace.chars();
-    let first = chars.next().ok_or_else(|| "Keyspace name is empty".to_string())?;
-    if !(first.is_ascii_alphabetic() || first == '_') {
-        return Err("Invalid keyspace name: must start with a letter or underscore".to_string());
-    }
-    for ch in chars {
-        if !(ch.is_ascii_alphanumeric() || ch == '_') {
-            return Err(
-                "Invalid keyspace name: only letters, numbers, and underscores allowed".to_string(),
-            );
-        }
     }
     Ok(())
 }
