@@ -376,6 +376,16 @@ impl ApiClient {
             .map_err(|e| e.to_string())
     }
 
+    pub async fn post_public_json_value<T: Serialize + ?Sized>(&self, path: &str, body: &T) -> Result<Value, String> {
+        let response = self.post_public_json(path, body).await?;
+        if response.status().is_success() {
+            response.json::<Value>().await.map_err(|e| e.to_string())
+        } else {
+            let _error_text = response.text().await.map_err(|e| e.to_string())?;
+            Err("Request failed".to_string())
+        }
+    }
+
     // Authentication
     pub async fn login(&self, username: &str, password: &str) -> Result<LoginResponse, String> {
         let login_request = LoginRequest {

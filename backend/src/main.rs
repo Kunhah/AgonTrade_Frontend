@@ -16,7 +16,7 @@ use tower_http::{
 use tower_governor::{governor::GovernorConfigBuilder, GovernorLayer};
 use serde_json::Value;
 use uuid::Uuid;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 mod api_client;
 mod auth;

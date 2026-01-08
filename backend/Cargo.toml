@@ -22,6 +22,7 @@ anyhow = "1.0.100"
 thiserror = "2.0.17"
 bcrypt = "0.15.1"
 dotenvy = "0.15.7"
+jsonwebtoken = "9.3.1"
 sqlx = { version = "0.8", features = ["runtime-tokio", "tls-rustls", "postgres", "uuid", "chrono"] }
 async-stripe = { version = "0.39", features = ["checkout", "webhook-events", "runtime-tokio-hyper-rustls"] }
 tower_governor = { version = "0.8", features = ["axum"] }

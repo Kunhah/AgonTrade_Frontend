@@ -3,6 +3,7 @@ use std::{env, sync::Arc};
 use bcrypt::{hash, verify, DEFAULT_COST};
 use chrono::Duration;
 use dotenvy::dotenv;
+use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use scylla::client::session::Session;
 use scylla::client::session_builder::SessionBuilder;
 use scylla::errors::NewSessionError;
@@ -34,6 +35,7 @@ pub struct LoginResponse {
     pub username: String,
     pub user_id: Uuid,
     pub email: String,
+    pub tier: i32,
     pub access_token: String,
     pub refresh_token: String,
     pub expires_in: i64,
@@ -57,6 +59,61 @@ pub struct CurrentUserResponse {
     pub username: String,
     pub email: String,
     pub confirmed: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+struct Claims {
+    sub: String,
+    username: String,
+    tier: UserTier,
+    exp: i64,
+    iat: i64,
+    jti: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+enum UserTier {
+    Free,
+    Basic,
+    Pro,
+    Advanced,
+    VIP,
+    Enterprise,
+}
+
+impl UserTier {
+    fn from_i32(tier: i32) -> Self {
+        match tier {
+            1 => UserTier::Basic,
+            2 => UserTier::Pro,
+            3 => UserTier::Advanced,
+            4 => UserTier::VIP,
+            5 => UserTier::Enterprise,
+            _ => UserTier::Free,
+        }
+    }
+
+    fn from_str(value: &str) -> Self {
+        match value.trim().to_lowercase().as_str() {
+            "basic" => UserTier::Basic,
+            "pro" => UserTier::Pro,
+            "advanced" => UserTier::Advanced,
+            "vip" => UserTier::VIP,
+            "enterprise" => UserTier::Enterprise,
+            _ => UserTier::Free,
+        }
+    }
+
+    fn as_i32(&self) -> i32 {
+        match self {
+            UserTier::Free => 0,
+            UserTier::Basic => 1,
+            UserTier::Pro => 2,
+            UserTier::Advanced => 3,
+            UserTier::VIP => 4,
+            UserTier::Enterprise => 5,
+        }
+    }
 }
 
 #[derive(Debug, Error)]
@@ -85,6 +142,7 @@ struct UserRecord {
     id: Uuid,
     email: String,
     password_hash: String,
+    tier: UserTier,
     confirmed: bool,
     confirmation_token: Option<String>,
 }
@@ -101,7 +159,7 @@ impl AuthService {
         let contact_points = env::var("CASSANDRA_CONTACT_POINTS")
             .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
         let keyspace = env::var("CASSANDRA_KEYSPACE")
-            .unwrap_or_else(|_| "kairos_auth".to_string());
+            .unwrap_or_else(|_| "kairos".to_string());
             
         validate_keyspace(&keyspace).map_err(AuthError::Configuration)?;
 
@@ -147,12 +205,13 @@ impl AuthService {
         let confirmation_token = Uuid::new_v4().to_string();
         let user_id = Uuid::new_v4();
         let created_at = chrono::Utc::now();
+        let tier = "Free".to_string();
 
         let email_result = self
             .session
             .query_unpaged(
-                "INSERT INTO users_by_email (email, username, id, created_at) VALUES (?, ?, ?, ?) IF NOT EXISTS",
-                (email.clone(), username.clone(), user_id, created_at),
+                "INSERT INTO users_by_email (email, user_id) VALUES (?, ?) IF NOT EXISTS",
+                (email.clone(), user_id),
             )
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
@@ -162,14 +221,16 @@ impl AuthService {
 
         let user_result = self.session
             .query_unpaged(
-                "INSERT INTO users (username, id, email, password_hash, confirmed, confirmation_token, created_at) \
-                 VALUES (?, ?, ?, ?, false, ?, ?) IF NOT EXISTS",
+                "INSERT INTO users (user_id, username, email, password_hash, tier, is_active, email_verified, confirmation_token, created_at, updated_at) \
+                 VALUES (?, ?, ?, ?, ?, true, false, ?, ?, ?) IF NOT EXISTS",
                 (
-                    username.clone(),
                     user_id,
+                    username.clone(),
                     email.clone(),
                     password_hash,
+                    tier.clone(),
                     confirmation_token.clone(),
+                    created_at,
                     created_at,
                 ),
             )
@@ -181,6 +242,32 @@ impl AuthService {
                 .query_unpaged(
                     "DELETE FROM users_by_email WHERE email = ?",
                     (email.clone(),),
+                )
+                .await;
+            return Err(AuthError::AlreadyExists("Username already exists".into()));
+        }
+
+        let username_result = self
+            .session
+            .query_unpaged(
+                "INSERT INTO users_by_username (username, user_id) VALUES (?, ?) IF NOT EXISTS",
+                (username.clone(), user_id),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        if !lwt_was_applied(username_result)? {
+            let _ = self
+                .session
+                .query_unpaged(
+                    "DELETE FROM users_by_email WHERE email = ?",
+                    (email.clone(),),
+                )
+                .await;
+            let _ = self
+                .session
+                .query_unpaged(
+                    "DELETE FROM users WHERE user_id = ?",
+                    (user_id,),
                 )
                 .await;
             return Err(AuthError::AlreadyExists("Username already exists".into()));
@@ -204,10 +291,13 @@ impl AuthService {
         &self,
         login: LoginRequest,
     ) -> Result<LoginResponse, AuthError> {
-        let user = self
-            .fetch_user(&login.username)
-            .await?
-            .ok_or(AuthError::InvalidCredentials)?;
+        let login_id = login.username.trim();
+        let user = if is_email(login_id) {
+            self.fetch_user_by_email(login_id).await?
+        } else {
+            self.fetch_user(login_id).await?
+        }
+        .ok_or(AuthError::InvalidCredentials)?;
 
         if !user.confirmed {
             return Err(AuthError::Unconfirmed);
@@ -219,23 +309,18 @@ impl AuthService {
             return Err(AuthError::InvalidCredentials);
         }
 
-        let session_token = Uuid::new_v4().to_string();
-        self.session
-            .query_unpaged(
-                "INSERT INTO sessions (token, username, created_at) VALUES (?, ?, toTimestamp(now()))",
-                (session_token.clone(), user.username.clone()),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let (access_token, refresh_token, expires_in) =
+            generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
 
         Ok(LoginResponse {
             success: true,
             username: user.username,
             user_id: user.id,
             email: user.email,
-            access_token: session_token.clone(),
-            refresh_token: session_token,
-            expires_in: Duration::hours(24).num_seconds(),
+            tier: user.tier.as_i32(),
+            access_token,
+            refresh_token,
+            expires_in,
         })
     }
 
@@ -246,7 +331,7 @@ impl AuthService {
         let result = self
             .session
             .query_unpaged(
-                "SELECT username, confirmed, email FROM users WHERE confirmation_token = ? ALLOW FILTERING",
+                "SELECT user_id, username, email_verified, email FROM users WHERE confirmation_token = ? ALLOW FILTERING",
                 (token,),
             )
             .await
@@ -256,14 +341,14 @@ impl AuthService {
             .into_rows_result()
             .map_err(|e| AuthError::Database(e.to_string()))?;
         let mut rows = rows_result
-            .rows::<(String, bool, String)>()
+            .rows::<(Uuid, String, Option<bool>, Option<String>)>()
             .map_err(|e| AuthError::Database(e.to_string()))?;
 
         if let Some(row) = rows.next() {
-            let (username, confirmed, email) =
+            let (user_id, username, confirmed, email) =
                 row.map_err(|e| AuthError::Database(e.to_string()))?;
 
-            if confirmed {
+            if confirmed.unwrap_or(false) {
                 return Ok(ConfirmationResponse {
                     success: true,
                     message: "Account already confirmed. You can login.".into(),
@@ -272,15 +357,15 @@ impl AuthService {
 
             self.session
                 .query_unpaged(
-                    "UPDATE users SET confirmed = true, confirmation_token = null WHERE username = ?",
-                    (username.clone(),),
+                    "UPDATE users SET email_verified = true, confirmation_token = null WHERE user_id = ?",
+                    (user_id,),
                 )
                 .await
                 .map_err(|e| AuthError::Database(e.to_string()))?;
 
             if let Err(err) = self
                 .email_service
-                .send_welcome_email(&email, &username)
+                .send_welcome_email(&email.unwrap_or_default(), &username)
                 .await
             {
                 tracing::warn!("welcome email failed: {}", err);
@@ -299,26 +384,8 @@ impl AuthService {
         &self,
         token: &str,
     ) -> Result<CurrentUserResponse, AuthError> {
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT username FROM sessions WHERE token = ?",
-                (token,),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        let session_rows_result = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut session_rows = session_rows_result
-            .rows::<(String,)>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        let (username,) = session_rows
-            .next()
-            .ok_or(AuthError::InvalidCredentials)?
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let claims = validate_jwt_token(token)?;
+        let username = claims.username;
 
         let user = self
             .fetch_user(&username)
@@ -336,11 +403,33 @@ impl AuthService {
         &self,
         username: &str,
     ) -> Result<Option<UserRecord>, AuthError> {
+        let username = username.trim().to_string();
+        let id_result = self
+            .session
+            .query_unpaged(
+                "SELECT user_id FROM users_by_username WHERE username = ?",
+                (username.clone(),),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        let id_rows = id_result
+            .into_rows_result()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let mut id_iter = id_rows
+            .rows::<(Uuid,)>()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        let (user_id,) = match id_iter.next() {
+            Some(row) => row.map_err(|e| AuthError::Database(e.to_string()))?,
+            None => return Ok(None),
+        };
+
         let result = self
             .session
             .query_unpaged(
-                "SELECT username, id, email, password_hash, confirmed, confirmation_token FROM users WHERE username = ?",
-                (username,),
+                "SELECT username, user_id, email, password_hash, tier, email_verified, confirmation_token FROM users WHERE user_id = ?",
+                (user_id,),
             )
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
@@ -349,20 +438,78 @@ impl AuthService {
             .into_rows_result()
             .map_err(|e| AuthError::Database(e.to_string()))?;
         let mut rows = rows_result
-            .rows::<(String, Uuid, String, String, bool, Option<String>)>()
+            .rows::<(String, Uuid, Option<String>, String, Option<String>, Option<bool>, Option<String>)>()
             .map_err(|e| AuthError::Database(e.to_string()))?;
 
         if let Some(row) = rows.next() {
-            let (username, id, email, password_hash, confirmed, confirmation_token) =
+            let (username, id, email, password_hash, tier, confirmed, confirmation_token) =
                 row.map_err(|e| AuthError::Database(e.to_string()))?;
             return Ok(Some(UserRecord {
                 username,
                 id,
-                email,
+                email: email.unwrap_or_default(),
                 password_hash,
-                confirmed,
+                tier: UserTier::from_str(tier.as_deref().unwrap_or("free")),
+                confirmed: confirmed.unwrap_or(false),
                 confirmation_token,
             }));
+        }
+
+        Ok(None)
+    }
+
+    async fn fetch_user_by_email(
+        &self,
+        email: &str,
+    ) -> Result<Option<UserRecord>, AuthError> {
+        let email = email.trim().to_lowercase();
+        let result = self
+            .session
+            .query_unpaged(
+                "SELECT user_id FROM users_by_email WHERE email = ?",
+                (email,),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let mut rows = rows_result
+            .rows::<(Uuid,)>()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        if let Some(row) = rows.next() {
+            let (user_id,) = row.map_err(|e| AuthError::Database(e.to_string()))?;
+            let result = self
+                .session
+                .query_unpaged(
+                    "SELECT username, user_id, email, password_hash, tier, email_verified, confirmation_token FROM users WHERE user_id = ?",
+                    (user_id,),
+                )
+                .await
+                .map_err(|e| AuthError::Database(e.to_string()))?;
+
+            let rows_result = result
+                .into_rows_result()
+                .map_err(|e| AuthError::Database(e.to_string()))?;
+            let mut rows = rows_result
+                .rows::<(String, Uuid, Option<String>, String, Option<String>, Option<bool>, Option<String>)>()
+                .map_err(|e| AuthError::Database(e.to_string()))?;
+
+            if let Some(row) = rows.next() {
+                let (username, id, email, password_hash, tier, confirmed, confirmation_token) =
+                    row.map_err(|e| AuthError::Database(e.to_string()))?;
+                return Ok(Some(UserRecord {
+                    username,
+                    id,
+                    email: email.unwrap_or_default(),
+                    password_hash,
+                    tier: UserTier::from_str(tier.as_deref().unwrap_or("free")),
+                    confirmed: confirmed.unwrap_or(false),
+                    confirmation_token,
+                }));
+            }
         }
 
         Ok(None)
@@ -401,6 +548,56 @@ impl AuthService {
     }
 }
 
+fn generate_jwt_tokens(user_id: Uuid, username: &str, tier: i32) -> Result<(String, String, i64), AuthError> {
+    let jwt_secret = env::var("JWT_SECRET")
+        .unwrap_or_else(|_| "default_jwt_secret_please_change_in_production".to_string());
+    let tier = UserTier::from_i32(tier);
+
+    let now = chrono::Utc::now();
+    let access_exp = now + Duration::hours(24);
+    let refresh_exp = now + Duration::days(30);
+
+    let access_claims = Claims {
+        sub: user_id.to_string(),
+        username: username.to_string(),
+        tier: tier.clone(),
+        exp: access_exp.timestamp(),
+        iat: now.timestamp(),
+        jti: Uuid::new_v4().to_string(),
+    };
+
+    let refresh_claims = Claims {
+        sub: user_id.to_string(),
+        username: username.to_string(),
+        tier,
+        exp: refresh_exp.timestamp(),
+        iat: now.timestamp(),
+        jti: Uuid::new_v4().to_string(),
+    };
+
+    let header = Header::new(Algorithm::HS256);
+    let key = EncodingKey::from_secret(jwt_secret.as_ref());
+
+    let access_token = encode(&header, &access_claims, &key)
+        .map_err(|e| AuthError::Configuration(e.to_string()))?;
+    let refresh_token = encode(&header, &refresh_claims, &key)
+        .map_err(|e| AuthError::Configuration(e.to_string()))?;
+
+    Ok((access_token, refresh_token, Duration::hours(24).num_seconds()))
+}
+
+fn validate_jwt_token(token: &str) -> Result<Claims, AuthError> {
+    let jwt_secret = env::var("JWT_SECRET")
+        .unwrap_or_else(|_| "default_jwt_secret_please_change_in_production".to_string());
+    let key = DecodingKey::from_secret(jwt_secret.as_ref());
+    let validation = Validation::new(Algorithm::HS256);
+
+    let token_data = decode::<Claims>(token, &key, &validation)
+        .map_err(|_| AuthError::InvalidCredentials)?;
+
+    Ok(token_data.claims)
+}
+
 async fn build_session(
     contact_points: &str,
     keyspace: &str,
@@ -430,13 +627,25 @@ async fn build_session(
 
     let _ = session
         .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS users (username text PRIMARY KEY, id uuid, email text, password_hash text, confirmed boolean, confirmation_token text, created_at timestamp)",
+            "CREATE TABLE IF NOT EXISTS users (user_id uuid PRIMARY KEY, username text, email text, password_hash text, tier text, is_active boolean, email_verified boolean, two_factor_enabled boolean, two_factor_secret text, created_at timestamp, updated_at timestamp, last_login_at timestamp)",
             &[],
         )
         .await;
     let _ = session
         .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS users_by_email (email text PRIMARY KEY, username text, id uuid, created_at timestamp)",
+            "ALTER TABLE users ADD confirmation_token text",
+            &[],
+        )
+        .await;
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS users_by_email (email text PRIMARY KEY, user_id uuid)",
+            &[],
+        )
+        .await;
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS users_by_username (username text PRIMARY KEY, user_id uuid)",
             &[],
         )
         .await;
@@ -498,4 +707,9 @@ fn validate_keyspace(keyspace: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+fn is_email(value: &str) -> bool {
+    let value = value.trim();
+    !value.is_empty() && value.contains('@')
 }
