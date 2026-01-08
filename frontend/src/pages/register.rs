@@ -1,6 +1,8 @@
 use dioxus::prelude::*;
+use tiny_keccak::Hasher;
+
+#[cfg(target_arch = "wasm32")]
 use serde_json::Value;
-use tiny_keccak::{Hasher, Keccak};
 
 use crate::{
     i18n::{t, Language},

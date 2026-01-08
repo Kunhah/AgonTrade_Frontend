@@ -12,7 +12,7 @@ use web_sys::{Request, RequestInit, RequestMode, Response};
 use serde_json::Value;
 
 use crate::{
-    components::candle_graph::{Candle, CandleGraph},
+    components::candle_graph::Candle,
     components::live_candle_graph::{DataSource, LiveCandleGraph},
     i18n::{t, Language},
     seo::{apply_seo, home_seo},
@@ -29,19 +29,19 @@ pub fn HomePage(lang: Language) -> Element {
     });
 
     let live_symbol = use_signal(|| "btcusdt".to_string());
-    let live_pair_display = use_signal(|| "BTC/USDT".to_string());
+    let _live_pair_display = use_signal(|| "BTC/USDT".to_string());
     let change_label = use_signal(|| "+3.2% today".to_string());
 
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![live_symbol, live_pair_display, change_label];
+            to_owned![live_symbol, _live_pair_display, change_label];
             move || {
                 spawn_local(async move {
                     if let Some((pair, _price)) = fetch_random_price_anchor().await {
                         let symbol = pair.replace("/", "").to_lowercase();
                         live_symbol.set(symbol);
-                        live_pair_display.set(pair);
+                        _live_pair_display.set(pair);
                         let random_change = (Math::random() * 10.0 - 3.0) as f64;
                         change_label.set(format!("{:+.1}% today", random_change));
                     }
@@ -68,7 +68,7 @@ pub fn HomePage(lang: Language) -> Element {
     let mut billing_period = use_signal(|| BillingPeriod::Monthly);
     let mut selected_payment = use_signal(|| "card".to_string());
     let selected_plan = use_signal(|| None::<SelectedPlan>);
-    let coupon_code = use_signal(String::new);
+    let mut coupon_code = use_signal(String::new);
     let payment_methods = vec![
         PaymentMethod {
             id: "card",

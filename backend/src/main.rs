@@ -133,20 +133,19 @@ async fn main() {
     let coupon_service = Arc::new(
         CouponService::new_from_env()
             .await
-            .expect("Failed to init PostgreSQL coupons"),
+            .expect("Failed to init coupon service"),
     );
     let auth_service = Arc::new(
         AuthService::new_from_env(email_service.clone())
             .await
-            .expect("Failed to init PostgreSQL auth"),
+            .expect("Failed to init auth service"),
     );
-    let database_url = std::env::var("DATABASE_URL")
-        .expect("DATABASE_URL environment variable required for affiliate service");
-    let affiliate_pool = sqlx::PgPool::connect(&database_url)
-        .await
-        .expect("Failed to connect to PostgreSQL for affiliate service");
-    let affiliate_service = Arc::new(AffiliateService::new(affiliate_pool));
-    println!("📦 AffiliateService initialized with PostgreSQL database");
+    let affiliate_service = Arc::new(
+        AffiliateService::new_from_env()
+            .await
+            .expect("Failed to init Cassandra affiliate service"),
+    );
+    println!("📦 AffiliateService initialized with Cassandra database");
 
     // ServeDir points to your Dioxus build output folder
     // Serve the wasm/web build output (scripts/build_web.sh writes to web-dist/ at repo root).
@@ -377,13 +376,20 @@ async fn affiliate_register_handler(
     
     // Validate email format (basic check)
     let email = payload.email.trim();
-    if email.is_empty() || !email.contains('@') || email.len() > 256 {
+    if email.is_empty() || email.len() > 256 || !is_valid_email(email) {
         return Err((StatusCode::BAD_REQUEST, "Invalid email format".to_string()));
     }
     
     let record = affiliate_service.record_attribution(payload)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        .map_err(|e| {
+            let status = if e.contains("already exists") {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            (status, e)
+        })?;
     Ok(Json(record))
 }
 
@@ -397,6 +403,32 @@ async fn referral_config_handler() -> impl IntoResponse {
         .unwrap_or_else(|_| "0x0000000000000000000000000000000000000000".to_string());
 
     Json(ReferralConfigResponse { contract_address })
+}
+
+fn is_valid_email(email: &str) -> bool {
+    let email = email.trim();
+    if email.len() > 254 {
+        return false;
+    }
+    let mut parts = email.split('@');
+    let local = match parts.next() {
+        Some(part) if !part.is_empty() && part.len() <= 64 => part,
+        _ => return false,
+    };
+    let domain = match parts.next() {
+        Some(part) if !part.is_empty() => part,
+        _ => return false,
+    };
+    if parts.next().is_some() {
+        return false;
+    }
+    if local.starts_with('.') || local.ends_with('.') || local.contains("..") {
+        return false;
+    }
+    if !domain.contains('.') || domain.starts_with('.') || domain.ends_with('.') {
+        return false;
+    }
+    !email.chars().any(|c| c.is_whitespace())
 }
 
 async fn confirm_handler(

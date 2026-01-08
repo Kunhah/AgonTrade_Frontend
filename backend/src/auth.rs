@@ -1,9 +1,10 @@
-use std::sync::Arc;
+use std::{env, sync::Arc};
 
 use bcrypt::{hash, verify, DEFAULT_COST};
 use chrono::Duration;
+use dotenvy::dotenv;
+use scylla::{Session, SessionBuilder};
 use serde::{Deserialize, Serialize};
-use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use thiserror::Error;
 use uuid::Uuid;
 
@@ -74,58 +75,42 @@ pub enum AuthError {
     Configuration(String),
 }
 
+#[derive(Debug, Clone)]
+struct UserRecord {
+    username: String,
+    id: Uuid,
+    email: String,
+    password_hash: String,
+    confirmed: bool,
+    confirmation_token: Option<String>,
+}
+
 #[derive(Clone)]
 pub struct AuthService {
-    pool: PgPool,
+    session: Arc<Session>,
     email_service: Arc<EmailService>,
 }
 
 impl AuthService {
     pub async fn new_from_env(email_service: Arc<EmailService>) -> Result<Self, AuthError> {
-        dotenvy::dotenv().ok();
+        dotenv().ok();
+        let contact_points = env::var("CASSANDRA_CONTACT_POINTS")
+            .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
+        let keyspace = env::var("CASSANDRA_KEYSPACE")
+            .unwrap_or_else(|_| "kairos_auth".to_string());
+            
+        validate_keyspace(&keyspace).map_err(AuthError::Configuration)?;
 
-        let database_url = std::env::var("DATABASE_URL")
-            .map_err(|_| AuthError::Configuration("DATABASE_URL not set".into()))?;
+        let session = Arc::new(
+            build_session(&contact_points, &keyspace)
+                .await
+                .map_err(|e| AuthError::Database(e.to_string()))?,
+        );
 
-        let pool = PgPoolOptions::new()
-            .max_connections(10)
-            .connect(&database_url)
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        sqlx::query(
-            r#"
-            CREATE TABLE IF NOT EXISTS users (
-                id UUID PRIMARY KEY,
-                username TEXT UNIQUE NOT NULL,
-                email TEXT UNIQUE NOT NULL,
-                password_hash TEXT NOT NULL,
-                confirmed BOOLEAN DEFAULT FALSE,
-                confirmation_token TEXT,
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-            "#,
-        )
-        .execute(&pool)
-        .await
-        .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        sqlx::query(
-            r#"
-            CREATE TABLE IF NOT EXISTS sessions (
-                token TEXT PRIMARY KEY,
-                username TEXT NOT NULL,
-                created_at TIMESTAMPTZ DEFAULT NOW()
-            )
-            "#,
-        )
-        .execute(&pool)
-        .await
-        .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        println!("📦 AuthService initialized with PostgreSQL database");
-
-        Ok(Self { pool, email_service })
+        Ok(Self {
+            session,
+            email_service,
+        })
     }
 
     pub async fn register_user(
@@ -134,88 +119,79 @@ impl AuthService {
     ) -> Result<RegisterResponse, AuthError> {
         let username = payload.username.trim().to_string();
         let email = payload.email.trim().to_lowercase();
-        let password = payload.password.clone();
-
-        if username.is_empty() || password.is_empty() || email.is_empty() {
+        if username.is_empty()
+            || payload.password.trim().is_empty()
+            || email.is_empty()
+        {
             return Err(AuthError::Validation(
                 "Username, email, and password are required".into(),
             ));
         }
 
-        if username.len() < 3 || username.len() > 50 {
-            return Err(AuthError::Validation(
-                "Username must be between 3 and 50 characters".into(),
+        if self.fetch_user(&username).await?.is_some() {
+            return Err(AuthError::AlreadyExists(
+                "Username already exists".into(),
             ));
         }
 
-        if password.len() < 8 {
-            return Err(AuthError::Validation(
-                "Password must be at least 8 characters".into(),
-            ));
+        if self.email_exists(&email).await? {
+            return Err(AuthError::AlreadyExists("Email already in use".into()));
         }
 
-        if !email.contains('@') || !email.contains('.') {
-            return Err(AuthError::Validation("Invalid email format".into()));
-        }
-
-        let existing_user: Option<(String,)> = sqlx::query_as(
-            "SELECT username FROM users WHERE username = $1 OR email = $2",
-        )
-        .bind(&username)
-        .bind(&email)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        if let Some((existing_username,)) = existing_user {
-            if existing_username == username {
-                return Err(AuthError::AlreadyExists("Username already exists".into()));
-            } else {
-                return Err(AuthError::AlreadyExists("Email already in use".into()));
-            }
-        }
-
-        let password_hash = hash(&password, DEFAULT_COST)
+        let password_hash = hash(payload.password, DEFAULT_COST)
             .map_err(|e| AuthError::Validation(e.to_string()))?;
         let confirmation_token = Uuid::new_v4().to_string();
         let user_id = Uuid::new_v4();
-
-        sqlx::query(
-            r#"
-            INSERT INTO users (id, username, email, password_hash, confirmed, confirmation_token)
-            VALUES ($1, $2, $3, $4, false, $5)
-            "#,
-        )
-        .bind(user_id)
-        .bind(&username)
-        .bind(&email)
-        .bind(&password_hash)
-        .bind(&confirmation_token)
-        .execute(&self.pool)
-        .await
-        .map_err(|e| AuthError::Database(e.to_string()))?;
+        let created_at = chrono::Utc::now();
 
         let email_result = self
-            .email_service
-            .send_confirmation_email(&email, &username, &confirmation_token)
-            .await;
-
-        if email_result.is_err() {
-            tracing::warn!("Confirmation email failed - auto-confirming user for demo");
-            sqlx::query("UPDATE users SET confirmed = true, confirmation_token = NULL WHERE id = $1")
-                .bind(user_id)
-                .execute(&self.pool)
-                .await
-                .ok();
+            .session
+            .query_unpaged(
+                "INSERT INTO users_by_email (email, username, id, created_at) VALUES (?, ?, ?, ?) IF NOT EXISTS",
+                (email.clone(), username.clone(), user_id, created_at),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        if !email_result.was_applied() {
+            return Err(AuthError::AlreadyExists("Email already in use".into()));
         }
+
+        let user_result = self.session
+            .query_unpaged(
+                "INSERT INTO users (username, id, email, password_hash, confirmed, confirmation_token, created_at) \
+                 VALUES (?, ?, ?, ?, false, ?, ?) IF NOT EXISTS",
+                (
+                    username.clone(),
+                    user_id,
+                    email.clone(),
+                    password_hash,
+                    confirmation_token.clone(),
+                    created_at,
+                ),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        if !user_result.was_applied() {
+            let _ = self
+                .session
+                .query_unpaged(
+                    "DELETE FROM users_by_email WHERE email = ?",
+                    (email.clone(),),
+                )
+                .await;
+            return Err(AuthError::AlreadyExists("Username already exists".into()));
+        }
+
+        self.send_confirmation_email(
+            &email,
+            &username,
+            &confirmation_token,
+        )
+        .await?;
 
         Ok(RegisterResponse {
             success: true,
-            message: if email_result.is_ok() {
-                "Account created. Check your email to confirm.".into()
-            } else {
-                "Account created and auto-confirmed (email not available).".into()
-            },
+            message: "Account created. Check your email to confirm.".into(),
             user_id: Some(user_id),
         })
     }
@@ -224,47 +200,35 @@ impl AuthService {
         &self,
         login: LoginRequest,
     ) -> Result<LoginResponse, AuthError> {
-        let username = login.username.trim().to_string();
-        let password = login.password.clone();
+        let user = self
+            .fetch_user(&login.username)
+            .await?
+            .ok_or(AuthError::InvalidCredentials)?;
 
-        let row = sqlx::query(
-            "SELECT id, username, email, password_hash, confirmed FROM users WHERE username = $1",
-        )
-        .bind(&username)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| AuthError::Database(e.to_string()))?
-        .ok_or(AuthError::InvalidCredentials)?;
-
-        let user_id: Uuid = row.get("id");
-        let stored_username: String = row.get("username");
-        let email: String = row.get("email");
-        let password_hash: String = row.get("password_hash");
-        let confirmed: bool = row.get("confirmed");
-
-        if !confirmed {
+        if !user.confirmed {
             return Err(AuthError::Unconfirmed);
         }
 
-        if !verify(&password, &password_hash)
+        if !verify(login.password, &user.password_hash)
             .map_err(|e| AuthError::Validation(e.to_string()))?
         {
             return Err(AuthError::InvalidCredentials);
         }
 
         let session_token = Uuid::new_v4().to_string();
-        sqlx::query("INSERT INTO sessions (token, username) VALUES ($1, $2)")
-            .bind(&session_token)
-            .bind(&stored_username)
-            .execute(&self.pool)
+        self.session
+            .query_unpaged(
+                "INSERT INTO sessions (token, username, created_at) VALUES (?, ?, toTimestamp(now()))",
+                (session_token.clone(), user.username.clone()),
+            )
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
 
         Ok(LoginResponse {
             success: true,
-            username: stored_username,
-            user_id,
-            email,
+            username: user.username,
+            user_id: user.id,
+            email: user.email,
             access_token: session_token.clone(),
             refresh_token: session_token,
             expires_in: Duration::hours(24).num_seconds(),
@@ -275,88 +239,237 @@ impl AuthService {
         &self,
         token: &str,
     ) -> Result<ConfirmationResponse, AuthError> {
-        let row = sqlx::query(
-            "SELECT username, email, confirmed FROM users WHERE confirmation_token = $1",
-        )
-        .bind(token)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| AuthError::Database(e.to_string()))?
-        .ok_or(AuthError::NotFound)?;
-
-        let username: String = row.get("username");
-        let email: String = row.get("email");
-        let confirmed: bool = row.get("confirmed");
-
-        if confirmed {
-            return Ok(ConfirmationResponse {
-                success: true,
-                message: "Account already confirmed. You can login.".into(),
-            });
-        }
-
-        sqlx::query("UPDATE users SET confirmed = true, confirmation_token = NULL WHERE username = $1")
-            .bind(&username)
-            .execute(&self.pool)
+        let result = self
+            .session
+            .query_unpaged(
+                "SELECT username, confirmed, email FROM users WHERE confirmation_token = ? ALLOW FILTERING",
+                (token,),
+            )
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
 
-        if let Err(err) = self
-            .email_service
-            .send_welcome_email(&email, &username)
-            .await
-        {
-            tracing::warn!("welcome email failed: {}", err);
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let mut rows = rows_result
+            .rows::<(String, bool, String)>()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        if let Some(row) = rows.next() {
+            let (username, confirmed, email) =
+                row.map_err(|e| AuthError::Database(e.to_string()))?;
+
+            if confirmed {
+                return Ok(ConfirmationResponse {
+                    success: true,
+                    message: "Account already confirmed. You can login.".into(),
+                });
+            }
+
+            self.session
+                .query_unpaged(
+                    "UPDATE users SET confirmed = true, confirmation_token = null WHERE username = ?",
+                    (username.clone(),),
+                )
+                .await
+                .map_err(|e| AuthError::Database(e.to_string()))?;
+
+            if let Err(err) = self
+                .email_service
+                .send_welcome_email(&email, &username)
+                .await
+            {
+                tracing::warn!("welcome email failed: {}", err);
+            }
+
+            return Ok(ConfirmationResponse {
+                success: true,
+                message: "Email confirmed. You can now login.".into(),
+            });
         }
 
-        Ok(ConfirmationResponse {
-            success: true,
-            message: "Email confirmed. You can now login.".into(),
-        })
+        Err(AuthError::NotFound)
     }
 
     pub async fn get_current_user(
         &self,
         token: &str,
     ) -> Result<CurrentUserResponse, AuthError> {
-        let session_row = sqlx::query("SELECT username FROM sessions WHERE token = $1")
-            .bind(token)
-            .fetch_optional(&self.pool)
+        let result = self
+            .session
+            .query_unpaged(
+                "SELECT username FROM sessions WHERE token = ?",
+                (token,),
+            )
             .await
-            .map_err(|e| AuthError::Database(e.to_string()))?
-            .ok_or(AuthError::InvalidCredentials)?;
+            .map_err(|e| AuthError::Database(e.to_string()))?;
 
-        let username: String = session_row.get("username");
+        let session_rows_result = result
+            .into_rows_result()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let mut session_rows = session_rows_result
+            .rows::<(String,)>()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
 
-        let user_row = sqlx::query("SELECT username, email, confirmed FROM users WHERE username = $1")
-            .bind(&username)
-            .fetch_optional(&self.pool)
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?
+        let (username,) = session_rows
+            .next()
+            .ok_or(AuthError::InvalidCredentials)?
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        let user = self
+            .fetch_user(&username)
+            .await?
             .ok_or(AuthError::InvalidCredentials)?;
 
         Ok(CurrentUserResponse {
-            username: user_row.get("username"),
-            email: user_row.get("email"),
-            confirmed: user_row.get("confirmed"),
+            username: user.username,
+            email: user.email,
+            confirmed: user.confirmed,
         })
     }
 
-    pub async fn logout(&self, token: &str) -> Result<(), AuthError> {
-        sqlx::query("DELETE FROM sessions WHERE token = $1")
-            .bind(token)
-            .execute(&self.pool)
+    async fn fetch_user(
+        &self,
+        username: &str,
+    ) -> Result<Option<UserRecord>, AuthError> {
+        let result = self
+            .session
+            .query_unpaged(
+                "SELECT username, id, email, password_hash, confirmed, confirmation_token FROM users WHERE username = ?",
+                (username,),
+            )
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
-        Ok(())
+
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let mut rows = rows_result
+            .rows::<(String, Uuid, String, String, bool, Option<String>)>()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        if let Some(row) = rows.next() {
+            let (username, id, email, password_hash, confirmed, confirmation_token) =
+                row.map_err(|e| AuthError::Database(e.to_string()))?;
+            return Ok(Some(UserRecord {
+                username,
+                id,
+                email,
+                password_hash,
+                confirmed,
+                confirmation_token,
+            }));
+        }
+
+        Ok(None)
     }
 
-    pub async fn validate_token(&self, token: &str) -> bool {
-        sqlx::query("SELECT token FROM sessions WHERE token = $1")
-            .bind(token)
-            .fetch_optional(&self.pool)
+    async fn email_exists(&self, email: &str) -> Result<bool, AuthError> {
+        let result = self
+            .session
+            .query_unpaged(
+                "SELECT email FROM users_by_email WHERE email = ?",
+                (email,),
+            )
             .await
-            .map(|r| r.is_some())
-            .unwrap_or(false)
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let mut rows = rows_result
+            .rows::<(String,)>()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        Ok(rows.next().is_some())
     }
+
+    async fn send_confirmation_email(
+        &self,
+        email: &str,
+        username: &str,
+        token: &str,
+    ) -> Result<(), AuthError> {
+        self.email_service
+            .send_confirmation_email(email, username, token)
+            .await
+            .map_err(|e| AuthError::Email(e.to_string()))
+    }
+}
+
+async fn build_session(
+    contact_points: &str,
+    keyspace: &str,
+) -> Result<Session, scylla::transport::errors::NewSessionError> {
+    let mut builder = SessionBuilder::new();
+    for point in contact_points
+        .split(',')
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+    {
+        builder = builder.known_node(point);
+    }
+
+    let session = builder.build().await?;
+
+    let _ = session
+        .query_unpaged(
+            format!(
+                "CREATE KEYSPACE IF NOT EXISTS {} WITH REPLICATION = {{ 'class' : 'SimpleStrategy', 'replication_factor' : 1 }}",
+                keyspace
+            ),
+            &[],
+        )
+        .await;
+
+    session.use_keyspace(keyspace, true).await.ok();
+
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS users (username text PRIMARY KEY, id uuid, email text, password_hash text, confirmed boolean, confirmation_token text, created_at timestamp)",
+            &[],
+        )
+        .await;
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS users_by_email (email text PRIMARY KEY, username text, id uuid, created_at timestamp)",
+            &[],
+        )
+        .await;
+    let _ = session
+        .query_unpaged(
+            "CREATE INDEX IF NOT EXISTS users_email_idx ON users (email)",
+            &[],
+        )
+        .await;
+    let _ = session
+        .query_unpaged(
+            "CREATE INDEX IF NOT EXISTS users_confirmation_idx ON users (confirmation_token)",
+            &[],
+        )
+        .await;
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS sessions (token text PRIMARY KEY, username text, created_at timestamp)",
+            &[],
+        )
+        .await;
+
+    Ok(session)
+}
+
+fn validate_keyspace(keyspace: &str) -> Result<(), String> {
+    let mut chars = keyspace.chars();
+    let first = chars.next().ok_or_else(|| "Keyspace name is empty".to_string())?;
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return Err("Invalid keyspace name: must start with a letter or underscore".to_string());
+    }
+    for ch in chars {
+        if !(ch.is_ascii_alphanumeric() || ch == '_') {
+            return Err(
+                "Invalid keyspace name: only letters, numbers, and underscores allowed".to_string(),
+            );
+        }
+    }
+    Ok(())
 }

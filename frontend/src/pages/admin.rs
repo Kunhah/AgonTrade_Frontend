@@ -783,42 +783,44 @@ pub fn AdminPage(lang: Language) -> Element {
                             let code_for_delete = code.clone();
                             let current_discount = coupon.discount_percent;
                             let current_active = coupon.active;
-                            div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem;",
-                                div { style: "min-width: 160px; font-weight: 700; color: var(--text-light);", "{coupon.code}" }
-                                div { style: "display: flex; align-items: center; gap: 0.5rem;",
-                                    span { style: "color: var(--text-muted); font-size: 0.85rem;", "Discount %" }
-                                    input {
-                                        class: "form-control",
-                                        r#type: "number",
-                                        min: "1",
-                                        max: "100",
-                                        value: "{current_discount}",
-                                        oninput: move |evt| {
-                                            if let Ok(value) = evt.value().parse::<i32>() {
-                                                set_coupon_discount(code_for_discount.clone(), value);
-                                            }
-                                        },
-                                        style: "width: 90px;",
+                            rsx! {
+                                div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem;",
+                                    div { style: "min-width: 160px; font-weight: 700; color: var(--text-light);", "{coupon.code}" }
+                                    div { style: "display: flex; align-items: center; gap: 0.5rem;",
+                                        span { style: "color: var(--text-muted); font-size: 0.85rem;", "Discount %" }
+                                        input {
+                                            class: "form-control",
+                                            r#type: "number",
+                                            min: "1",
+                                            max: "100",
+                                            value: "{current_discount}",
+                                            oninput: move |evt| {
+                                                if let Ok(value) = evt.value().parse::<i32>() {
+                                                    set_coupon_discount(code_for_discount.clone(), value);
+                                                }
+                                            },
+                                            style: "width: 90px;",
+                                        }
                                     }
-                                }
-                                div { style: "display: flex; align-items: center; gap: 0.5rem;",
-                                    input {
-                                        r#type: "checkbox",
-                                        checked: current_active,
-                                        onclick: move |_| set_coupon_active(code_for_active.clone(), !current_active),
+                                    div { style: "display: flex; align-items: center; gap: 0.5rem;",
+                                        input {
+                                            r#type: "checkbox",
+                                            checked: current_active,
+                                            onclick: move |_| set_coupon_active(code_for_active.clone(), !current_active),
+                                        }
+                                        span { style: "color: var(--text-muted); font-size: 0.85rem;", "Active" }
                                     }
-                                    span { style: "color: var(--text-muted); font-size: 0.85rem;", "Active" }
-                                }
-                                div { style: "display: flex; gap: 0.5rem;",
-                                    button {
-                                        class: "btn btn-outline-custom",
-                                        onclick: move |_| update_coupon_action(code_for_save.clone()),
-                                        "Save"
-                                    }
-                                    button {
-                                        class: "btn btn-outline-danger",
-                                        onclick: move |_| delete_coupon_action(code_for_delete.clone()),
-                                        "Remove"
+                                    div { style: "display: flex; gap: 0.5rem;",
+                                        button {
+                                            class: "btn btn-outline-custom",
+                                            onclick: move |_| update_coupon_action(code_for_save.clone()),
+                                            "Save"
+                                        }
+                                        button {
+                                            class: "btn btn-outline-danger",
+                                            onclick: move |_| delete_coupon_action(code_for_delete.clone()),
+                                            "Remove"
+                                        }
                                     }
                                 }
                             }

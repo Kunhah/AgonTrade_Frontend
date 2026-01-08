@@ -121,34 +121,36 @@ pub fn BlogPage(lang: Language) -> Element {
                                 } else {
                                     "".to_string()
                                 };
-                                h2 {
-                                    style: "color: var(--text-light); font-size: clamp(1.6rem, 2vw, 2.2rem); margin: 1rem 0 0.7rem; line-height: 1.35;",
-                                    "{post.title}"
-                                }
-                                p {
-                                    style: "color: var(--text-muted); margin-bottom: 1.4rem; line-height: 1.65;",
-                                    "{post.excerpt}"
-                                }
-                                div {
-                                    style: "display: flex; gap: 1rem; align-items: center; color: var(--text-muted); font-size: 0.95rem;",
-                                    span { "{featured_date}" }
-                                    if !featured_read.is_empty() {
-                                        span { style: "color: var(--accent-green);", "{featured_read}" }
+                                rsx! {
+                                    h2 {
+                                        style: "color: var(--text-light); font-size: clamp(1.6rem, 2vw, 2.2rem); margin: 1rem 0 0.7rem; line-height: 1.35;",
+                                        "{post.title}"
                                     }
-                                }
-                                div {
-                                    style: "margin-top: 1.25rem; display: flex; gap: 0.75rem; flex-wrap: wrap;",
-                                    a {
-                                        href: "/blog/{post.slug}",
-                                        class: "btn-primary",
-                                        style: "padding: 0.65rem 1.2rem; border-radius: 10px;",
-                                        { t(language, "blog.featured.cta") }
+                                    p {
+                                        style: "color: var(--text-muted); margin-bottom: 1.4rem; line-height: 1.65;",
+                                        "{post.excerpt}"
                                     }
-                                    a {
-                                        href: "/blog/{post.slug}",
-                                        style: "color: var(--accent-green); font-weight: 600; display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none;",
-                                        "See strategy notes"
-                                        i { class: "fa fa-arrow-right" }
+                                    div {
+                                        style: "display: flex; gap: 1rem; align-items: center; color: var(--text-muted); font-size: 0.95rem;",
+                                        span { "{featured_date}" }
+                                        if !featured_read.is_empty() {
+                                            span { style: "color: var(--accent-green);", "{featured_read}" }
+                                        }
+                                    }
+                                    div {
+                                        style: "margin-top: 1.25rem; display: flex; gap: 0.75rem; flex-wrap: wrap;",
+                                        a {
+                                            href: "/blog/{post.slug}",
+                                            class: "btn-primary",
+                                            style: "padding: 0.65rem 1.2rem; border-radius: 10px;",
+                                            { t(language, "blog.featured.cta") }
+                                        }
+                                        a {
+                                            href: "/blog/{post.slug}",
+                                            style: "color: var(--accent-green); font-weight: 600; display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none;",
+                                            "See strategy notes"
+                                            i { class: "fa fa-arrow-right" }
+                                        }
                                     }
                                 }
                             } else {

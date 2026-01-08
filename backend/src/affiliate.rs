@@ -1,6 +1,7 @@
 use chrono::{DateTime, Utc};
+use scylla::{Consistency, Query, Session, SessionBuilder};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row};
+use std::sync::Arc;
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -33,13 +34,26 @@ pub struct AffiliateRegisterRequest {
     pub source: Option<String>,
 }
 
+#[derive(Clone)]
 pub struct AffiliateService {
-    pool: PgPool,
+    session: Arc<Session>,
 }
 
 impl AffiliateService {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub async fn new_from_env() -> Result<Self, String> {
+        let contact_points = std::env::var("CASSANDRA_CONTACT_POINTS")
+            .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
+        let keyspace = std::env::var("CASSANDRA_KEYSPACE")
+            .unwrap_or_else(|_| "kairos_auth".to_string());
+        validate_keyspace(&keyspace)?;
+
+        let session = Arc::new(
+            build_session(&contact_points, &keyspace)
+                .await
+                .map_err(|e| format!("Failed to connect to Cassandra: {e}"))?,
+        );
+
+        Ok(Self { session })
     }
 
     pub async fn record_attribution(
@@ -48,52 +62,75 @@ impl AffiliateService {
     ) -> Result<AffiliateAttribution, String> {
         let id = Uuid::new_v4();
         let now = Utc::now();
-        let source = payload.source.unwrap_or_else(|| "onchain_register".to_string());
+        let source = payload
+            .source
+            .unwrap_or_else(|| "onchain_register".to_string());
+        let email = payload.email.trim().to_lowercase();
 
-        sqlx::query(
-            r#"INSERT INTO affiliate_attributions (id, affiliate_address, username, email, source, noted_at, created_at)
-               VALUES ($1, $2, $3, $4, $5, $6, $6)"#,
-        )
-        .bind(id)
-        .bind(&payload.affiliate_address)
-        .bind(&payload.username)
-        .bind(&payload.email)
-        .bind(&source)
-        .bind(now)
-        .execute(&self.pool)
-        .await
-        .map_err(|e| format!("Failed to record attribution: {e}"))?;
+        let mut query = Query::new(
+            "INSERT INTO affiliate_attributions \
+             (email, id, affiliate_address, username, source, noted_at, created_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?) IF NOT EXISTS",
+        );
+        query.set_consistency(Consistency::Quorum);
+        let result = self
+            .session
+            .query(
+                query,
+                (
+                    &email,
+                    id,
+                    &payload.affiliate_address,
+                    &payload.username,
+                    &source,
+                    now,
+                    now,
+                ),
+            )
+            .await
+            .map_err(|e| format!("Failed to record attribution: {e}"))?;
 
-        Ok(AffiliateAttribution {
-            id,
-            affiliate_address: payload.affiliate_address,
-            username: payload.username,
-            email: payload.email,
-            source,
-            noted_at: now,
-        })
+        if result.was_applied() {
+            return Ok(AffiliateAttribution {
+                id,
+                affiliate_address: payload.affiliate_address,
+                username: payload.username,
+                email,
+                source,
+                noted_at: now,
+            });
+        }
+
+        Err("Affiliate attribution already exists".to_string())
     }
 
     pub async fn find_affiliate_for_email(&self, email: &str) -> Option<AffiliateAttribution> {
-        sqlx::query(
-            r#"SELECT id, affiliate_address, username, email, source, noted_at
-               FROM affiliate_attributions
-               WHERE email = $1
-               ORDER BY noted_at DESC
-               LIMIT 1"#,
-        )
-        .bind(email)
-        .fetch_optional(&self.pool)
-        .await
-        .ok()
-        .flatten()
-        .map(|row| AffiliateAttribution {
-            id: row.get("id"),
-            affiliate_address: row.get("affiliate_address"),
-            username: row.get("username"),
-            email: row.get("email"),
-            source: row.get("source"),
-            noted_at: row.get("noted_at"),
+        let email = email.trim().to_lowercase();
+        let mut query = Query::new(
+            "SELECT id, affiliate_address, username, email, source, noted_at \
+             FROM affiliate_attributions WHERE email = ?",
+        );
+        query.set_consistency(Consistency::Quorum);
+
+        let result = self
+            .session
+            .query(query, (email,))
+            .await
+            .ok()?;
+        let rows_result = result.into_rows_result().ok()?;
+        let mut rows = rows_result
+            .rows::<(Uuid, String, String, String, String, chrono::DateTime<Utc>)>()
+            .ok()?;
+        let (id, affiliate_address, username, email, source, noted_at) =
+            rows.next().transpose().ok()??;
+
+        Some(AffiliateAttribution {
+            id,
+            affiliate_address,
+            username,
+            email,
+            source,
+            noted_at,
         })
     }
 
@@ -108,20 +145,27 @@ impl AffiliateService {
         let id = Uuid::new_v4();
         let now = Utc::now();
 
-        sqlx::query(
-            r#"INSERT INTO affiliate_payouts (id, affiliate_address, user_email, amount_cents, currency, reason, subscription_id, created_at)
-               VALUES ($1, $2, $3, $4, 'usd', $5, $6, $7)"#,
-        )
-        .bind(id)
-        .bind(affiliate_address)
-        .bind(&user_email)
-        .bind(amount_cents)
-        .bind(reason)
-        .bind(&subscription_id)
-        .bind(now)
-        .execute(&self.pool)
-        .await
-        .map_err(|e| format!("Failed to record payout: {e}"))?;
+        let mut query = Query::new(
+            "INSERT INTO affiliate_payouts \
+             (affiliate_address, created_at, id, user_email, amount_cents, currency, reason, subscription_id) \
+             VALUES (?, ?, ?, ?, ?, 'usd', ?, ?)",
+        );
+        query.set_consistency(Consistency::Quorum);
+        self.session
+            .query(
+                query,
+                (
+                    affiliate_address,
+                    now,
+                    id,
+                    &user_email,
+                    amount_cents,
+                    reason,
+                    &subscription_id,
+                ),
+            )
+            .await
+            .map_err(|e| format!("Failed to record payout: {e}"))?;
 
         Ok(AffiliatePayout {
             id,
@@ -136,27 +180,125 @@ impl AffiliateService {
     }
 
     pub async fn get_payouts_for_affiliate(&self, affiliate_address: &str) -> Vec<AffiliatePayout> {
-        sqlx::query(
-            r#"SELECT id, affiliate_address, user_email, amount_cents, currency, reason, subscription_id, created_at
-               FROM affiliate_payouts
-               WHERE affiliate_address = $1
-               ORDER BY created_at DESC"#,
-        )
-        .bind(affiliate_address)
-        .fetch_all(&self.pool)
-        .await
-        .unwrap_or_default()
-        .into_iter()
-        .map(|row| AffiliatePayout {
-            id: row.get("id"),
-            affiliate_address: row.get("affiliate_address"),
-            user_email: row.get("user_email"),
-            amount_cents: row.get("amount_cents"),
-            currency: row.get("currency"),
-            reason: row.get("reason"),
-            subscription_id: row.get("subscription_id"),
-            created_at: row.get("created_at"),
-        })
-        .collect()
+        let mut query = Query::new(
+            "SELECT id, affiliate_address, user_email, amount_cents, currency, reason, subscription_id, created_at \
+             FROM affiliate_payouts WHERE affiliate_address = ?",
+        );
+        query.set_consistency(Consistency::Quorum);
+
+        let result = match self.session.query(query, (affiliate_address,)).await {
+            Ok(result) => result,
+            Err(_) => return Vec::new(),
+        };
+        let rows_result = match result.into_rows_result() {
+            Ok(rows_result) => rows_result,
+            Err(_) => return Vec::new(),
+        };
+
+        let mut payouts = Vec::new();
+        let mut rows = match rows_result
+            .rows::<(Uuid, String, Option<String>, i64, String, String, Option<String>, chrono::DateTime<Utc>)>()
+        {
+            Ok(rows) => rows,
+            Err(_) => return Vec::new(),
+        };
+
+        while let Some(row) = rows.next().transpose().ok().flatten() {
+            let (id, affiliate_address, user_email, amount_cents, currency, reason, subscription_id, created_at) =
+                row;
+            payouts.push(AffiliatePayout {
+                id,
+                affiliate_address,
+                user_email,
+                amount_cents,
+                currency,
+                reason,
+                subscription_id,
+                created_at,
+            });
+        }
+
+        payouts
     }
+}
+
+async fn build_session(
+    contact_points: &str,
+    keyspace: &str,
+) -> Result<Session, scylla::transport::errors::NewSessionError> {
+    let mut builder = SessionBuilder::new();
+    for point in contact_points
+        .split(',')
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+    {
+        builder = builder.known_node(point);
+    }
+
+    let session = builder.build().await?;
+
+    let replication_factor = std::env::var("CASSANDRA_REPLICATION_FACTOR")
+        .ok()
+        .and_then(|v| v.parse::<u32>().ok())
+        .unwrap_or(1);
+    let create_keyspace = format!(
+        "CREATE KEYSPACE IF NOT EXISTS {} WITH replication = {{'class': 'SimpleStrategy', 'replication_factor': {}}}",
+        keyspace, replication_factor
+    );
+    let _ = session.query_unpaged(create_keyspace, ()).await;
+    session.use_keyspace(keyspace, false).await.ok();
+
+    let _ = session
+        .query_unpaged(
+            r#"
+            CREATE TABLE IF NOT EXISTS affiliate_attributions (
+                email text PRIMARY KEY,
+                id uuid,
+                affiliate_address text,
+                username text,
+                source text,
+                noted_at timestamp,
+                created_at timestamp
+            )
+            "#,
+            (),
+        )
+        .await;
+
+    let _ = session
+        .query_unpaged(
+            r#"
+            CREATE TABLE IF NOT EXISTS affiliate_payouts (
+                affiliate_address text,
+                created_at timestamp,
+                id uuid,
+                user_email text,
+                amount_cents bigint,
+                currency text,
+                reason text,
+                subscription_id text,
+                PRIMARY KEY (affiliate_address, created_at, id)
+            ) WITH CLUSTERING ORDER BY (created_at DESC, id ASC)
+            "#,
+            (),
+        )
+        .await;
+
+    Ok(session)
+}
+
+fn validate_keyspace(keyspace: &str) -> Result<(), String> {
+    let mut chars = keyspace.chars();
+    let first = chars.next().ok_or_else(|| "Keyspace name is empty".to_string())?;
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return Err("Invalid keyspace name: must start with a letter or underscore".to_string());
+    }
+    for ch in chars {
+        if !(ch.is_ascii_alphanumeric() || ch == '_') {
+            return Err(
+                "Invalid keyspace name: only letters, numbers, and underscores allowed".to_string(),
+            );
+        }
+    }
+    Ok(())
 }

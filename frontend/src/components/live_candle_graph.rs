@@ -1,7 +1,8 @@
 use dioxus::prelude::*;
 use serde::Deserialize;
-use std::rc::Rc;
-use std::cell::RefCell;
+
+#[cfg(target_arch = "wasm32")]
+use std::{cell::RefCell, rc::Rc};
 
 #[cfg(target_arch = "wasm32")]
 use {
@@ -110,8 +111,8 @@ pub fn LiveCandleGraph(
 ) -> Element {
     let mut candles = use_signal(Vec::<Candle>::new);
     let mut connection_status = use_signal(|| "Connecting...");
-    let mut display_pair = use_signal(|| "BTC/USDT".to_string());
-    let mut display_timeframe = use_signal(|| "1m".to_string());
+    let display_pair = use_signal(|| "BTC/USDT".to_string());
+    let display_timeframe = use_signal(|| "1m".to_string());
 
     #[cfg(target_arch = "wasm32")]
     let ws_handle: Signal<Option<Rc<RefCell<Option<WsHandle>>>>> = use_signal(|| None);
