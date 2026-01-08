@@ -3,7 +3,11 @@ use std::{env, sync::Arc};
 use bcrypt::{hash, verify, DEFAULT_COST};
 use chrono::Duration;
 use dotenvy::dotenv;
-use scylla::{Session, SessionBuilder};
+use scylla::client::session::Session;
+use scylla::client::session_builder::SessionBuilder;
+use scylla::errors::NewSessionError;
+use scylla::response::query_result::QueryResult;
+use scylla::value::{CqlValue, Row};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
@@ -152,7 +156,7 @@ impl AuthService {
             )
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
-        if !email_result.was_applied() {
+        if !lwt_was_applied(email_result)? {
             return Err(AuthError::AlreadyExists("Email already in use".into()));
         }
 
@@ -171,7 +175,7 @@ impl AuthService {
             )
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
-        if !user_result.was_applied() {
+        if !lwt_was_applied(user_result)? {
             let _ = self
                 .session
                 .query_unpaged(
@@ -400,7 +404,7 @@ impl AuthService {
 async fn build_session(
     contact_points: &str,
     keyspace: &str,
-) -> Result<Session, scylla::transport::errors::NewSessionError> {
+) -> Result<Session, NewSessionError> {
     let mut builder = SessionBuilder::new();
     for point in contact_points
         .split(',')
@@ -456,6 +460,28 @@ async fn build_session(
         .await;
 
     Ok(session)
+}
+
+fn lwt_was_applied(result: QueryResult) -> Result<bool, AuthError> {
+    let rows_result = result
+        .into_rows_result()
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+    let applied_idx = rows_result
+        .column_specs()
+        .get_by_name("[applied]")
+        .map(|(idx, _)| idx)
+        .ok_or_else(|| AuthError::Database("LWT result missing [applied] column".into()))?;
+    let row = rows_result
+        .maybe_first_row::<Row>()
+        .map_err(|e| AuthError::Database(e.to_string()))?
+        .ok_or_else(|| AuthError::Database("LWT result missing row".into()))?;
+    match row.columns.get(applied_idx).and_then(|value| value.as_ref()) {
+        Some(CqlValue::Boolean(applied)) => Ok(*applied),
+        Some(other) => Err(AuthError::Database(format!(
+            "LWT result returned unexpected [applied] value: {other}"
+        ))),
+        None => Ok(false),
+    }
 }
 
 fn validate_keyspace(keyspace: &str) -> Result<(), String> {

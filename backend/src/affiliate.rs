@@ -1,5 +1,10 @@
 use chrono::{DateTime, Utc};
-use scylla::{Consistency, Query, Session, SessionBuilder};
+use scylla::client::session::Session;
+use scylla::client::session_builder::SessionBuilder;
+use scylla::errors::NewSessionError;
+use scylla::response::query_result::QueryResult;
+use scylla::statement::{Consistency, Statement};
+use scylla::value::{CqlValue, Row};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
@@ -67,7 +72,7 @@ impl AffiliateService {
             .unwrap_or_else(|| "onchain_register".to_string());
         let email = payload.email.trim().to_lowercase();
 
-        let mut query = Query::new(
+        let mut query = Statement::new(
             "INSERT INTO affiliate_attributions \
              (email, id, affiliate_address, username, source, noted_at, created_at) \
              VALUES (?, ?, ?, ?, ?, ?, ?) IF NOT EXISTS",
@@ -75,7 +80,7 @@ impl AffiliateService {
         query.set_consistency(Consistency::Quorum);
         let result = self
             .session
-            .query(
+            .query_unpaged(
                 query,
                 (
                     &email,
@@ -90,7 +95,7 @@ impl AffiliateService {
             .await
             .map_err(|e| format!("Failed to record attribution: {e}"))?;
 
-        if result.was_applied() {
+        if lwt_was_applied(result)? {
             return Ok(AffiliateAttribution {
                 id,
                 affiliate_address: payload.affiliate_address,
@@ -106,7 +111,7 @@ impl AffiliateService {
 
     pub async fn find_affiliate_for_email(&self, email: &str) -> Option<AffiliateAttribution> {
         let email = email.trim().to_lowercase();
-        let mut query = Query::new(
+        let mut query = Statement::new(
             "SELECT id, affiliate_address, username, email, source, noted_at \
              FROM affiliate_attributions WHERE email = ?",
         );
@@ -114,7 +119,7 @@ impl AffiliateService {
 
         let result = self
             .session
-            .query(query, (email,))
+            .query_unpaged(query, (email,))
             .await
             .ok()?;
         let rows_result = result.into_rows_result().ok()?;
@@ -145,14 +150,14 @@ impl AffiliateService {
         let id = Uuid::new_v4();
         let now = Utc::now();
 
-        let mut query = Query::new(
+        let mut query = Statement::new(
             "INSERT INTO affiliate_payouts \
              (affiliate_address, created_at, id, user_email, amount_cents, currency, reason, subscription_id) \
              VALUES (?, ?, ?, ?, ?, 'usd', ?, ?)",
         );
         query.set_consistency(Consistency::Quorum);
         self.session
-            .query(
+            .query_unpaged(
                 query,
                 (
                     affiliate_address,
@@ -180,13 +185,17 @@ impl AffiliateService {
     }
 
     pub async fn get_payouts_for_affiliate(&self, affiliate_address: &str) -> Vec<AffiliatePayout> {
-        let mut query = Query::new(
+        let mut query = Statement::new(
             "SELECT id, affiliate_address, user_email, amount_cents, currency, reason, subscription_id, created_at \
              FROM affiliate_payouts WHERE affiliate_address = ?",
         );
         query.set_consistency(Consistency::Quorum);
 
-        let result = match self.session.query(query, (affiliate_address,)).await {
+        let result = match self
+            .session
+            .query_unpaged(query, (affiliate_address,))
+            .await
+        {
             Ok(result) => result,
             Err(_) => return Vec::new(),
         };
@@ -222,10 +231,32 @@ impl AffiliateService {
     }
 }
 
+fn lwt_was_applied(result: QueryResult) -> Result<bool, String> {
+    let rows_result = result
+        .into_rows_result()
+        .map_err(|e| format!("LWT response missing rows: {e}"))?;
+    let applied_idx = rows_result
+        .column_specs()
+        .get_by_name("[applied]")
+        .map(|(idx, _)| idx)
+        .ok_or_else(|| "LWT result missing [applied] column".to_string())?;
+    let row = rows_result
+        .maybe_first_row::<Row>()
+        .map_err(|e| format!("LWT response decode failed: {e}"))?
+        .ok_or_else(|| "LWT result missing row".to_string())?;
+    match row.columns.get(applied_idx).and_then(|value| value.as_ref()) {
+        Some(CqlValue::Boolean(applied)) => Ok(*applied),
+        Some(other) => Err(format!(
+            "LWT result returned unexpected [applied] value: {other}"
+        )),
+        None => Ok(false),
+    }
+}
+
 async fn build_session(
     contact_points: &str,
     keyspace: &str,
-) -> Result<Session, scylla::transport::errors::NewSessionError> {
+) -> Result<Session, NewSessionError> {
     let mut builder = SessionBuilder::new();
     for point in contact_points
         .split(',')

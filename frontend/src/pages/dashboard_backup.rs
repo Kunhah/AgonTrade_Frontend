@@ -1638,7 +1638,7 @@ pub mod legacy {
 
                         LimitOrderFormCard {}
 
-                        DCAFormCard {}
+                        DCAFormCard { token: String::new() }
                     }
                 }
             }
@@ -1678,4 +1678,3 @@ pub mod legacy {
         ]
     }
 }
-

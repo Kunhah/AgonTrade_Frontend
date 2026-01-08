@@ -17,6 +17,7 @@ use web_sys::{Event, Headers, MessageEvent, Request, RequestInit, RequestMode, R
 
 use crate::i18n::{t, Language};
 use crate::components::candle_graph::{CandleGraph, Candle};
+use crate::components::strategy_forms::{CopyTradingFormCard, DCAFormCard, PortfolioFormCard, SniperFormCard};
 
 pub use legacy::TradingBotData;
 
@@ -129,6 +130,7 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
     }
 
     let is_authed = token.read().is_some();
+    let token_value = token.read().clone().unwrap_or_default();
     let bot_items = bots.read().clone();
     let stats_state = stats.read().clone();
     let indicator_state = indicators.read().clone();
@@ -465,6 +467,19 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                                             div { class: "loading", { t(language, "dashboard.connecting_market") } }
                                         }
                                     }
+                                }
+
+                                div { class: "card",
+                                    div { class: "card-header",
+                                        h3 { class: "card-title", "Automation tools" }
+                                    }
+                                    if token_value.is_empty() {
+                                        div { class: "loading", "Sign in to use DCA, sniper, copy trading, and portfolio tools." }
+                                    }
+                                    DCAFormCard { token: token_value.clone() }
+                                    CopyTradingFormCard { token: token_value.clone() }
+                                    SniperFormCard { token: token_value.clone() }
+                                    PortfolioFormCard { token: token_value.clone() }
                                 }
                             }
 
@@ -1167,13 +1182,13 @@ pub mod legacy {
                             }
                         }
 
-                        div { class: "card", style: "margin-top: 1rem;",
-                            BotForm {}
-                        }
+        div { class: "card", style: "margin-top: 1rem;",
+            BotForm {}
+        }
 
-                        LimitOrderFormCard {}
+        LimitOrderFormCard {}
 
-                        DCAFormCard {}
+        DCAFormCard { token: String::new() }
                     }
                 }
             }

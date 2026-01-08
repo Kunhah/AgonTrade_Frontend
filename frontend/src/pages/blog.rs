@@ -110,7 +110,7 @@ pub fn BlogPage(lang: Language) -> Element {
                                 i { class: "fa fa-star", style: "font-size: 0.9rem;" }
                                 { t(language, "blog.featured.badge") }
                             }
-                            if let Some(post) = featured_post.clone() {
+                            {if let Some(post) = featured_post.clone() {
                                 let featured_date = if post.date.is_empty() {
                                     "Recent".to_string()
                                 } else {
@@ -154,15 +154,17 @@ pub fn BlogPage(lang: Language) -> Element {
                                     }
                                 }
                             } else {
-                                h2 {
-                                    style: "color: var(--text-light); font-size: clamp(1.6rem, 2vw, 2.2rem); margin: 1rem 0 0.7rem; line-height: 1.35;",
-                                    "Kairos research updates"
+                                rsx! {
+                                    h2 {
+                                        style: "color: var(--text-light); font-size: clamp(1.6rem, 2vw, 2.2rem); margin: 1rem 0 0.7rem; line-height: 1.35;",
+                                        "Kairos research updates"
+                                    }
+                                    p {
+                                        style: "color: var(--text-muted); margin-bottom: 1.4rem; line-height: 1.65;",
+                                        "Insights, strategy notes, and infrastructure updates from the Kairos team."
+                                    }
                                 }
-                                p {
-                                    style: "color: var(--text-muted); margin-bottom: 1.4rem; line-height: 1.65;",
-                                    "Insights, strategy notes, and infrastructure updates from the Kairos team."
-                                }
-                            }
+                            }}
                         }
                         div {
                             style: "position: relative;",
@@ -190,70 +192,72 @@ pub fn BlogPage(lang: Language) -> Element {
                 // Blog Posts Grid
                 div { 
                     style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.75rem;",
-                        for post in blog_posts.read().iter() {
-                            let date_label = if post.date.is_empty() {
-                                "Recent".to_string()
-                            } else {
-                                post.date.clone()
-                            };
-                            let read_label = if post.read_time > 0 {
-                                format!("{} min read", post.read_time)
-                            } else {
-                                "Fresh drop".to_string()
-                            };
+                    {blog_posts.read().iter().map(|post| {
+                        let date_label = if post.date.is_empty() {
+                            "Recent".to_string()
+                        } else {
+                            post.date.clone()
+                        };
+                        let read_label = if post.read_time > 0 {
+                            format!("{} min read", post.read_time)
+                        } else {
+                            "Fresh drop".to_string()
+                        };
+                        rsx!(
                             article { class: "glass-card",
                                 style: "display: flex; flex-direction: column; height: 100%; padding: 1.25rem; border-radius: 14px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.02); transition: transform 0.2s ease;",
-                            
-                            if let Some(image) = post.image_url.clone() {
-                                img {
-                                    src: "{image}",
-                                    alt: "{post.title}",
-                                    style: "width: 100%; height: 190px; object-fit: cover; border-radius: 12px; margin-bottom: 1.25rem; border: 1px solid var(--glass-border);"
+
+                                if let Some(image) = post.image_url.clone() {
+                                    img {
+                                        src: "{image}",
+                                        alt: "{post.title}",
+                                        style: "width: 100%; height: 190px; object-fit: cover; border-radius: 12px; margin-bottom: 1.25rem; border: 1px solid var(--glass-border);"
+                                    }
+                                } else {
+                                    div {
+                                        style: "height: 190px; border-radius: 12px; margin-bottom: 1.25rem; border: 1px solid var(--glass-border); background: linear-gradient(135deg, rgba(0, 182, 133, 0.22), rgba(7, 14, 30, 0.55));"
+                                    }
                                 }
-                            } else {
+
                                 div {
-                                    style: "height: 190px; border-radius: 12px; margin-bottom: 1.25rem; border: 1px solid var(--glass-border); background: linear-gradient(135deg, rgba(0, 182, 133, 0.22), rgba(7, 14, 30, 0.55));"
-                                }
-                            }
-                            
-                            div { 
-                                style: "flex: 1; display: flex; flex-direction: column;",
-                                div { 
-                                    style: "display: flex; gap: 0.5rem; margin-bottom: 0.85rem; flex-wrap: wrap;",
-                                    for tag in post.tags.iter() {
-                                        span { 
-                                            style: "background-color: rgba(0, 182, 133, 0.1); color: var(--accent-green); padding: 0.25rem 0.65rem; border-radius: 8px; font-size: 0.8rem; border: 1px solid rgba(0, 182, 133, 0.4);",
-                                            "{tag}"
+                                    style: "flex: 1; display: flex; flex-direction: column;",
+                                    div {
+                                        style: "display: flex; gap: 0.5rem; margin-bottom: 0.85rem; flex-wrap: wrap;",
+                                        for tag in post.tags.iter() {
+                                            span {
+                                                style: "background-color: rgba(0, 182, 133, 0.1); color: var(--accent-green); padding: 0.25rem 0.65rem; border-radius: 8px; font-size: 0.8rem; border: 1px solid rgba(0, 182, 133, 0.4);",
+                                                "{tag}"
+                                            }
+                                        }
+                                    }
+
+                                    h3 {
+                                        style: "color: var(--text-light); font-size: 1.2rem; margin-bottom: 0.6rem; line-height: 1.35;",
+                                        "{post.title}"
+                                    }
+
+                                    p {
+                                        style: "color: var(--text-muted); line-height: 1.6; margin-bottom: 1rem; flex: 1;",
+                                        "{post.excerpt}"
+                                    }
+
+                                    div {
+                                        style: "display: flex; justify-content: space-between; align-items: center; margin-top: auto; gap: 1rem;",
+                                        div {
+                                            div { style: "color: var(--text-muted); font-size: 0.85rem;", "{date_label}" }
+                                            div { style: "color: var(--accent-green); font-size: 0.85rem;", "{read_label}" }
+                                        }
+                                        a {
+                                            href: "/blog/{post.slug}",
+                                            style: "display: inline-flex; align-items: center; gap: 0.4rem; color: var(--accent-green); font-weight: 600; text-decoration: none;",
+                                            { t(language, "blog.post.read_more") }
+                                            i { class: "fa fa-arrow-right" }
                                         }
                                     }
                                 }
-                                
-                                h3 { 
-                                    style: "color: var(--text-light); font-size: 1.2rem; margin-bottom: 0.6rem; line-height: 1.35;",
-                                    "{post.title}"
-                                }
-                                
-                                p { 
-                                    style: "color: var(--text-muted); line-height: 1.6; margin-bottom: 1rem; flex: 1;",
-                                    "{post.excerpt}"
-                                }
-                                
-                                div { 
-                                    style: "display: flex; justify-content: space-between; align-items: center; margin-top: auto; gap: 1rem;",
-                                    div {
-                                        div { style: "color: var(--text-muted); font-size: 0.85rem;", "{date_label}" }
-                                        div { style: "color: var(--accent-green); font-size: 0.85rem;", "{read_label}" }
-                                    }
-                                    a { 
-                                        href: "/blog/{post.slug}",
-                                        style: "display: inline-flex; align-items: center; gap: 0.4rem; color: var(--accent-green); font-weight: 600; text-decoration: none;",
-                                        { t(language, "blog.post.read_more") }
-                                        i { class: "fa fa-arrow-right" }
-                                    }
-                                }
                             }
-                        }
-                    }
+                        )
+                    })}
                 }
 
                 // Newsletter Signup

@@ -2,7 +2,11 @@ use std::{env, sync::Arc};
 
 use axum::{extract::{Json, Path}, http::StatusCode, Extension};
 use chrono::{DateTime, Utc};
-use scylla::{Consistency, IntoTypedRows, Query, Session, SessionBuilder};
+use scylla::client::session::Session;
+use scylla::client::session_builder::SessionBuilder;
+use scylla::errors::NewSessionError;
+use scylla::response::query_result::QueryResult;
+use scylla::statement::{Consistency, Statement};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 
@@ -135,7 +139,7 @@ impl BlogService {
     }
 
     pub async fn list_published(&self) -> Result<Vec<BlogPost>, BlogError> {
-        let mut query = Query::new(
+        let mut query = Statement::new(
             "SELECT slug, title, excerpt, content, image_url, tags, published, created_at, updated_at \
              FROM blog_posts_by_published WHERE published = ?",
         );
@@ -143,15 +147,15 @@ impl BlogService {
 
         let result = self
             .session
-            .query(query, (true,))
+            .query_unpaged(query, (true,))
             .await
             .map_err(|e| BlogError::Database(e.to_string()))?;
 
-        rows_to_posts(result.rows)
+        rows_to_posts(result)
     }
 
     pub async fn list_all(&self) -> Result<Vec<BlogPost>, BlogError> {
-        let mut query = Query::new(
+        let mut query = Statement::new(
             "SELECT slug, title, excerpt, content, image_url, tags, published, created_at, updated_at \
              FROM blog_posts_all WHERE bucket = ?",
         );
@@ -159,11 +163,11 @@ impl BlogService {
 
         let result = self
             .session
-            .query(query, ("all",))
+            .query_unpaged(query, ("all",))
             .await
             .map_err(|e| BlogError::Database(e.to_string()))?;
 
-        rows_to_posts(result.rows)
+        rows_to_posts(result)
     }
 
     pub async fn create_post(
@@ -173,7 +177,13 @@ impl BlogService {
         validate_post_fields(&payload.slug, &payload.title, &payload.excerpt)?;
         let now = Utc::now();
 
-        let mut query = Query::new(
+        let slug = payload.slug;
+        let title = payload.title;
+        let excerpt = payload.excerpt;
+        let content = payload.content;
+        let tags = payload.tags;
+        let published = payload.published;
+        let mut query = Statement::new(
             "INSERT INTO blog_posts (slug, title, excerpt, content, image_url, tags, published, created_at, updated_at) \
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         );
@@ -181,16 +191,16 @@ impl BlogService {
 
         let image_url = normalize_optional(payload.image_url);
         self.session
-            .query(
+            .query_unpaged(
                 query,
                 (
-                    payload.slug,
-                    payload.title,
-                    payload.excerpt,
-                    payload.content,
+                    slug.clone(),
+                    title.clone(),
+                    excerpt.clone(),
+                    content.clone(),
                     image_url.clone(),
-                    payload.tags,
-                    payload.published,
+                    tags.clone(),
+                    published,
                     now,
                     now,
                 ),
@@ -198,56 +208,56 @@ impl BlogService {
             .await
             .map_err(|e| BlogError::Database(e.to_string()))?;
 
-        let mut published_query = Query::new(
+        let mut published_query = Statement::new(
             "INSERT INTO blog_posts_by_published \
              (published, created_at, slug, title, excerpt, content, image_url, tags, updated_at) \
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         );
         published_query.set_consistency(BLOG_CONSISTENCY);
         self.session
-            .query(
+            .query_unpaged(
                 published_query,
                 (
-                    payload.published,
+                    published,
                     now,
-                    payload.slug.clone(),
-                    payload.title.clone(),
-                    payload.excerpt.clone(),
-                    payload.content.clone(),
+                    slug.clone(),
+                    title.clone(),
+                    excerpt.clone(),
+                    content.clone(),
                     image_url.clone(),
-                    payload.tags.clone(),
+                    tags.clone(),
                     now,
                 ),
             )
             .await
             .map_err(|e| BlogError::Database(e.to_string()))?;
 
-        let mut all_query = Query::new(
+        let mut all_query = Statement::new(
             "INSERT INTO blog_posts_all \
              (bucket, created_at, slug, title, excerpt, content, image_url, tags, published, updated_at) \
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         );
         all_query.set_consistency(BLOG_CONSISTENCY);
         self.session
-            .query(
+            .query_unpaged(
                 all_query,
                 (
                     "all",
                     now,
-                    payload.slug.clone(),
-                    payload.title,
-                    payload.excerpt,
-                    payload.content,
+                    slug.clone(),
+                    title,
+                    excerpt,
+                    content,
                     image_url,
-                    payload.tags,
-                    payload.published,
+                    tags,
+                    published,
                     now,
                 ),
             )
             .await
             .map_err(|e| BlogError::Database(e.to_string()))?;
 
-        self.get_post(&payload.slug)
+        self.get_post(&slug)
             .await?
             .ok_or(BlogError::Database("blog post write failed".into()))
     }
@@ -267,8 +277,8 @@ impl BlogService {
         let content = payload.content.unwrap_or(current.content);
         let image_url = payload
             .image_url
-            .map(normalize_optional)
-            .unwrap_or(current.image_url);
+            .and_then(|value| normalize_optional(Some(value)))
+            .or(current.image_url);
         let tags = payload.tags.unwrap_or(current.tags);
         let published = payload.published.unwrap_or(current.published);
         let created_at = current.created_at.unwrap_or_else(Utc::now);
@@ -276,13 +286,13 @@ impl BlogService {
 
         validate_post_fields(slug, &title, &excerpt)?;
 
-        let mut query = Query::new(
+        let mut query = Statement::new(
             "UPDATE blog_posts SET title = ?, excerpt = ?, content = ?, image_url = ?, tags = ?, published = ?, updated_at = ? WHERE slug = ?",
         );
         query.set_consistency(BLOG_CONSISTENCY);
 
         self.session
-            .query(
+            .query_unpaged(
                 query,
                 (
                     title.clone(),
@@ -299,23 +309,23 @@ impl BlogService {
             .map_err(|e| BlogError::Database(e.to_string()))?;
 
         if current.published != published {
-            let mut delete_query = Query::new(
+            let mut delete_query = Statement::new(
                 "DELETE FROM blog_posts_by_published WHERE published = ? AND created_at = ? AND slug = ?",
             );
             delete_query.set_consistency(BLOG_CONSISTENCY);
             self.session
-                .query(delete_query, (current.published, created_at, slug))
+                .query_unpaged(delete_query, (current.published, created_at, slug))
                 .await
                 .map_err(|e| BlogError::Database(e.to_string()))?;
         }
 
-        let mut published_query = Query::new(
+        let mut published_query = Statement::new(
             "UPDATE blog_posts_by_published SET title = ?, excerpt = ?, content = ?, image_url = ?, tags = ?, updated_at = ? \
              WHERE published = ? AND created_at = ? AND slug = ?",
         );
         published_query.set_consistency(BLOG_CONSISTENCY);
         self.session
-            .query(
+            .query_unpaged(
                 published_query,
                 (
                     title.clone(),
@@ -332,13 +342,13 @@ impl BlogService {
             .await
             .map_err(|e| BlogError::Database(e.to_string()))?;
 
-        let mut all_query = Query::new(
+        let mut all_query = Statement::new(
             "UPDATE blog_posts_all SET title = ?, excerpt = ?, content = ?, image_url = ?, tags = ?, published = ?, updated_at = ? \
              WHERE bucket = ? AND created_at = ? AND slug = ?",
         );
         all_query.set_consistency(BLOG_CONSISTENCY);
         self.session
-            .query(
+            .query_unpaged(
                 all_query,
                 (
                     title,
@@ -363,31 +373,31 @@ impl BlogService {
 
     pub async fn delete_post(&self, slug: &str) -> Result<(), BlogError> {
         let current = self.get_post(slug).await?;
-        let mut query = Query::new("DELETE FROM blog_posts WHERE slug = ?");
+        let mut query = Statement::new("DELETE FROM blog_posts WHERE slug = ?");
         query.set_consistency(BLOG_CONSISTENCY);
 
         self.session
-            .query(query, (slug,))
+            .query_unpaged(query, (slug,))
             .await
             .map_err(|e| BlogError::Database(e.to_string()))?;
 
         if let Some(post) = current {
             if let Some(created_at) = post.created_at {
-                let mut delete_published = Query::new(
+                let mut delete_published = Statement::new(
                     "DELETE FROM blog_posts_by_published WHERE published = ? AND created_at = ? AND slug = ?",
                 );
                 delete_published.set_consistency(BLOG_CONSISTENCY);
                 self.session
-                    .query(delete_published, (post.published, created_at, slug))
+                    .query_unpaged(delete_published, (post.published, created_at, slug))
                     .await
                     .map_err(|e| BlogError::Database(e.to_string()))?;
 
-                let mut delete_all = Query::new(
+                let mut delete_all = Statement::new(
                     "DELETE FROM blog_posts_all WHERE bucket = ? AND created_at = ? AND slug = ?",
                 );
                 delete_all.set_consistency(BLOG_CONSISTENCY);
                 self.session
-                    .query(delete_all, ("all", created_at, slug))
+                    .query_unpaged(delete_all, ("all", created_at, slug))
                     .await
                     .map_err(|e| BlogError::Database(e.to_string()))?;
             }
@@ -397,20 +407,22 @@ impl BlogService {
     }
 
     pub async fn get_post(&self, slug: &str) -> Result<Option<BlogPost>, BlogError> {
-        let mut query = Query::new(
+        let mut query = Statement::new(
             "SELECT slug, title, excerpt, content, image_url, tags, published, created_at, updated_at FROM blog_posts WHERE slug = ?",
         );
         query.set_consistency(BLOG_CONSISTENCY);
 
         let result = self
             .session
-            .query(query, (slug,))
+            .query_unpaged(query, (slug,))
             .await
             .map_err(|e| BlogError::Database(e.to_string()))?;
 
-        let rows = result.rows.unwrap_or_default();
-        let mut iter = rows
-            .into_typed::<(
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| BlogError::Database(e.to_string()))?;
+        let mut iter = rows_result
+            .rows::<(
                 String,
                 String,
                 String,
@@ -423,10 +435,7 @@ impl BlogService {
             )>()
             .map_err(|e| BlogError::Database(e.to_string()))?;
 
-        if let Some(row) = iter
-            .next()
-            .transpose()
-            .map_err(|e| BlogError::Database(e.to_string()))?
+        if let Some(row) = iter.next().transpose().map_err(|e| BlogError::Database(e.to_string()))?
         {
             let (slug, title, excerpt, content, image_url, tags, published, created_at, updated_at) =
                 row;
@@ -447,14 +456,12 @@ impl BlogService {
     }
 }
 
-fn rows_to_posts(
-    rows: Option<Vec<scylla::frame::response::result::Row>>,
-) -> Result<Vec<BlogPost>, BlogError> {
-    let rows = rows.unwrap_or_default();
-    let mut posts = Vec::with_capacity(rows.len());
-
-    for row in rows
-        .into_typed::<(
+fn rows_to_posts(result: QueryResult) -> Result<Vec<BlogPost>, BlogError> {
+    let rows_result = result
+        .into_rows_result()
+        .map_err(|e| BlogError::Database(e.to_string()))?;
+    let mut rows = rows_result
+        .rows::<(
             String,
             String,
             String,
@@ -465,7 +472,10 @@ fn rows_to_posts(
             Option<DateTime<Utc>>,
             Option<DateTime<Utc>>,
         )>()
-        .map_err(|e| BlogError::Database(e.to_string()))?
+        .map_err(|e| BlogError::Database(e.to_string()))?;
+    let mut posts = Vec::new();
+
+    while let Some(row) = rows.next().transpose().map_err(|e| BlogError::Database(e.to_string()))?
     {
         let (slug, title, excerpt, content, image_url, tags, published, created_at, updated_at) =
             row;
@@ -508,7 +518,7 @@ fn normalize_optional(value: Option<String>) -> Option<String> {
 async fn build_session(
     contact_points: &str,
     keyspace: &str,
-) -> Result<Session, scylla::transport::errors::NewSessionError> {
+) -> Result<Session, NewSessionError> {
     let mut builder = SessionBuilder::new();
     for point in contact_points
         .split(',')

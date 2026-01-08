@@ -1,6 +1,17 @@
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
+#[cfg(target_arch = "wasm32")]
+use serde_json::Value;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::JsValue;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::spawn_local;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::JsFuture;
+#[cfg(target_arch = "wasm32")]
+use web_sys::{Headers, Request, RequestInit, RequestMode, Response};
+
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct LimitOrderForm {
     pub bot_id: String,
@@ -24,6 +35,51 @@ pub struct DCAForm {
     pub amount_per_execution: String,
     pub total_budget: String,
     pub expires_at: String,
+}
+
+#[derive(Default, Clone, Serialize, Deserialize)]
+pub struct CopyTradingForm {
+    pub bot_id: String,
+    pub wallet_address: String,
+    pub chain: String,
+    pub copy_percentage: String,
+    pub max_amount_per_trade: String,
+    pub min_amount_per_trade: String,
+    pub include_tokens: String,
+    pub exclude_tokens: String,
+    pub slippage_tolerance: String,
+}
+
+#[derive(Default, Clone, Serialize, Deserialize)]
+pub struct SniperForm {
+    pub bot_id: String,
+    pub chain: String,
+    pub dex: String,
+    pub buy_amount: String,
+    pub max_slippage: String,
+    pub gas_price_multiplier: String,
+    pub auto_sell: String,
+    pub take_profit_percentage: String,
+    pub stop_loss_percentage: String,
+    pub trailing_stop_percentage: String,
+    pub max_retries: String,
+    pub retry_delay_ms: String,
+    pub snipe_delay_ms: String,
+    pub max_market_cap: String,
+    pub min_liquidity: String,
+    pub max_buy_tax: String,
+    pub max_sell_tax: String,
+}
+
+#[derive(Default, Clone, Serialize, Deserialize)]
+pub struct PortfolioSourceForm {
+    pub source_type: String,
+    pub source_id: String,
+    pub wallet_address: String,
+    pub exchange_name: String,
+    pub protocol_name: String,
+    pub api_key: String,
+    pub api_secret: String,
 }
 
 #[component]
@@ -54,9 +110,25 @@ pub fn LimitOrderFormCard() -> Element {
 }
 
 #[component]
-pub fn DCAFormCard() -> Element {
+pub fn DCAFormCard(token: String) -> Element {
     let form = use_signal(DCAForm::default);
     let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
+    let status = use_signal(|| None::<String>);
+    let token_value = token.clone();
+    let submit = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let form = form.read().clone();
+            let token = token_value.clone();
+            let mut status = status.clone();
+            spawn_local(async move {
+                match create_dca_strategy(&token, &form).await {
+                    Ok(message) => status.set(Some(message)),
+                    Err(err) => status.set(Some(err)),
+                }
+            });
+        }
+    };
 
     rsx! {
         div { class: "card", style: "margin-top: 1rem;",
@@ -69,6 +141,229 @@ pub fn DCAFormCard() -> Element {
                 {field_dca("Amount/Exec", form, |f, v| f.amount_per_execution = v)}
                 {field_dca("Total Budget", form, |f, v| f.total_budget = v)}
                 {field_dca("Expires At (ISO)", form, |f, v| f.expires_at = v)}
+            }
+            button {
+                class: "btn btn-primary",
+                disabled: token_value.is_empty(),
+                onclick: submit,
+                "Create DCA Strategy"
+            }
+            if let Some(message) = &status.read().clone() {
+                div { class: "indicator-label", style: "margin-top: 0.5rem; color: var(--text-muted);", "{message}" }
+            }
+            pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
+                "{preview()}"
+            }
+        }
+    }
+}
+
+#[component]
+pub fn CopyTradingFormCard(token: String) -> Element {
+    let form = use_signal(CopyTradingForm::default);
+    let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
+    let status = use_signal(|| None::<String>);
+    let token_value = token.clone();
+    let submit = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let form = form.read().clone();
+            let token = token_value.clone();
+            let mut status = status.clone();
+            spawn_local(async move {
+                match create_copy_trading_config(&token, &form).await {
+                    Ok(message) => status.set(Some(message)),
+                    Err(err) => status.set(Some(err)),
+                }
+            });
+        }
+    };
+
+    rsx! {
+        div { class: "card", style: "margin-top: 1rem;",
+            h3 { style: "color: var(--accent-green); margin-bottom: 0.5rem;", "Create Copy Trading Config" }
+            div { class: "form-grid",
+                {field_copy("Bot ID", form, |f, v| f.bot_id = v)}
+                {field_copy("Wallet Address", form, |f, v| f.wallet_address = v)}
+                {field_copy("Chain", form, |f, v| f.chain = v)}
+                {field_copy("Copy %", form, |f, v| f.copy_percentage = v)}
+                {field_copy("Max Amount/Trade", form, |f, v| f.max_amount_per_trade = v)}
+                {field_copy("Min Amount/Trade", form, |f, v| f.min_amount_per_trade = v)}
+                {field_copy("Include Tokens (csv)", form, |f, v| f.include_tokens = v)}
+                {field_copy("Exclude Tokens (csv)", form, |f, v| f.exclude_tokens = v)}
+                {field_copy("Slippage Tolerance", form, |f, v| f.slippage_tolerance = v)}
+            }
+            button {
+                class: "btn btn-primary",
+                disabled: token_value.is_empty(),
+                onclick: submit,
+                "Create Copy Trading Config"
+            }
+            if let Some(message) = &status.read().clone() {
+                div { class: "indicator-label", style: "margin-top: 0.5rem; color: var(--text-muted);", "{message}" }
+            }
+            pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
+                "{preview()}"
+            }
+        }
+    }
+}
+
+#[component]
+pub fn SniperFormCard(token: String) -> Element {
+    let form = use_signal(SniperForm::default);
+    let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
+    let status = use_signal(|| None::<String>);
+    let token_value = token.clone();
+    let submit = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let form = form.read().clone();
+            let token = token_value.clone();
+            let mut status = status.clone();
+            spawn_local(async move {
+                match create_sniper_config(&token, &form).await {
+                    Ok(message) => status.set(Some(message)),
+                    Err(err) => status.set(Some(err)),
+                }
+            });
+        }
+    };
+
+    rsx! {
+        div { class: "card", style: "margin-top: 1rem;",
+            h3 { style: "color: var(--accent-green); margin-bottom: 0.5rem;", "Create Sniper Config" }
+            div { class: "form-grid",
+                {field_sniper("Bot ID", form, |f, v| f.bot_id = v)}
+                {field_sniper("Chain", form, |f, v| f.chain = v)}
+                {field_sniper("Dex", form, |f, v| f.dex = v)}
+                {field_sniper("Buy Amount", form, |f, v| f.buy_amount = v)}
+                {field_sniper("Max Slippage", form, |f, v| f.max_slippage = v)}
+                {field_sniper("Gas Price Multiplier", form, |f, v| f.gas_price_multiplier = v)}
+                {field_sniper("Auto Sell (true/false)", form, |f, v| f.auto_sell = v)}
+                {field_sniper("Take Profit %", form, |f, v| f.take_profit_percentage = v)}
+                {field_sniper("Stop Loss %", form, |f, v| f.stop_loss_percentage = v)}
+                {field_sniper("Trailing Stop %", form, |f, v| f.trailing_stop_percentage = v)}
+                {field_sniper("Max Retries", form, |f, v| f.max_retries = v)}
+                {field_sniper("Retry Delay (ms)", form, |f, v| f.retry_delay_ms = v)}
+                {field_sniper("Snipe Delay (ms)", form, |f, v| f.snipe_delay_ms = v)}
+                {field_sniper("Max Market Cap", form, |f, v| f.max_market_cap = v)}
+                {field_sniper("Min Liquidity", form, |f, v| f.min_liquidity = v)}
+                {field_sniper("Max Buy Tax", form, |f, v| f.max_buy_tax = v)}
+                {field_sniper("Max Sell Tax", form, |f, v| f.max_sell_tax = v)}
+            }
+            button {
+                class: "btn btn-primary",
+                disabled: token_value.is_empty(),
+                onclick: submit,
+                "Create Sniper Config"
+            }
+            if let Some(message) = &status.read().clone() {
+                div { class: "indicator-label", style: "margin-top: 0.5rem; color: var(--text-muted);", "{message}" }
+            }
+            pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
+                "{preview()}"
+            }
+        }
+    }
+}
+
+#[component]
+pub fn PortfolioFormCard(token: String) -> Element {
+    let form = use_signal(PortfolioSourceForm::default);
+    let status = use_signal(|| None::<String>);
+    let summary = use_signal(|| None::<String>);
+    let holdings = use_signal(|| None::<String>);
+    let token_value = token.clone();
+    let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
+
+    let add_source = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let form = form.read().clone();
+            let token = token_value.clone();
+            let mut status = status.clone();
+            spawn_local(async move {
+                match add_portfolio_source(&token, &form).await {
+                    Ok(message) => status.set(Some(message)),
+                    Err(err) => status.set(Some(err)),
+                }
+            });
+        }
+    };
+
+    let sync = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let token = token_value.clone();
+            let mut status = status.clone();
+            spawn_local(async move {
+                match sync_portfolio(&token).await {
+                    Ok(message) => status.set(Some(message)),
+                    Err(err) => status.set(Some(err)),
+                }
+            });
+        }
+    };
+
+    let load_summary = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let token = token_value.clone();
+            let mut summary = summary.clone();
+            spawn_local(async move {
+                match fetch_portfolio_summary(&token).await {
+                    Ok(value) => summary.set(Some(value)),
+                    Err(err) => summary.set(Some(err)),
+                }
+            });
+        }
+    };
+
+    let load_holdings = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let token = token_value.clone();
+            let mut holdings = holdings.clone();
+            spawn_local(async move {
+                match fetch_portfolio_holdings(&token).await {
+                    Ok(value) => holdings.set(Some(value)),
+                    Err(err) => holdings.set(Some(err)),
+                }
+            });
+        }
+    };
+
+    rsx! {
+        div { class: "card", style: "margin-top: 1rem;",
+            h3 { style: "color: var(--accent-green); margin-bottom: 0.5rem;", "Portfolio Sources" }
+            div { class: "form-grid",
+                {field_portfolio("Source Type", form, |f, v| f.source_type = v)}
+                {field_portfolio("Source ID", form, |f, v| f.source_id = v)}
+                {field_portfolio("Wallet Address", form, |f, v| f.wallet_address = v)}
+                {field_portfolio("Exchange Name", form, |f, v| f.exchange_name = v)}
+                {field_portfolio("Protocol Name", form, |f, v| f.protocol_name = v)}
+                {field_portfolio("API Key", form, |f, v| f.api_key = v)}
+                {field_portfolio("API Secret", form, |f, v| f.api_secret = v)}
+            }
+            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
+                button { class: "btn btn-primary", disabled: token_value.is_empty(), onclick: add_source, "Add Source" }
+                button { class: "btn btn-secondary", disabled: token_value.is_empty(), onclick: sync, "Sync Portfolio" }
+                button { class: "btn btn-secondary", disabled: token_value.is_empty(), onclick: load_summary, "Load Summary" }
+                button { class: "btn btn-secondary", disabled: token_value.is_empty(), onclick: load_holdings, "Load Holdings" }
+            }
+            if let Some(message) = &status.read().clone() {
+                div { class: "indicator-label", style: "margin-top: 0.5rem; color: var(--text-muted);", "{message}" }
+            }
+            if let Some(value) = &summary.read().clone() {
+                pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
+                    "{value}"
+                }
+            }
+            if let Some(value) = &holdings.read().clone() {
+                pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
+                    "{value}"
+                }
             }
             pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
                 "{preview()}"
@@ -138,4 +433,312 @@ fn value_for_dca(label: &str, form: &DCAForm) -> String {
         "Expires At (ISO)" => form.expires_at.clone(),
         _ => String::new(),
     }
+}
+
+fn field_copy<F: Fn(&mut CopyTradingForm, String) + 'static>(
+    label: &str,
+    mut form: Signal<CopyTradingForm>,
+    setter: F,
+) -> Element {
+    rsx! {
+        div { class: "form-group",
+            label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "{label}" }
+            input {
+                style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
+                value: "{value_for_copy(label, &form.read())}",
+                oninput: move |evt| form.with_mut(|f| setter(f, evt.value())),
+            }
+        }
+    }
+}
+
+fn value_for_copy(label: &str, form: &CopyTradingForm) -> String {
+    match label {
+        "Bot ID" => form.bot_id.clone(),
+        "Wallet Address" => form.wallet_address.clone(),
+        "Chain" => form.chain.clone(),
+        "Copy %" => form.copy_percentage.clone(),
+        "Max Amount/Trade" => form.max_amount_per_trade.clone(),
+        "Min Amount/Trade" => form.min_amount_per_trade.clone(),
+        "Include Tokens (csv)" => form.include_tokens.clone(),
+        "Exclude Tokens (csv)" => form.exclude_tokens.clone(),
+        "Slippage Tolerance" => form.slippage_tolerance.clone(),
+        _ => String::new(),
+    }
+}
+
+fn field_sniper<F: Fn(&mut SniperForm, String) + 'static>(
+    label: &str,
+    mut form: Signal<SniperForm>,
+    setter: F,
+) -> Element {
+    rsx! {
+        div { class: "form-group",
+            label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "{label}" }
+            input {
+                style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
+                value: "{value_for_sniper(label, &form.read())}",
+                oninput: move |evt| form.with_mut(|f| setter(f, evt.value())),
+            }
+        }
+    }
+}
+
+fn value_for_sniper(label: &str, form: &SniperForm) -> String {
+    match label {
+        "Bot ID" => form.bot_id.clone(),
+        "Chain" => form.chain.clone(),
+        "Dex" => form.dex.clone(),
+        "Buy Amount" => form.buy_amount.clone(),
+        "Max Slippage" => form.max_slippage.clone(),
+        "Gas Price Multiplier" => form.gas_price_multiplier.clone(),
+        "Auto Sell (true/false)" => form.auto_sell.clone(),
+        "Take Profit %" => form.take_profit_percentage.clone(),
+        "Stop Loss %" => form.stop_loss_percentage.clone(),
+        "Trailing Stop %" => form.trailing_stop_percentage.clone(),
+        "Max Retries" => form.max_retries.clone(),
+        "Retry Delay (ms)" => form.retry_delay_ms.clone(),
+        "Snipe Delay (ms)" => form.snipe_delay_ms.clone(),
+        "Max Market Cap" => form.max_market_cap.clone(),
+        "Min Liquidity" => form.min_liquidity.clone(),
+        "Max Buy Tax" => form.max_buy_tax.clone(),
+        "Max Sell Tax" => form.max_sell_tax.clone(),
+        _ => String::new(),
+    }
+}
+
+fn field_portfolio<F: Fn(&mut PortfolioSourceForm, String) + 'static>(
+    label: &str,
+    mut form: Signal<PortfolioSourceForm>,
+    setter: F,
+) -> Element {
+    rsx! {
+        div { class: "form-group",
+            label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "{label}" }
+            input {
+                style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
+                value: "{value_for_portfolio(label, &form.read())}",
+                oninput: move |evt| form.with_mut(|f| setter(f, evt.value())),
+            }
+        }
+    }
+}
+
+fn value_for_portfolio(label: &str, form: &PortfolioSourceForm) -> String {
+    match label {
+        "Source Type" => form.source_type.clone(),
+        "Source ID" => form.source_id.clone(),
+        "Wallet Address" => form.wallet_address.clone(),
+        "Exchange Name" => form.exchange_name.clone(),
+        "Protocol Name" => form.protocol_name.clone(),
+        "API Key" => form.api_key.clone(),
+        "API Secret" => form.api_secret.clone(),
+        _ => String::new(),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn parse_i32(field: &str, value: &str) -> Result<i32, String> {
+    value.trim().parse::<i32>().map_err(|_| format!("Invalid {field}"))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn parse_bool(field: &str, value: &str) -> Result<bool, String> {
+    value.trim().parse::<bool>().map_err(|_| format!("Invalid {field}"))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn optional_string(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn send_authed_json(
+    token: &str,
+    method: &str,
+    url: &str,
+    body: Option<Value>,
+) -> Result<String, String> {
+    let mut opts = RequestInit::new();
+    opts.set_method(method);
+    opts.set_mode(RequestMode::Cors);
+    if let Some(payload) = body {
+        opts.set_body(&JsValue::from_str(&payload.to_string()));
+    }
+
+    let request = Request::new_with_str_and_init(url, &opts).map_err(|e| format!("{e:?}"))?;
+    let headers = Headers::new().map_err(|e| format!("{e:?}"))?;
+    headers.append("Content-Type", "application/json").ok();
+    headers.append("Authorization", &format!("Bearer {token}")).ok();
+    request.headers().set("Content-Type", "application/json").ok();
+    request.headers().set("Authorization", &format!("Bearer {token}")).ok();
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
+        .await
+        .ok()
+        .and_then(|t| t.as_string())
+        .unwrap_or_else(|| "Unexpected server response".into());
+
+    if resp.ok() {
+        if let Ok(value) = serde_json::from_str::<Value>(&text) {
+            if let Some(msg) = value.get("message").and_then(|m| m.as_str()) {
+                return Ok(msg.to_string());
+            }
+        }
+        return Ok(text);
+    }
+
+    Err(text)
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_authed_json(token: &str, url: &str) -> Result<String, String> {
+    let mut opts = RequestInit::new();
+    opts.set_method("GET");
+    opts.set_mode(RequestMode::Cors);
+
+    let request = Request::new_with_str_and_init(url, &opts).map_err(|e| format!("{e:?}"))?;
+    request.headers().set("Authorization", &format!("Bearer {token}")).map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
+        .await
+        .ok()
+        .and_then(|t| t.as_string())
+        .unwrap_or_else(|| "Unexpected server response".into());
+
+    if resp.ok() {
+        if let Ok(value) = serde_json::from_str::<Value>(&text) {
+            return Ok(serde_json::to_string_pretty(&value).unwrap_or(text));
+        }
+        return Ok(text);
+    }
+
+    Err(text)
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_dca_strategy(token: &str, form: &DCAForm) -> Result<String, String> {
+    if token.is_empty() {
+        return Err("Sign in first".to_string());
+    }
+
+    let interval_value = parse_i32("interval_value", &form.interval_value)?;
+    let body = serde_json::json!({
+        "bot_id": form.bot_id,
+        "symbol": form.symbol,
+        "interval_type": form.interval_type,
+        "interval_value": interval_value,
+        "amount_per_execution": form.amount_per_execution,
+        "total_budget": form.total_budget,
+        "expires_at": optional_string(&form.expires_at),
+    });
+    send_authed_json(token, "POST", "/api/dca", Some(body)).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_copy_trading_config(token: &str, form: &CopyTradingForm) -> Result<String, String> {
+    if token.is_empty() {
+        return Err("Sign in first".to_string());
+    }
+
+    let body = serde_json::json!({
+        "bot_id": form.bot_id,
+        "wallet_address": form.wallet_address,
+        "chain": form.chain,
+        "copy_percentage": form.copy_percentage,
+        "max_amount_per_trade": form.max_amount_per_trade,
+        "min_amount_per_trade": form.min_amount_per_trade,
+        "include_tokens": optional_string(&form.include_tokens),
+        "exclude_tokens": optional_string(&form.exclude_tokens),
+        "slippage_tolerance": form.slippage_tolerance,
+    });
+    send_authed_json(token, "POST", "/api/copy-trading", Some(body)).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_sniper_config(token: &str, form: &SniperForm) -> Result<String, String> {
+    if token.is_empty() {
+        return Err("Sign in first".to_string());
+    }
+
+    let auto_sell = parse_bool("auto_sell", &form.auto_sell)?;
+    let body = serde_json::json!({
+        "bot_id": form.bot_id,
+        "chain": form.chain,
+        "dex": form.dex,
+        "buy_amount": form.buy_amount,
+        "max_slippage": form.max_slippage,
+        "gas_price_multiplier": form.gas_price_multiplier,
+        "auto_sell": auto_sell,
+        "take_profit_percentage": optional_string(&form.take_profit_percentage),
+        "stop_loss_percentage": optional_string(&form.stop_loss_percentage),
+        "trailing_stop_percentage": optional_string(&form.trailing_stop_percentage),
+        "max_retries": optional_string(&form.max_retries).and_then(|v| v.parse::<i32>().ok()),
+        "retry_delay_ms": optional_string(&form.retry_delay_ms).and_then(|v| v.parse::<i32>().ok()),
+        "snipe_delay_ms": optional_string(&form.snipe_delay_ms).and_then(|v| v.parse::<i32>().ok()),
+        "max_market_cap": optional_string(&form.max_market_cap),
+        "min_liquidity": form.min_liquidity,
+        "max_buy_tax": form.max_buy_tax,
+        "max_sell_tax": form.max_sell_tax,
+    });
+    send_authed_json(token, "POST", "/api/sniper", Some(body)).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn add_portfolio_source(token: &str, form: &PortfolioSourceForm) -> Result<String, String> {
+    if token.is_empty() {
+        return Err("Sign in first".to_string());
+    }
+
+    let body = serde_json::json!({
+        "source_type": form.source_type,
+        "source_id": form.source_id,
+        "wallet_address": optional_string(&form.wallet_address),
+        "exchange_name": optional_string(&form.exchange_name),
+        "protocol_name": optional_string(&form.protocol_name),
+        "api_key": optional_string(&form.api_key),
+        "api_secret": optional_string(&form.api_secret),
+    });
+    send_authed_json(token, "POST", "/api/portfolio/sources", Some(body)).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn sync_portfolio(token: &str) -> Result<String, String> {
+    if token.is_empty() {
+        return Err("Sign in first".to_string());
+    }
+    send_authed_json(token, "POST", "/api/portfolio/sync", None).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_portfolio_summary(token: &str) -> Result<String, String> {
+    if token.is_empty() {
+        return Err("Sign in first".to_string());
+    }
+    fetch_authed_json(token, "/api/portfolio").await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_portfolio_holdings(token: &str) -> Result<String, String> {
+    if token.is_empty() {
+        return Err("Sign in first".to_string());
+    }
+    fetch_authed_json(token, "/api/portfolio/holdings").await
 }

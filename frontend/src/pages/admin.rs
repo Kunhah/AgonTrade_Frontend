@@ -148,22 +148,22 @@ pub fn AdminPage(lang: Language) -> Element {
     let coupons = use_signal(|| Vec::<Coupon>::new());
     let coupon_error = use_signal(|| Option::<String>::None);
     let coupon_loading = use_signal(|| false);
-    let new_coupon_code = use_signal(String::new);
-    let new_coupon_discount = use_signal(|| 10_i32);
-    let new_coupon_active = use_signal(|| true);
-    let newsletter_subject = use_signal(String::new);
-    let newsletter_html = use_signal(String::new);
+    let mut new_coupon_code = use_signal(String::new);
+    let mut new_coupon_discount = use_signal(|| 10_i32);
+    let mut new_coupon_active = use_signal(|| true);
+    let mut newsletter_subject = use_signal(String::new);
+    let mut newsletter_html = use_signal(String::new);
     let newsletter_status = use_signal(|| Option::<String>::None);
     let blog_posts = use_signal(|| Vec::<BlogPostAdmin>::new());
     let blog_error = use_signal(|| Option::<String>::None);
     let blog_loading = use_signal(|| false);
-    let new_post_slug = use_signal(String::new);
-    let new_post_title = use_signal(String::new);
-    let new_post_excerpt = use_signal(String::new);
-    let new_post_content = use_signal(String::new);
-    let new_post_image = use_signal(String::new);
-    let new_post_tags = use_signal(String::new);
-    let new_post_published = use_signal(|| false);
+    let mut new_post_slug = use_signal(String::new);
+    let mut new_post_title = use_signal(String::new);
+    let mut new_post_excerpt = use_signal(String::new);
+    let mut new_post_content = use_signal(String::new);
+    let mut new_post_image = use_signal(String::new);
+    let mut new_post_tags = use_signal(String::new);
+    let mut new_post_published = use_signal(|| false);
 
     let total_users = users.read().len();
     let locked_accounts = users.read().iter().filter(|u| u.access == AccessLevel::Suspended).count();
@@ -462,7 +462,7 @@ pub fn AdminPage(lang: Language) -> Element {
         }
     };
 
-    let set_blog_post_field = {
+    let mut set_blog_post_field = {
         to_owned![blog_posts];
         move |slug: String, field: &str, value: String| {
             let mut list = blog_posts.write();
@@ -479,7 +479,7 @@ pub fn AdminPage(lang: Language) -> Element {
         }
     };
 
-    let set_blog_post_published = {
+    let mut set_blog_post_published = {
         to_owned![blog_posts];
         move |slug: String, value: bool| {
             let mut list = blog_posts.write();
@@ -489,7 +489,7 @@ pub fn AdminPage(lang: Language) -> Element {
         }
     };
 
-    let set_coupon_discount = {
+    let mut set_coupon_discount = {
         to_owned![coupons];
         move |code: String, value: i32| {
             let mut list = coupons.write();
@@ -499,7 +499,7 @@ pub fn AdminPage(lang: Language) -> Element {
         }
     };
 
-    let set_coupon_active = {
+    let mut set_coupon_active = {
         to_owned![coupons];
         move |code: String, value: bool| {
             let mut list = coupons.write();
@@ -757,7 +757,10 @@ pub fn AdminPage(lang: Language) -> Element {
                         input {
                             r#type: "checkbox",
                             checked: *new_coupon_active.read(),
-                            onclick: move |_| new_coupon_active.set(!*new_coupon_active.read()),
+                            onclick: move |_| {
+                                let current = *new_coupon_active.read();
+                                new_coupon_active.set(!current);
+                            },
                         }
                         span { style: "color: var(--text-muted);", "Active" }
                     }
@@ -775,7 +778,7 @@ pub fn AdminPage(lang: Language) -> Element {
                     p { style: "color: var(--text-muted); margin: 0;", "No coupons yet." }
                 } else {
                     div { style: "display: grid; gap: 0.75rem;",
-                        for coupon in coupons.read().iter().cloned() {
+                        {coupons.read().iter().cloned().map(|coupon| {
                             let code = coupon.code.clone();
                             let code_for_discount = code.clone();
                             let code_for_active = code.clone();
@@ -824,7 +827,7 @@ pub fn AdminPage(lang: Language) -> Element {
                                     }
                                 }
                             }
-                        }
+                        })}
                     }
                 }
             }
@@ -885,7 +888,10 @@ pub fn AdminPage(lang: Language) -> Element {
                             input {
                                 r#type: "checkbox",
                                 checked: *new_post_published.read(),
-                                onclick: move |_| new_post_published.set(!*new_post_published.read()),
+                                onclick: move |_| {
+                                    let current = *new_post_published.read();
+                                    new_post_published.set(!current);
+                                },
                             }
                             span { style: "color: var(--text-muted);", "Published" }
                         }
@@ -902,7 +908,7 @@ pub fn AdminPage(lang: Language) -> Element {
                     p { style: "color: var(--text-muted); margin: 0;", "No blog posts yet." }
                 } else {
                     div { style: "display: grid; gap: 0.9rem;",
-                        for post in blog_posts.read().iter().cloned() {
+                        {blog_posts.read().iter().cloned().map(|post| {
                             let slug = post.slug.clone();
                             let slug_for_title = slug.clone();
                             let slug_for_excerpt = slug.clone();
@@ -913,65 +919,67 @@ pub fn AdminPage(lang: Language) -> Element {
                             let slug_for_save = slug.clone();
                             let slug_for_delete = slug.clone();
                             let tags_value = post.tags.join(", ");
-                            div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.9rem; display: grid; gap: 0.6rem;",
-                                div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;",
-                                    span { style: "font-weight: 700; color: var(--text-light);", "{post.slug}" }
-                                    span { style: "color: var(--text-muted); font-size: 0.85rem;", if post.published { "Published" } else { "Draft" } }
-                                }
-                                input {
-                                    class: "form-control",
-                                    r#type: "text",
-                                    value: "{post.title}",
-                                    oninput: move |evt| set_blog_post_field(slug_for_title.clone(), "title", evt.value()),
-                                }
-                                textarea {
-                                    class: "form-control",
-                                    rows: "3",
-                                    value: "{post.excerpt}",
-                                    oninput: move |evt| set_blog_post_field(slug_for_excerpt.clone(), "excerpt", evt.value()),
-                                }
-                                textarea {
-                                    class: "form-control",
-                                    rows: "5",
-                                    value: "{post.content}",
-                                    oninput: move |evt| set_blog_post_field(slug_for_content.clone(), "content", evt.value()),
-                                }
-                                input {
-                                    class: "form-control",
-                                    r#type: "text",
-                                    placeholder: "Image URL (optional)",
-                                    value: "{post.image_url.clone().unwrap_or_default()}",
-                                    oninput: move |evt| set_blog_post_field(slug_for_image.clone(), "image_url", evt.value()),
-                                }
-                                input {
-                                    class: "form-control",
-                                    r#type: "text",
-                                    placeholder: "Tags (comma separated)",
-                                    value: "{tags_value}",
-                                    oninput: move |evt| set_blog_post_field(slug_for_tags.clone(), "tags", evt.value()),
-                                }
-                                div { style: "display: flex; align-items: center; gap: 0.5rem;",
+                            rsx!(
+                                div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.9rem; display: grid; gap: 0.6rem;",
+                                    div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;",
+                                        span { style: "font-weight: 700; color: var(--text-light);", "{post.slug}" }
+                                        span { style: "color: var(--text-muted); font-size: 0.85rem;", if post.published { "Published" } else { "Draft" } }
+                                    }
                                     input {
-                                        r#type: "checkbox",
-                                        checked: post.published,
-                                        onclick: move |_| set_blog_post_published(slug_for_publish.clone(), !post.published),
+                                        class: "form-control",
+                                        r#type: "text",
+                                        value: "{post.title}",
+                                        oninput: move |evt| set_blog_post_field(slug_for_title.clone(), "title", evt.value()),
                                     }
-                                    span { style: "color: var(--text-muted);", "Published" }
+                                    textarea {
+                                        class: "form-control",
+                                        rows: "3",
+                                        value: "{post.excerpt}",
+                                        oninput: move |evt| set_blog_post_field(slug_for_excerpt.clone(), "excerpt", evt.value()),
+                                    }
+                                    textarea {
+                                        class: "form-control",
+                                        rows: "5",
+                                        value: "{post.content}",
+                                        oninput: move |evt| set_blog_post_field(slug_for_content.clone(), "content", evt.value()),
+                                    }
+                                    input {
+                                        class: "form-control",
+                                        r#type: "text",
+                                        placeholder: "Image URL (optional)",
+                                        value: "{post.image_url.clone().unwrap_or_default()}",
+                                        oninput: move |evt| set_blog_post_field(slug_for_image.clone(), "image_url", evt.value()),
+                                    }
+                                    input {
+                                        class: "form-control",
+                                        r#type: "text",
+                                        placeholder: "Tags (comma separated)",
+                                        value: "{tags_value}",
+                                        oninput: move |evt| set_blog_post_field(slug_for_tags.clone(), "tags", evt.value()),
+                                    }
+                                    div { style: "display: flex; align-items: center; gap: 0.5rem;",
+                                        input {
+                                            r#type: "checkbox",
+                                            checked: post.published,
+                                            onclick: move |_| set_blog_post_published(slug_for_publish.clone(), !post.published),
+                                        }
+                                        span { style: "color: var(--text-muted);", "Published" }
+                                    }
+                                    div { style: "display: flex; gap: 0.5rem;",
+                                        button {
+                                            class: "btn btn-outline-custom",
+                                            onclick: move |_| update_blog_post_action(slug_for_save.clone()),
+                                            "Save"
+                                        }
+                                        button {
+                                            class: "btn btn-outline-danger",
+                                            onclick: move |_| delete_blog_post_action(slug_for_delete.clone()),
+                                            "Delete"
+                                        }
+                                    }
                                 }
-                                div { style: "display: flex; gap: 0.5rem;",
-                                    button {
-                                        class: "btn btn-outline-custom",
-                                        onclick: move |_| update_blog_post_action(slug_for_save.clone()),
-                                        "Save"
-                                    }
-                                    button {
-                                        class: "btn btn-outline-danger",
-                                        onclick: move |_| delete_blog_post_action(slug_for_delete.clone()),
-                                        "Delete"
-                                    }
-                                }
-                            }
-                        }
+                            )
+                        })}
                     }
                 }
             }
