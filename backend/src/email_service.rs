@@ -1,10 +1,15 @@
 use axum::{extract::Json, http::StatusCode, response::IntoResponse, Extension};
 use chrono::{DateTime, Utc};
+use scylla::client::session::Session;
+use scylla::client::session_builder::SessionBuilder;
+use scylla::errors::NewSessionError;
+use scylla::statement::{Consistency, Statement};
 use serde::{Deserialize, Serialize};
-use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use std::{env, sync::Arc};
 use thiserror::Error;
 use uuid::Uuid;
+
+const EMAIL_CONSISTENCY: Consistency = Consistency::Quorum;
 
 #[derive(Debug, Error)]
 pub enum EmailError {
@@ -20,7 +25,7 @@ pub enum EmailError {
 
 #[derive(Clone)]
 pub struct EmailService {
-    pool: PgPool,
+    session: Arc<Session>,
     resend_api_key: String,
     from_email: String,
     app_base_url: String,
@@ -77,12 +82,23 @@ pub struct ActionResponse {
     pub message: String,
 }
 
+#[derive(Debug, Clone)]
+struct SubscriberRecord {
+    subscribed: bool,
+    subscribed_at: Option<DateTime<Utc>>,
+    unsubscribed_at: Option<DateTime<Utc>>,
+}
+
 impl EmailService {
     pub async fn new_from_env() -> Result<Self, EmailError> {
         dotenvy::dotenv().ok();
 
-        let database_url = env::var("DATABASE_URL")
-            .map_err(|_| EmailError::Database("DATABASE_URL not set".into()))?;
+        let contact_points = env::var("CASSANDRA_CONTACT_POINTS")
+            .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
+        let keyspace = env::var("CASSANDRA_KEYSPACE")
+            .unwrap_or_else(|_| "kairos_auth".to_string());
+
+        validate_keyspace(&keyspace).map_err(EmailError::Configuration)?;
 
         let resend_api_key =
             env::var("RESEND_API_KEY").unwrap_or_else(|_| "".to_string());
@@ -91,48 +107,16 @@ impl EmailService {
         let app_base_url =
             env::var("APP_BASE_URL").unwrap_or_else(|_| "http://localhost:5000".to_string());
 
-        let pool = PgPoolOptions::new()
-            .max_connections(5)
-            .connect(&database_url)
-            .await
-            .map_err(|e| EmailError::Database(e.to_string()))?;
+        let session = Arc::new(
+            build_session(&contact_points, &keyspace)
+                .await
+                .map_err(|e| EmailError::Database(e.to_string()))?,
+        );
 
-        sqlx::query(
-            r#"
-            CREATE TABLE IF NOT EXISTS newsletter_subscribers (
-                email TEXT PRIMARY KEY,
-                subscribed BOOLEAN DEFAULT TRUE,
-                subscribed_at TIMESTAMPTZ DEFAULT NOW(),
-                unsubscribed_at TIMESTAMPTZ
-            )
-            "#,
-        )
-        .execute(&pool)
-        .await
-        .map_err(|e| EmailError::Database(e.to_string()))?;
-
-        sqlx::query(
-            r#"
-            CREATE TABLE IF NOT EXISTS email_campaigns (
-                id UUID PRIMARY KEY,
-                name TEXT NOT NULL,
-                subject TEXT NOT NULL,
-                html TEXT NOT NULL,
-                status TEXT NOT NULL DEFAULT 'pending',
-                recipient_count INTEGER DEFAULT 0,
-                created_at TIMESTAMPTZ DEFAULT NOW(),
-                sent_at TIMESTAMPTZ
-            )
-            "#,
-        )
-        .execute(&pool)
-        .await
-        .map_err(|e| EmailError::Database(e.to_string()))?;
-
-        println!("📦 EmailService initialized with PostgreSQL database");
+        println!("📦 EmailService initialized with Cassandra database");
 
         Ok(Self {
-            pool,
+            session,
             resend_api_key,
             from_email,
             app_base_url,
@@ -263,23 +247,50 @@ impl EmailService {
         email: &str,
     ) -> Result<(), EmailError> {
         validate_email(email)?;
+        let email = email.trim().to_lowercase();
 
-        sqlx::query(
-            r#"
-            INSERT INTO newsletter_subscribers (email, subscribed, subscribed_at)
-            VALUES ($1, true, NOW())
-            ON CONFLICT (email) DO UPDATE SET
-                subscribed = true,
-                subscribed_at = NOW(),
-                unsubscribed_at = NULL
-            "#,
-        )
-        .bind(email)
-        .execute(&self.pool)
-        .await
-        .map_err(|e| EmailError::Database(e.to_string()))?;
+        let existing = self.fetch_subscriber(&email).await?;
+        if let Some(record) = existing {
+            if record.subscribed {
+                if let Some(subscribed_at) = record.subscribed_at {
+                    let mut delete_query = Statement::new(
+                        "DELETE FROM newsletter_subscribers_by_status WHERE subscribed = ? AND subscribed_at = ? AND email = ?",
+                    );
+                    delete_query.set_consistency(EMAIL_CONSISTENCY);
+                    self.session
+                        .query_unpaged(delete_query, (true, subscribed_at, email.as_str()))
+                        .await
+                        .ok();
+                }
+            }
+        }
 
-        self.send_newsletter_welcome_email(email).await
+        let now = Utc::now();
+        let mut upsert = Statement::new(
+            "INSERT INTO newsletter_subscribers (email, subscribed, subscribed_at, unsubscribed_at) VALUES (?, ?, ?, ?)",
+        );
+        upsert.set_consistency(EMAIL_CONSISTENCY);
+        self.session
+            .query_unpaged(
+                upsert,
+                (email.as_str(), true, now, Option::<DateTime<Utc>>::None),
+            )
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+
+        let mut by_status = Statement::new(
+            "INSERT INTO newsletter_subscribers_by_status (subscribed, subscribed_at, email, unsubscribed_at) VALUES (?, ?, ?, ?)",
+        );
+        by_status.set_consistency(EMAIL_CONSISTENCY);
+        self.session
+            .query_unpaged(
+                by_status,
+                (true, now, email.as_str(), Option::<DateTime<Utc>>::None),
+            )
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+
+        self.send_newsletter_welcome_email(&email).await
     }
 
     pub async fn unsubscribe_newsletter(
@@ -287,14 +298,40 @@ impl EmailService {
         email: &str,
     ) -> Result<(), EmailError> {
         validate_email(email)?;
+        let email = email.trim().to_lowercase();
 
-        sqlx::query(
-            "UPDATE newsletter_subscribers SET subscribed = false, unsubscribed_at = NOW() WHERE email = $1",
-        )
-        .bind(email)
-        .execute(&self.pool)
-        .await
-        .map_err(|e| EmailError::Database(e.to_string()))?;
+        let existing = self.fetch_subscriber(&email).await?;
+        if let Some(record) = existing.as_ref() {
+            if record.subscribed {
+                if let Some(subscribed_at) = record.subscribed_at {
+                    let mut delete_query = Statement::new(
+                        "DELETE FROM newsletter_subscribers_by_status WHERE subscribed = ? AND subscribed_at = ? AND email = ?",
+                    );
+                    delete_query.set_consistency(EMAIL_CONSISTENCY);
+                    self.session
+                        .query_unpaged(delete_query, (true, subscribed_at, email.as_str()))
+                        .await
+                        .ok();
+                }
+            }
+        }
+
+        let now = Utc::now();
+        let subscribed_at = existing
+            .as_ref()
+            .and_then(|record| record.subscribed_at)
+            .unwrap_or(now);
+        let mut update = Statement::new(
+            "INSERT INTO newsletter_subscribers (email, subscribed, subscribed_at, unsubscribed_at) VALUES (?, ?, ?, ?)",
+        );
+        update.set_consistency(EMAIL_CONSISTENCY);
+        self.session
+            .query_unpaged(
+                update,
+                (email.as_str(), false, subscribed_at, Some(now)),
+            )
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
 
         Ok(())
     }
@@ -302,20 +339,36 @@ impl EmailService {
     pub async fn list_newsletter_subscribers(
         &self,
     ) -> Result<Vec<NewsletterSubscriber>, EmailError> {
-        let rows = sqlx::query(
-            "SELECT email, subscribed_at FROM newsletter_subscribers WHERE subscribed = true ORDER BY subscribed_at DESC",
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| EmailError::Database(e.to_string()))?;
+        let mut query = Statement::new(
+            "SELECT email, subscribed_at FROM newsletter_subscribers_by_status WHERE subscribed = ?",
+        );
+        query.set_consistency(EMAIL_CONSISTENCY);
 
-        let subscribers = rows
-            .iter()
-            .map(|row| NewsletterSubscriber {
-                email: row.get("email"),
-                subscribed_at: row.get("subscribed_at"),
-            })
-            .collect();
+        let result = self
+            .session
+            .query_unpaged(query, (true,))
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+        let mut rows = rows_result
+            .rows::<(String, Option<DateTime<Utc>>)>()
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+
+        let mut subscribers = Vec::new();
+        while let Some(row) = rows
+            .next()
+            .transpose()
+            .map_err(|e| EmailError::Database(e.to_string()))?
+        {
+            let (email, subscribed_at) = row;
+            subscribers.push(NewsletterSubscriber {
+                email,
+                subscribed_at,
+            });
+        }
 
         Ok(subscribers)
     }
@@ -354,21 +407,47 @@ impl EmailService {
         let campaign_id = Uuid::new_v4();
         let created_at = Utc::now();
 
-        sqlx::query(
-            r#"
-            INSERT INTO email_campaigns (id, name, subject, html, status, created_at, recipient_count)
-            VALUES ($1, $2, $3, $4, 'sending', $5, $6)
-            "#,
-        )
-        .bind(campaign_id)
-        .bind(&payload.name)
-        .bind(&payload.subject)
-        .bind(&payload.html)
-        .bind(created_at)
-        .bind(recipients.len() as i32)
-        .execute(&self.pool)
-        .await
-        .map_err(|e| EmailError::Database(e.to_string()))?;
+        let mut insert = Statement::new(
+            "INSERT INTO email_campaigns (id, name, subject, html, status, recipient_count, created_at, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        );
+        insert.set_consistency(EMAIL_CONSISTENCY);
+        self.session
+            .query_unpaged(
+                insert,
+                (
+                    campaign_id,
+                    &payload.name,
+                    &payload.subject,
+                    &payload.html,
+                    "sending",
+                    recipients.len() as i32,
+                    created_at,
+                    Option::<DateTime<Utc>>::None,
+                ),
+            )
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+
+        let mut insert_index = Statement::new(
+            "INSERT INTO email_campaigns_by_created (bucket, created_at, id, name, subject, status, recipient_count, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        );
+        insert_index.set_consistency(EMAIL_CONSISTENCY);
+        self.session
+            .query_unpaged(
+                insert_index,
+                (
+                    "all",
+                    created_at,
+                    campaign_id,
+                    &payload.name,
+                    &payload.subject,
+                    "sending",
+                    recipients.len() as i32,
+                    Option::<DateTime<Utc>>::None,
+                ),
+            )
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
 
         let send_result = self
             .send_email(&recipients, &payload.subject, &payload.html)
@@ -379,13 +458,23 @@ impl EmailService {
             Err(_) => ("failed", None),
         };
 
-        sqlx::query("UPDATE email_campaigns SET status = $1, sent_at = $2 WHERE id = $3")
-            .bind(status)
-            .bind(sent_at)
-            .bind(campaign_id)
-            .execute(&self.pool)
-            .await
-            .ok();
+        let mut update = Statement::new(
+            "UPDATE email_campaigns SET status = ?, sent_at = ? WHERE id = ?",
+        );
+        update.set_consistency(EMAIL_CONSISTENCY);
+        let _ = self
+            .session
+            .query_unpaged(update, (status, sent_at, campaign_id))
+            .await;
+
+        let mut update_index = Statement::new(
+            "UPDATE email_campaigns_by_created SET status = ?, sent_at = ? WHERE bucket = ? AND created_at = ? AND id = ?",
+        );
+        update_index.set_consistency(EMAIL_CONSISTENCY);
+        let _ = self
+            .session
+            .query_unpaged(update_index, (status, sent_at, "all", created_at, campaign_id))
+            .await;
 
         send_result?;
 
@@ -403,25 +492,47 @@ impl EmailService {
     pub async fn list_campaigns(
         &self,
     ) -> Result<Vec<EmailCampaignSummary>, EmailError> {
-        let rows = sqlx::query(
-            "SELECT id, name, subject, status, recipient_count, created_at, sent_at FROM email_campaigns ORDER BY created_at DESC",
-        )
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| EmailError::Database(e.to_string()))?;
+        let mut query = Statement::new(
+            "SELECT id, name, subject, status, recipient_count, created_at, sent_at FROM email_campaigns_by_created WHERE bucket = ?",
+        );
+        query.set_consistency(EMAIL_CONSISTENCY);
+        let result = self
+            .session
+            .query_unpaged(query, ("all",))
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+        let mut rows = rows_result
+            .rows::<(
+                Uuid,
+                String,
+                String,
+                String,
+                i32,
+                DateTime<Utc>,
+                Option<DateTime<Utc>>,
+            )>()
+            .map_err(|e| EmailError::Database(e.to_string()))?;
 
-        let campaigns = rows
-            .iter()
-            .map(|row| EmailCampaignSummary {
-                id: row.get("id"),
-                name: row.get("name"),
-                subject: row.get("subject"),
-                status: row.get("status"),
-                recipient_count: row.get("recipient_count"),
-                created_at: row.get("created_at"),
-                sent_at: row.get("sent_at"),
-            })
-            .collect();
+        let mut campaigns = Vec::new();
+        while let Some(row) = rows
+            .next()
+            .transpose()
+            .map_err(|e| EmailError::Database(e.to_string()))?
+        {
+            let (id, name, subject, status, recipient_count, created_at, sent_at) = row;
+            campaigns.push(EmailCampaignSummary {
+                id,
+                name,
+                subject,
+                status,
+                recipient_count,
+                created_at,
+                sent_at,
+            });
+        }
 
         Ok(campaigns)
     }
@@ -462,6 +573,36 @@ impl EmailService {
                 .unwrap_or_else(|_| "Unknown error".into());
             Err(EmailError::Delivery(text))
         }
+    }
+
+    async fn fetch_subscriber(
+        &self,
+        email: &str,
+    ) -> Result<Option<SubscriberRecord>, EmailError> {
+        let mut query = Statement::new(
+            "SELECT subscribed, subscribed_at, unsubscribed_at FROM newsletter_subscribers WHERE email = ?",
+        );
+        query.set_consistency(EMAIL_CONSISTENCY);
+        let result = self
+            .session
+            .query_unpaged(query, (email,))
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+        let mut rows = rows_result
+            .rows::<(bool, Option<DateTime<Utc>>, Option<DateTime<Utc>>)>()
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+        let row = rows
+            .next()
+            .transpose()
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+        Ok(row.map(|(subscribed, subscribed_at, unsubscribed_at)| SubscriberRecord {
+            subscribed,
+            subscribed_at,
+            unsubscribed_at,
+        }))
     }
 }
 
@@ -551,6 +692,81 @@ fn map_email_error(err: EmailError) -> StatusCode {
 fn validate_email(email: &str) -> Result<(), EmailError> {
     if email.trim().is_empty() || !email.contains('@') {
         return Err(EmailError::Validation("invalid email".into()));
+    }
+    Ok(())
+}
+
+async fn build_session(
+    contact_points: &str,
+    keyspace: &str,
+) -> Result<Session, NewSessionError> {
+    let mut builder = SessionBuilder::new();
+    for point in contact_points
+        .split(',')
+        .map(|p| p.trim())
+        .filter(|p| !p.is_empty())
+    {
+        builder = builder.known_node(point);
+    }
+
+    let session = builder.build().await?;
+
+    let _ = session
+        .query_unpaged(
+            format!(
+                "CREATE KEYSPACE IF NOT EXISTS {} WITH REPLICATION = {{ 'class' : 'SimpleStrategy', 'replication_factor' : 1 }}",
+                keyspace
+            ),
+            &[],
+        )
+        .await;
+
+    session.use_keyspace(keyspace, true).await.ok();
+
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS newsletter_subscribers (email text PRIMARY KEY, subscribed boolean, subscribed_at timestamp, unsubscribed_at timestamp)",
+            &[],
+        )
+        .await;
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS newsletter_subscribers_by_status (subscribed boolean, subscribed_at timestamp, email text, unsubscribed_at timestamp, PRIMARY KEY (subscribed, subscribed_at, email)) WITH CLUSTERING ORDER BY (subscribed_at DESC, email ASC)",
+            &[],
+        )
+        .await;
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS email_campaigns (id uuid PRIMARY KEY, name text, subject text, html text, status text, recipient_count int, created_at timestamp, sent_at timestamp)",
+            &[],
+        )
+        .await;
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS email_campaigns_by_created (bucket text, created_at timestamp, id uuid, name text, subject text, status text, recipient_count int, sent_at timestamp, PRIMARY KEY (bucket, created_at, id)) WITH CLUSTERING ORDER BY (created_at DESC, id ASC)",
+            &[],
+        )
+        .await;
+
+    Ok(session)
+}
+
+fn validate_keyspace(keyspace: &str) -> Result<(), String> {
+    let mut chars = keyspace.chars();
+    let first = chars
+        .next()
+        .ok_or_else(|| "Keyspace name is empty".to_string())?;
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return Err(
+            "Invalid keyspace name: must start with a letter or underscore".to_string(),
+        );
+    }
+    for ch in chars {
+        if !(ch.is_ascii_alphanumeric() || ch == '_') {
+            return Err(
+                "Invalid keyspace name: only letters, numbers, and underscores allowed".to_string(),
+            );
+        }
     }
     Ok(())
 }

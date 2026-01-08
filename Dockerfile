@@ -32,7 +32,7 @@ COPY vendor ./vendor
 RUN mkdir -p src backend/src frontend/src \
  && echo 'fn main() { println!("placeholder"); }' > src/main.rs \
  && echo 'fn main() { println!("placeholder"); }' > backend/src/main.rs \
- && echo 'fn main() { println!("placeholder"); }' > frontend/src/main.rs
+ && echo 'pub fn placeholder() {}' > frontend/src/lib.rs
 
 RUN cargo fetch
 
