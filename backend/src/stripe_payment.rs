@@ -318,27 +318,27 @@ pub async fn handle_webhook(
                     .filter(|v| !v.is_empty());
 
                 if let Some(email) = customer_email.clone() {
-                    if let Some(ref_attr) = affiliate_service.find_affiliate_for_email(&email) {
+                    if let Some(ref_attr) = affiliate_service.find_affiliate_for_email(&email).await {
                         let amount = session.amount_total.unwrap_or(0);
-                        affiliate_service.record_payout(
+                        let _ = affiliate_service.record_payout(
                             &ref_attr.affiliate_address,
                             amount,
                             "cex_monthly_subscription",
                             Some(email.clone()),
                             subscription_id.clone(),
-                        );
+                        ).await;
                     }
                 }
 
                 if let Some(address) = affiliate_from_metadata {
                     let amount = session.amount_total.unwrap_or(0);
-                    affiliate_service.record_payout(
+                    let _ = affiliate_service.record_payout(
                         &address,
                         amount,
                         "cex_monthly_subscription",
                         customer_email.clone(),
                         subscription_id.clone(),
-                    );
+                    ).await;
                 }
 
                 if let Some(email) = customer_email.clone() {

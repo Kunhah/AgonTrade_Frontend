@@ -140,7 +140,13 @@ async fn main() {
             .await
             .expect("Failed to init PostgreSQL auth"),
     );
-    let affiliate_service = Arc::new(AffiliateService::new());
+    let database_url = std::env::var("DATABASE_URL")
+        .expect("DATABASE_URL environment variable required for affiliate service");
+    let affiliate_pool = sqlx::PgPool::connect(&database_url)
+        .await
+        .expect("Failed to connect to PostgreSQL for affiliate service");
+    let affiliate_service = Arc::new(AffiliateService::new(affiliate_pool));
+    println!("📦 AffiliateService initialized with PostgreSQL database");
 
     // ServeDir points to your Dioxus build output folder
     // Serve the wasm/web build output (scripts/build_web.sh writes to web-dist/ at repo root).
@@ -165,11 +171,25 @@ async fn main() {
             .expect("Failed to create rate limit config"),
     );
 
+    // Rate limiting for affiliate endpoints (1 request per second, burst of 3 to prevent abuse)
+    let affiliate_rate_limit = Arc::new(
+        GovernorConfigBuilder::default()
+            .per_second(1)
+            .burst_size(3)
+            .finish()
+            .expect("Failed to create affiliate rate limit config"),
+    );
+
     // Sensitive auth routes with rate limiting
     let auth_routes = Router::new()
         .route("/login", post(login_handler))
         .route("/register", post(register_handler))
         .layer(GovernorLayer::new(auth_rate_limit));
+
+    // Affiliate routes with rate limiting
+    let affiliate_routes = Router::new()
+        .route("/register", post(affiliate_register_handler))
+        .layer(GovernorLayer::new(affiliate_rate_limit));
 
     // Create router
     let app = Router::new()
@@ -271,7 +291,7 @@ async fn main() {
         .route("/api/admin/coupons", post(stripe_payment::create_coupon))
         .route("/api/admin/coupons/{code}", put(stripe_payment::update_coupon))
         .route("/api/admin/coupons/{code}", delete(stripe_payment::delete_coupon))
-        .route("/api/affiliate/register", post(affiliate_register_handler))
+        .nest("/api/affiliate", affiliate_routes)
         .route("/api/config/referral", get(referral_config_handler))
         // WebSocket proxy
         .route("/ws/{bot_id}", get(websocket_handler))
@@ -328,12 +348,12 @@ async fn register_handler(
         .map_err(map_auth_error)?;
 
     if let Some(address) = affiliate {
-        affiliate_service.record_attribution(AffiliateRegisterRequest {
+        let _ = affiliate_service.record_attribution(AffiliateRegisterRequest {
             affiliate_address: address,
             username,
             email,
             source: Some("onchain_register".to_string()),
-        });
+        }).await;
     }
 
     Ok(Json(response))
@@ -342,11 +362,28 @@ async fn register_handler(
 async fn affiliate_register_handler(
     Extension(affiliate_service): Extension<Arc<AffiliateService>>,
     Json(payload): Json<AffiliateRegisterRequest>,
-) -> Result<Json<affiliate::AffiliateAttribution>, StatusCode> {
-    if payload.affiliate_address.trim().is_empty() {
-        return Err(StatusCode::BAD_REQUEST);
+) -> Result<Json<affiliate::AffiliateAttribution>, (StatusCode, String)> {
+    // Validate affiliate address (non-empty, reasonable length)
+    let affiliate_address = payload.affiliate_address.trim();
+    if affiliate_address.is_empty() || affiliate_address.len() > 128 {
+        return Err((StatusCode::BAD_REQUEST, "Invalid affiliate address".to_string()));
     }
-    let record = affiliate_service.record_attribution(payload);
+    
+    // Validate username (alphanumeric, reasonable length)
+    let username = payload.username.trim();
+    if username.is_empty() || username.len() > 64 {
+        return Err((StatusCode::BAD_REQUEST, "Invalid username".to_string()));
+    }
+    
+    // Validate email format (basic check)
+    let email = payload.email.trim();
+    if email.is_empty() || !email.contains('@') || email.len() > 256 {
+        return Err((StatusCode::BAD_REQUEST, "Invalid email format".to_string()));
+    }
+    
+    let record = affiliate_service.record_attribution(payload)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Json(record))
 }
 
