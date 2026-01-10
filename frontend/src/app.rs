@@ -13,6 +13,7 @@ use crate::{
         t, Language,
     },
     pages::{admin::AdminPage, analytics::AnalyticsPage, blog::BlogPage, dashboard::DashboardPage, home::HomePage, register::RegisterPage},
+    pages::login::LoginPage,
 };
 
 // Global CSS bundled into the binary so it works across desktop, mobile, and wasm builds.
@@ -48,6 +49,10 @@ pub enum Route {
     RegisterAuto {},
 
     #[layout(AppShell)]
+    #[route("/login")]
+    LoginAuto {},
+
+    #[layout(AppShell)]
     #[route("/:lang/analytics")]
     AnalyticsPage { lang: Language },
 
@@ -62,6 +67,10 @@ pub enum Route {
     #[layout(AppShell)]
     #[route("/:lang/register")]
     RegisterPage { lang: Language },
+
+    #[layout(AppShell)]
+    #[route("/:lang/login")]
+    LoginPage { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/blog")]
@@ -107,6 +116,7 @@ fn AppShell() -> Element {
     let language = current_language(&route);
     use_context_provider(|| language);
     let lang_path = language.as_path().to_string();
+    let on_home = matches!(route, Route::HomePage { .. });
     let mut nav_open = use_signal(|| false);
     let navigator = use_navigator();
     let route_for_lang_switch = route.clone();
@@ -125,7 +135,7 @@ fn AppShell() -> Element {
 
     rsx! {
         div { class: "app-root",
-            nav { class: "navbar navbar-expand-lg fixed-top", id: "mainNav",
+            nav { class: "navbar navbar-expand-lg fixed-top navbar-compact", id: "mainNav",
                 div { class: "container",
                     Link { class: "navbar-brand", to: Route::HomePage { lang: language },
                         i { class: "fas fa-chart-line" }
@@ -140,24 +150,35 @@ fn AppShell() -> Element {
                         i { class: "fas fa-bars", style: "color: var(--accent-green);" }
                     }
                     div { class: format!("collapse navbar-collapse {}", if *nav_open.read() { "show" } else { "" }), id: "navbarNav",
-                        ul { class: "navbar-nav ml-auto align-items-center",
-                            li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#features", lang_path), { t(language, "home.nav.features") } } }
-                            li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#pricing", lang_path), { t(language, "home.nav.pricing") } } }
-                            li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#testimonials", lang_path), { t(language, "home.nav.testimonials") } } }
+                        ul { class: "navbar-nav nav-primary",
+                            if on_home {
+                                li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#features", lang_path), { t(language, "home.nav.features") } } }
+                                li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#pricing", lang_path), { t(language, "home.nav.pricing") } } }
+                                li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#testimonials", lang_path), { t(language, "home.nav.testimonials") } } }
+                            } else {
+                                li { class: "nav-item", Link { class: "nav-link", to: Route::HomePage { lang: language }, { t(language, "nav.home") } } }
+                            }
                             li { class: "nav-item", Link { class: "nav-link", to: Route::BlogPage { lang: language }, { t(language, "nav.blog") } } }
                             li { class: "nav-item", Link { class: "nav-link", to: Route::DashboardPage { lang: language }, { t(language, "dashboard.title") } } }
-                            li { class: "nav-item", Link { class: "nav-link", to: Route::AdminPage { lang: language }, { t(language, "nav.admin") } } }
-                            li { class: "nav-item", Link { class: "nav-link", to: Route::RegisterPage { lang: language }, { t(language, "nav.register") } } }
-                            li { class: "nav-item ml-2",
-                                Link { class: "btn btn-outline-custom", to: Route::DashboardPage { lang: language }, { t(language, "nav.login") } }
+                        }
+                        ul { class: "navbar-nav nav-secondary",
+                            li { class: "nav-item nav-more",
+                                details { class: "nav-more-menu",
+                                    summary { class: "nav-link nav-more-toggle", { t(language, "nav.more") } }
+                                    div { class: "nav-more-panel",
+                                        Link { class: "nav-link", to: Route::RegisterPage { lang: language }, { t(language, "nav.register") } }
+                                        Link { class: "nav-link", to: Route::AdminPage { lang: language }, { t(language, "nav.admin") } }
+                                    }
+                                }
                             }
-                            li { class: "nav-item ml-2",
-                                Link { class: "btn btn-primary-custom", style: "padding: 0.6rem 1.2rem; box-shadow: 0 4px 10px rgba(0, 182, 133, 0.25);", to: Route::DashboardPage { lang: language }, { t(language, "home.cta.start") } }
-                            }
-                            li { class: "nav-item ml-3 d-flex align-items-center",
-                                span { style: "color: rgba(255,255,255,0.7); margin-right: 0.4rem; font-size: 0.9rem;", { t(language, "nav.language") } }
+                        }
+                        div { class: "nav-actions",
+                            Link { class: "btn btn-outline-custom", to: Route::LoginPage { lang: language }, { t(language, "nav.login") } }
+                            Link { class: "btn btn-primary-custom nav-cta", to: Route::DashboardPage { lang: language }, { t(language, "home.cta.start") } }
+                            div { class: "language-switch",
+                                i { class: "fas fa-globe" }
                                 select {
-                                    style: "background: transparent; color: var(--text-light); border: 1px solid var(--border-color); padding: 0.35rem 0.5rem; border-radius: 6px;",
+                                    class: "language-select",
                                     value: language.as_path(),
                                     onchange: move |evt| {
                                         let value = evt.value().clone();
@@ -165,8 +186,14 @@ fn AppShell() -> Element {
                                         let target = route_for_language(&route_for_lang_switch, next_lang);
                                         navigator.replace(target);
                                     },
+                                    oninput: move |evt| {
+                                        let value = evt.value().clone();
+                                        let next_lang = language_from_path(&value);
+                                        let target = route_for_language(&route_for_lang_switch, next_lang);
+                                        navigator.replace(target);
+                                    },
                                     for lang in available_languages().iter() {
-                                        option { value: lang.as_path(), selected: *lang == language, { lang.label() } }
+                                        option { value: lang.as_path(), { lang.label() } }
                                     }
                                 }
                             }
@@ -303,6 +330,12 @@ fn RegisterAuto() -> Element {
     rsx!( RegisterPage { lang: preferred } )
 }
 
+#[component]
+fn LoginAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    rsx!( LoginPage { lang: preferred } )
+}
+
 #[cfg(test)]
 mod tests {
     use super::Route;
@@ -317,6 +350,7 @@ mod tests {
         assert!(matches!(Route::from_str("/analytics"), Ok(Route::AnalyticsAuto {})));
         assert!(matches!(Route::from_str("/admin"), Ok(Route::AdminAuto {})));
         assert!(matches!(Route::from_str("/register"), Ok(Route::RegisterAuto {})));
+        assert!(matches!(Route::from_str("/login"), Ok(Route::LoginAuto {})));
     }
 
     #[test]
@@ -336,6 +370,10 @@ mod tests {
         assert!(matches!(
             Route::from_str("/en-us/register"),
             Ok(Route::RegisterPage { lang }) if lang == Language::EnUs
+        ));
+        assert!(matches!(
+            Route::from_str("/en-us/login"),
+            Ok(Route::LoginPage { lang }) if lang == Language::EnUs
         ));
     }
 
@@ -366,12 +404,14 @@ fn current_language(route: &Route) -> Language {
         | Route::DashboardPage { lang }
         | Route::BlogPage { lang }
         | Route::AdminPage { lang }
-        | Route::RegisterPage { lang } => *lang,
+        | Route::RegisterPage { lang }
+        | Route::LoginPage { lang } => *lang,
         Route::BlogAuto {}
         | Route::DashboardAuto {}
         | Route::AnalyticsAuto {}
         | Route::AdminAuto {}
-        | Route::RegisterAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
+        | Route::RegisterAuto {}
+        | Route::LoginAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
         Route::NotFoundPage { _rest } => {
             if let Some(first) = _rest.first() {
                 language_from_path(first)
@@ -391,6 +431,7 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::AnalyticsAuto {} | Route::AnalyticsPage { .. } => Route::AnalyticsPage { lang: language },
         Route::AdminAuto {} | Route::AdminPage { .. } => Route::AdminPage { lang: language },
         Route::RegisterAuto {} | Route::RegisterPage { .. } => Route::RegisterPage { lang: language },
+        Route::LoginAuto {} | Route::LoginPage { .. } => Route::LoginPage { lang: language },
         Route::NotFoundPage { .. } => Route::HomePage { lang: language },
     }
 }

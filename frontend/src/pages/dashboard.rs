@@ -17,6 +17,7 @@ use web_sys::{Event, Headers, MessageEvent, Request, RequestInit, RequestMode, R
 
 use crate::i18n::{t, Language};
 use crate::components::candle_graph::{CandleGraph, Candle};
+use crate::components::auth_panel::{AuthPanel, AuthSession, clear_auth_storage};
 use crate::components::strategy_forms::{CopyTradingFormCard, DCAFormCard, PortfolioFormCard, SniperFormCard};
 
 pub use legacy::TradingBotData;
@@ -67,16 +68,6 @@ struct MarketDataState {
     change_24h: Option<f64>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-struct LoginState {
-    username_input: String,
-    email_input: String,
-    password_input: String,
-    error: Option<String>,
-    info: Option<String>,
-    is_registering: bool,
-}
-
 #[cfg(target_arch = "wasm32")]
 struct WsHandle {
     socket: web_sys::WebSocket,
@@ -91,7 +82,6 @@ pub fn DashboardPage(lang: Language) -> Element {
 
     let token = use_signal(|| Option::<String>::None);
     let username = use_signal(String::new);
-    let mut login = use_signal(LoginState::default);
     let bots = use_signal(Vec::<Bot>::new);
     let bots_loading = use_signal(|| false);
     let stats = use_signal(Stats::default);
@@ -103,11 +93,6 @@ pub fn DashboardPage(lang: Language) -> Element {
 
 #[cfg(target_arch = "wasm32")]
 let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
-
-    // On mount, attempt to restore token and load dashboard.
-    use_effect({
-        move || {}
-    });
 
     // Keep WebSockets in sync with active bots.
     #[cfg(target_arch = "wasm32")]
@@ -155,87 +140,36 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
         }
     };
 
-    let handle_login = {
-        to_owned![login, token, bots_loading, bots, stats, username, indicators, market_data, recent_trades, brokers];
-        move |evt: FormEvent| {
-            evt.prevent_default();
-            #[cfg(target_arch = "wasm32")]
-            {
-                let form = login.read().clone();
-                if form.is_registering {
-                    spawn_local({
-                        let form = form.clone();
-                        to_owned![login];
-                        async move {
-                            match perform_register(&form.username_input, &form.email_input, &form.password_input).await {
-                                Ok(message) => {
-                                    login.set(LoginState {
-                                        username_input: form.username_input,
-                                        email_input: form.email_input,
-                                        password_input: String::new(),
-                                        error: None,
-                                        info: Some(format!("{message} Once confirmed, sign in below.")),
-                                        is_registering: false,
-                                    });
-                                }
-                                Err(err) => {
-                                    login.write().error = Some(err);
-                                    login.write().info = None;
-                                }
-                            }
-                        }
-                    });
-                    return;
-                }
-                bots_loading.set(true);
-                spawn_local({
-                    let form = form.clone();
-                    to_owned![token, bots_loading, bots, stats, username, indicators, market_data, recent_trades, login];
-                    let ws_handles = ws_handles.clone();
-                    async move {
-                        match perform_login(&form.username_input, &form.password_input).await {
-                            Ok((tok, user)) => {
-                                username.set(user);
-                                token.set(Some(tok.clone()));
-                                login.set(LoginState {
-                                    error: None,
-                                    info: None,
-                                    username_input: String::new(),
-                                    email_input: String::new(),
-                                    password_input: String::new(),
-                                    is_registering: false,
-                                });
-                                load_dashboard_data(
-                                    tok,
-                                    bots_loading,
-                                    bots,
-                                    stats,
-                                    indicators,
-                                    market_data,
-                                    recent_trades,
-                                    brokers,
-                                    candle_series,
-                                );
-                            }
-                            Err(err) => {
-                                bots_loading.set(false);
-                                login.write().error = Some(err);
-                                login.write().info = None;
-                            }
-                        }
-                    }
-                });
-            }
+    let handle_auth = {
+        to_owned![token, bots_loading, bots, stats, username, indicators, market_data, recent_trades, brokers, candle_series];
+        move |session: AuthSession| {
+            username.set(session.username);
+            token.set(Some(session.token.clone()));
+            load_dashboard_data(
+                session.token,
+                bots_loading,
+                bots,
+                stats,
+                indicators,
+                market_data,
+                recent_trades,
+                brokers,
+                candle_series,
+            );
         }
     };
 
     let logout = {
-        to_owned![token, bots, stats, username, indicators, market_data, recent_trades, login, brokers, candle_series];
+        to_owned![token, bots, stats, username, indicators, market_data, recent_trades, brokers, candle_series];
         #[cfg(target_arch = "wasm32")]
         let mut ws_handles = ws_handles.clone();
         move |_| {
             token.set(None);
             username.set(String::new());
+            #[cfg(target_arch = "wasm32")]
+            {
+                clear_auth_storage();
+            }
             bots.set(Vec::new());
             stats.set(Stats::default());
             indicators.set(Indicators::default());
@@ -243,7 +177,6 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
             recent_trades.set(Vec::new());
             brokers.set(Vec::new());
             candle_series.set(HashMap::new());
-            login.set(LoginState::default());
             #[cfg(target_arch = "wasm32")]
             {
                 let mut map = ws_handles.write();
@@ -281,75 +214,10 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
             main { class: "main-content",
                 div { class: "container",
                     div { id: "auth-section", class: if is_authed { "hidden" } else { "" },
-                        div { class: "auth-form",
-                            h2 { style: "color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;", { t(language, "dashboard.auth.title") } }
-                            form { id: "login-form", onsubmit: handle_login,
-                                div { class: "form-group",
-                                    label { class: "form-label", r#for: "username", { t(language, "dashboard.auth.username") } }
-                                    input {
-                                        r#type: "text",
-                                        id: "username",
-                                        name: "username",
-                                        class: "form-input",
-                                        required: true,
-                                        value: "{login.read().username_input}",
-                                        oninput: move |e| login.write().username_input = e.value(),
-                                    }
-                                }
-                                if login.read().is_registering {
-                                    div { class: "form-group",
-                                        label { class: "form-label", r#for: "email", "Email" }
-                                        input {
-                                            r#type: "email",
-                                            id: "email",
-                                            name: "email",
-                                            class: "form-input",
-                                            required: true,
-                                            value: "{login.read().email_input}",
-                                            oninput: move |e| login.write().email_input = e.value(),
-                                        }
-                                    }
-                                }
-                                div { class: "form-group",
-                                    label { class: "form-label", r#for: "password", { t(language, "dashboard.auth.password") } }
-                                    input {
-                                        r#type: "password",
-                                        id: "password",
-                                        name: "password",
-                                        class: "form-input",
-                                        required: true,
-                                        value: "{login.read().password_input}",
-                                        oninput: move |e| login.write().password_input = e.value(),
-                                    }
-                                }
-                                div { class: "form-group",
-                                    button { r#type: "submit", class: "btn btn-primary", style: "width: 100%;",
-                                        { if login.read().is_registering { "Create account" } else { t(language, "dashboard.auth.login_button") } }
-                                    }
-                                }
-                                div { class: "form-group", style: "text-align: center; margin-top: 0.5rem;",
-                                    button {
-                                        r#type: "button",
-                                        class: "btn btn-secondary",
-                                        style: "width: 100%;",
-                                        onclick: move |_| {
-                                            let mut state = login.write();
-                                            state.is_registering = !state.is_registering;
-                                            state.error = None;
-                                            state.info = None;
-                                        },
-                                        { if login.read().is_registering { "Back to login" } else { "Create account" } }
-                                    }
-                                }
-                                if let Some(info) = &login.read().info {
-                                    div { class: "info-message", style: "color: var(--accent-green); margin-top: 0.75rem; text-align: center;", "{info}" }
-                                }
-                                if let Some(err) = &login.read().error {
-                                    div { id: "auth-error", class: "error-message", "{err}" }
-                                } else {
-                                    div { id: "auth-error", class: "error-message hidden" }
-                                }
-                            }
+                        AuthPanel {
+                            lang: language,
+                            allow_register: true,
+                            on_login: handle_auth,
                         }
                     }
 
@@ -585,91 +453,6 @@ fn compute_stats(bots: &[Bot]) -> Stats {
         0.0
     };
     Stats { total_bots, active_bots, total_profit, win_rate }
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn perform_register(username: &str, email: &str, password: &str) -> Result<String, String> {
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
-
-    let body = serde_json::json!({ "username": username, "email": email, "password": password });
-    opts.set_body(&JsValue::from_str(&body.to_string()));
-
-    let request = Request::new_with_str_and_init("/api/auth/register", &opts).map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
-        .await
-        .ok()
-        .and_then(|t| t.as_string())
-        .unwrap_or_else(|| "Unexpected server response".into());
-
-    if resp.ok() {
-        if let Ok(value) = serde_json::from_str::<Value>(&text) {
-            if let Some(msg) = value.get("message").and_then(|m| m.as_str()) {
-                return Ok(msg.to_string());
-            }
-        }
-        return Ok(text);
-    }
-
-    Err(text)
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn perform_login(username: &str, password: &str) -> Result<(String, String), String> {
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
-
-    let body = serde_json::json!({ "username": username, "password": password });
-    opts.set_body(&JsValue::from_str(&body.to_string()));
-
-    let request = Request::new_with_str_and_init("/api/auth/login", &opts).map_err(|e| format!("{e:?}"))?;
-    let headers = Headers::new().map_err(|e| format!("{e:?}"))?;
-    headers.append("Content-Type", "application/json").ok();
-    request.headers().set("Content-Type", "application/json").ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
-            .await
-            .ok()
-            .and_then(|t| t.as_string())
-            .unwrap_or_else(|| "Invalid credentials".into());
-        return Err(text);
-    }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: Value = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    let token = value
-        .get("access_token")
-        .and_then(|v| v.as_str())
-        .ok_or("Missing token")?
-        .to_string();
-    let user = value
-        .get("username")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    Ok((token, user))
 }
 
 #[cfg(target_arch = "wasm32")]

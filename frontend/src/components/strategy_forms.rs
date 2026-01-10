@@ -6,6 +6,8 @@ use serde_json::Value;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsValue;
 #[cfg(target_arch = "wasm32")]
+use wasm_bindgen::JsCast;
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::JsFuture;
@@ -114,12 +116,13 @@ pub fn DCAFormCard(token: String) -> Element {
     let form = use_signal(DCAForm::default);
     let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
     let status = use_signal(|| None::<String>);
-    let token_value = token.clone();
+    let token_empty = token.is_empty();
+    let submit_token = token.clone();
     let submit = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
             let form = form.read().clone();
-            let token = token_value.clone();
+            let token = submit_token.clone();
             let mut status = status.clone();
             spawn_local(async move {
                 match create_dca_strategy(&token, &form).await {
@@ -144,7 +147,7 @@ pub fn DCAFormCard(token: String) -> Element {
             }
             button {
                 class: "btn btn-primary",
-                disabled: token_value.is_empty(),
+                disabled: token_empty,
                 onclick: submit,
                 "Create DCA Strategy"
             }
@@ -163,12 +166,13 @@ pub fn CopyTradingFormCard(token: String) -> Element {
     let form = use_signal(CopyTradingForm::default);
     let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
     let status = use_signal(|| None::<String>);
-    let token_value = token.clone();
+    let token_empty = token.is_empty();
+    let submit_token = token.clone();
     let submit = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
             let form = form.read().clone();
-            let token = token_value.clone();
+            let token = submit_token.clone();
             let mut status = status.clone();
             spawn_local(async move {
                 match create_copy_trading_config(&token, &form).await {
@@ -195,7 +199,7 @@ pub fn CopyTradingFormCard(token: String) -> Element {
             }
             button {
                 class: "btn btn-primary",
-                disabled: token_value.is_empty(),
+                disabled: token_empty,
                 onclick: submit,
                 "Create Copy Trading Config"
             }
@@ -214,12 +218,13 @@ pub fn SniperFormCard(token: String) -> Element {
     let form = use_signal(SniperForm::default);
     let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
     let status = use_signal(|| None::<String>);
-    let token_value = token.clone();
+    let token_empty = token.is_empty();
+    let submit_token = token.clone();
     let submit = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
             let form = form.read().clone();
-            let token = token_value.clone();
+            let token = submit_token.clone();
             let mut status = status.clone();
             spawn_local(async move {
                 match create_sniper_config(&token, &form).await {
@@ -254,7 +259,7 @@ pub fn SniperFormCard(token: String) -> Element {
             }
             button {
                 class: "btn btn-primary",
-                disabled: token_value.is_empty(),
+                disabled: token_empty,
                 onclick: submit,
                 "Create Sniper Config"
             }
@@ -274,14 +279,18 @@ pub fn PortfolioFormCard(token: String) -> Element {
     let status = use_signal(|| None::<String>);
     let summary = use_signal(|| None::<String>);
     let holdings = use_signal(|| None::<String>);
-    let token_value = token.clone();
+    let token_empty = token.is_empty();
     let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
+    let add_source_token = token.clone();
+    let sync_token = token.clone();
+    let summary_token = token.clone();
+    let holdings_token = token.clone();
 
     let add_source = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
             let form = form.read().clone();
-            let token = token_value.clone();
+            let token = add_source_token.clone();
             let mut status = status.clone();
             spawn_local(async move {
                 match add_portfolio_source(&token, &form).await {
@@ -295,7 +304,7 @@ pub fn PortfolioFormCard(token: String) -> Element {
     let sync = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
-            let token = token_value.clone();
+            let token = sync_token.clone();
             let mut status = status.clone();
             spawn_local(async move {
                 match sync_portfolio(&token).await {
@@ -309,7 +318,7 @@ pub fn PortfolioFormCard(token: String) -> Element {
     let load_summary = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
-            let token = token_value.clone();
+            let token = summary_token.clone();
             let mut summary = summary.clone();
             spawn_local(async move {
                 match fetch_portfolio_summary(&token).await {
@@ -323,7 +332,7 @@ pub fn PortfolioFormCard(token: String) -> Element {
     let load_holdings = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
-            let token = token_value.clone();
+            let token = holdings_token.clone();
             let mut holdings = holdings.clone();
             spawn_local(async move {
                 match fetch_portfolio_holdings(&token).await {
@@ -347,10 +356,10 @@ pub fn PortfolioFormCard(token: String) -> Element {
                 {field_portfolio("API Secret", form, |f, v| f.api_secret = v)}
             }
             div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
-                button { class: "btn btn-primary", disabled: token_value.is_empty(), onclick: add_source, "Add Source" }
-                button { class: "btn btn-secondary", disabled: token_value.is_empty(), onclick: sync, "Sync Portfolio" }
-                button { class: "btn btn-secondary", disabled: token_value.is_empty(), onclick: load_summary, "Load Summary" }
-                button { class: "btn btn-secondary", disabled: token_value.is_empty(), onclick: load_holdings, "Load Holdings" }
+                button { class: "btn btn-primary", disabled: token_empty, onclick: add_source, "Add Source" }
+                button { class: "btn btn-secondary", disabled: token_empty, onclick: sync, "Sync Portfolio" }
+                button { class: "btn btn-secondary", disabled: token_empty, onclick: load_summary, "Load Summary" }
+                button { class: "btn btn-secondary", disabled: token_empty, onclick: load_holdings, "Load Holdings" }
             }
             if let Some(message) = &status.read().clone() {
                 div { class: "indicator-label", style: "margin-top: 0.5rem; color: var(--text-muted);", "{message}" }
