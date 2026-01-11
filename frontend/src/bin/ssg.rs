@@ -8,7 +8,7 @@ use kairos_frontend::{
     app::{AppWithHistory, BOOTSTRAP_CSS, FONT_AWESOME_CSS, LANDING_CSS, RESPONSIVE_CSS, STYLE_CSS},
     i18n::{available_languages, t, Language},
     pages::blog::get_blog_posts,
-    seo::{analytics_seo, blog_seo, dashboard_seo, home_seo, SeoContent},
+    seo::{analytics_seo, blog_seo, dashboard_seo, home_seo, login_seo, register_seo, SeoContent},
 };
 use dioxus_fullstack_core::serialize_context;
 use serde_json::json;
@@ -26,6 +26,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     render_blog(default_lang, "blog", &out_dir)?;
     render_dashboard(default_lang, "dashboard", &out_dir)?;
     render_analytics(default_lang, "analytics", &out_dir)?;
+    render_login(default_lang, "login", &out_dir)?;
+    render_register(default_lang, "register", &out_dir)?;
 
     for lang in available_languages() {
         let lang_path = lang.as_path();
@@ -33,13 +35,19 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         render_blog(*lang, &format!("{}/blog", lang_path), &out_dir)?;
         render_dashboard(*lang, &format!("{}/dashboard", lang_path), &out_dir)?;
         render_analytics(*lang, &format!("{}/analytics", lang_path), &out_dir)?;
+        render_login(*lang, &format!("{}/login", lang_path), &out_dir)?;
+        render_register(*lang, &format!("{}/register", lang_path), &out_dir)?;
     }
 
     Ok(())
 }
 
 fn render_home(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let path = format!("/{}", lang.as_path());
+    let path = if relative_path.is_empty() {
+        "/".to_string()
+    } else {
+        format!("/{}/", lang.as_path())
+    };
     let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
     let body = render_prerendered(&mut dom);
@@ -78,6 +86,28 @@ fn render_analytics(lang: Language, relative_path: &str, out_dir: &Path) -> Resu
     dom.rebuild_in_place();
     let body = render_prerendered(&mut dom);
     let seo = analytics_seo(lang);
+    let hydration = hydration_payload(&dom);
+    let doc = render_document(lang, &seo, &body, None, &hydration);
+    write_page(out_dir, relative_path, &doc)
+}
+
+fn render_login(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}", format!("{}/login", lang.as_path()));
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    dom.rebuild_in_place();
+    let body = render_prerendered(&mut dom);
+    let seo = login_seo(lang);
+    let hydration = hydration_payload(&dom);
+    let doc = render_document(lang, &seo, &body, None, &hydration);
+    write_page(out_dir, relative_path, &doc)
+}
+
+fn render_register(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}", format!("{}/register", lang.as_path()));
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    dom.rebuild_in_place();
+    let body = render_prerendered(&mut dom);
+    let seo = register_seo(lang);
     let hydration = hydration_payload(&dom);
     let doc = render_document(lang, &seo, &body, None, &hydration);
     write_page(out_dir, relative_path, &doc)

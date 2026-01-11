@@ -27,9 +27,11 @@ mod statistics;
 mod email_service;
 mod stripe_payment;
 mod affiliate;
+mod oauth;
 
 use api_client::{ApiClient, CreateLimitOrder, UpdateLimitOrder, CreateDCAStrategy, UpdateDCAStrategy, DCAStrategyResponse, LimitOrderResponse};
 use auth::{AuthService, LoginRequest as AuthLoginRequest, LoginResponse as AuthLoginResponse, RegisterRequest, RegisterResponse, ConfirmationResponse, CurrentUserResponse};
+use oauth::{google_auth_handler, google_callback_handler, x_auth_handler, x_callback_handler};
 use blog::BlogService;
 use coupons::CouponService;
 use email_service::EmailService;
@@ -183,6 +185,10 @@ async fn main() {
     let auth_routes = Router::new()
         .route("/login", post(login_handler))
         .route("/register", post(register_handler))
+        .route("/google", get(google_auth_handler))
+        .route("/google/callback", get(google_callback_handler))
+        .route("/x", get(x_auth_handler))
+        .route("/x/callback", get(x_callback_handler))
         .layer(GovernorLayer::new(auth_rate_limit));
 
     // Affiliate routes with rate limiting

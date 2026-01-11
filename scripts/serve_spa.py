@@ -32,26 +32,36 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
         """
         Map pretty URLs to static HTML pages if a matching file exists in web-dist.
         - / -> index.html
-        - /dashboard -> dashboard.html (if present)
-        - /en-us/dashboard -> dashboard.html (if present)
+        - /dashboard -> dashboard/index.html (if present)
+        - /en-us/dashboard -> en-us/dashboard/index.html (if present)
         """
         trimmed = path.lstrip("/").split("?", 1)[0].split("#", 1)[0].rstrip("/")
 
         # Handle language prefixes transparently
         parts = trimmed.split("/", 1)
         if parts and parts[0].lower() in self.lang_prefixes:
+            lang_prefix = parts[0].lower()
             remainder = parts[1] if len(parts) > 1 else ""
         else:
+            lang_prefix = ""
             remainder = trimmed
 
-        if remainder == "" or remainder == "index":
-            candidate = "index.html"
-        else:
-            candidate = f"{remainder}.html"
+        base_dir = pathlib.Path(self.directory)
+        if lang_prefix:
+            base_dir = base_dir / lang_prefix
 
-        target_path = pathlib.Path(self.directory) / candidate
-        if target_path.is_file():
-            return f"/{candidate}"
+        if remainder == "" or remainder == "index":
+            candidate_paths = [base_dir / "index.html"]
+        else:
+            candidate_paths = [
+                base_dir / remainder / "index.html",
+                base_dir / f"{remainder}.html",
+            ]
+
+        for candidate in candidate_paths:
+            if candidate.is_file():
+                rel = candidate.relative_to(self.directory)
+                return "/" + rel.as_posix()
 
         return None
 

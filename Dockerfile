@@ -52,13 +52,15 @@ RUN rm -f /usr/src/app/web-dist/.gitignore /usr/src/app/web-dist/package.json /u
 # Copy assets needed by SSG and the SPA
 WORKDIR /usr/src/app
 RUN cp -r css images fonts static web-dist/ 2>/dev/null || true
-RUN cp frontend/index.html web-dist/index.html
 
 # Build and run SSG to generate pre-rendered HTML pages with SEO content
 # This creates index.html files for each route/language with proper meta tags, OG tags, and structured data
 ENV SSG_OUT_DIR=/usr/src/app/web-dist
 RUN cargo build --release -p kairos_frontend --bin ssg --no-default-features --features ssg \
  && ./target/release/ssg
+
+# Fallback entry HTML only if SSG did not generate one.
+RUN [ -f /usr/src/app/web-dist/index.html ] || cp frontend/index.html /usr/src/app/web-dist/index.html
 
 FROM debian:bookworm-slim
 WORKDIR /app

@@ -2,19 +2,24 @@ use dioxus::prelude::*;
 use serde::Deserialize;
 
 #[cfg(target_arch = "wasm32")]
+use serde_json::Value;
+
+#[cfg(target_arch = "wasm32")]
 use std::{cell::RefCell, rc::Rc};
 
 #[cfg(target_arch = "wasm32")]
 use {
     wasm_bindgen::prelude::*,
     wasm_bindgen::JsCast,
-    web_sys::{MessageEvent, WebSocket},
+    wasm_bindgen_futures::JsFuture,
+    web_sys::{MessageEvent, Response, WebSocket},
 };
 
 use super::candle_graph::{Candle, CandleGraph};
 
 const MAX_CANDLES: usize = 20;
 const BINANCE_WS_BASE: &str = "wss://stream.binance.com:9443/ws";
+const BINANCE_REST_BASE: &str = "https://api.binance.com/api/v3/klines";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum DataSource {
@@ -113,6 +118,7 @@ pub fn LiveCandleGraph(
     let mut connection_status = use_signal(|| "Connecting...");
     let mut display_pair = use_signal(|| "BTC/USDT".to_string());
     let mut display_timeframe = use_signal(|| "1m".to_string());
+    let mut attempted_source = use_signal(|| Option::<String>::None);
 
     #[cfg(target_arch = "wasm32")]
     let ws_handle: Signal<Option<Rc<RefCell<Option<WsHandle>>>>> = use_signal(|| None);
@@ -124,6 +130,12 @@ pub fn LiveCandleGraph(
         let mut ws_handle = ws_handle.clone();
         
         use_effect(move || {
+            let source_key = data_source_key(&source_clone);
+            if attempted_source.read().as_deref() == Some(source_key.as_str()) {
+                return;
+            }
+            attempted_source.set(Some(source_key));
+
             if let Some(handle_rc) = ws_handle.read().as_ref() {
                 if let Some(handle) = handle_rc.borrow_mut().take() {
                     drop(handle);
@@ -136,20 +148,43 @@ pub fn LiveCandleGraph(
                 DataSource::Binance { symbol, interval } => {
                     display_pair.set(format_pair(symbol));
                     display_timeframe.set(interval.clone());
+                    connection_status.set("Fetching history...");
+                    spawn_local({
+                        let symbol = symbol.clone();
+                        let interval = interval.clone();
+                        let mut candles = candles.clone();
+                        let mut status = connection_status.clone();
+                        async move {
+                            match fetch_binance_klines(&symbol, &interval).await {
+                                Ok(list) => {
+                                    candles.set(list);
+                                    status.set("Connecting...");
+                                }
+                                Err(_) => {
+                                    status.set("Error");
+                                }
+                            }
+                        }
+                    });
                     if let Some(handle) = create_binance_ws(symbol.clone(), interval.clone(), candles, connection_status) {
                         ws_handle.set(Some(Rc::new(RefCell::new(Some(handle)))));
+                    } else {
+                        connection_status.set("Error");
                     }
                 }
                 DataSource::TradingBot { bot_id: _, ws_url } => {
                     display_pair.set("Bot Data".to_string());
                     display_timeframe.set("Live".to_string());
+                    connection_status.set("Connecting...");
                     if let Some(handle) = create_bot_ws(ws_url.clone(), candles, connection_status) {
                         ws_handle.set(Some(Rc::new(RefCell::new(Some(handle)))));
+                    } else {
+                        connection_status.set("Error");
                     }
                 }
                 DataSource::Mock => {
-                    candles.set(mock_live_candles());
-                    connection_status.set("Mock Data");
+                    candles.set(Vec::new());
+                    connection_status.set("No data");
                 }
             }
         });
@@ -158,8 +193,8 @@ pub fn LiveCandleGraph(
     #[cfg(not(target_arch = "wasm32"))]
     {
         use_effect(move || {
-            candles.set(mock_live_candles());
-            connection_status.set("Mock Data (SSR)");
+            candles.set(Vec::new());
+            connection_status.set("No data (SSR)");
         });
     }
 
@@ -206,6 +241,60 @@ fn format_pair(symbol: &str) -> String {
     }
 }
 
+fn data_source_key(source: &DataSource) -> String {
+    match source {
+        DataSource::Binance { symbol, interval } => format!("binance:{symbol}:{interval}"),
+        DataSource::TradingBot { bot_id, ws_url } => format!("bot:{bot_id}:{ws_url}"),
+        DataSource::Mock => "mock".to_string(),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_binance_klines(symbol: &str, interval: &str) -> Result<Vec<Candle>, String> {
+    let url = format!(
+        "{BINANCE_REST_BASE}?symbol={}&interval={}&limit={}",
+        symbol.to_uppercase(),
+        interval,
+        MAX_CANDLES
+    );
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value = JsFuture::from(window.fetch_with_str(&url))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: web_sys::Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+    let json = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: Value = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    let mut out = Vec::new();
+    if let Some(rows) = value.as_array() {
+        for row in rows.iter() {
+            if let Some(cols) = row.as_array() {
+                if cols.len() >= 6 {
+                    let open_time = cols[0].as_i64().unwrap_or(0);
+                    let open = cols[1].as_str().unwrap_or("0").parse().unwrap_or(0.0);
+                    let high = cols[2].as_str().unwrap_or("0").parse().unwrap_or(0.0);
+                    let low = cols[3].as_str().unwrap_or("0").parse().unwrap_or(0.0);
+                    let close = cols[4].as_str().unwrap_or("0").parse().unwrap_or(0.0);
+                    let volume = cols[5].as_str().unwrap_or("0").parse().unwrap_or(0.0);
+                    out.push(Candle {
+                        time: format_timestamp(open_time),
+                        open,
+                        high,
+                        low,
+                        close,
+                        volume,
+                    });
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
 #[cfg(target_arch = "wasm32")]
 fn extract_text_from_message(e: &MessageEvent) -> Option<String> {
     if let Some(txt) = e.data().as_string() {
@@ -237,7 +326,13 @@ fn create_binance_ws(
     let stream = format!("{}@kline_{}", symbol.to_lowercase(), interval);
     let url = format!("{}/{}", BINANCE_WS_BASE, stream);
 
-    let ws = WebSocket::new(&url).ok()?;
+    let ws = match WebSocket::new(&url) {
+        Ok(ws) => ws,
+        Err(_) => {
+            status.set("Error");
+            return None;
+        }
+    };
 
     let on_open = Closure::wrap(Box::new(move || {
         status.set("Connected");
@@ -301,7 +396,13 @@ fn create_bot_ws(
     mut candles: Signal<Vec<Candle>>,
     mut status: Signal<&'static str>,
 ) -> Option<WsHandle> {
-    let ws = WebSocket::new(&ws_url).ok()?;
+    let ws = match WebSocket::new(&ws_url) {
+        Ok(ws) => ws,
+        Err(_) => {
+            status.set("Error");
+            return None;
+        }
+    };
 
     let on_open = Closure::wrap(Box::new(move || {
         status.set("Connected");

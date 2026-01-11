@@ -37,7 +37,7 @@ pub fn BlogPage(lang: Language) -> Element {
     
     rsx! {
         div { class: "gradient-bg",
-            style: "position: relative; overflow: hidden; padding: 4rem 0 5rem;",
+            style: "position: relative; overflow: hidden; padding: 6.5rem 0 5rem;",
             div { class: "container",
                 style: "position: relative; z-index: 1;",
 

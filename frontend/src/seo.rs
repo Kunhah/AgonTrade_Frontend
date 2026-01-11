@@ -196,6 +196,17 @@ pub fn register_seo(lang: Language) -> SeoContent {
     }
 }
 
+pub fn login_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.login.title").to_string(),
+        description: t(lang, "meta.login.description").to_string(),
+        path: page_path(lang, "login"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("login"),
+    }
+}
+
 pub fn admin_seo(lang: Language) -> SeoContent {
     SeoContent {
         title: t(lang, "meta.admin.title").to_string(),

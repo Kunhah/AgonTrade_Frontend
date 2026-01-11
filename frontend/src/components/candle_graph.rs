@@ -29,7 +29,48 @@ pub fn CandleGraph(
     #[props(default = Vec::new())] data: Vec<Candle>,
     #[props(default = DEFAULT_HEIGHT as u32)] height: u32,
 ) -> Element {
-    let candles = if data.is_empty() { mock_candles() } else { data };
+    if data.is_empty() {
+        return rsx! {
+            div {
+                class: "card",
+                style: "background: radial-gradient(120% 120% at 10% 20%, #1c2b2f 0%, #0f171c 45%, #0b1114 100%); overflow: hidden;",
+                div {
+                    style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;",
+                    div {
+                        style: "display: flex; align-items: center; gap: 0.75rem;",
+                        div {
+                            style: "width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, #1dd29b 0%, #12664f 100%); display: grid; place-items: center; color: #051014; font-weight: 700; font-size: 0.9rem;",
+                            {pair.chars().take(3).collect::<String>()}
+                        }
+                        div {
+                            h3 {
+                                style: "margin: 0; color: var(--text-light);",
+                                "{pair}"
+                            }
+                            span {
+                                style: "color: var(--text-muted); font-size: 0.8rem;",
+                                "{timeframe} | Candles"
+                            }
+                        }
+                    }
+                    div {
+                        style: "display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted); font-size: 0.9rem;",
+                        span { "Last" }
+                        span {
+                            style: "color: var(--text-muted); font-weight: 700;",
+                            "--"
+                        }
+                    }
+                }
+                div {
+                    style: "height: 220px; display: grid; place-items: center; color: var(--text-muted); font-size: 0.95rem;",
+                    "Waiting for data..."
+                }
+            }
+        };
+    }
+
+    let candles = data;
     let inner_height = height as f64 - DEFAULT_PADDING * 2.0;
     let candle_space = 18.0;
     let body_width = 10.0;

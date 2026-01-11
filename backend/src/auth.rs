@@ -324,6 +324,123 @@ impl AuthService {
         })
     }
 
+    pub async fn authenticate_oauth(
+        &self,
+        email: String,
+        username: String,
+    ) -> Result<LoginResponse, AuthError> {
+        let email = email.trim().to_lowercase();
+        let username = username.trim().to_string();
+        if email.is_empty() || username.is_empty() {
+            return Err(AuthError::Validation("Email and username are required".into()));
+        }
+
+        let mut user = self.fetch_user_by_email(&email).await?;
+        if user.is_none() {
+            if self.fetch_user(&username).await?.is_some() {
+                return Err(AuthError::AlreadyExists("Username already exists".into()));
+            }
+
+            let user_id = Uuid::new_v4();
+            let password_hash = hash(Uuid::new_v4().to_string(), DEFAULT_COST)
+                .map_err(|e| AuthError::Validation(e.to_string()))?;
+            let created_at = chrono::Utc::now();
+            let tier = "Free".to_string();
+
+            let email_result = self
+                .session
+                .query_unpaged(
+                    "INSERT INTO users_by_email (email, user_id) VALUES (?, ?) IF NOT EXISTS",
+                    (email.clone(), user_id),
+                )
+                .await
+                .map_err(|e| AuthError::Database(e.to_string()))?;
+            if !lwt_was_applied(email_result)? {
+                user = self.fetch_user_by_email(&email).await?;
+            } else {
+                let user_result = self
+                    .session
+                    .query_unpaged(
+                        "INSERT INTO users (user_id, username, email, password_hash, tier, is_active, email_verified, confirmation_token, created_at, updated_at) \
+                         VALUES (?, ?, ?, ?, ?, true, true, null, ?, ?) IF NOT EXISTS",
+                        (
+                            user_id,
+                            username.clone(),
+                            email.clone(),
+                            password_hash,
+                            tier.clone(),
+                            created_at,
+                            created_at,
+                        ),
+                    )
+                    .await
+                    .map_err(|e| AuthError::Database(e.to_string()))?;
+                if !lwt_was_applied(user_result)? {
+                    let _ = self
+                        .session
+                        .query_unpaged("DELETE FROM users_by_email WHERE email = ?", (email.clone(),))
+                        .await;
+                    return Err(AuthError::AlreadyExists("Username already exists".into()));
+                }
+
+                let username_result = self
+                    .session
+                    .query_unpaged(
+                        "INSERT INTO users_by_username (username, user_id) VALUES (?, ?) IF NOT EXISTS",
+                        (username.clone(), user_id),
+                    )
+                    .await
+                    .map_err(|e| AuthError::Database(e.to_string()))?;
+                if !lwt_was_applied(username_result)? {
+                    let _ = self
+                        .session
+                        .query_unpaged("DELETE FROM users_by_email WHERE email = ?", (email.clone(),))
+                        .await;
+                    let _ = self
+                        .session
+                        .query_unpaged("DELETE FROM users WHERE user_id = ?", (user_id,))
+                        .await;
+                    return Err(AuthError::AlreadyExists("Username already exists".into()));
+                }
+
+                user = Some(UserRecord {
+                    username: username.clone(),
+                    id: user_id,
+                    email: email.clone(),
+                    password_hash,
+                    tier: UserTier::from_str("free"),
+                    confirmed: true,
+                    confirmation_token: None,
+                });
+            }
+        }
+
+        let user = user.ok_or(AuthError::InvalidCredentials)?;
+        if !user.confirmed {
+            let _ = self
+                .session
+                .query_unpaged(
+                    "UPDATE users SET email_verified = true, confirmation_token = null WHERE user_id = ?",
+                    (user.id,),
+                )
+                .await;
+        }
+
+        let (access_token, refresh_token, expires_in) =
+            generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
+
+        Ok(LoginResponse {
+            success: true,
+            username: user.username,
+            user_id: user.id,
+            email: user.email,
+            tier: user.tier.as_i32(),
+            access_token,
+            refresh_token,
+            expires_in,
+        })
+    }
+
     pub async fn confirm_user(
         &self,
         token: &str,

@@ -13,6 +13,10 @@ extern "C" {
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 use dioxus_web::{launch::launch_cfg, Config, WebHistory};
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+use wasm_bindgen::JsValue;
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+use js_sys::Reflect;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 use dioxus_desktop::launch::launch;
@@ -31,10 +35,18 @@ fn main() {
     // Guard against undefined hydrate_queue seen in streaming hydration.
     ensure_hydrate_queue();
 
+    let should_hydrate = web_sys::window()
+        .and_then(|window| {
+            Reflect::get(&window, &JsValue::from_str("initial_dioxus_hydration_data")).ok()
+        })
+        .and_then(|value| value.as_string())
+        .map(|value| !value.is_empty())
+        .unwrap_or(false);
+
     // Build the web target when compiling to wasm32. Mount to our root div (#main).
     // Explicitly provide WebHistory so routing works during hydration.
     let cfg = Config::new()
-        .hydrate(true)
+        .hydrate(should_hydrate)
         .history(std::rc::Rc::new(WebHistory::default()))
         .rootname("main");
     launch_cfg(App, cfg);

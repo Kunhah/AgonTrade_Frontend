@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use serde::Deserialize;
 
 #[cfg(target_arch = "wasm32")]
@@ -90,6 +90,7 @@ pub fn DashboardPage(lang: Language) -> Element {
     let recent_trades = use_signal(Vec::<String>::new);
     let brokers = use_signal(Vec::<BrokerInfo>::new);
     let candle_series = use_signal(HashMap::<String, Vec<Candle>>::new);
+    let ws_failed = use_signal(HashSet::<String>::new);
 
 #[cfg(target_arch = "wasm32")]
 let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
@@ -108,7 +109,7 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                         .filter(|b| b.is_active)
                         .map(|b| b.id.clone())
                         .collect();
-                    synchronize_websockets(active, tok, indicators, market_data, recent_trades, ws_handles.clone(), candle_series.clone());
+                    synchronize_websockets(active, tok, indicators, market_data, recent_trades, ws_handles.clone(), candle_series.clone(), ws_failed.clone());
                 }
             }
         });
@@ -610,6 +611,7 @@ fn synchronize_websockets(
     recent_trades: Signal<Vec<String>>,
     handles: Signal<HashMap<String, WsHandle>>,
     candle_series: Signal<HashMap<String, Vec<Candle>>>,
+    mut failed: Signal<HashSet<String>>,
 ) {
     let mut handles = handles;
     let mut map = handles.write();
@@ -624,6 +626,9 @@ fn synchronize_websockets(
     });
 
     for bot_id in active_bot_ids {
+        if failed.read().contains(&bot_id) {
+            continue;
+        }
         if map.contains_key(&bot_id) {
             continue;
         }
@@ -636,6 +641,8 @@ fn synchronize_websockets(
             candle_series.clone(),
         ) {
             map.insert(bot_id, ws);
+        } else {
+            failed.write().insert(bot_id);
         }
     }
 }

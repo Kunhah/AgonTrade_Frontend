@@ -118,69 +118,71 @@ pub fn RegisterPage(lang: Language) -> Element {
     };
 
     rsx! {
-        div { class: "container", style: "padding: 2rem 0 3rem;",
-            div { style: "max-width: 720px; margin: 0 auto;",
-                h1 { style: "color: var(--text-light); font-weight: 700;", { t(language, "register.title") } }
-                p { style: "color: var(--text-muted); margin-bottom: 1rem;", { t(language, "register.subtitle") } }
+        div { class: "dashboard-page",
+            main { class: "main-content", style: "padding-top: 5.5rem;",
+                div { class: "container",
+                    div { class: "auth-form",
+                        h2 { style: "color: var(--text-light); font-weight: 700; margin-bottom: 0.5rem;", { t(language, "register.title") } }
+                        p { style: "color: var(--text-muted); margin-bottom: 1.25rem;", { t(language, "register.subtitle") } }
 
-                div { class: "card", style: "background: var(--primary-dark); border: 1px solid var(--border-color); padding: 1.5rem; border-radius: 12px;",
-                    if let Some(ref_addr) = affiliate.read().clone() {
-                        div { class: "alert alert-success", style: "display: flex; align-items: center; gap: 0.5rem;",
-                            i { class: "fas fa-link" }
-                            span { style: "font-weight: 600;", { t(language, "register.affiliate.detected") } }
-                            code { style: "background: rgba(255,255,255,0.05); padding: 0.25rem 0.5rem; border-radius: 6px;", "{ref_addr}" }
+                        if let Some(ref_addr) = affiliate.read().clone() {
+                            div { class: "alert alert-success", style: "display: flex; align-items: center; gap: 0.5rem;",
+                                i { class: "fas fa-link" }
+                                span { style: "font-weight: 600;", { t(language, "register.affiliate.detected") } }
+                                code { style: "background: rgba(255,255,255,0.05); padding: 0.25rem 0.5rem; border-radius: 6px;", "{ref_addr}" }
+                            }
+                        } else {
+                            div { class: "alert alert-warning", { t(language, "register.affiliate.none") } }
                         }
-                    } else {
-                        div { class: "alert alert-warning", { t(language, "register.affiliate.none") } }
-                    }
 
-                    form { onsubmit: on_submit,
-                        div { class: "form-group",
-                            label { style: "color: var(--text-light);", { t(language, "register.username") } }
-                            input {
-                                class: "form-control",
-                                value: "{username.read()}",
-                                oninput: move |evt| username.set(evt.value().clone()),
-                                placeholder: "satoshi",
+                        form { onsubmit: on_submit,
+                            div { class: "form-group",
+                                label { class: "form-label", { t(language, "register.username") } }
+                                input {
+                                    class: "form-input",
+                                    value: "{username.read()}",
+                                    oninput: move |evt| username.set(evt.value().clone()),
+                                    placeholder: "satoshi",
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "form-label", { t(language, "register.email") } }
+                                input {
+                                    class: "form-input",
+                                    r#type: "email",
+                                    value: "{email.read()}",
+                                    oninput: move |evt| email.set(evt.value().clone()),
+                                    placeholder: "you@example.com",
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "form-label", { t(language, "register.password") } }
+                                input {
+                                    class: "form-input",
+                                    r#type: "password",
+                                    value: "{password.read()}",
+                                    oninput: move |evt| password.set(evt.value().clone()),
+                                    placeholder: "••••••••",
+                                }
+                            }
+                            button {
+                                class: "btn btn-primary",
+                                r#type: "submit",
+                                disabled: *loading.read(),
+                                style: "margin-top: 0.5rem; width: 100%;",
+                                { if *loading.read() { "Submitting..." } else { t(language, "register.submit") } }
                             }
                         }
-                        div { class: "form-group",
-                            label { style: "color: var(--text-light);", { t(language, "register.email") } }
-                            input {
-                                class: "form-control",
-                                r#type: "email",
-                                value: "{email.read()}",
-                                oninput: move |evt| email.set(evt.value().clone()),
-                                placeholder: "you@example.com",
-                            }
-                        }
-                        div { class: "form-group",
-                            label { style: "color: var(--text-light);", { t(language, "register.password") } }
-                            input {
-                                class: "form-control",
-                                r#type: "password",
-                                value: "{password.read()}",
-                                oninput: move |evt| password.set(evt.value().clone()),
-                                placeholder: "••••••••",
-                            }
-                        }
-                        button {
-                            class: "btn btn-primary-custom",
-                            r#type: "submit",
-                            disabled: *loading.read(),
-                            style: "margin-top: 0.5rem;",
-                            { if *loading.read() { "Submitting..." } else { t(language, "register.submit") } }
-                        }
-                    }
 
-                    if let Some(msg) = status_message.read().clone() {
-                        div { class: "alert alert-success", style: "margin-top: 1rem;", "{msg}" }
-                    }
-                    if let Some(msg) = tx_status.read().clone() {
-                        div { class: "alert alert-info", style: "margin-top: 0.5rem;", "{msg}" }
-                    }
-                    if let Some(err) = error_message.read().clone() {
-                        div { class: "alert alert-danger", style: "margin-top: 0.5rem;", "{err}" }
+                        if let Some(msg) = status_message.read().clone() {
+                            div { class: "alert alert-success", style: "margin-top: 1rem;", "{msg}" }
+                        }
+                        if let Some(msg) = tx_status.read().clone() {
+                            div { class: "alert alert-info", style: "margin-top: 0.5rem;", "{msg}" }
+                        }
+                        if let Some(err) = error_message.read().clone() {
+                            div { class: "alert alert-danger", style: "margin-top: 0.5rem;", "{err}" }
+                        }
                     }
                 }
             }

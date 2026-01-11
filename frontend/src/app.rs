@@ -263,19 +263,37 @@ fn RootRedirect() -> Element {
 #[component]
 fn BlogAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
-    rsx!( BlogPage { lang: preferred } )
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::BlogPage { lang: preferred });
+    });
+
+    rsx!( div {} )
 }
 
 #[component]
 fn DashboardAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
-    rsx!( DashboardPage { lang: preferred } )
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::DashboardPage { lang: preferred });
+    });
+
+    rsx!( div {} )
 }
 
 #[component]
 fn AnalyticsAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
-    rsx!( AnalyticsPage { lang: preferred } )
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::AnalyticsPage { lang: preferred });
+    });
+
+    rsx!( div {} )
 }
 
 #[component]
@@ -326,19 +344,37 @@ fn debug_log(msg: impl std::fmt::Display) {
 #[component]
 fn AdminAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
-    rsx!( AdminPage { lang: preferred } )
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::AdminPage { lang: preferred });
+    });
+
+    rsx!( div {} )
 }
 
 #[component]
 fn RegisterAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
-    rsx!( RegisterPage { lang: preferred } )
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::RegisterPage { lang: preferred });
+    });
+
+    rsx!( div {} )
 }
 
 #[component]
 fn LoginAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
-    rsx!( LoginPage { lang: preferred } )
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::LoginPage { lang: preferred });
+    });
+
+    rsx!( div {} )
 }
 
 #[cfg(test)]

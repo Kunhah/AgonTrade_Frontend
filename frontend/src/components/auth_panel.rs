@@ -18,6 +18,12 @@ use web_sys::{Headers, Request, RequestInit, RequestMode, Response};
 const AUTH_TOKEN_KEY: &str = "kairos_auth_token";
 #[cfg(target_arch = "wasm32")]
 const AUTH_USER_KEY: &str = "kairos_auth_user";
+#[cfg(target_arch = "wasm32")]
+const OAUTH_TOKEN_PARAM: &str = "token";
+#[cfg(target_arch = "wasm32")]
+const OAUTH_USER_PARAM: &str = "username";
+#[cfg(target_arch = "wasm32")]
+const OAUTH_ERROR_PARAM: &str = "error";
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct LoginState {
@@ -47,7 +53,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
     let did_restore = use_signal(|| false);
 
     use_effect({
-        to_owned![did_restore];
+        to_owned![did_restore, login];
         let on_login = props.on_login.clone();
         move || {
             if *did_restore.read() {
@@ -56,6 +62,24 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
             did_restore.set(true);
             #[cfg(target_arch = "wasm32")]
             {
+                if let Some(err) = get_query_param(OAUTH_ERROR_PARAM) {
+                    login.write().error = Some(friendly_oauth_error(&err));
+                    return;
+                }
+                if let Some(token) = get_query_param(OAUTH_TOKEN_PARAM) {
+                    let user = get_query_param(OAUTH_USER_PARAM).unwrap_or_default();
+                    if !token.trim().is_empty() {
+                        set_local_storage_item(AUTH_TOKEN_KEY, &token);
+                        if !user.trim().is_empty() {
+                            set_local_storage_item(AUTH_USER_KEY, &user);
+                        }
+                        on_login.call(AuthSession {
+                            token,
+                            username: user,
+                        });
+                        return;
+                    }
+                }
                 if let Some(saved_token) = get_local_storage_item(AUTH_TOKEN_KEY) {
                     let saved_user = get_local_storage_item(AUTH_USER_KEY).unwrap_or_default();
                     if !saved_token.trim().is_empty() {
@@ -154,6 +178,21 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                     div { id: "auth-error", class: "error-message hidden" }
                 }
             }
+            div { style: "text-align: center; margin: 1rem 0 0.75rem; color: var(--text-muted); font-size: 0.9rem;",
+                { t(language, "auth.oauth.divider") }
+            }
+            div { style: "display: grid; gap: 0.6rem;",
+                a {
+                    class: "btn btn-secondary",
+                    href: "/api/auth/google",
+                    { t(language, "auth.oauth.google") }
+                }
+                a {
+                    class: "btn btn-secondary",
+                    href: "/api/auth/x",
+                    { t(language, "auth.oauth.x") }
+                }
+            }
         }
     }
 }
@@ -172,6 +211,33 @@ fn get_local_storage_item(key: &str) -> Option<String> {
     let window = web_sys::window()?;
     let storage = window.local_storage().ok().flatten()?;
     storage.get_item(key).ok().flatten()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn get_query_param(name: &str) -> Option<String> {
+    let window = web_sys::window()?;
+    let location = window.location();
+    let search = location.search().ok()?;
+    let trimmed = search.trim_start_matches('?');
+    for pair in trimmed.split('&') {
+        let mut parts = pair.splitn(2, '=');
+        if let (Some(key), Some(value)) = (parts.next(), parts.next()) {
+            if key == name {
+                return Some(value.replace('+', " "));
+            }
+        }
+    }
+    None
+}
+
+#[cfg(target_arch = "wasm32")]
+fn friendly_oauth_error(raw: &str) -> String {
+    let cleaned = raw.replace('+', " ");
+    if cleaned.is_empty() {
+        "Social login failed. Please try again.".to_string()
+    } else {
+        format!("Social login failed: {cleaned}")
+    }
 }
 
 #[cfg(target_arch = "wasm32")]

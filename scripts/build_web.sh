@@ -79,14 +79,43 @@ else:
 PY
 fi
 
-# Copy entry HTML and assets needed by the SPA
-cp "$ROOT_DIR/frontend/index.html" "$ROOT_DIR/web-dist/index.html"
+# Harden initial hydration data getter to avoid atob on undefined/empty values.
+HYDRATION_INLINE="$(find "$ROOT_DIR/web-dist/snippets" -path "*/inline0.js" 2>/dev/null | head -n 1)"
+if [ -n "$HYDRATION_INLINE" ] && [ -f "$HYDRATION_INLINE" ]; then
+  HYDRATION_INLINE="$HYDRATION_INLINE" python3 - <<'PY'
+from pathlib import Path
+import os
+import re
+
+path = Path(os.environ["HYDRATION_INLINE"])
+text = path.read_text()
+
+pattern = r"const decoded = atob\\(window\\.initial_dioxus_hydration_data\\);"
+replacement = (
+    "const data = window.initial_dioxus_hydration_data || \"\";\n"
+    "                    if (!data) { return new Uint8Array(); }\n"
+    "                    const decoded = atob(data);"
+)
+
+new_text, count = re.subn(pattern, replacement, text)
+if count:
+    path.write_text(new_text)
+    print(f"Patched initial hydration guard in {path}")
+else:
+    print(f"initial hydration guard pattern not found in {path}, skipped")
+PY
+fi
+
+# Copy entry HTML only if SSG didn't generate one.
+if [ ! -f "$ROOT_DIR/web-dist/index.html" ]; then
+  cp "$ROOT_DIR/frontend/index.html" "$ROOT_DIR/web-dist/index.html"
+fi
 [ -d "$ROOT_DIR/images" ] && cp -a "$ROOT_DIR/images" "$ROOT_DIR/web-dist/"
 [ -d "$ROOT_DIR/fonts" ] && cp -a "$ROOT_DIR/fonts" "$ROOT_DIR/web-dist/"
 [ -d "$ROOT_DIR/css" ] && cp -a "$ROOT_DIR/css" "$ROOT_DIR/web-dist/"
 [ -d "$ROOT_DIR/static" ] && cp -a "$ROOT_DIR/static" "$ROOT_DIR/web-dist/"
 
 echo "Rendering static HTML for landing and blog..."
-cargo run -p kairos_frontend --bin ssg --release --no-default-features --features ssg
+SSG_OUT_DIR="$ROOT_DIR/web-dist" cargo run -p kairos_frontend --bin ssg --release --no-default-features --features ssg
 
 echo "Build complete. Output written to web-dist/"

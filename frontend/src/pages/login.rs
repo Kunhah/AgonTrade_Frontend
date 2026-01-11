@@ -3,12 +3,17 @@ use dioxus_router::use_navigator;
 
 use crate::components::auth_panel::{AuthPanel, AuthSession};
 use crate::i18n::{t, Language};
+use crate::seo::{apply_seo, login_seo};
 use crate::app::Route;
 
 #[component]
 pub fn LoginPage(lang: Language) -> Element {
     let language = lang;
     let navigator = use_navigator();
+    let seo_content = login_seo(language);
+    use_effect(move || {
+        apply_seo(&seo_content);
+    });
 
     let handle_auth = move |session: AuthSession| {
         let _ = session;
@@ -16,13 +21,14 @@ pub fn LoginPage(lang: Language) -> Element {
     };
 
     rsx! {
-        div { class: "container", style: "padding: 2rem 0 3rem;",
-            div { style: "max-width: 520px; margin: 0 auto;",
-                h1 { style: "color: var(--text-light); font-weight: 700; margin-bottom: 1rem;", { t(language, "dashboard.auth.title") } }
-                AuthPanel {
-                    lang: language,
-                    allow_register: true,
-                    on_login: handle_auth,
+        div { class: "dashboard-page",
+            main { class: "main-content", style: "padding-top: 5.5rem;",
+                div { class: "container",
+                    AuthPanel {
+                        lang: language,
+                        allow_register: true,
+                        on_login: handle_auth,
+                    }
                 }
             }
         }
