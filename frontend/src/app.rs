@@ -174,7 +174,7 @@ fn AppShell() -> Element {
                         }
                         div { class: "nav-actions",
                             Link { class: "btn btn-outline-custom", to: Route::LoginPage { lang: language }, { t(language, "nav.login") } }
-                            Link { class: "btn btn-primary-custom nav-cta", to: Route::DashboardPage { lang: language }, { t(language, "home.cta.start") } }
+                            Link { class: "btn btn-primary-custom nav-cta", to: Route::RegisterPage { lang: language }, { t(language, "home.cta.start") } }
                             div { class: "language-switch",
                                 i { class: "fas fa-globe" }
                                 select {

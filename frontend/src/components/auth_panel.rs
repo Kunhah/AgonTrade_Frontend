@@ -22,11 +22,8 @@ const AUTH_USER_KEY: &str = "kairos_auth_user";
 #[derive(Clone, Debug, Default, PartialEq)]
 struct LoginState {
     identifier_input: String,
-    email_input: String,
     password_input: String,
     error: Option<String>,
-    info: Option<String>,
-    is_registering: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -72,7 +69,6 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
         }
     });
 
-    let allow_register = props.allow_register;
     let handle_login = {
         let on_login = props.on_login.clone();
         move |evt: FormEvent| {
@@ -80,31 +76,6 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
             #[cfg(target_arch = "wasm32")]
             {
                 let form = login.read().clone();
-                if form.is_registering && allow_register {
-                    spawn_local({
-                        let form = form.clone();
-                        to_owned![login];
-                        async move {
-                            match perform_register(&form.identifier_input, &form.email_input, &form.password_input).await {
-                                Ok(message) => {
-                                    login.set(LoginState {
-                                        identifier_input: form.identifier_input,
-                                        email_input: form.email_input,
-                                        password_input: String::new(),
-                                        error: None,
-                                        info: Some(format!("{message} Once confirmed, sign in below.")),
-                                        is_registering: false,
-                                    });
-                                }
-                                Err(err) => {
-                                    login.write().error = Some(err);
-                                    login.write().info = None;
-                                }
-                            }
-                        }
-                    });
-                    return;
-                }
                 spawn_local({
                     let form = form.clone();
                     to_owned![login];
@@ -122,7 +93,6 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                             }
                             Err(err) => {
                                 login.write().error = Some(err);
-                                login.write().info = None;
                             }
                         }
                     }
@@ -131,48 +101,24 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
         }
     };
 
-    let show_register = allow_register;
-
-    let identifier_label = if show_register && login.read().is_registering {
-        t(language, "register.username")
-    } else {
-        t(language, "dashboard.auth.identifier")
-    };
-    let identifier_placeholder = if show_register && login.read().is_registering {
-        "satoshi".to_string()
-    } else {
-        t(language, "dashboard.auth.identifier_placeholder").to_string()
-    };
+    let show_register = props.allow_register;
+    let register_href = format!("/{}/register", language.as_path());
 
     rsx! {
         div { class: "auth-form",
             h2 { style: "color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;", { t(language, "dashboard.auth.title") } }
             form { id: "login-form", onsubmit: handle_login,
                 div { class: "form-group",
-                    label { class: "form-label", r#for: "identifier", "{identifier_label}" }
+                    label { class: "form-label", r#for: "identifier", { t(language, "dashboard.auth.identifier") } }
                     input {
                         r#type: "text",
                         id: "identifier",
                         name: "identifier",
                         class: "form-input",
                         required: true,
-                        placeholder: "{identifier_placeholder}",
+                        placeholder: t(language, "dashboard.auth.identifier_placeholder"),
                         value: "{login.read().identifier_input}",
                         oninput: move |e| login.write().identifier_input = e.value(),
-                    }
-                }
-                if show_register && login.read().is_registering {
-                    div { class: "form-group",
-                        label { class: "form-label", r#for: "email", { t(language, "register.email") } }
-                        input {
-                            r#type: "email",
-                            id: "email",
-                            name: "email",
-                            class: "form-input",
-                            required: true,
-                            value: "{login.read().email_input}",
-                            oninput: move |e| login.write().email_input = e.value(),
-                        }
                     }
                 }
                 div { class: "form-group",
@@ -189,27 +135,18 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                 }
                 div { class: "form-group",
                     button { r#type: "submit", class: "btn btn-primary", style: "width: 100%;",
-                        { if show_register && login.read().is_registering { "Create account" } else { t(language, "dashboard.auth.login_button") } }
+                        { t(language, "dashboard.auth.login_button") }
                     }
                 }
                 if show_register {
                     div { class: "form-group", style: "text-align: center; margin-top: 0.5rem;",
-                        button {
-                            r#type: "button",
+                        a {
                             class: "btn btn-secondary",
                             style: "width: 100%;",
-                            onclick: move |_| {
-                                let mut state = login.write();
-                                state.is_registering = !state.is_registering;
-                                state.error = None;
-                                state.info = None;
-                            },
-                            { if login.read().is_registering { "Back to login" } else { "Create account" } }
+                            href: "{register_href}",
+                            { t(language, "nav.register") }
                         }
                     }
-                }
-                if let Some(info) = &login.read().info {
-                    div { class: "info-message", style: "color: var(--accent-green); margin-top: 0.75rem; text-align: center;", "{info}" }
                 }
                 if let Some(err) = &login.read().error {
                     div { id: "auth-error", class: "error-message", "{err}" }
@@ -253,45 +190,6 @@ fn clear_local_storage_item(key: &str) {
             let _ = storage.remove_item(key);
         }
     }
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn perform_register(username: &str, email: &str, password: &str) -> Result<String, String> {
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
-
-    let body = serde_json::json!({ "username": username, "email": email, "password": password });
-    opts.set_body(&JsValue::from_str(&body.to_string()));
-
-    let request = Request::new_with_str_and_init("/api/auth/register", &opts).map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
-        .await
-        .ok()
-        .and_then(|t| t.as_string())
-        .unwrap_or_else(|| "Unexpected server response".into());
-
-    if resp.ok() {
-        if let Ok(value) = serde_json::from_str::<Value>(&text) {
-            if let Some(msg) = value.get("message").and_then(|m| m.as_str()) {
-                return Ok(msg.to_string());
-            }
-        }
-        return Ok(text);
-    }
-
-    Err(text)
 }
 
 #[cfg(target_arch = "wasm32")]

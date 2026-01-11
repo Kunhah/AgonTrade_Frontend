@@ -205,7 +205,7 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                             button { id: "logout-btn", class: "btn btn-secondary", onclick: logout, { t(language, "nav.logout") } }
                         }
                         li { id: "login-link", class: if is_authed { "hidden" } else { "" },
-                            button { id: "login-toggle", class: "btn btn-primary", onclick: move |_| {}, { t(language, "nav.login") } }
+                            a { id: "login-toggle", class: "btn btn-primary", href: format!("/{}/login", lang_path), { t(language, "nav.login") } }
                         }
                     }
                 }
