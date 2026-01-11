@@ -367,7 +367,7 @@ impl AuthService {
                             user_id,
                             username.clone(),
                             email.clone(),
-                            password_hash,
+                            password_hash.clone(),
                             tier.clone(),
                             created_at,
                             created_at,
