@@ -12,6 +12,7 @@ use {
     wasm_bindgen::prelude::*,
     wasm_bindgen::JsCast,
     wasm_bindgen_futures::JsFuture,
+    wasm_bindgen_futures::spawn_local,
     web_sys::{MessageEvent, Response, WebSocket},
 };
 
