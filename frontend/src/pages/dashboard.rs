@@ -579,6 +579,28 @@ fn load_dashboard_data(
     });
 }
 
+#[cfg(not(target_arch = "wasm32"))]
+fn load_dashboard_data(
+    _token: String,
+    mut bots_loading: Signal<bool>,
+    mut bots: Signal<Vec<Bot>>,
+    mut stats: Signal<Stats>,
+    mut indicators: Signal<Indicators>,
+    mut market_data: Signal<MarketDataState>,
+    mut recent_trades: Signal<Vec<String>>,
+    mut brokers: Signal<Vec<BrokerInfo>>,
+    mut candle_series: Signal<HashMap<String, Vec<Candle>>>,
+) {
+    bots_loading.set(false);
+    bots.set(Vec::new());
+    stats.set(Stats::default());
+    indicators.set(Indicators::default());
+    market_data.set(MarketDataState::default());
+    recent_trades.set(Vec::new());
+    brokers.set(Vec::new());
+    candle_series.set(HashMap::new());
+}
+
 #[cfg(target_arch = "wasm32")]
 fn synchronize_websockets(
     active_bot_ids: Vec<String>,

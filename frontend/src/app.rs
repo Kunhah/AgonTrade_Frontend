@@ -180,17 +180,23 @@ fn AppShell() -> Element {
                                 select {
                                     class: "language-select",
                                     value: language.as_path(),
-                                    onchange: move |evt| {
+                                    onchange: {
+                                        let route_for_lang_switch = route_for_lang_switch.clone();
+                                        move |evt| {
                                         let value = evt.value().clone();
                                         let next_lang = language_from_path(&value);
                                         let target = route_for_language(&route_for_lang_switch, next_lang);
                                         navigator.replace(target);
+                                        }
                                     },
-                                    oninput: move |evt| {
+                                    oninput: {
+                                        let route_for_lang_switch = route_for_lang_switch.clone();
+                                        move |evt| {
                                         let value = evt.value().clone();
                                         let next_lang = language_from_path(&value);
                                         let target = route_for_language(&route_for_lang_switch, next_lang);
                                         navigator.replace(target);
+                                        }
                                     },
                                     for lang in available_languages().iter() {
                                         option { value: lang.as_path(), { lang.label() } }
@@ -296,7 +302,6 @@ fn DebugOverlay(route: Route, lang: Language) -> Element {
 fn current_location() -> Option<String> {
     #[cfg(target_arch = "wasm32")]
     {
-        use wasm_bindgen::JsCast;
         use web_sys::Window;
         let win: Window = web_sys::window()?;
         Some(win.location().href().ok()?)

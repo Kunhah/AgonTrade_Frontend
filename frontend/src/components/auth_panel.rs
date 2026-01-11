@@ -8,6 +8,8 @@ use crate::i18n::{t, Language};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsValue;
 #[cfg(target_arch = "wasm32")]
+use wasm_bindgen::JsCast;
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 #[cfg(target_arch = "wasm32")]
 use web_sys::{Headers, Request, RequestInit, RequestMode, Response};
@@ -33,7 +35,7 @@ pub struct AuthSession {
     pub username: String,
 }
 
-#[derive(Props, PartialEq)]
+#[derive(Props, PartialEq, Clone)]
 pub struct AuthPanelProps {
     pub lang: Language,
     pub on_login: EventHandler<AuthSession>,
