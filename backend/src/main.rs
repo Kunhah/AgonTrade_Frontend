@@ -93,8 +93,7 @@ fn build_cors_layer() -> CorsLayer {
         return CorsLayer::new()
             .allow_origin(AllowOrigin::any())
             .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
-            .allow_credentials(true);
+            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
     }
 
     let origins: Vec<HeaderValue> = origin_strs
