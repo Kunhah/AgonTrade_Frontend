@@ -10,13 +10,13 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 use tower_http::{
-    cors::CorsLayer,
+    cors::{AllowOrigin, CorsLayer},
     services::{ServeDir, ServeFile},
 };
 use tower_governor::{governor::GovernorConfigBuilder, GovernorLayer};
 use serde_json::Value;
 use uuid::Uuid;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 mod api_client;
 mod auth;
@@ -83,9 +83,23 @@ fn build_cors_layer() -> CorsLayer {
     let allowed_origins_env = std::env::var("ALLOWED_ORIGINS")
         .unwrap_or_else(|_| "http://localhost:3000,http://127.0.0.1:3000".to_string());
 
-    let origins: Vec<HeaderValue> = allowed_origins_env
+    let origin_strs: Vec<&str> = allowed_origins_env
         .split(',')
-        .filter_map(|o| HeaderValue::from_str(o.trim()).ok())
+        .map(|o| o.trim())
+        .filter(|o| !o.is_empty())
+        .collect();
+
+    if origin_strs.iter().any(|o| *o == "*") {
+        return CorsLayer::new()
+            .allow_origin(AllowOrigin::any())
+            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+            .allow_credentials(true);
+    }
+
+    let origins: Vec<HeaderValue> = origin_strs
+        .iter()
+        .filter_map(|o| HeaderValue::from_str(o).ok())
         .collect();
 
     if origins.is_empty() {
