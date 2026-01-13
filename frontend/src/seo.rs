@@ -218,6 +218,39 @@ pub fn admin_seo(lang: Language) -> SeoContent {
     }
 }
 
+pub fn freebies_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.freebies.title").to_string(),
+        description: t(lang, "meta.freebies.description").to_string(),
+        path: page_path(lang, "freebies"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("freebies"),
+    }
+}
+
+pub fn affiliate_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.affiliate.title").to_string(),
+        description: t(lang, "meta.affiliate.description").to_string(),
+        path: page_path(lang, "affiliate"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("affiliate"),
+    }
+}
+
+pub fn profile_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.profile.title").to_string(),
+        description: t(lang, "meta.profile.description").to_string(),
+        path: page_path(lang, "profile"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("profile"),
+    }
+}
+
 fn page_path(lang: Language, slug: &str) -> String {
     if slug.is_empty() {
         format!("/{}/", lang.as_path())

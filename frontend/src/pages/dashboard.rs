@@ -353,6 +353,16 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                             }
 
                             div { class: "sidebar",
+                                div { class: "card affiliate-card",
+                                    div { class: "card-header",
+                                        h3 { class: "card-title", "Earn by referring traders" }
+                                        span { style: "color: var(--text-muted);", "Activate your affiliate link in one click." }
+                                    }
+                                    p { style: "margin: 0 0 1rem; color: var(--text-muted);",
+                                        "Share your code and earn 60%, 10%, and 5% recurring commissions."
+                                    }
+                                    a { class: "btn btn-primary-custom", href: format!("/{}/affiliate", lang_path), "Become an affiliate" }
+                                }
                                 div { class: "card-header",
                                     h3 { class: "card-title", "Supported brokers" }
                                 }

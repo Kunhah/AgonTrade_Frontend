@@ -39,6 +39,12 @@ pub struct AffiliateRegisterRequest {
     pub source: Option<String>,
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct AffiliateLinkRequest {
+    pub affiliate_address: String,
+    pub parent_affiliate_address: String,
+}
+
 #[derive(Clone)]
 pub struct AffiliateService {
     session: Arc<Session>,
@@ -184,6 +190,64 @@ impl AffiliateService {
         })
     }
 
+    pub async fn record_affiliate_parent(
+        &self,
+        affiliate_address: &str,
+        parent_affiliate_address: &str,
+    ) -> Result<(), String> {
+        let now = Utc::now();
+        let mut query = Statement::new(
+            "INSERT INTO affiliate_referrals \
+             (affiliate_address, parent_affiliate_address, noted_at) \
+             VALUES (?, ?, ?)",
+        );
+        query.set_consistency(Consistency::Quorum);
+        self.session
+            .query_unpaged(query, (affiliate_address, parent_affiliate_address, now))
+            .await
+            .map_err(|e| format!("Failed to record affiliate parent: {e}"))?;
+        Ok(())
+    }
+
+    pub async fn get_affiliate_parent(&self, affiliate_address: &str) -> Option<String> {
+        let mut query = Statement::new(
+            "SELECT parent_affiliate_address FROM affiliate_referrals WHERE affiliate_address = ?",
+        );
+        query.set_consistency(Consistency::Quorum);
+        let result = self
+            .session
+            .query_unpaged(query, (affiliate_address,))
+            .await
+            .ok()?;
+        let rows_result = result.into_rows_result().ok()?;
+        let mut rows = rows_result.rows::<(Option<String>,)>().ok()?;
+        let (parent,) = rows.next().transpose().ok()??;
+        parent
+    }
+
+    pub async fn resolve_affiliate_chain(
+        &self,
+        affiliate_address: &str,
+        max_depth: usize,
+    ) -> Vec<String> {
+        if max_depth == 0 {
+            return Vec::new();
+        }
+
+        let mut chain = Vec::new();
+        let mut current = Some(affiliate_address.to_string());
+
+        while let Some(address) = current {
+            if chain.len() >= max_depth || chain.contains(&address) {
+                break;
+            }
+            chain.push(address.clone());
+            current = self.get_affiliate_parent(&address).await;
+        }
+
+        chain
+    }
+
     pub async fn get_payouts_for_affiliate(&self, affiliate_address: &str) -> Vec<AffiliatePayout> {
         let mut query = Statement::new(
             "SELECT id, affiliate_address, user_email, amount_cents, currency, reason, subscription_id, created_at \
@@ -310,6 +374,19 @@ async fn build_session(
                 subscription_id text,
                 PRIMARY KEY (affiliate_address, created_at, id)
             ) WITH CLUSTERING ORDER BY (created_at DESC, id ASC)
+            "#,
+            (),
+        )
+        .await;
+
+    let _ = session
+        .query_unpaged(
+            r#"
+            CREATE TABLE IF NOT EXISTS affiliate_referrals (
+                affiliate_address text PRIMARY KEY,
+                parent_affiliate_address text,
+                noted_at timestamp
+            )
             "#,
             (),
         )

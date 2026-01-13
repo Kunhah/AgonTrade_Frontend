@@ -114,6 +114,7 @@ fi
 [ -d "$ROOT_DIR/fonts" ] && cp -a "$ROOT_DIR/fonts" "$ROOT_DIR/web-dist/"
 [ -d "$ROOT_DIR/css" ] && cp -a "$ROOT_DIR/css" "$ROOT_DIR/web-dist/"
 [ -d "$ROOT_DIR/static" ] && cp -a "$ROOT_DIR/static" "$ROOT_DIR/web-dist/"
+[ -f "$ROOT_DIR/frontend/robots.txt" ] && cp "$ROOT_DIR/frontend/robots.txt" "$ROOT_DIR/web-dist/robots.txt"
 
 echo "Rendering static HTML for landing and blog..."
 SSG_OUT_DIR="$ROOT_DIR/web-dist" cargo run -p kairos_frontend --bin ssg --release --no-default-features --features ssg

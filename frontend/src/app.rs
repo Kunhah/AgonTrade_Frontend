@@ -12,7 +12,17 @@ use crate::{
         available_languages, detect_preferred_language, language_from_path, match_supported_language,
         t, Language,
     },
-    pages::{admin::AdminPage, analytics::AnalyticsPage, blog::BlogPage, dashboard::DashboardPage, home::HomePage, register::RegisterPage},
+    pages::{
+        admin::AdminPage,
+        analytics::AnalyticsPage,
+        affiliate::AffiliatePage,
+        blog::BlogPage,
+        dashboard::DashboardPage,
+        freebies::FreebiesPage,
+        home::HomePage,
+        profile::ProfilePage,
+        register::RegisterPage,
+    },
     pages::login::LoginPage,
 };
 
@@ -53,6 +63,18 @@ pub enum Route {
     LoginAuto {},
 
     #[layout(AppShell)]
+    #[route("/freebies")]
+    FreebiesAuto {},
+
+    #[layout(AppShell)]
+    #[route("/affiliate")]
+    AffiliateAuto {},
+
+    #[layout(AppShell)]
+    #[route("/profile")]
+    ProfileAuto {},
+
+    #[layout(AppShell)]
     #[route("/:lang/analytics")]
     AnalyticsPage { lang: Language },
 
@@ -71,6 +93,18 @@ pub enum Route {
     #[layout(AppShell)]
     #[route("/:lang/login")]
     LoginPage { lang: Language },
+
+    #[layout(AppShell)]
+    #[route("/:lang/freebies")]
+    FreebiesPage { lang: Language },
+
+    #[layout(AppShell)]
+    #[route("/:lang/affiliate")]
+    AffiliatePage { lang: Language },
+
+    #[layout(AppShell)]
+    #[route("/:lang/profile")]
+    ProfilePage { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/blog")]
@@ -167,6 +201,9 @@ fn AppShell() -> Element {
                                     summary { class: "nav-link nav-more-toggle", { t(language, "nav.more") } }
                                     div { class: "nav-more-panel",
                                         Link { class: "nav-link", to: Route::RegisterPage { lang: language }, { t(language, "nav.register") } }
+                                        Link { class: "nav-link", to: Route::FreebiesPage { lang: language }, { t(language, "nav.freebies") } }
+                                        Link { class: "nav-link", to: Route::AffiliatePage { lang: language }, { t(language, "nav.affiliate") } }
+                                        Link { class: "nav-link", to: Route::ProfilePage { lang: language }, { t(language, "nav.profile") } }
                                         Link { class: "nav-link", to: Route::AdminPage { lang: language }, { t(language, "nav.admin") } }
                                     }
                                 }
@@ -177,8 +214,10 @@ fn AppShell() -> Element {
                             Link { class: "btn btn-primary-custom nav-cta", to: Route::RegisterPage { lang: language }, { t(language, "home.cta.start") } }
                             div { class: "language-switch",
                                 i { class: "fas fa-globe" }
+                                label { class: "sr-only", r#for: "language-select", { t(language, "nav.language") } }
                                 select {
                                     class: "language-select",
+                                    id: "language-select",
                                     value: language.as_path(),
                                     onchange: {
                                         let route_for_lang_switch = route_for_lang_switch.clone();
@@ -249,12 +288,21 @@ fn NotFoundPage(_rest: Vec<String>) -> Element {
 #[component]
 fn RootRedirect() -> Element {
     let navigator = use_navigator();
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let target = Route::HomePage { lang: preferred };
 
     use_effect(move || {
-        let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
-        navigator.replace(Route::HomePage {
-            lang: preferred,
-        });
+        navigator.replace(target);
+        // Fallback for cases where the router doesn't update the URL on first load.
+        #[cfg(target_arch = "wasm32")]
+        {
+            if let Some(window) = web_sys::window() {
+                let expected = format!("/{}", preferred.as_path());
+                if window.location().pathname().ok().as_deref() != Some(&expected) {
+                    let _ = window.location().set_href(&expected);
+                }
+            }
+        }
     });
 
     rsx!( div {} )
@@ -377,6 +425,42 @@ fn LoginAuto() -> Element {
     rsx!( div {} )
 }
 
+#[component]
+fn FreebiesAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::FreebiesPage { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
+fn AffiliateAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::AffiliatePage { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
+fn ProfileAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::ProfilePage { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
 #[cfg(test)]
 mod tests {
     use super::Route;
@@ -392,6 +476,9 @@ mod tests {
         assert!(matches!(Route::from_str("/admin"), Ok(Route::AdminAuto {})));
         assert!(matches!(Route::from_str("/register"), Ok(Route::RegisterAuto {})));
         assert!(matches!(Route::from_str("/login"), Ok(Route::LoginAuto {})));
+        assert!(matches!(Route::from_str("/freebies"), Ok(Route::FreebiesAuto {})));
+        assert!(matches!(Route::from_str("/affiliate"), Ok(Route::AffiliateAuto {})));
+        assert!(matches!(Route::from_str("/profile"), Ok(Route::ProfileAuto {})));
     }
 
     #[test]
@@ -415,6 +502,18 @@ mod tests {
         assert!(matches!(
             Route::from_str("/en-us/login"),
             Ok(Route::LoginPage { lang }) if lang == Language::EnUs
+        ));
+        assert!(matches!(
+            Route::from_str("/en-us/freebies"),
+            Ok(Route::FreebiesPage { lang }) if lang == Language::EnUs
+        ));
+        assert!(matches!(
+            Route::from_str("/en-us/affiliate"),
+            Ok(Route::AffiliatePage { lang }) if lang == Language::EnUs
+        ));
+        assert!(matches!(
+            Route::from_str("/en-us/profile"),
+            Ok(Route::ProfilePage { lang }) if lang == Language::EnUs
         ));
     }
 
@@ -446,13 +545,19 @@ fn current_language(route: &Route) -> Language {
         | Route::BlogPage { lang }
         | Route::AdminPage { lang }
         | Route::RegisterPage { lang }
-        | Route::LoginPage { lang } => *lang,
+        | Route::LoginPage { lang }
+        | Route::FreebiesPage { lang }
+        | Route::AffiliatePage { lang }
+        | Route::ProfilePage { lang } => *lang,
         Route::BlogAuto {}
         | Route::DashboardAuto {}
         | Route::AnalyticsAuto {}
         | Route::AdminAuto {}
         | Route::RegisterAuto {}
-        | Route::LoginAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
+        | Route::LoginAuto {}
+        | Route::FreebiesAuto {}
+        | Route::AffiliateAuto {}
+        | Route::ProfileAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
         Route::NotFoundPage { _rest } => {
             if let Some(first) = _rest.first() {
                 language_from_path(first)
@@ -473,6 +578,9 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::AdminAuto {} | Route::AdminPage { .. } => Route::AdminPage { lang: language },
         Route::RegisterAuto {} | Route::RegisterPage { .. } => Route::RegisterPage { lang: language },
         Route::LoginAuto {} | Route::LoginPage { .. } => Route::LoginPage { lang: language },
+        Route::FreebiesAuto {} | Route::FreebiesPage { .. } => Route::FreebiesPage { lang: language },
+        Route::AffiliateAuto {} | Route::AffiliatePage { .. } => Route::AffiliatePage { lang: language },
+        Route::ProfileAuto {} | Route::ProfilePage { .. } => Route::ProfilePage { lang: language },
         Route::NotFoundPage { .. } => Route::HomePage { lang: language },
     }
 }

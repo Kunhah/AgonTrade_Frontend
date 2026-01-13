@@ -13,6 +13,14 @@ fn routes_match_expected_paths() {
         Route::BlogAuto {}
     );
     assert_eq!(
+        Route::from_str("/affiliate").unwrap(),
+        Route::AffiliateAuto {}
+    );
+    assert_eq!(
+        Route::from_str("/profile").unwrap(),
+        Route::ProfileAuto {}
+    );
+    assert_eq!(
         Route::from_str("/en-us/dashboard").unwrap(),
         Route::DashboardPage {
             lang: Language::EnUs
@@ -27,6 +35,18 @@ fn routes_match_expected_paths() {
     assert_eq!(
         Route::from_str("/en-us/blog").unwrap(),
         Route::BlogPage {
+            lang: Language::EnUs
+        }
+    );
+    assert_eq!(
+        Route::from_str("/en-us/affiliate").unwrap(),
+        Route::AffiliatePage {
+            lang: Language::EnUs
+        }
+    );
+    assert_eq!(
+        Route::from_str("/en-us/profile").unwrap(),
+        Route::ProfilePage {
             lang: Language::EnUs
         }
     );

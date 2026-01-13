@@ -4,11 +4,14 @@ use stripe::{
     CheckoutSession, CheckoutSessionMode, Client, CreateCheckoutSession,
     CreateCheckoutSessionLineItems, CreateCheckoutSessionLineItemsPriceData,
     CreateCheckoutSessionLineItemsPriceDataRecurring, CreateCheckoutSessionLineItemsPriceDataRecurringInterval,
-    CreateCheckoutSessionPaymentMethodTypes, Currency, EventObject, EventType, Webhook,
+    CreateCheckoutSessionPaymentMethodTypes, CreateCheckoutSessionSubscriptionData, Currency, EventObject,
+    EventType, Webhook,
 };
+use futures::future::BoxFuture;
 use std::sync::Arc;
 use uuid::Uuid;
 use crate::affiliate::AffiliateService;
+use crate::affiliate_commissions::record_affiliate_commissions;
 use crate::email_service::EmailService;
 use crate::coupons::{Coupon, CouponService, CouponUpdateRequest, CouponUpsertRequest};
 
@@ -79,6 +82,81 @@ pub struct CheckoutResponse {
 pub struct CryptoInvoiceResponse {
     pub invoice_id: String,
     pub url: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct PaymentResponse {
+    pub id: String,
+    pub url: String,
+    pub gateway: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GatewayKind {
+    Stripe,
+    Crypto,
+}
+
+fn resolve_gateway(payment_method: Option<&str>) -> GatewayKind {
+    match payment_method {
+        Some("crypto") => GatewayKind::Crypto,
+        _ => GatewayKind::Stripe,
+    }
+}
+
+trait PaymentGateway {
+    fn create_payment<'a>(
+        &'a self,
+        request: &'a CreateCheckoutRequest,
+        coupon_service: &'a CouponService,
+    ) -> BoxFuture<'a, Result<PaymentResponse, StatusCode>>;
+}
+
+struct StripeGateway {
+    stripe_service: Arc<StripeService>,
+}
+
+impl StripeGateway {
+    fn new(stripe_service: Arc<StripeService>) -> Self {
+        Self { stripe_service }
+    }
+}
+
+impl PaymentGateway for StripeGateway {
+    fn create_payment<'a>(
+        &'a self,
+        request: &'a CreateCheckoutRequest,
+        coupon_service: &'a CouponService,
+    ) -> BoxFuture<'a, Result<PaymentResponse, StatusCode>> {
+        Box::pin(async move {
+            let (session_id, url) =
+                stripe_create_checkout(&self.stripe_service, coupon_service, request).await?;
+            Ok(PaymentResponse {
+                id: session_id,
+                url,
+                gateway: "stripe".to_string(),
+            })
+        })
+    }
+}
+
+struct CryptoGateway;
+
+impl PaymentGateway for CryptoGateway {
+    fn create_payment<'a>(
+        &'a self,
+        request: &'a CreateCheckoutRequest,
+        coupon_service: &'a CouponService,
+    ) -> BoxFuture<'a, Result<PaymentResponse, StatusCode>> {
+        Box::pin(async move {
+            let (invoice_id, url) = crypto_create_invoice(coupon_service, request).await?;
+            Ok(PaymentResponse {
+                id: invoice_id,
+                url,
+                gateway: "crypto".to_string(),
+            })
+        })
+    }
 }
 
 pub async fn list_coupons(
@@ -177,87 +255,12 @@ pub async fn create_checkout_session(
     Json(request): Json<CreateCheckoutRequest>,
 ) -> Result<impl IntoResponse, StatusCode> {
     let stripe_service = stripe_service.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-    let (price_amount, tier_name, tier_number) =
-        get_tier_price(&request.tier, &request.billing_period);
-
-    if price_amount == 0 {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-
-    let (final_amount, applied_coupon) =
-        apply_coupon_discount(&coupon_service, request.coupon_code.as_deref(), price_amount)
-            .await?;
-
-    let interval = match request.billing_period.as_str() {
-        "annual" => CreateCheckoutSessionLineItemsPriceDataRecurringInterval::Year,
-        _ => CreateCheckoutSessionLineItemsPriceDataRecurringInterval::Month,
-    };
-
-    let price_data = CreateCheckoutSessionLineItemsPriceData {
-        currency: Currency::USD,
-        product_data: Some(stripe::CreateCheckoutSessionLineItemsPriceDataProductData {
-            name: format!("Kairos {} Plan", tier_name),
-            ..Default::default()
-        }),
-        unit_amount: Some(final_amount),
-        recurring: Some(CreateCheckoutSessionLineItemsPriceDataRecurring {
-            interval,
-            ..Default::default()
-        }),
-        ..Default::default()
-    };
-
-    let mut params = CreateCheckoutSession::new();
-    params.mode = Some(CheckoutSessionMode::Subscription);
-    params.success_url = Some(&stripe_service.success_url);
-    params.cancel_url = Some(&stripe_service.cancel_url);
-    params.payment_method_types = Some(allowed_payment_methods(request.payment_method.as_deref()));
-    params.line_items = Some(vec![CreateCheckoutSessionLineItems {
-        price_data: Some(price_data),
-        quantity: Some(1),
-        ..Default::default()
-    }]);
-    
-    let mut metadata = vec![
-        ("tier".to_string(), tier_number.to_string()),
-        ("tier_name".to_string(), tier_name.to_string()),
-        ("billing_period".to_string(), request.billing_period.clone()),
-        (
-            "payment_method".to_string(),
-            request
-                .payment_method
-                .clone()
-                .unwrap_or_else(|| "card".to_string()),
-        ),
-        (
-            "affiliate_address".to_string(),
-            request
-                .affiliate_address
-                .clone()
-                .unwrap_or_default(),
-        ),
-    ];
-
-    if let Some(coupon) = applied_coupon {
-        metadata.push(("coupon_code".to_string(), coupon.code));
-        metadata.push((
-            "coupon_discount_percent".to_string(),
-            coupon.discount_percent.to_string(),
-        ));
-    }
-
-    params.metadata = Some(metadata.into_iter().collect());
-
-    let session = CheckoutSession::create(&stripe_service.client, params)
-        .await
-        .map_err(|e| {
-            tracing::error!("Stripe checkout error: {:?}", e);
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
+    let (session_id, url) =
+        stripe_create_checkout(&stripe_service, &coupon_service, &request).await?;
 
     let response = CheckoutResponse {
-        session_id: session.id.to_string(),
-        url: session.url.unwrap_or_default(),
+        session_id,
+        url,
     };
 
     Ok(Json(response))
@@ -311,35 +314,6 @@ pub async fn handle_webhook(
                     .customer_details
                     .as_ref()
                     .and_then(|d| d.email.clone());
-                let affiliate_from_metadata = session
-                    .metadata
-                    .as_ref()
-                    .and_then(|m| m.get("affiliate_address").cloned())
-                    .filter(|v| !v.is_empty());
-
-                if let Some(email) = customer_email.clone() {
-                    if let Some(ref_attr) = affiliate_service.find_affiliate_for_email(&email).await {
-                        let amount = session.amount_total.unwrap_or(0);
-                        let _ = affiliate_service.record_payout(
-                            &ref_attr.affiliate_address,
-                            amount,
-                            "cex_monthly_subscription",
-                            Some(email.clone()),
-                            subscription_id.clone(),
-                        ).await;
-                    }
-                }
-
-                if let Some(address) = affiliate_from_metadata {
-                    let amount = session.amount_total.unwrap_or(0);
-                    let _ = affiliate_service.record_payout(
-                        &address,
-                        amount,
-                        "cex_monthly_subscription",
-                        customer_email.clone(),
-                        subscription_id.clone(),
-                    ).await;
-                }
 
                 if let Some(email) = customer_email.clone() {
                     let tier_name = session
@@ -390,6 +364,47 @@ pub async fn handle_webhook(
                 tracing::info!("Payment successful for tier {}: {:?}", tier, webhook_event);
             }
         }
+        EventType::InvoicePaid | EventType::InvoicePaymentSucceeded => {
+            if let EventObject::Invoice(invoice) = event.data.object {
+                let amount = invoice.amount_paid.or(invoice.total).unwrap_or(0);
+                let customer_email = invoice.customer_email.clone();
+                let subscription_id = invoice.subscription.as_ref().map(|s| format!("{:?}", s));
+                let affiliate_from_metadata = invoice
+                    .subscription_details
+                    .as_ref()
+                    .and_then(|details| details.metadata.as_ref())
+                    .and_then(|metadata| metadata.get("affiliate_address").cloned())
+                    .filter(|value| !value.is_empty())
+                    .or_else(|| {
+                        invoice
+                            .metadata
+                            .as_ref()
+                            .and_then(|metadata| metadata.get("affiliate_address").cloned())
+                            .filter(|value| !value.is_empty())
+                    });
+
+                let primary_affiliate = if let Some(address) = affiliate_from_metadata {
+                    Some(address)
+                } else if let Some(email) = customer_email.clone() {
+                    affiliate_service
+                        .find_affiliate_for_email(&email)
+                        .await
+                        .map(|attr| attr.affiliate_address)
+                } else {
+                    None
+                };
+
+                let _ = record_affiliate_commissions(
+                    affiliate_service.as_ref(),
+                    primary_affiliate,
+                    amount,
+                    "subscription_recurring",
+                    customer_email,
+                    subscription_id,
+                )
+                .await;
+            }
+        }
         EventType::CustomerSubscriptionDeleted => {
             if let EventObject::Subscription(subscription) = event.data.object {
                 tracing::info!("Subscription cancelled: {:?}", subscription.id);
@@ -407,34 +422,30 @@ pub async fn create_crypto_invoice(
     Extension(coupon_service): Extension<Arc<CouponService>>,
     Json(request): Json<CreateCheckoutRequest>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    // Lightweight mock gateway so you can swap in your own provider by changing env vars.
-    let gateway_base = std::env::var("CRYPTO_GATEWAY_URL")
-        .unwrap_or_else(|_| "https://demo-crypto-gateway.example.com/pay".to_string());
-    let _gateway_token = std::env::var("CRYPTO_GATEWAY_TOKEN")
-        .unwrap_or_else(|_| "demo_token_change_me".to_string());
-
-    let (price_amount, _, _) = get_tier_price(&request.tier, &request.billing_period);
-    if price_amount == 0 {
-        return Err(StatusCode::BAD_REQUEST);
-    }
-
-    let (final_amount, applied_coupon) =
-        apply_coupon_discount(&coupon_service, request.coupon_code.as_deref(), price_amount)
-            .await?;
-
-    let invoice_id = format!("demo-{}", Uuid::new_v4());
-    let mut url = format!(
-        "{}?invoice_id={}&tier={}&billing={}&amount_cents={}",
-        gateway_base, invoice_id, request.tier, request.billing_period, final_amount
-    );
-    if let Some(coupon) = applied_coupon {
-        url = format!(
-            "{}&coupon_code={}&coupon_discount_percent={}",
-            url, coupon.code, coupon.discount_percent
-        );
-    }
+    let (invoice_id, url) = crypto_create_invoice(&coupon_service, &request).await?;
 
     Ok(Json(CryptoInvoiceResponse { invoice_id, url }))
+}
+
+pub async fn create_payment(
+    Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
+    Extension(coupon_service): Extension<Arc<CouponService>>,
+    Json(request): Json<CreateCheckoutRequest>,
+) -> Result<Json<PaymentResponse>, StatusCode> {
+    let gateway = resolve_gateway(request.payment_method.as_deref());
+    let response = match gateway {
+        GatewayKind::Stripe => {
+            let stripe_service = stripe_service.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+            let gateway = StripeGateway::new(stripe_service);
+            gateway.create_payment(&request, &coupon_service).await?
+        }
+        GatewayKind::Crypto => {
+            let gateway = CryptoGateway;
+            gateway.create_payment(&request, &coupon_service).await?
+        }
+    };
+
+    Ok(Json(response))
 }
 
 #[derive(Debug, Serialize)]
@@ -471,6 +482,130 @@ fn map_coupon_error(err: crate::coupons::CouponError) -> StatusCode {
         crate::coupons::CouponError::NotFound => StatusCode::NOT_FOUND,
         crate::coupons::CouponError::Database(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
+}
+
+async fn stripe_create_checkout(
+    stripe_service: &StripeService,
+    coupon_service: &CouponService,
+    request: &CreateCheckoutRequest,
+) -> Result<(String, String), StatusCode> {
+    let (price_amount, tier_name, tier_number) = get_tier_price(&request.tier, &request.billing_period);
+
+    if price_amount == 0 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
+    let (final_amount, applied_coupon) =
+        apply_coupon_discount(coupon_service, request.coupon_code.as_deref(), price_amount)
+            .await?;
+
+    let interval = match request.billing_period.as_str() {
+        "annual" => CreateCheckoutSessionLineItemsPriceDataRecurringInterval::Year,
+        _ => CreateCheckoutSessionLineItemsPriceDataRecurringInterval::Month,
+    };
+
+    let price_data = CreateCheckoutSessionLineItemsPriceData {
+        currency: Currency::USD,
+        product_data: Some(stripe::CreateCheckoutSessionLineItemsPriceDataProductData {
+            name: format!("Kairos {} Plan", tier_name),
+            ..Default::default()
+        }),
+        unit_amount: Some(final_amount),
+        recurring: Some(CreateCheckoutSessionLineItemsPriceDataRecurring {
+            interval,
+            ..Default::default()
+        }),
+        ..Default::default()
+    };
+
+    let mut params = CreateCheckoutSession::new();
+    params.mode = Some(CheckoutSessionMode::Subscription);
+    params.success_url = Some(&stripe_service.success_url);
+    params.cancel_url = Some(&stripe_service.cancel_url);
+    params.payment_method_types = Some(allowed_payment_methods(request.payment_method.as_deref()));
+    params.line_items = Some(vec![CreateCheckoutSessionLineItems {
+        price_data: Some(price_data),
+        quantity: Some(1),
+        ..Default::default()
+    }]);
+
+    let mut metadata = vec![
+        ("tier".to_string(), tier_number.to_string()),
+        ("tier_name".to_string(), tier_name.to_string()),
+        ("billing_period".to_string(), request.billing_period.clone()),
+        (
+            "payment_method".to_string(),
+            request
+                .payment_method
+                .clone()
+                .unwrap_or_else(|| "card".to_string()),
+        ),
+        (
+            "affiliate_address".to_string(),
+            request
+                .affiliate_address
+                .clone()
+                .unwrap_or_default(),
+        ),
+    ];
+
+    if let Some(coupon) = applied_coupon {
+        metadata.push(("coupon_code".to_string(), coupon.code));
+        metadata.push((
+            "coupon_discount_percent".to_string(),
+            coupon.discount_percent.to_string(),
+        ));
+    }
+
+    let metadata_map = metadata.into_iter().collect();
+    params.metadata = Some(metadata_map.clone());
+    params.subscription_data = Some(CreateCheckoutSessionSubscriptionData {
+        metadata: Some(metadata_map),
+        ..Default::default()
+    });
+
+    let session = CheckoutSession::create(&stripe_service.client, params)
+        .await
+        .map_err(|e| {
+            tracing::error!("Stripe checkout error: {:?}", e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+
+    Ok((session.id.to_string(), session.url.unwrap_or_default()))
+}
+
+async fn crypto_create_invoice(
+    coupon_service: &CouponService,
+    request: &CreateCheckoutRequest,
+) -> Result<(String, String), StatusCode> {
+    // Lightweight mock gateway so you can swap in your own provider by changing env vars.
+    let gateway_base = std::env::var("CRYPTO_GATEWAY_URL")
+        .unwrap_or_else(|_| "https://demo-crypto-gateway.example.com/pay".to_string());
+    let _gateway_token = std::env::var("CRYPTO_GATEWAY_TOKEN")
+        .unwrap_or_else(|_| "demo_token_change_me".to_string());
+
+    let (price_amount, _, _) = get_tier_price(&request.tier, &request.billing_period);
+    if price_amount == 0 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+
+    let (final_amount, applied_coupon) =
+        apply_coupon_discount(coupon_service, request.coupon_code.as_deref(), price_amount)
+            .await?;
+
+    let invoice_id = format!("demo-{}", Uuid::new_v4());
+    let mut url = format!(
+        "{}?invoice_id={}&tier={}&billing={}&amount_cents={}",
+        gateway_base, invoice_id, request.tier, request.billing_period, final_amount
+    );
+    if let Some(coupon) = applied_coupon {
+        url = format!(
+            "{}&coupon_code={}&coupon_discount_percent={}",
+            url, coupon.code, coupon.discount_percent
+        );
+    }
+
+    Ok((invoice_id, url))
 }
 
 async fn apply_coupon_discount(

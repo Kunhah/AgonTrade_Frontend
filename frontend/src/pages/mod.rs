@@ -5,3 +5,6 @@ pub mod blog;
 pub mod admin;
 pub mod register;
 pub mod login;
+pub mod freebies;
+pub mod affiliate;
+pub mod profile;

@@ -8,13 +8,37 @@ use kairos_frontend::{
     app::{AppWithHistory, BOOTSTRAP_CSS, FONT_AWESOME_CSS, LANDING_CSS, RESPONSIVE_CSS, STYLE_CSS},
     i18n::{available_languages, t, Language},
     pages::blog::get_blog_posts,
-    seo::{analytics_seo, blog_seo, dashboard_seo, home_seo, login_seo, register_seo, SeoContent},
+    seo::{
+        affiliate_seo, analytics_seo, blog_seo, dashboard_seo, home_seo, login_seo, profile_seo,
+        register_seo, SeoContent,
+    },
 };
 use dioxus_fullstack_core::serialize_context;
 use serde_json::json;
 
 const SITE_NAME: &str = "Kairos Trading";
 const OG_IMAGE: &str = "/images/TradingUpscaled.jpeg";
+const DEFAULT_SITE_URL: &str = "https://kairos.trading";
+
+fn site_url() -> String {
+    std::env::var("KAIROS_SITE_URL")
+        .or_else(|_| std::env::var("SITE_URL"))
+        .unwrap_or_else(|_| DEFAULT_SITE_URL.to_string())
+}
+
+fn absolute_url(base: &str, path: &str) -> String {
+    if path.starts_with("http://") || path.starts_with("https://") {
+        return path.to_string();
+    }
+
+    let trimmed_base = base.trim_end_matches('/');
+    let trimmed_path = path.trim_start_matches('/');
+    if trimmed_path.is_empty() {
+        format!("{}/", trimmed_base)
+    } else {
+        format!("{}/{}", trimmed_base, trimmed_path)
+    }
+}
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let out_dir = PathBuf::from(std::env::var("SSG_OUT_DIR").unwrap_or_else(|_| "../web-dist".into()));
@@ -28,6 +52,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     render_analytics(default_lang, "analytics", &out_dir)?;
     render_login(default_lang, "login", &out_dir)?;
     render_register(default_lang, "register", &out_dir)?;
+    render_affiliate(default_lang, "affiliate", &out_dir)?;
+    render_profile(default_lang, "profile", &out_dir)?;
 
     for lang in available_languages() {
         let lang_path = lang.as_path();
@@ -37,6 +63,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         render_analytics(*lang, &format!("{}/analytics", lang_path), &out_dir)?;
         render_login(*lang, &format!("{}/login", lang_path), &out_dir)?;
         render_register(*lang, &format!("{}/register", lang_path), &out_dir)?;
+        render_affiliate(*lang, &format!("{}/affiliate", lang_path), &out_dir)?;
+        render_profile(*lang, &format!("{}/profile", lang_path), &out_dir)?;
     }
 
     Ok(())
@@ -113,6 +141,28 @@ fn render_register(lang: Language, relative_path: &str, out_dir: &Path) -> Resul
     write_page(out_dir, relative_path, &doc)
 }
 
+fn render_affiliate(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}", format!("{}/affiliate", lang.as_path()));
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    dom.rebuild_in_place();
+    let body = render_prerendered(&mut dom);
+    let seo = affiliate_seo(lang);
+    let hydration = hydration_payload(&dom);
+    let doc = render_document(lang, &seo, &body, None, &hydration);
+    write_page(out_dir, relative_path, &doc)
+}
+
+fn render_profile(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}", format!("{}/profile", lang.as_path()));
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    dom.rebuild_in_place();
+    let body = render_prerendered(&mut dom);
+    let seo = profile_seo(lang);
+    let hydration = hydration_payload(&dom);
+    let doc = render_document(lang, &seo, &body, None, &hydration);
+    write_page(out_dir, relative_path, &doc)
+}
+
 fn render_prerendered(dom: &mut VirtualDom) -> String {
     let mut renderer = dioxus_ssr::Renderer::new();
     renderer.pre_render = true;
@@ -145,6 +195,7 @@ fn render_document(
     schema: Option<String>,
     hydration: &HydrationPayload,
 ) -> String {
+    let site_root = site_url();
     let image = seo.image.clone().unwrap_or_else(|| OG_IMAGE.to_string());
     let schema_block = schema.unwrap_or_else(|| organization_schema(lang));
     let bootstrap_css = BOOTSTRAP_CSS;
@@ -165,13 +216,15 @@ fn render_document(
     let _ = writeln!(&mut doc, "    <meta name=\"description\" content=\"{}\">", escape_attr(&seo.description));
     let _ = writeln!(&mut doc, "    <meta name=\"robots\" content=\"index, follow\">");
     let _ = writeln!(&mut doc, "    <meta name=\"theme-color\" content=\"#00b685\">");
-    let _ = writeln!(&mut doc, "    <link rel=\"canonical\" href=\"{}\">", seo.path);
+    let canonical_url = absolute_url(&site_root, &seo.path);
+    let _ = writeln!(&mut doc, "    <link rel=\"canonical\" href=\"{}\">", canonical_url);
 
     for alt in seo.alternates.iter() {
+        let alt_url = absolute_url(&site_root, &alt.path);
         let _ = writeln!(
             &mut doc,
             "    <link rel=\"alternate\" hreflang=\"{}\" href=\"{}\">",
-            alt.hreflang, alt.path
+            alt.hreflang, alt_url
         );
     }
 

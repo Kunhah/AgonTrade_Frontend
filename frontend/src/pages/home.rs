@@ -255,7 +255,7 @@ pub fn HomePage(lang: Language) -> Element {
     });
 
     rsx! {
-        div {
+        main {
             class: "home-page",
 
             // Hero
@@ -291,7 +291,7 @@ pub fn HomePage(lang: Language) -> Element {
                                 div { class: "d-flex justify-content-between align-items-center mb-3",
                                     div {
                                         p { style: "margin: 0; color: rgba(255,255,255,0.6); font-size: 0.9rem;", "Live signal" }
-                                        h4 { style: "margin: 0; color: var(--text-light);", { t(language, "home.hero.widget_title") } }
+                                        h2 { style: "margin: 0; color: var(--text-light);", { t(language, "home.hero.widget_title") } }
                                     }
                                     span { style: "color: var(--accent-green); font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.25); padding: 0.35rem 0.75rem; border-radius: 10px;",
                                         i { class: "fas fa-bolt" }
@@ -420,8 +420,8 @@ pub fn HomePage(lang: Language) -> Element {
                             style: "padding: 1.25rem; border-radius: 16px;",
                             p { class: "mb-1 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Selected plan" }
                             div { class: "d-flex flex-wrap align-items-baseline justify-content-between",
-                                h4 { class: "mb-1", style: "color: var(--text-light);", "{selection.tier}" }
-                                h4 { class: "mb-1", style: "color: var(--text-light);",
+                                h3 { class: "mb-1", style: "color: var(--text-light);", "{selection.tier}" }
+                                h3 { class: "mb-1", style: "color: var(--text-light);",
                                     "{selected_amount}"
                                     span { style: "font-size: 1rem; color: rgba(255,255,255,0.7); margin-left: 0.25rem;", "{selected_suffix}" }
                                 }
@@ -451,7 +451,7 @@ pub fn HomePage(lang: Language) -> Element {
                                     }
                                 }
                             }
-                            p { class: "mt-2", style: "color: rgba(255,255,255,0.65); font-size: 0.9rem;", "Cards, Link, wallets, and crypto are supported after you pick a plan." }
+                            p { class: "mt-2", style: "color: rgba(255,255,255,0.65); font-size: 0.9rem;", "Cards, Link, wallets, PayPal, and crypto are supported after you pick a plan." }
                             button {
                                 class: "btn btn-primary-custom mt-3",
                                 style: "width: 100%; padding: 0.75rem; border-radius: 12px;",
@@ -471,11 +471,7 @@ pub fn HomePage(lang: Language) -> Element {
                                             Some(coupon_value)
                                         };
                                         wasm_bindgen_futures::spawn_local(async move {
-                                            let result = if payment_pref == "crypto" {
-                                                start_crypto_checkout(&plan_id, billing_value, coupon).await
-                                            } else {
-                                                start_checkout(&plan_id, billing_value, &payment_pref, coupon).await
-                                            };
+                                            let result = start_checkout(&plan_id, billing_value, &payment_pref, coupon).await;
                                             if let Err(err) = result {
                                                 web_sys::console::error_1(&wasm_bindgen::JsValue::from_str(&err));
                                             }
@@ -522,7 +518,7 @@ pub fn HomePage(lang: Language) -> Element {
                 div { class: "container",
                     div { class: "row",
                         div { class: "col-lg-4 mb-4",
-                            h4 { class: "mb-3", style: "color: var(--accent-green); font-weight: 700;",
+                            h3 { class: "mb-3", style: "color: var(--accent-green); font-weight: 700;",
                                 i { class: "fas fa-chart-line" }
                                 span { style: "margin-left: 0.5rem;", { t(language, "brand.name") } }
                             }
@@ -530,10 +526,10 @@ pub fn HomePage(lang: Language) -> Element {
                                 { t(language, "home.footer.description") }
                             }
                             div { class: "social-links mt-4",
-                                a { href: "#", i { class: "fab fa-twitter" } }
-                                a { href: "#", i { class: "fab fa-discord" } }
-                                a { href: "#", i { class: "fab fa-telegram" } }
-                                a { href: "#", i { class: "fab fa-github" } }
+                                a { href: "#", aria_label: "Twitter", i { class: "fab fa-twitter" } }
+                                a { href: "#", aria_label: "Discord", i { class: "fab fa-discord" } }
+                                a { href: "#", aria_label: "Telegram", i { class: "fab fa-telegram" } }
+                                a { href: "#", aria_label: "GitHub", i { class: "fab fa-github" } }
                             }
                         }
                         { footer_col(t(language, "home.footer.product"), vec![
@@ -738,7 +734,7 @@ fn testimonial_card(item: Testimonial) -> Element {
                 div { class: "testimonial-author",
                     div { class: "author-avatar", "{item.initials}" }
                     div { class: "author-info",
-                        h5 { "{item.name}" }
+                        p { class: "author-name", style: "margin: 0; font-weight: 600;", "{item.name}" }
                         p { "{item.role}" }
                     }
                 }
@@ -750,7 +746,7 @@ fn testimonial_card(item: Testimonial) -> Element {
 fn footer_col(title: &'static str, links: Vec<(&str, &'static str)>) -> Element {
     rsx! {
         div { class: "col-lg-2 col-md-6 mb-4",
-            h5 { class: "mb-3", style: "font-weight: 600;", "{title}" }
+            h3 { class: "mb-3", style: "font-weight: 600;", "{title}" }
             ul { class: "footer-links",
                 for (href, label) in links {
                     li { a { href: href, "{label}" } }
@@ -791,62 +787,7 @@ async fn start_checkout(
     };
     opts.set_body(&wasm_bindgen::JsValue::from_str(&body.to_string()));
 
-    let request = Request::new_with_str_and_init("/api/payment/create-checkout", &opts).map_err(|e| format!("{e:?}"))?;
-    request.headers().set("Content-Type", "application/json").ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: serde_json::Value = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    if let Some(url) = value.get("url").and_then(|v: &serde_json::Value| v.as_str()) {
-        if let Some(win) = web_sys::window() {
-            win.location().set_href(url).ok();
-        }
-    }
-    Ok(())
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn start_crypto_checkout(
-    tier: &str,
-    billing: &str,
-    coupon_code: Option<String>,
-) -> Result<(), String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
-
-    let body = if let Some(code) = coupon_code {
-        serde_json::json!({
-            "tier": tier,
-            "billing_period": billing,
-            "payment_method": "crypto",
-            "coupon_code": code,
-        })
-    } else {
-        serde_json::json!({
-            "tier": tier,
-            "billing_period": billing,
-            "payment_method": "crypto",
-        })
-    };
-    opts.set_body(&wasm_bindgen::JsValue::from_str(&body.to_string()));
-
-    let request = Request::new_with_str_and_init("/api/payment/create-crypto", &opts).map_err(|e| format!("{e:?}"))?;
+    let request = Request::new_with_str_and_init("/api/payment/create", &opts).map_err(|e| format!("{e:?}"))?;
     request.headers().set("Content-Type", "application/json").ok();
 
     let window = web_sys::window().ok_or("No window")?;

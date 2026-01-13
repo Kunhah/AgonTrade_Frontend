@@ -10,7 +10,9 @@ use std::net::SocketAddr;
 use std::sync::Arc;
 use tokio::net::TcpListener;
 use tower_http::{
+    compression::CompressionLayer,
     cors::{AllowOrigin, CorsLayer},
+    set_header::SetResponseHeaderLayer,
     services::{ServeDir, ServeFile},
 };
 use tower_governor::{governor::GovernorConfigBuilder, GovernorLayer};
@@ -27,6 +29,7 @@ mod statistics;
 mod email_service;
 mod stripe_payment;
 mod affiliate;
+mod affiliate_commissions;
 mod oauth;
 
 use api_client::{ApiClient, CreateLimitOrder, UpdateLimitOrder, CreateDCAStrategy, UpdateDCAStrategy, DCAStrategyResponse, LimitOrderResponse};
@@ -37,7 +40,7 @@ use coupons::CouponService;
 use email_service::EmailService;
 use websocket_proxy::websocket_handler;
 use stripe_payment::StripeService;
-use affiliate::{AffiliateRegisterRequest, AffiliateService};
+use affiliate::{AffiliateLinkRequest, AffiliateRegisterRequest, AffiliateService};
 
 #[derive(Debug, Serialize, Clone)]
 struct IndicatorDescriptor {
@@ -168,12 +171,24 @@ async fn main() {
     let web_dist_dir = std::env::var("WEB_DIST_DIR")
         .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../web-dist").to_string());
     let web_dist_index = format!("{}/index.html", web_dist_dir);
+    let web_dist_js = format!("{}/kairos_frontend.js", web_dist_dir);
+    let web_dist_wasm = format!("{}/kairos_frontend_bg.wasm", web_dist_dir);
+    let web_dist_snippets = format!("{}/snippets", web_dist_dir);
     let images_dir = std::env::var("IMAGES_DIR")
         .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../images").to_string());
     let static_dir = std::env::var("STATIC_DIR")
         .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../static").to_string());
 
     let frontend_dir = ServeDir::new(&web_dist_dir).fallback(ServeFile::new(&web_dist_index));
+    let static_cache = SetResponseHeaderLayer::if_not_present(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
+    );
+    let frontend_assets = Router::new()
+        .route_service("/kairos_frontend.js", ServeFile::new(&web_dist_js))
+        .route_service("/kairos_frontend_bg.wasm", ServeFile::new(&web_dist_wasm))
+        .nest_service("/snippets", ServeDir::new(&web_dist_snippets))
+        .layer(static_cache);
     let cors = build_cors_layer();
 
     // Rate limiting for auth endpoints (1 request per second, burst of 5 to prevent brute force)
@@ -207,6 +222,7 @@ async fn main() {
     // Affiliate routes with rate limiting
     let affiliate_routes = Router::new()
         .route("/register", post(affiliate_register_handler))
+        .route("/link", post(affiliate_link_handler))
         .layer(GovernorLayer::new(affiliate_rate_limit));
 
     // Create router
@@ -289,6 +305,7 @@ async fn main() {
         .route("/api/tiers", get(proxy_public_tiers))
         .route("/api/tiers/free", get(proxy_public_tiers_free))
         .route("/api/tier/usage", get(proxy_tier_usage))
+        .route("/api/payment/create", post(stripe_payment::create_payment))
         .route("/api/payment/create-checkout", post(stripe_payment::create_checkout_session))
         .route("/api/payment/create-crypto", post(stripe_payment::create_crypto_invoice))
         .route("/api/payment/webhook", post(stripe_payment::handle_webhook))
@@ -314,6 +331,7 @@ async fn main() {
         // WebSocket proxy
         .route("/ws/{bot_id}", get(websocket_handler))
         // Static assets
+        .merge(frontend_assets)
         .nest_service("/images", ServeDir::new(&images_dir))
         .nest_service("/static", ServeDir::new(&static_dir))
         // Serve the Dioxus frontend (index.html and assets) as the router fallback
@@ -326,7 +344,8 @@ async fn main() {
         .layer(Extension(coupon_service))
         .layer(Extension(email_service))
         .layer(Extension(affiliate_service))
-        .layer(cors);
+        .layer(cors)
+        .layer(CompressionLayer::new());
 
     // Start server with connect info for rate limiting IP extraction
     let listener = TcpListener::bind("0.0.0.0:5000").await.unwrap();
@@ -410,6 +429,30 @@ async fn affiliate_register_handler(
             (status, e)
         })?;
     Ok(Json(record))
+}
+
+async fn affiliate_link_handler(
+    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+    Json(payload): Json<AffiliateLinkRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let affiliate_address = payload.affiliate_address.trim();
+    let parent_address = payload.parent_affiliate_address.trim();
+
+    if affiliate_address.is_empty()
+        || parent_address.is_empty()
+        || affiliate_address.len() > 128
+        || parent_address.len() > 128
+        || affiliate_address == parent_address
+    {
+        return Err((StatusCode::BAD_REQUEST, "Invalid affiliate link".to_string()));
+    }
+
+    affiliate_service
+        .record_affiliate_parent(affiliate_address, parent_address)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn referral_config_handler() -> impl IntoResponse {
