@@ -151,8 +151,13 @@ fn AppShell() -> Element {
     let route_language = current_language(&route);
     let mut language_ctx = use_signal(|| route_language);
     use_context_provider(|| language_ctx.clone());
-    if *language_ctx.read() != route_language {
-        language_ctx.set(route_language);
+    {
+        let mut language_ctx = language_ctx.clone();
+        use_effect(move || {
+            if *language_ctx.read() != route_language {
+                language_ctx.set(route_language);
+            }
+        });
     }
     let language = *language_ctx.read();
     let lang_path = language.as_path().to_string();
