@@ -157,6 +157,7 @@ pub fn AffiliatePage(lang: Language) -> Element {
     } else {
         format!("/{}/register?ref={}", lang_path, link_value)
     };
+    let mut affiliate_code_input = affiliate_code.clone();
 
     rsx! {
         div { class: "affiliate-page gradient-bg",
@@ -192,7 +193,7 @@ pub fn AffiliatePage(lang: Language) -> Element {
                                 class: "form-input",
                                 r#type: "text",
                                 value: "{affiliate_code.read()}",
-                                oninput: move |evt| affiliate_code.set(evt.value()),
+                                oninput: move |evt| affiliate_code_input.set(evt.value()),
                                 placeholder: "your-username",
                             }
                         }

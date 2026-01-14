@@ -1089,6 +1089,90 @@ body {
   text-align: center;
 }
 
+.freebies-cta {
+  margin-top: 2rem;
+  text-align: center;
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+}
+
+.freebies-cta-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.upsell-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(6, 10, 16, 0.82);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.upsell-modal {
+  position: relative;
+  width: min(520px, 100%);
+  padding: 2rem;
+}
+
+.upsell-close {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(10, 15, 24, 0.6);
+  color: var(--text-light);
+  cursor: pointer;
+}
+
+.upsell-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  font-size: 0.7rem;
+  color: var(--accent-green-light);
+  margin-bottom: 0.5rem;
+}
+
+.upsell-title {
+  margin: 0 0 0.75rem;
+  font-size: 1.6rem;
+}
+
+.upsell-copy {
+  color: var(--text-muted);
+  margin-bottom: 1rem;
+}
+
+.upsell-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1.5rem;
+  display: grid;
+  gap: 0.5rem;
+  color: var(--text-light);
+}
+
+.upsell-list li::before {
+  content: "+";
+  color: var(--accent-gold);
+  margin-right: 0.5rem;
+}
+
+.upsell-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
 @keyframes floatSoft {
   0%,
   100% {

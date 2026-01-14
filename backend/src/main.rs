@@ -33,7 +33,17 @@ mod affiliate_commissions;
 mod oauth;
 
 use api_client::{ApiClient, CreateLimitOrder, UpdateLimitOrder, CreateDCAStrategy, UpdateDCAStrategy, DCAStrategyResponse, LimitOrderResponse};
-use auth::{AuthService, LoginRequest as AuthLoginRequest, LoginResponse as AuthLoginResponse, RegisterRequest, RegisterResponse, ConfirmationResponse, CurrentUserResponse};
+use auth::{
+    AuthService,
+    ConfirmationResponse,
+    CurrentUserResponse,
+    LoginRequest as AuthLoginRequest,
+    LoginResponse as AuthLoginResponse,
+    RegisterRequest,
+    RegisterResponse,
+    TrialActivateRequest,
+    TrialActivateResponse,
+};
 use oauth::{google_auth_handler, google_callback_handler, x_auth_handler, x_callback_handler};
 use blog::BlogService;
 use coupons::CouponService;
@@ -231,6 +241,7 @@ async fn main() {
         .nest("/api/auth", auth_routes)
         .route("/api/auth/confirm/{token}", get(confirm_handler))
         .route("/api/users/me", get(current_user_handler))
+        .route("/api/trial/activate", post(trial_activate_handler))
         .route("/api/bots", get(proxy_get_bots))
         .route("/api/bots", post(proxy_create_bot))
         .route("/api/bots/{id}", get(proxy_get_bot))
@@ -318,6 +329,7 @@ async fn main() {
         .route("/api/admin/blog/posts/{slug}", delete(blog::delete_admin_post))
         .route("/api/newsletter/subscribe", post(email_service::subscribe_newsletter))
         .route("/api/newsletter/unsubscribe", post(email_service::unsubscribe_newsletter))
+        .route("/api/freebies/send", post(email_service::send_freebies_email))
         .route("/api/admin/newsletter/subscribers", get(email_service::list_newsletter_subscribers))
         .route("/api/admin/email/campaigns", post(email_service::send_campaign))
         .route("/api/admin/email/campaigns", get(email_service::list_campaigns))
@@ -450,7 +462,17 @@ async fn affiliate_link_handler(
     affiliate_service
         .record_affiliate_parent(affiliate_address, parent_address)
         .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+        .map_err(|e| {
+            let status = if e.to_lowercase().contains("circular")
+                || e.to_lowercase().contains("invalid")
+                || e.to_lowercase().contains("approved")
+            {
+                StatusCode::BAD_REQUEST
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            (status, e)
+        })?;
 
     Ok(StatusCode::NO_CONTENT)
 }
@@ -511,6 +533,17 @@ async fn current_user_handler(
     let token = extract_auth_token(&headers).map_err(|code| (code, "".into()))?;
     auth_service
         .get_current_user(&token)
+        .await
+        .map(Json)
+        .map_err(map_auth_error)
+}
+
+async fn trial_activate_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Json(payload): Json<TrialActivateRequest>,
+) -> Result<Json<TrialActivateResponse>, (StatusCode, String)> {
+    auth_service
+        .activate_free_trial(payload)
         .await
         .map(Json)
         .map_err(map_auth_error)

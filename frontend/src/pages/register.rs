@@ -1,10 +1,12 @@
 use dioxus::prelude::*;
+use dioxus_router::Link;
 use tiny_keccak::Hasher;
 
 #[cfg(target_arch = "wasm32")]
 use serde_json::Value;
 
 use crate::{
+    app::Route,
     i18n::{t, Language},
     seo::{apply_seo, register_seo},
 };
@@ -34,6 +36,7 @@ pub fn RegisterPage(lang: Language) -> Element {
     let affiliate = use_signal(affiliate_from_query);
     let contract_address = use_signal(|| Option::<String>::None);
     let status_message = use_signal(|| Option::<String>::None);
+    let trial_message = use_signal(|| Option::<String>::None);
     let tx_status = use_signal(|| Option::<String>::None);
     let error_message = use_signal(|| Option::<String>::None);
     let loading = use_signal(|| false);
@@ -59,6 +62,7 @@ pub fn RegisterPage(lang: Language) -> Element {
             password,
             affiliate,
             status_message,
+            trial_message,
             error_message,
             tx_status,
             loading,
@@ -90,6 +94,10 @@ pub fn RegisterPage(lang: Language) -> Element {
                             loading.set(false);
                             return;
                         }
+                    }
+
+                    if let Ok(msg) = activate_trial(&email_val).await {
+                        trial_message.set(Some(msg));
                     }
 
                     if let Some(ref_addr) = affiliate_val {
@@ -182,6 +190,13 @@ pub fn RegisterPage(lang: Language) -> Element {
                         }
                         if let Some(err) = error_message.read().clone() {
                             div { class: "alert alert-danger", style: "margin-top: 0.5rem;", "{err}" }
+                        }
+                        if let Some(msg) = trial_message.read().clone() {
+                            div { class: "alert alert-info", style: "margin-top: 0.5rem;",
+                                strong { "Your free month is active." }
+                                p { style: "margin: 0.4rem 0 0; color: var(--text-muted);", "{msg}" }
+                                Link { class: "btn btn-outline-custom", to: Route::LoginPage { lang: language }, "Log in and deploy your first bot" }
+                            }
                         }
                     }
                 }
@@ -311,6 +326,47 @@ fn register_affiliate_offchain(
     _affiliate_address: &str,
 ) -> Result<(), String> {
     Err("Off-chain affiliate logging is only supported in the web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn activate_trial(email: &str) -> Result<String, String> {
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    opts.set_mode(RequestMode::Cors);
+    let body = serde_json::json!({
+        "email": email,
+    });
+    opts.set_body(&JsValue::from_str(&body.to_string()));
+
+    let request = Request::new_with_str_and_init("/api/trial/activate", &opts)
+        .map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Content-Type", "application/json")
+        .ok();
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
+        .await
+        .ok()
+        .and_then(|t| t.as_string())
+        .unwrap_or_else(|| "Unexpected server response".into());
+
+    if resp.ok() {
+        Ok("Next step: log in and deploy your first bot in 10 minutes.".to_string())
+    } else {
+        Err(text)
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn activate_trial(_email: &str) -> Result<String, String> {
+    Err("Trial activation is only supported in the web build.".into())
 }
 
 #[cfg(target_arch = "wasm32")]

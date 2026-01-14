@@ -102,6 +102,9 @@ impl AffiliateService {
             .map_err(|e| format!("Failed to record attribution: {e}"))?;
 
         if lwt_was_applied(result)? {
+            let _ = self
+                .record_affiliate_seller(&payload.affiliate_address, &email, &payload.username, now)
+                .await;
             return Ok(AffiliateAttribution {
                 id,
                 affiliate_address: payload.affiliate_address,
@@ -195,6 +198,8 @@ impl AffiliateService {
         affiliate_address: &str,
         parent_affiliate_address: &str,
     ) -> Result<(), String> {
+        self.validate_affiliate_link(affiliate_address, parent_affiliate_address)
+            .await?;
         let now = Utc::now();
         let mut query = Statement::new(
             "INSERT INTO affiliate_referrals \
@@ -223,6 +228,85 @@ impl AffiliateService {
         let mut rows = rows_result.rows::<(Option<String>,)>().ok()?;
         let (parent,) = rows.next().transpose().ok()??;
         parent
+    }
+
+    pub async fn is_approved_seller(&self, affiliate_address: &str) -> bool {
+        let mut query = Statement::new(
+            "SELECT affiliate_address FROM affiliate_sellers WHERE affiliate_address = ?",
+        );
+        query.set_consistency(Consistency::Quorum);
+        let result = match self
+            .session
+            .query_unpaged(query, (affiliate_address,))
+            .await
+        {
+            Ok(result) => result,
+            Err(_) => return false,
+        };
+        let rows_result = match result.into_rows_result() {
+            Ok(rows_result) => rows_result,
+            Err(_) => return false,
+        };
+        let mut rows = match rows_result.rows::<(String,)>() {
+            Ok(rows) => rows,
+            Err(_) => return false,
+        };
+        rows.next().transpose().ok().flatten().is_some()
+    }
+
+    async fn validate_affiliate_link(
+        &self,
+        affiliate_address: &str,
+        parent_affiliate_address: &str,
+    ) -> Result<(), String> {
+        if affiliate_address == parent_affiliate_address {
+            return Err("Affiliate cannot refer themselves".to_string());
+        }
+
+        if !self.is_approved_seller(parent_affiliate_address).await {
+            return Err("Referrer is not an approved seller".to_string());
+        }
+
+        let mut path: Vec<String> = Vec::new();
+        let mut current = Some(parent_affiliate_address.to_string());
+        let max_depth = 3usize;
+
+        while let Some(address) = current {
+            if path.len() >= max_depth {
+                break;
+            }
+            if address == affiliate_address {
+                return Err("Circular referral detected".to_string());
+            }
+            if path.contains(&address) {
+                return Err("Circular referral detected".to_string());
+            }
+            path.push(address.clone());
+            current = self.get_affiliate_parent(&address).await;
+        }
+
+        Ok(())
+    }
+
+    async fn record_affiliate_seller(
+        &self,
+        affiliate_address: &str,
+        email: &str,
+        username: &str,
+        now: DateTime<Utc>,
+    ) -> Result<(), String> {
+        let mut query = Statement::new(
+            "INSERT INTO affiliate_sellers \
+             (affiliate_address, email, username, created_at) \
+             VALUES (?, ?, ?, ?) IF NOT EXISTS",
+        );
+        query.set_consistency(Consistency::Quorum);
+        let _ = self
+            .session
+            .query_unpaged(query, (affiliate_address, email, username, now))
+            .await
+            .map_err(|e| format!("Failed to record affiliate seller: {e}"))?;
+        Ok(())
     }
 
     pub async fn resolve_affiliate_chain(
@@ -386,6 +470,20 @@ async fn build_session(
                 affiliate_address text PRIMARY KEY,
                 parent_affiliate_address text,
                 noted_at timestamp
+            )
+            "#,
+            (),
+        )
+        .await;
+
+    let _ = session
+        .query_unpaged(
+            r#"
+            CREATE TABLE IF NOT EXISTS affiliate_sellers (
+                affiliate_address text PRIMARY KEY,
+                email text,
+                username text,
+                created_at timestamp
             )
             "#,
             (),

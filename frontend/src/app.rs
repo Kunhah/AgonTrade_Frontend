@@ -289,10 +289,9 @@ fn NotFoundPage(_rest: Vec<String>) -> Element {
 fn RootRedirect() -> Element {
     let navigator = use_navigator();
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
-    let target = Route::HomePage { lang: preferred };
 
     use_effect(move || {
-        navigator.replace(target);
+        navigator.replace(Route::HomePage { lang: preferred });
         // Fallback for cases where the router doesn't update the URL on first load.
         #[cfg(target_arch = "wasm32")]
         {

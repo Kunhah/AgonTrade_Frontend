@@ -1,7 +1,7 @@
 use std::{env, sync::Arc};
 
 use bcrypt::{hash, verify, DEFAULT_COST};
-use chrono::Duration;
+use chrono::{DateTime, Duration, Utc};
 use dotenvy::dotenv;
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
 use scylla::client::session::Session;
@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
 
-use crate::email_service::EmailService;
+use crate::email_service::{EmailService, TrialEmailDay};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoginRequest {
@@ -46,6 +46,19 @@ pub struct RegisterResponse {
     pub success: bool,
     pub message: String,
     pub user_id: Option<Uuid>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrialActivateRequest {
+    pub email: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TrialActivateResponse {
+    pub success: bool,
+    pub message: String,
+    pub trial_tier: Option<String>,
+    pub trial_ends_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -497,6 +510,75 @@ impl AuthService {
         Err(AuthError::NotFound)
     }
 
+    pub async fn activate_free_trial(
+        &self,
+        payload: TrialActivateRequest,
+    ) -> Result<TrialActivateResponse, AuthError> {
+        let email = payload.email.trim().to_lowercase();
+        if email.is_empty() || !is_email(&email) {
+            return Err(AuthError::Validation("Valid email is required".into()));
+        }
+
+        let user = self
+            .fetch_user_by_email(&email)
+            .await?
+            .ok_or(AuthError::NotFound)?;
+
+        if user.tier.as_i32() > 0 {
+            return Err(AuthError::AlreadyExists(
+                "User already has an active subscription".into(),
+            ));
+        }
+
+        if self.trial_exists(user.id).await? {
+            return Err(AuthError::AlreadyExists(
+                "Free trial already used".into(),
+            ));
+        }
+
+        let trial_tier = normalize_tier(&trial_tier_from_env());
+        let trial_days = trial_duration_days();
+        let started_at = Utc::now();
+        let ends_at = started_at + Duration::days(trial_days);
+
+        let insert_result = self
+            .session
+            .query_unpaged(
+                "INSERT INTO user_trials (user_id, email, trial_tier, started_at, ends_at, created_at) VALUES (?, ?, ?, ?, ?, ?) IF NOT EXISTS",
+                (user.id, email.clone(), trial_tier.clone(), started_at, ends_at, started_at),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        if !lwt_was_applied(insert_result)? {
+            return Err(AuthError::AlreadyExists(
+                "Free trial already used".into(),
+            ));
+        }
+
+        self.session
+            .query_unpaged(
+                "UPDATE users SET tier = ?, updated_at = ? WHERE user_id = ?",
+                (trial_tier.clone(), started_at, user.id),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        if let Err(err) = self
+            .email_service
+            .send_trial_sequence_email(&email, &user.username, TrialEmailDay::Day0)
+            .await
+        {
+            tracing::warn!("trial welcome email failed: {}", err);
+        }
+
+        Ok(TrialActivateResponse {
+            success: true,
+            message: "Free trial activated.".into(),
+            trial_tier: Some(trial_tier),
+            trial_ends_at: Some(ends_at),
+        })
+    }
+
     pub async fn get_current_user(
         &self,
         token: &str,
@@ -652,6 +734,24 @@ impl AuthService {
         Ok(rows.next().is_some())
     }
 
+    async fn trial_exists(&self, user_id: Uuid) -> Result<bool, AuthError> {
+        let result = self
+            .session
+            .query_unpaged(
+                "SELECT user_id FROM user_trials WHERE user_id = ?",
+                (user_id,),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let rows = result
+            .into_rows_result()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(rows
+            .maybe_first_row::<Row>()
+            .map_err(|e| AuthError::Database(e.to_string()))?
+            .is_some())
+    }
+
     async fn send_confirmation_email(
         &self,
         email: &str,
@@ -784,6 +884,12 @@ async fn build_session(
             &[],
         )
         .await;
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS user_trials (user_id uuid PRIMARY KEY, email text, trial_tier text, started_at timestamp, ends_at timestamp, created_at timestamp)",
+            &[],
+        )
+        .await;
 
     Ok(session)
 }
@@ -829,4 +935,30 @@ fn validate_keyspace(keyspace: &str) -> Result<(), String> {
 fn is_email(value: &str) -> bool {
     let value = value.trim();
     !value.is_empty() && value.contains('@')
+}
+
+fn trial_tier_from_env() -> String {
+    env::var("TRIAL_TIER").unwrap_or_else(|_| "pro".to_string())
+}
+
+fn trial_duration_days() -> i64 {
+    env::var("TRIAL_DAYS")
+        .ok()
+        .and_then(|value| value.parse::<i64>().ok())
+        .filter(|value| *value > 0)
+        .unwrap_or(30)
+}
+
+fn normalize_tier(value: &str) -> String {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return "Pro".to_string();
+    }
+    let mut chars = trimmed.chars();
+    let first = chars.next().unwrap();
+    format!(
+        "{}{}",
+        first.to_ascii_uppercase(),
+        chars.as_str().to_ascii_lowercase()
+    )
 }

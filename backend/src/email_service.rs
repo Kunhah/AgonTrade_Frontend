@@ -76,10 +76,26 @@ pub struct AbandonedCartRequest {
     pub items: Option<Vec<String>>,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct FreebiesEmailRequest {
+    pub email: String,
+    pub name: Option<String>,
+    pub subscribe_newsletter: Option<bool>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct ActionResponse {
     pub success: bool,
     pub message: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+pub enum TrialEmailDay {
+    Day0,
+    Day1,
+    Day3,
+    Day5,
+    Day7,
 }
 
 #[derive(Debug, Clone)]
@@ -187,6 +203,33 @@ impl EmailService {
         self.send_email(
             &[email.to_string()],
             "Your Kairos subscription is active",
+            &html,
+        )
+        .await
+    }
+
+    pub async fn send_trial_sequence_email(
+        &self,
+        email: &str,
+        username: &str,
+        day: TrialEmailDay,
+    ) -> Result<(), EmailError> {
+        let subject = trial_email_subject(day);
+        let html = trial_sequence_html(day, username, &self.app_base_url);
+        self.send_email(&[email.to_string()], subject, &html)
+            .await
+    }
+
+    pub async fn send_freebies_email(
+        &self,
+        email: &str,
+        name: Option<&str>,
+    ) -> Result<(), EmailError> {
+        validate_email(email)?;
+        let html = freebies_email_html(name.unwrap_or("trader"), &self.app_base_url);
+        self.send_email(
+            &[email.to_string()],
+            "Your Kairos resource vault is ready",
             &html,
         )
         .await
@@ -679,6 +722,28 @@ pub async fn send_abandoned_cart(
     }))
 }
 
+pub async fn send_freebies_email(
+    Extension(email_service): Extension<Arc<EmailService>>,
+    Json(payload): Json<FreebiesEmailRequest>,
+) -> Result<impl IntoResponse, StatusCode> {
+    let email = payload.email.trim().to_lowercase();
+    email_service
+        .send_freebies_email(&email, payload.name.as_deref())
+        .await
+        .map_err(map_email_error)?;
+
+    if payload.subscribe_newsletter.unwrap_or(false) {
+        if let Err(err) = email_service.subscribe_newsletter(&email).await {
+            tracing::warn!("newsletter subscribe failed: {}", err);
+        }
+    }
+
+    Ok(Json(ActionResponse {
+        success: true,
+        message: "Freebies email sent.".to_string(),
+    }))
+}
+
 fn map_email_error(err: EmailError) -> StatusCode {
     match err {
         EmailError::Validation(_) => StatusCode::BAD_REQUEST,
@@ -953,5 +1018,141 @@ fn subscription_confirmation_html(
         billing_period = billing_period,
         amount_line = amount_line,
         coupon_line = coupon_line
+    )
+}
+
+fn freebies_email_html(name: &str, app_base_url: &str) -> String {
+    let vault_url = format!("{}/freebies", app_base_url.trim_end_matches('/'));
+    format!(
+        r#"<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>Your Kairos resource vault is ready</title>
+  <style>
+    body {{ margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }}
+    .wrapper {{ padding: 32px 12px; }}
+    .card {{ max-width: 640px; margin: 0 auto; background: #0f1a2f; border: 1px solid #1e2b45; border-radius: 18px; overflow: hidden; }}
+    .hero {{ padding: 24px 28px; }}
+    h1 {{ margin: 0 0 10px 0; font-size: 1.9rem; }}
+    p {{ margin: 10px 0; color: #9fb3c8; line-height: 1.6; }}
+    .cta {{ display: inline-block; margin-top: 16px; padding: 12px 18px; background: linear-gradient(135deg, #f4c46b, #f59e0b); color: #0b1324; font-weight: 700; text-decoration: none; border-radius: 12px; }}
+    .footer {{ padding: 18px 28px 26px 28px; border-top: 1px solid #1e2b45; color: #9fb3c8; font-size: 0.9rem; background: rgba(255, 255, 255, 0.02); }}
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <div class="card">
+      <div class="hero">
+        <h1>Your resource vault is ready</h1>
+        <p>Hi {name},</p>
+        <p>Your starter library is unlocked. Grab the e-books and playbooks, then activate your free month to try Kairos end-to-end.</p>
+        <a class="cta" href="{vault_url}">Open the vault</a>
+      </div>
+      <div class="footer">
+        Kairos · Fortune's Right Moment · https://kairos.trading
+      </div>
+    </div>
+  </div>
+</body>
+</html>"#,
+        name = name,
+        vault_url = vault_url
+    )
+}
+
+fn trial_email_subject(day: TrialEmailDay) -> &'static str {
+    match day {
+        TrialEmailDay::Day0 => "Your Kairos free month is active",
+        TrialEmailDay::Day1 => "Why most trading bots fail (and how to avoid it)",
+        TrialEmailDay::Day3 => "A conservative bot setup you can copy",
+        TrialEmailDay::Day5 => "Risk, drawdown, and capital: straight answers",
+        TrialEmailDay::Day7 => "Your trial is ending soon - lock in your discount",
+    }
+}
+
+fn trial_sequence_html(
+    day: TrialEmailDay,
+    username: &str,
+    app_base_url: &str,
+) -> String {
+    let name = if username.trim().is_empty() { "there" } else { username };
+    let dashboard_url = format!("{}/dashboard", app_base_url.trim_end_matches('/'));
+    let (headline, body, cta_label) = match day {
+        TrialEmailDay::Day0 => (
+            "Your free month is live",
+            r#"Your 30-day trial is active. The fastest way to see value is to launch a conservative bot and watch the first cycle complete.
+<br /><br />
+Your next step: deploy one bot using the starter playbook, then let it run for a full day."#,
+            "Launch my first bot",
+        ),
+        TrialEmailDay::Day1 => (
+            "Why most bots fail",
+            r#"Most bots fail because they overtrade, ignore risk limits, or run with no clear thesis.
+<br /><br />
+Kairos is designed to keep you in control: tighter risk caps, clear guardrails, and a focus on repeatable setups."#,
+            "Review the risk checklist",
+        ),
+        TrialEmailDay::Day3 => (
+            "A setup you can copy today",
+            r#"Try a conservative momentum setup using RSI + MACD confirmation.
+<br /><br />
+Keep position sizing small, use a stop-loss, and run it in a calm market window before scaling."#,
+            "Open the playbook",
+        ),
+        TrialEmailDay::Day5 => (
+            "Risk, drawdown, capital: honest answers",
+            r#"You do not need huge capital to start. The goal of the trial is to validate your process, not max returns.
+<br /><br />
+Focus on repeatability, low drawdown, and a clear exit plan before you scale."#,
+            "See risk controls",
+        ),
+        TrialEmailDay::Day7 => (
+            "Your trial is ending soon",
+            r#"If Kairos has helped you build a repeatable process, this is the moment to lock in your first-year discount.
+<br /><br />
+Upgrade before your trial ends to keep your bots running without interruption."#,
+            "Claim my discount",
+        ),
+    };
+
+    format!(
+        r#"<!doctype html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <title>{headline}</title>
+  <style>
+    body {{ margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }}
+    .wrapper {{ padding: 32px 12px; }}
+    .card {{ max-width: 640px; margin: 0 auto; background: #0f1a2f; border: 1px solid #1e2b45; border-radius: 18px; overflow: hidden; }}
+    .hero {{ padding: 24px 28px; }}
+    h1 {{ margin: 0 0 10px 0; font-size: 1.9rem; }}
+    p {{ margin: 12px 0; color: #9fb3c8; line-height: 1.6; }}
+    .cta {{ display: inline-block; margin-top: 16px; padding: 12px 18px; background: linear-gradient(135deg, #4ade80, #22c55e); color: #0b1324; font-weight: 700; text-decoration: none; border-radius: 12px; }}
+    .footer {{ padding: 18px 28px 26px 28px; border-top: 1px solid #1e2b45; color: #9fb3c8; font-size: 0.9rem; background: rgba(255, 255, 255, 0.02); }}
+  </style>
+</head>
+<body>
+  <div class="wrapper">
+    <div class="card">
+      <div class="hero">
+        <h1>{headline}</h1>
+        <p>Hi {name},</p>
+        <p>{body}</p>
+        <a class="cta" href="{dashboard_url}">{cta_label}</a>
+      </div>
+      <div class="footer">
+        Kairos · Fortune's Right Moment · https://kairos.trading
+      </div>
+    </div>
+  </div>
+</body>
+</html>"#,
+        headline = headline,
+        name = name,
+        body = body,
+        dashboard_url = dashboard_url,
+        cta_label = cta_label
     )
 }

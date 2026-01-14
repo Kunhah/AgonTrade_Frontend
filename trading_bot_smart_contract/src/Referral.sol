@@ -34,7 +34,7 @@ abstract contract ReferralSystem is Ownable {
         address[] memory path;
         uint256 pathLength = 0;
 
-        while (current != address(0) && pathLength < 6) {
+        while (current != address(0) && pathLength < 4) {
             for (uint256 i = 0; i < pathLength; i++) {    
                 require(path[i] != current, CircularReferral(path));
             }
@@ -46,15 +46,15 @@ abstract contract ReferralSystem is Ownable {
         emit ReferralRegistered(msg.sender, _referrer);
     }
 
-    /// @notice Distribute referral rewards up to 5 levels
+    /// @notice Distribute referral rewards up to 3 levels
     function distributeReferralRewards(address user, address token, uint256 amount) internal returns (uint256 distributedAmount) {
         
         require(amount != 0, ZeroAmount());
         uint256 remaining = amount;
         address current = referrals[user];
-        uint24[5] memory levelPercentages = getPercentages();
+        uint24[3] memory levelPercentages = getPercentages();
 
-        for (uint8 i = 0; i < 5 && current != address(0); i++) {
+        for (uint8 i = 0; i < 3 && current != address(0); i++) {
             uint256 reward = (amount * levelPercentages[i]) / TOTAL_PERCENTAGE;
             distributedAmount += reward;
             if (reward > 0) {
@@ -74,7 +74,7 @@ abstract contract ReferralSystem is Ownable {
         approvedSeller[_seller] = _approved;
     }
     
-    function getPercentages() public pure returns (uint24[5] memory) {
-        return [350_000, 150_000, 75_000, 35_000, 15_000]; // total of 62.5%
+    function getPercentages() public pure returns (uint24[3] memory) {
+        return [600_000, 100_000, 50_000]; // total of 75%
     }
 }
