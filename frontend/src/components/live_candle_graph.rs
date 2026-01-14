@@ -13,6 +13,7 @@ use {
     wasm_bindgen::JsCast,
     wasm_bindgen_futures::JsFuture,
     wasm_bindgen_futures::spawn_local,
+    gloo_timers::future::TimeoutFuture,
     web_sys::{MessageEvent, Response, WebSocket},
 };
 
@@ -151,6 +152,20 @@ pub fn LiveCandleGraph(
                     display_timeframe.set(interval.clone());
                     connection_status.set("Fetching history...");
                     spawn_local({
+                        let mut candles = candles.clone();
+                        let mut status = connection_status.clone();
+                        async move {
+                            TimeoutFuture::new(4000).await;
+                            let status_value = *status.read();
+                            if candles.read().is_empty()
+                                && (status_value == "Fetching history..." || status_value == "Connecting...")
+                            {
+                                candles.set(mock_live_candles());
+                                status.set("Offline preview");
+                            }
+                        }
+                    });
+                    spawn_local({
                         let symbol = symbol.clone();
                         let interval = interval.clone();
                         let mut candles = candles.clone();
@@ -159,10 +174,15 @@ pub fn LiveCandleGraph(
                             match fetch_binance_klines(&symbol, &interval).await {
                                 Ok(list) => {
                                     candles.set(list);
-                                    status.set("Connecting...");
+                                    if *status.read() != "Connected" {
+                                        status.set("Connecting...");
+                                    }
                                 }
                                 Err(_) => {
-                                    status.set("Error");
+                                    if *status.read() != "Connected" {
+                                        candles.set(mock_live_candles());
+                                        status.set("Offline preview");
+                                    }
                                 }
                             }
                         }
@@ -184,8 +204,8 @@ pub fn LiveCandleGraph(
                     }
                 }
                 DataSource::Mock => {
-                    candles.set(Vec::new());
-                    connection_status.set("No data");
+                    candles.set(mock_live_candles());
+                    connection_status.set("Offline preview");
                 }
             }
         });

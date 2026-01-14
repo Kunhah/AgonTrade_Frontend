@@ -35,6 +35,7 @@ pub const LANDING_CSS: &str = include_str!("../../css/landing.css");
 
 #[derive(Clone, Routable, PartialEq, Debug)]
 pub enum Route {
+    #[layout(AppShell)]
     #[route("/")]
     RootRedirect {},
 
@@ -147,8 +148,13 @@ pub fn AppWithHistory(path: String) -> Element {
 fn AppShell() -> Element {
     let route: Route = use_route();
     let router_ctx = router();
-    let language = current_language(&route);
-    use_context_provider(|| language);
+    let route_language = current_language(&route);
+    let mut language_ctx = use_signal(|| route_language);
+    use_context_provider(|| language_ctx.clone());
+    if *language_ctx.read() != route_language {
+        language_ctx.set(route_language);
+    }
+    let language = *language_ctx.read();
     let lang_path = language.as_path().to_string();
     let on_home = matches!(route, Route::HomePage { .. });
     let mut nav_open = use_signal(|| false);
@@ -304,7 +310,7 @@ fn RootRedirect() -> Element {
         }
     });
 
-    rsx!( div {} )
+    rsx! { HomePage { lang: preferred } }
 }
 
 #[component]
@@ -564,7 +570,7 @@ fn current_language(route: &Route) -> Language {
                 Language::EnUs
             }
         }
-        Route::RootRedirect {} => Language::EnUs,
+        Route::RootRedirect {} => detect_preferred_language().unwrap_or(Language::EnUs),
     }
 }
 

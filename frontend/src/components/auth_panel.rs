@@ -12,7 +12,7 @@ use wasm_bindgen::JsCast;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 #[cfg(target_arch = "wasm32")]
-use web_sys::{Headers, Request, RequestInit, RequestMode, Response};
+use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
 #[cfg(target_arch = "wasm32")]
 const AUTH_TOKEN_KEY: &str = "kairos_auth_token";
@@ -29,6 +29,7 @@ const OAUTH_ERROR_PARAM: &str = "error";
 struct LoginState {
     identifier_input: String,
     password_input: String,
+    loading: bool,
     error: Option<String>,
 }
 
@@ -100,6 +101,12 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
             #[cfg(target_arch = "wasm32")]
             {
                 let form = login.read().clone();
+                if form.identifier_input.trim().is_empty() || form.password_input.trim().is_empty() {
+                    login.write().error = Some("Please enter your username/email and password.".to_string());
+                    return;
+                }
+                login.write().loading = true;
+                login.write().error = None;
                 spawn_local({
                     let form = form.clone();
                     to_owned![login];
@@ -117,10 +124,15 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                             }
                             Err(err) => {
                                 login.write().error = Some(err);
+                                login.write().loading = false;
                             }
                         }
                     }
                 });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                login.write().error = Some("Login is only supported in the web build.".to_string());
             }
         }
     };
@@ -159,7 +171,8 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                 }
                 div { class: "form-group",
                     button { r#type: "submit", class: "btn btn-primary", style: "width: 100%;",
-                        { t(language, "dashboard.auth.login_button") }
+                        disabled: login.read().loading,
+                        { if login.read().loading { "Signing in..." } else { t(language, "dashboard.auth.login_button") } }
                     }
                 }
                 if show_register {
@@ -299,13 +312,12 @@ async fn perform_login(identifier: &str, password: &str) -> Result<(String, Stri
     let mut opts = RequestInit::new();
     opts.set_method("POST");
     opts.set_mode(RequestMode::Cors);
+    opts.set_credentials(web_sys::RequestCredentials::SameOrigin);
 
     let body = serde_json::json!({ "username": identifier, "password": password });
     opts.set_body(&JsValue::from_str(&body.to_string()));
 
     let request = Request::new_with_str_and_init("/api/auth/login", &opts).map_err(|e| format!("{e:?}"))?;
-    let headers = Headers::new().map_err(|e| format!("{e:?}"))?;
-    headers.append("Content-Type", "application/json").ok();
     request.headers().set("Content-Type", "application/json").ok();
 
     let window = web_sys::window().ok_or("No window")?;

@@ -1,5 +1,5 @@
 use dioxus::prelude::*;
-use dioxus_router::Link;
+use dioxus_router::{Link, use_navigator};
 use tiny_keccak::Hasher;
 
 #[cfg(target_arch = "wasm32")]
@@ -21,10 +21,13 @@ use wasm_bindgen_futures::{spawn_local, JsFuture};
 use web_sys::{Request, RequestInit, RequestMode, Response};
 #[cfg(target_arch = "wasm32")]
 use js_sys::Array;
+#[cfg(target_arch = "wasm32")]
+use web_sys::RequestCredentials;
 
 #[component]
 pub fn RegisterPage(lang: Language) -> Element {
     let language = lang;
+    let navigator = use_navigator();
     let seo_content = register_seo(language);
     use_effect(move || {
         apply_seo(&seo_content);
@@ -73,6 +76,7 @@ pub fn RegisterPage(lang: Language) -> Element {
             evt.prevent_default();
             #[cfg(target_arch = "wasm32")]
             {
+                let navigator = navigator.clone();
                 let username_val = username.read().clone();
                 let email_val = email.read().clone();
                 let password_val = password.read().clone();
@@ -88,7 +92,10 @@ pub fn RegisterPage(lang: Language) -> Element {
 
                 spawn_local(async move {
                     match perform_register_with_affiliate(&username_val, &email_val, &password_val, affiliate_val.clone()).await {
-                        Ok(msg) => status_message.set(Some(msg)),
+                        Ok(msg) => {
+                            status_message.set(Some(msg));
+                            navigator.replace(format!("/{}/login?registered=1", language.as_path()));
+                        }
                         Err(err) => {
                             error_message.set(Some(err));
                             loading.set(false);
@@ -120,7 +127,7 @@ pub fn RegisterPage(lang: Language) -> Element {
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
-                error_message.set(Some("On-chain referral requires the web build.".into()));
+                error_message.set(Some("Registration is only supported in the web build.".into()));
             }
         }
     };
@@ -132,16 +139,6 @@ pub fn RegisterPage(lang: Language) -> Element {
                     div { class: "auth-form",
                         h2 { style: "color: var(--text-light); font-weight: 700; margin-bottom: 0.5rem;", { t(language, "register.title") } }
                         p { style: "color: var(--text-muted); margin-bottom: 1.25rem;", { t(language, "register.subtitle") } }
-
-                        if let Some(ref_addr) = affiliate.read().clone() {
-                            div { class: "alert alert-success", style: "display: flex; align-items: center; gap: 0.5rem;",
-                                i { class: "fas fa-link" }
-                                span { style: "font-weight: 600;", { t(language, "register.affiliate.detected") } }
-                                code { style: "background: rgba(255,255,255,0.05); padding: 0.25rem 0.5rem; border-radius: 6px;", "{ref_addr}" }
-                            }
-                        } else {
-                            div { class: "alert alert-warning", { t(language, "register.affiliate.none") } }
-                        }
 
                         form { onsubmit: on_submit,
                             div { class: "form-group",
@@ -225,6 +222,42 @@ fn affiliate_from_query() -> Option<String> {
 }
 
 #[cfg(target_arch = "wasm32")]
+fn parse_register_error(raw: String) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "Registration failed. Please try again.".to_string();
+    }
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+        if let Some(msg) = value.get("message").and_then(|m| m.as_str()) {
+            return friendly_register_error(msg);
+        }
+        if let Some(msg) = value.get("error").and_then(|m| m.as_str()) {
+            return friendly_register_error(msg);
+        }
+    }
+    friendly_register_error(trimmed)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn friendly_register_error(message: &str) -> String {
+    let normalized = message.trim();
+    if normalized.is_empty() {
+        return "Registration failed. Please try again.".to_string();
+    }
+    let lower = normalized.to_lowercase();
+    if lower.contains("already exists") {
+        return "Registration failed: account already exists.".to_string();
+    }
+    if lower.contains("email") && lower.contains("use") {
+        return "Registration failed: email already in use.".to_string();
+    }
+    if lower.contains("username") && lower.contains("exists") {
+        return "Registration failed: username already exists.".to_string();
+    }
+    format!("Registration failed: {normalized}")
+}
+
+#[cfg(target_arch = "wasm32")]
 async fn perform_register_with_affiliate(
     username: &str,
     email: &str,
@@ -234,6 +267,7 @@ async fn perform_register_with_affiliate(
     let mut opts = RequestInit::new();
     opts.set_method("POST");
     opts.set_mode(RequestMode::Cors);
+    opts.set_credentials(RequestCredentials::SameOrigin);
 
     let body = serde_json::json!({
         "username": username,
@@ -270,7 +304,7 @@ async fn perform_register_with_affiliate(
         return Ok(text);
     }
 
-    Err(text)
+    Err(parse_register_error(text))
 }
 
 #[cfg(not(target_arch = "wasm32"))]

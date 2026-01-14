@@ -7,15 +7,16 @@
     <meta name="description" content="Automate cryptocurrency trading with multilingual dashboards, analytics, and bot controls that work across desktop, web, and mobile.">
     <meta name="robots" content="index, follow">
     <meta name="theme-color" content="#00b685">
-    <link rel="canonical" href="/en-us/">
-    <link rel="alternate" hreflang="en-US" href="/en-us/">
-    <link rel="alternate" hreflang="pt-BR" href="/pt-br/">
-    <link rel="alternate" hreflang="es-ES" href="/es/">
-    <link rel="alternate" hreflang="x-default" href="/en-us/">
+    <link rel="canonical" href="https://kairos.trading/en-us/">
+    <link rel="alternate" hreflang="en-US" href="https://kairos.trading/en-us/">
+    <link rel="alternate" hreflang="pt-BR" href="https://kairos.trading/pt-br/">
+    <link rel="alternate" hreflang="es-ES" href="https://kairos.trading/es/">
+    <link rel="alternate" hreflang="x-default" href="https://kairos.trading/en-us/">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Kairos Trading">
     <meta property="og:title" content="Kairos Trading | Automated Crypto Trading Bots">
     <meta property="og:description" content="Automate cryptocurrency trading with multilingual dashboards, analytics, and bot controls that work across desktop, web, and mobile.">
+    <meta property="og:url" content="https://kairos.trading/en-us/">
     <meta property="og:image" content="/images/TradingUpscaled.jpeg">
     <meta property="og:locale" content="en_US">
     <meta name="twitter:card" content="summary_large_image">
@@ -27,9 +28,9 @@
   "@context": "https://schema.org",
   "@type": "Organization",
   "description": "Automate cryptocurrency trading with multilingual dashboards, analytics, and bot controls that work across desktop, web, and mobile.",
-  "logo": "/images/KairosLogoV2(nobg).svg",
+  "logo": "https://kairos.trading/images/KairosLogoV2(nobg).svg",
   "name": "Kairos Trading",
-  "url": "/"
+  "url": "https://kairos.trading/"
 }
     </script>
     <style>/*!
@@ -11248,10 +11249,7 @@ a:focus {
     max-width: 1170px;
   }
 }</style>
-    <style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap');
-
-* {
+    <style>* {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
@@ -11264,6 +11262,8 @@ a:focus {
   --accent-green: #00c896;
   --accent-green-light: #00f5b4;
   --accent-green-glow: rgba(0, 200, 150, 0.25);
+  --accent-gold: #f4c46b;
+  --accent-gold-glow: rgba(244, 196, 107, 0.25);
   --glass-bg: rgba(255, 255, 255, 0.03);
   --glass-bg-hover: rgba(255, 255, 255, 0.06);
   --glass-border: rgba(255, 255, 255, 0.08);
@@ -12077,6 +12077,571 @@ body {
 
 .fade-in-up {
   animation: fadeInUp 0.8s ease-out;
+}
+
+/* ============================================
+   FREEBIES LANDING
+   ============================================ */
+.freebies-page {
+  position: relative;
+  min-height: 100vh;
+}
+
+.freebies-hero {
+  padding: 6.5rem 0 4rem;
+}
+
+.freebies-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 2.5rem;
+  align-items: center;
+}
+
+.freebies-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.28em;
+  font-size: 0.72rem;
+  color: var(--accent-green-light);
+  margin-bottom: 0.75rem;
+}
+
+.freebies-title {
+  font-size: clamp(2.3rem, 4vw, 3.8rem);
+  font-weight: 800;
+  line-height: 1.1;
+  margin-bottom: 1rem;
+}
+
+.freebies-title span {
+  color: var(--accent-gold);
+  text-shadow: 0 0 18px var(--accent-gold-glow);
+}
+
+.freebies-subtitle {
+  color: var(--text-muted);
+  font-size: 1.05rem;
+  max-width: 560px;
+  margin-bottom: 1.75rem;
+}
+
+.freebies-offer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.freebies-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(0, 200, 150, 0.12);
+  color: var(--text-light);
+  border: 1px solid rgba(0, 200, 150, 0.35);
+  font-size: 0.85rem;
+}
+
+.freebies-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  color: var(--text-muted);
+  display: grid;
+  gap: 0.65rem;
+}
+
+.freebies-list li::before {
+  content: "+";
+  color: var(--accent-green);
+  margin-right: 0.5rem;
+}
+
+.freebies-hero-card {
+  padding: 2rem;
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.35);
+}
+
+.freebies-card-header h3 {
+  margin: 0 0 0.35rem;
+  font-size: 1.5rem;
+}
+
+.freebies-card-header p {
+  color: var(--text-muted);
+  margin-bottom: 1.5rem;
+}
+
+.freebies-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.consent-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.consent-row input {
+  margin-top: 0.2rem;
+  accent-color: var(--accent-green);
+}
+
+.form-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0.25rem 0 0;
+}
+
+.form-hint.error {
+  color: var(--warning-color);
+}
+
+.freebies-submit {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+.form-disclaimer {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0.5rem 0 0;
+}
+
+.form-disclaimer a {
+  color: var(--accent-green);
+  text-decoration: none;
+}
+
+.freebies-section {
+  padding: 3.5rem 0;
+}
+
+.freebies-section-title {
+  text-align: center;
+  margin-bottom: 2.5rem;
+}
+
+.freebies-section-title p {
+  color: var(--text-muted);
+}
+
+.freebies-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 1.5rem;
+}
+
+.freebies-card {
+  padding: 1.6rem;
+  position: relative;
+}
+
+.freebies-card h3 {
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.freebies-card p {
+  color: var(--text-muted);
+}
+
+.freebies-card-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(244, 196, 107, 0.15);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-gold);
+  margin-bottom: 0.35rem;
+}
+
+.freebies-tag {
+  display: inline-block;
+  margin-top: 1rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-green-light);
+}
+
+.freebies-bonus {
+  background: rgba(6, 10, 16, 0.6);
+}
+
+.freebies-bonus-grid {
+  display: grid;
+  gap: 2rem;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  align-items: center;
+}
+
+.freebies-bonus-copy p {
+  color: var(--text-muted);
+  margin-bottom: 1.5rem;
+}
+
+.freebies-bonus-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.75rem;
+  color: var(--text-light);
+}
+
+.freebies-bonus-list li::before {
+  content: "-";
+  color: var(--accent-gold);
+  margin-right: 0.5rem;
+}
+
+.freebies-bonus-card {
+  padding: 1.8rem;
+}
+
+.freebies-steps {
+  display: grid;
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+
+.freebies-step {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.9rem;
+  align-items: start;
+}
+
+.freebies-step-number {
+  font-size: 0.8rem;
+  letter-spacing: 0.2em;
+  color: var(--accent-gold);
+}
+
+.freebies-step h4 {
+  margin: 0 0 0.25rem;
+}
+
+.freebies-step p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.freebies-secondary {
+  width: 100%;
+  text-align: center;
+}
+
+.freebies-cta {
+  margin-top: 2rem;
+  text-align: center;
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+}
+
+.freebies-cta-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.upsell-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(6, 10, 16, 0.82);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.upsell-modal {
+  position: relative;
+  width: min(520px, 100%);
+  padding: 2rem;
+}
+
+.upsell-close {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(10, 15, 24, 0.6);
+  color: var(--text-light);
+  cursor: pointer;
+}
+
+.upsell-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  font-size: 0.7rem;
+  color: var(--accent-green-light);
+  margin-bottom: 0.5rem;
+}
+
+.upsell-title {
+  margin: 0 0 0.75rem;
+  font-size: 1.6rem;
+}
+
+.upsell-copy {
+  color: var(--text-muted);
+  margin-bottom: 1rem;
+}
+
+.upsell-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1.5rem;
+  display: grid;
+  gap: 0.5rem;
+  color: var(--text-light);
+}
+
+.upsell-list li::before {
+  content: "+";
+  color: var(--accent-gold);
+  margin-right: 0.5rem;
+}
+
+.upsell-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+@keyframes floatSoft {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+.float-card {
+  animation: floatSoft 6s ease-in-out infinite;
+}
+
+@media (max-width: 768px) {
+  .freebies-hero {
+    padding: 5.5rem 0 3rem;
+  }
+
+  .freebies-hero-card {
+    padding: 1.5rem;
+  }
+
+  .freebies-offer {
+    gap: 0.5rem;
+  }
+}
+
+/* ============================================
+   AFFILIATE PAGE
+   ============================================ */
+.affiliate-page {
+  position: relative;
+  padding-bottom: 4rem;
+}
+
+.affiliate-hero {
+  padding: 7rem 0 4rem;
+}
+
+.affiliate-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.5rem;
+  align-items: center;
+}
+
+.affiliate-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.affiliate-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  font-size: 0.8rem;
+  color: var(--accent-green);
+}
+
+.affiliate-title {
+  font-size: clamp(2.4rem, 4vw, 3.6rem);
+  font-weight: 800;
+  color: var(--text-light);
+}
+
+.affiliate-subtitle {
+  color: var(--text-muted);
+  max-width: 480px;
+}
+
+.affiliate-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.affiliate-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 200, 150, 0.25);
+  background: rgba(0, 200, 150, 0.08);
+  font-size: 0.85rem;
+  color: var(--text-light);
+}
+
+.affiliate-hero-card {
+  padding: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.affiliate-hero-card h3 {
+  margin: 0;
+}
+
+.affiliate-link-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.affiliate-link-preview code {
+  background: rgba(255, 255, 255, 0.06);
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+  color: var(--text-light);
+}
+
+.affiliate-section {
+  padding: 2.5rem 0;
+}
+
+.affiliate-section-alt {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.affiliate-section-title h2 {
+  margin-bottom: 0.4rem;
+}
+
+.affiliate-section-title p {
+  color: var(--text-muted);
+}
+
+.affiliate-commission-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.affiliate-commission-card {
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.affiliate-commission-card span {
+  display: block;
+  margin-top: 0.75rem;
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--accent-green);
+}
+
+.affiliate-earnings-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.affiliate-earnings-card {
+  padding: 1.5rem;
+}
+
+.affiliate-earnings-card span {
+  display: block;
+  margin-top: 0.75rem;
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: var(--accent-gold);
+}
+
+.affiliate-page .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.affiliate-page .form-label {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.affiliate-page .form-input {
+  padding: 0.75rem 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text-light);
+}
+
+.affiliate-page .form-input:focus {
+  outline: none;
+  border-color: var(--accent-green);
+  box-shadow: 0 0 0 2px rgba(0, 200, 150, 0.2);
+}
+
+.affiliate-page .form-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.affiliate-card {
+  background: linear-gradient(140deg, rgba(0, 200, 150, 0.18), rgba(6, 10, 16, 0.8));
+  border: 1px solid rgba(0, 200, 150, 0.25);
+}
+
+.affiliate-card .card-title {
+  color: var(--accent-green);
+}
+
+@media (max-width: 1024px) {
+  .affiliate-hero-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .affiliate-commission-grid,
+  .affiliate-earnings-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ============================================
@@ -23762,10 +24327,7 @@ a:focus {
   .container {
     max-width: 1170px;
   }
-}<!--#--></style><style data-node-hydration="8"><!--node-id9-->@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap');
-
-* {
+}<!--#--></style><style data-node-hydration="8"><!--node-id9-->* {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
@@ -23778,6 +24340,8 @@ a:focus {
   --accent-green: #00c896;
   --accent-green-light: #00f5b4;
   --accent-green-glow: rgba(0, 200, 150, 0.25);
+  --accent-gold: #f4c46b;
+  --accent-gold-glow: rgba(244, 196, 107, 0.25);
   --glass-bg: rgba(255, 255, 255, 0.03);
   --glass-bg-hover: rgba(255, 255, 255, 0.06);
   --glass-border: rgba(255, 255, 255, 0.08);
@@ -24594,6 +25158,571 @@ body {
 }
 
 /* ============================================
+   FREEBIES LANDING
+   ============================================ */
+.freebies-page {
+  position: relative;
+  min-height: 100vh;
+}
+
+.freebies-hero {
+  padding: 6.5rem 0 4rem;
+}
+
+.freebies-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 2.5rem;
+  align-items: center;
+}
+
+.freebies-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.28em;
+  font-size: 0.72rem;
+  color: var(--accent-green-light);
+  margin-bottom: 0.75rem;
+}
+
+.freebies-title {
+  font-size: clamp(2.3rem, 4vw, 3.8rem);
+  font-weight: 800;
+  line-height: 1.1;
+  margin-bottom: 1rem;
+}
+
+.freebies-title span {
+  color: var(--accent-gold);
+  text-shadow: 0 0 18px var(--accent-gold-glow);
+}
+
+.freebies-subtitle {
+  color: var(--text-muted);
+  font-size: 1.05rem;
+  max-width: 560px;
+  margin-bottom: 1.75rem;
+}
+
+.freebies-offer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.freebies-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(0, 200, 150, 0.12);
+  color: var(--text-light);
+  border: 1px solid rgba(0, 200, 150, 0.35);
+  font-size: 0.85rem;
+}
+
+.freebies-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  color: var(--text-muted);
+  display: grid;
+  gap: 0.65rem;
+}
+
+.freebies-list li::before {
+  content: "+";
+  color: var(--accent-green);
+  margin-right: 0.5rem;
+}
+
+.freebies-hero-card {
+  padding: 2rem;
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.35);
+}
+
+.freebies-card-header h3 {
+  margin: 0 0 0.35rem;
+  font-size: 1.5rem;
+}
+
+.freebies-card-header p {
+  color: var(--text-muted);
+  margin-bottom: 1.5rem;
+}
+
+.freebies-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.consent-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.consent-row input {
+  margin-top: 0.2rem;
+  accent-color: var(--accent-green);
+}
+
+.form-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0.25rem 0 0;
+}
+
+.form-hint.error {
+  color: var(--warning-color);
+}
+
+.freebies-submit {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+.form-disclaimer {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0.5rem 0 0;
+}
+
+.form-disclaimer a {
+  color: var(--accent-green);
+  text-decoration: none;
+}
+
+.freebies-section {
+  padding: 3.5rem 0;
+}
+
+.freebies-section-title {
+  text-align: center;
+  margin-bottom: 2.5rem;
+}
+
+.freebies-section-title p {
+  color: var(--text-muted);
+}
+
+.freebies-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 1.5rem;
+}
+
+.freebies-card {
+  padding: 1.6rem;
+  position: relative;
+}
+
+.freebies-card h3 {
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.freebies-card p {
+  color: var(--text-muted);
+}
+
+.freebies-card-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(244, 196, 107, 0.15);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-gold);
+  margin-bottom: 0.35rem;
+}
+
+.freebies-tag {
+  display: inline-block;
+  margin-top: 1rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-green-light);
+}
+
+.freebies-bonus {
+  background: rgba(6, 10, 16, 0.6);
+}
+
+.freebies-bonus-grid {
+  display: grid;
+  gap: 2rem;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  align-items: center;
+}
+
+.freebies-bonus-copy p {
+  color: var(--text-muted);
+  margin-bottom: 1.5rem;
+}
+
+.freebies-bonus-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.75rem;
+  color: var(--text-light);
+}
+
+.freebies-bonus-list li::before {
+  content: "-";
+  color: var(--accent-gold);
+  margin-right: 0.5rem;
+}
+
+.freebies-bonus-card {
+  padding: 1.8rem;
+}
+
+.freebies-steps {
+  display: grid;
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+
+.freebies-step {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.9rem;
+  align-items: start;
+}
+
+.freebies-step-number {
+  font-size: 0.8rem;
+  letter-spacing: 0.2em;
+  color: var(--accent-gold);
+}
+
+.freebies-step h4 {
+  margin: 0 0 0.25rem;
+}
+
+.freebies-step p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.freebies-secondary {
+  width: 100%;
+  text-align: center;
+}
+
+.freebies-cta {
+  margin-top: 2rem;
+  text-align: center;
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+}
+
+.freebies-cta-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.upsell-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(6, 10, 16, 0.82);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.upsell-modal {
+  position: relative;
+  width: min(520px, 100%);
+  padding: 2rem;
+}
+
+.upsell-close {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(10, 15, 24, 0.6);
+  color: var(--text-light);
+  cursor: pointer;
+}
+
+.upsell-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  font-size: 0.7rem;
+  color: var(--accent-green-light);
+  margin-bottom: 0.5rem;
+}
+
+.upsell-title {
+  margin: 0 0 0.75rem;
+  font-size: 1.6rem;
+}
+
+.upsell-copy {
+  color: var(--text-muted);
+  margin-bottom: 1rem;
+}
+
+.upsell-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1.5rem;
+  display: grid;
+  gap: 0.5rem;
+  color: var(--text-light);
+}
+
+.upsell-list li::before {
+  content: "+";
+  color: var(--accent-gold);
+  margin-right: 0.5rem;
+}
+
+.upsell-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+@keyframes floatSoft {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+.float-card {
+  animation: floatSoft 6s ease-in-out infinite;
+}
+
+@media (max-width: 768px) {
+  .freebies-hero {
+    padding: 5.5rem 0 3rem;
+  }
+
+  .freebies-hero-card {
+    padding: 1.5rem;
+  }
+
+  .freebies-offer {
+    gap: 0.5rem;
+  }
+}
+
+/* ============================================
+   AFFILIATE PAGE
+   ============================================ */
+.affiliate-page {
+  position: relative;
+  padding-bottom: 4rem;
+}
+
+.affiliate-hero {
+  padding: 7rem 0 4rem;
+}
+
+.affiliate-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.5rem;
+  align-items: center;
+}
+
+.affiliate-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.affiliate-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  font-size: 0.8rem;
+  color: var(--accent-green);
+}
+
+.affiliate-title {
+  font-size: clamp(2.4rem, 4vw, 3.6rem);
+  font-weight: 800;
+  color: var(--text-light);
+}
+
+.affiliate-subtitle {
+  color: var(--text-muted);
+  max-width: 480px;
+}
+
+.affiliate-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.affiliate-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 200, 150, 0.25);
+  background: rgba(0, 200, 150, 0.08);
+  font-size: 0.85rem;
+  color: var(--text-light);
+}
+
+.affiliate-hero-card {
+  padding: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.affiliate-hero-card h3 {
+  margin: 0;
+}
+
+.affiliate-link-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.affiliate-link-preview code {
+  background: rgba(255, 255, 255, 0.06);
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+  color: var(--text-light);
+}
+
+.affiliate-section {
+  padding: 2.5rem 0;
+}
+
+.affiliate-section-alt {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.affiliate-section-title h2 {
+  margin-bottom: 0.4rem;
+}
+
+.affiliate-section-title p {
+  color: var(--text-muted);
+}
+
+.affiliate-commission-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.affiliate-commission-card {
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.affiliate-commission-card span {
+  display: block;
+  margin-top: 0.75rem;
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--accent-green);
+}
+
+.affiliate-earnings-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.affiliate-earnings-card {
+  padding: 1.5rem;
+}
+
+.affiliate-earnings-card span {
+  display: block;
+  margin-top: 0.75rem;
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: var(--accent-gold);
+}
+
+.affiliate-page .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.affiliate-page .form-label {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.affiliate-page .form-input {
+  padding: 0.75rem 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text-light);
+}
+
+.affiliate-page .form-input:focus {
+  outline: none;
+  border-color: var(--accent-green);
+  box-shadow: 0 0 0 2px rgba(0, 200, 150, 0.2);
+}
+
+.affiliate-page .form-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.affiliate-card {
+  background: linear-gradient(140deg, rgba(0, 200, 150, 0.18), rgba(6, 10, 16, 0.8));
+  border: 1px solid rgba(0, 200, 150, 0.25);
+}
+
+.affiliate-card .card-title {
+  color: var(--accent-green);
+}
+
+@media (max-width: 1024px) {
+  .affiliate-hero-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .affiliate-commission-grid,
+  .affiliate-earnings-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================
    DASHBOARD PAGE - Comprehensive styling
    ============================================ */
 .dashboard-page {
@@ -25054,7 +26183,7 @@ body {
     grid-template-columns: repeat(2, 1fr);
   }
 }
-<!--#--></style><div data-node-hydration="10"></div></div>
+<!--#--></style><div class="app-root" data-node-hydration="10"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="11,click:1"><i class="fas fa-chart-line" data-node-hydration="12"></i><span style="margin-left: 0.5rem;" data-node-hydration="13"><!--node-id14-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="15,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="16"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="17"><a href="/en-us" class="nav-link" data-node-hydration="18,click:1"><!--node-id19-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="20,click:1"><!--node-id21-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="22,click:1"><!--node-id23-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id24-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="25,click:1"><!--node-id26-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="27,click:1"><!--node-id28-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="29,click:1"><!--node-id30-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="31,click:1"><!--node-id32-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="33,click:1"><!--node-id34-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" data-node-hydration="35,click:1"><!--node-id36-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="37,click:1"><!--node-id38-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id39-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="40,change:1,input:1"><option value="en-us" data-node-hydration="41"><!--node-id42-->English<!--#--></option><option value="pt-br" data-node-hydration="43"><!--node-id44-->Português (BR)<!--#--></option><option value="es" data-node-hydration="45"><!--node-id46-->Español<!--#--></option></select></div></div></div></div></nav><main class="home-page" data-node-hydration="47"><section class="hero-section gradient-bg"><div class="container"><div class="row align-items-center"><div class="col-lg-6 fade-in-up"><p class="hero-subtitle"><!--node-id48-->Fortune&#39;s Right Moment<!--#--></p><h1 class="hero-title">Trade on the right moment.</h1><p class="hero-description"><!--node-id49-->Advanced cryptocurrency trading bot with real-time market analysis, technical indicators, and automated strategies. Trade with confidence using our enterprise-grade platform.<!--#--> Build, test, and launch automated strategies with real-time guidance from Kairos.</p><div class="d-flex flex-wrap gap-3 mb-4"><a class="btn btn-primary-custom mr-3 mb-2" href="/en-us/dashboard" data-node-hydration="50"><!--node-id51-->Get Started<!--#--></a><a class="btn btn-outline-custom mb-2" href="#features"><!--node-id52-->Learn More<!--#--></a></div><div class="trust-badges"><p style="color: rgba(255,255,255,0.5); font-size: 0.9rem; margin-bottom: 1rem;"><!--node-id53-->TRUSTED BY TRADERS WORLDWIDE<!--#--></p><div class="d-flex align-items-center flex-wrap"><div class="trust-badge mr-4" data-node-hydration="54"><i class="fas fa-shield-alt" style="font-size: 2rem;" data-node-hydration="55"></i></div><div class="trust-badge mr-4" data-node-hydration="56"><i class="fas fa-lock" style="font-size: 2rem;" data-node-hydration="57"></i></div><div class="trust-badge mr-4" data-node-hydration="58"><i class="fas fa-chart-line" style="font-size: 2rem;" data-node-hydration="59"></i></div><div class="trust-badge mr-4" data-node-hydration="60"><i class="fas fa-robot" style="font-size: 2rem;" data-node-hydration="61"></i></div></div></div></div><div class="col-lg-6"><div class="glass-card p-4" style="margin-top: 2rem; border-radius: 18px;"><div class="d-flex justify-content-between align-items-center mb-3"><div><p style="margin: 0; color: rgba(255,255,255,0.6); font-size: 0.9rem;">Live signal</p><h2 style="margin: 0; color: var(--text-light);"><!--node-id62-->Real-Time Market Analysis<!--#--></h2></div><span style="color: var(--accent-green); font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.25); padding: 0.35rem 0.75rem; border-radius: 10px;"><i class="fas fa-bolt"></i> <!--node-id63-->+3.2% today<!--#--></span></div><div class="mb-3"><div class="live-candle-wrapper" style="position: relative;" data-node-hydration="64"><div style="position: absolute; top: 8px; right: 8px; z-index: 10; display: flex; align-items: center; gap: 6px;"><span style="width: 8px; height: 8px; border-radius: 50%; background: #ffc107;" data-node-hydration="65"></span><span style="font-size: 0.7rem; color: var(--text-muted);"><!--node-id66-->Connecting...<!--#--></span></div><div class="card" style="background: radial-gradient(120% 120% at 10% 20%, #1c2b2f 0%, #0f171c 45%, #0b1114 100%); overflow: hidden;" data-node-hydration="67"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;"><div style="display: flex; align-items: center; gap: 0.75rem;"><div style="width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, #1dd29b 0%, #12664f 100%); display: grid; place-items: center; color: #051014; font-weight: 700; font-size: 0.9rem;"><!--node-id68-->BTC<!--#--></div><div><h3 style="margin: 0; color: var(--text-light);"><!--node-id69-->BTC/USDT<!--#--></h3><span style="color: var(--text-muted); font-size: 0.8rem;"><!--node-id70-->1m | Candles<!--#--></span></div></div><div style="display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted); font-size: 0.9rem;"><span>Last</span><span style="color: var(--text-muted); font-weight: 700;">--</span></div></div><div style="height: 220px; display: grid; place-items: center; color: var(--text-muted); font-size: 0.95rem;">Waiting for data...</div></div></div></div><div class="row text-center"><div class="col-6 mb-3" data-node-hydration="71"><div class="stat-number" style="font-size: 2.5rem;"><!--node-id72-->98%<!--#--></div><div class="stat-label"><!--node-id73-->Uptime<!--#--></div></div><div class="col-6 mb-3" data-node-hydration="74"><div class="stat-number" style="font-size: 2.5rem;"><!--node-id75-->24/7<!--#--></div><div class="stat-label"><!--node-id76-->Trading<!--#--></div></div><div class="col-6 mb-3" data-node-hydration="77"><div class="stat-number" style="font-size: 2.5rem;"><!--node-id78-->5+<!--#--></div><div class="stat-label"><!--node-id79-->Exchanges<!--#--></div></div><div class="col-6 mb-3" data-node-hydration="80"><div class="stat-number" style="font-size: 2.5rem;"><!--node-id81-->∞<!--#--></div><div class="stat-label"><!--node-id82-->Strategies<!--#--></div></div></div></div></div></div></div></section><section class="stats-section"><div class="container" style="padding-top: 2.5rem; padding-bottom: 2rem;"><div class="row" style="row-gap: 1rem;"><div class="col-md-3 col-6 mb-3" data-node-hydration="83"><div class="stat-card"><div class="stat-number"><!--node-id84-->$10M+<!--#--></div><div class="stat-label"><!--node-id85-->Trading Volume<!--#--></div></div></div><div class="col-md-3 col-6 mb-3" data-node-hydration="86"><div class="stat-card"><div class="stat-number"><!--node-id87-->5,000+<!--#--></div><div class="stat-label"><!--node-id88-->Active Traders<!--#--></div></div></div><div class="col-md-3 col-6 mb-3" data-node-hydration="89"><div class="stat-card"><div class="stat-number"><!--node-id90-->73%<!--#--></div><div class="stat-label"><!--node-id91-->Avg Win Rate<!--#--></div></div></div><div class="col-md-3 col-6 mb-3" data-node-hydration="92"><div class="stat-card"><div class="stat-number"><!--node-id93-->500K+<!--#--></div><div class="stat-label"><!--node-id94-->Trades Executed<!--#--></div></div></div></div></div></section><section class="features-section" id="features"><div class="container" style="padding-top: 1.5rem;"><h2 class="section-title"><!--node-id95-->Why Choose Kairos?<!--#--></h2><p class="section-subtitle" style="margin-bottom: 2rem;"><!--node-id96-->Built for professional traders who demand precision, speed, and reliability<!--#--></p><div class="row" style="row-gap: 1.25rem;"><div class="col-lg-4 col-md-6" data-node-hydration="97"><div class="glass-card feature-card" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem;"><div class="feature-icon"><i class="fas fa-brain" data-node-hydration="98"></i></div><h3 class="feature-title"><!--node-id99-->Advanced AI Algorithms<!--#--></h3><p class="feature-description" style="margin-bottom: 0;"><!--node-id100-->Machine learning models track market patterns and execute with precision timing.<!--#--></p></div></div><div class="col-lg-4 col-md-6" data-node-hydration="101"><div class="glass-card feature-card" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem;"><div class="feature-icon"><i class="fas fa-shield-alt" data-node-hydration="102"></i></div><h3 class="feature-title"><!--node-id103-->Bank-Grade Security<!--#--></h3><p class="feature-description" style="margin-bottom: 0;"><!--node-id104-->AES-256 encryption, JWT auth, and Argon2id hashing keep you protected.<!--#--></p></div></div><div class="col-lg-4 col-md-6" data-node-hydration="105"><div class="glass-card feature-card" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem;"><div class="feature-icon"><i class="fas fa-bolt" data-node-hydration="106"></i></div><h3 class="feature-title"><!--node-id107-->Lightning Fast Execution<!--#--></h3><p class="feature-description" style="margin-bottom: 0;"><!--node-id108-->Built with Rust for maximum performance—execute in milliseconds.<!--#--></p></div></div><div class="col-lg-4 col-md-6" data-node-hydration="109"><div class="glass-card feature-card" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem;"><div class="feature-icon"><i class="fas fa-chart-bar" data-node-hydration="110"></i></div><h3 class="feature-title"><!--node-id111-->Real-Time Analytics<!--#--></h3><p class="feature-description" style="margin-bottom: 0;"><!--node-id112-->Dashboards with RSI, MACD, Bollinger Bands, and more.<!--#--></p></div></div><div class="col-lg-4 col-md-6" data-node-hydration="113"><div class="glass-card feature-card" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem;"><div class="feature-icon"><i class="fas fa-exchange-alt" data-node-hydration="114"></i></div><h3 class="feature-title"><!--node-id115-->Multi-Exchange Support<!--#--></h3><p class="feature-description" style="margin-bottom: 0;"><!--node-id116-->Trade across Binance, Coinbase Pro, Kraken, and more from one place.<!--#--></p></div></div><div class="col-lg-4 col-md-6" data-node-hydration="117"><div class="glass-card feature-card" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem;"><div class="feature-icon"><i class="fas fa-cog" data-node-hydration="118"></i></div><h3 class="feature-title"><!--node-id119-->Customizable Strategies<!--#--></h3><p class="feature-description" style="margin-bottom: 0;"><!--node-id120-->Configure risk, stops, and entries to match your trading style.<!--#--></p></div></div></div></div></section><section class="success-section" id="testimonials"><div class="container"><h2 class="section-title"><!--node-id121-->Success Stories<!--#--></h2><p class="section-subtitle"><!--node-id122-->Real results from real traders using Kairos<!--#--></p><div class="row mt-5"><div class="col-md-4 mb-4" data-node-hydration="123"><div class="glass-card p-4 text-center"><div class="success-percentage"><!--node-id124-->+247%<!--#--></div><div class="success-label"><!--node-id125-->ROI in 6 Months<!--#--></div><p class="mt-3" style="color: rgba(255,255,255,0.6);"><!--node-id126-->&#34;Started with $5,000, now managing over $17,000 in profitable trades.&#34;<!--#--></p><p class="mb-0" style="font-weight: 600;"><!--node-id127-->- Sarah M.<!--#--></p></div></div><div class="col-md-4 mb-4" data-node-hydration="128"><div class="glass-card p-4 text-center"><div class="success-percentage"><!--node-id129-->82%<!--#--></div><div class="success-label"><!--node-id130-->Win Rate Achieved<!--#--></div><p class="mt-3" style="color: rgba(255,255,255,0.6);"><!--node-id131-->&#34;Consistently profitable with Kairos. The best trading bot I&#39;ve used.&#34;<!--#--></p><p class="mb-0" style="font-weight: 600;"><!--node-id132-->- Michael R.<!--#--></p></div></div><div class="col-md-4 mb-4" data-node-hydration="133"><div class="glass-card p-4 text-center"><div class="success-percentage"><!--node-id134-->3.5x<!--#--></div><div class="success-label"><!--node-id135-->Growth Achieved<!--#--></div><p class="mt-3" style="color: rgba(255,255,255,0.6);"><!--node-id136-->&#34;Scaled my strategies effortlessly across exchanges.&#34;<!--#--></p><p class="mb-0" style="font-weight: 600;"><!--node-id137-->- Priya K.<!--#--></p></div></div><div class="col-md-4 mb-4" data-node-hydration="138"><div class="glass-card p-4 text-center"><div class="success-percentage"><!--node-id139-->$50K<!--#--></div><div class="success-label"><!--node-id140-->Monthly Trading Volume<!--#--></div><p class="mt-3" style="color: rgba(255,255,255,0.6);"><!--node-id141-->&#34;Scaled from beginner to pro trader in just 3 months with Kairos.&#34;<!--#--></p><p class="mb-0" style="font-weight: 600;"><!--node-id142-->- David L.<!--#--></p></div></div></div></div></section><section class="pricing-section" id="pricing"><div class="container"><h2 class="section-title"><!--node-id143-->Simple, Transparent Pricing<!--#--></h2><p class="section-subtitle"><!--node-id144-->Choose the perfect plan for your trading needs. Save 15% with annual billing!<!--#--></p><div class="d-flex flex-wrap align-items-start justify-content-between" style="gap: 1rem; margin-top: 1.5rem;"><div class="glass-card" style="padding: 1rem 1.25rem; min-width: 260px; flex: 1;"><p class="mb-2 text-uppercase" style="letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);">Billing cycle</p><div class="d-flex" style="gap: 0.5rem;"><button class="btn btn-primary-custom" style="flex: 1; padding: 0.65rem 0.75rem; border-radius: 12px;" data-node-hydration="145,click:1">Monthly</button><button class="btn btn-outline-custom" style="flex: 1; padding: 0.65rem 0.75rem; border-radius: 12px;" data-node-hydration="146,click:1">Annual</button></div><p class="mt-2" style="color: rgba(255,255,255,0.65); font-size: 0.9rem;">Annual subscriptions bill recurringly and include 15% savings.</p></div></div><div class="mt-5" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;"><div style="width: 100%;" data-node-hydration="147"><div class="glass-card pricing-card" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="148"><!--placeholder149--><p class="pricing-tier"><!--node-id150-->FREE<!--#--></p><h3 class="pricing-amount"><!--node-id151-->$0<!--#--><span style="font-size: 1.5rem;"><!--node-id152-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id153-->Perfect for beginners<!--#--></p><ul class="pricing-features"><li data-node-hydration="154"><i class="fas fa-check"></i><!--node-id155--> 1 Trading Bot<!--#--></li><li data-node-hydration="156"><i class="fas fa-check"></i><!--node-id157--> 2 Monte Carlo Simulations<!--#--></li><li data-node-hydration="158"><i class="fas fa-check"></i><!--node-id159--> 2 Backtests/Day<!--#--></li><li data-node-hydration="160"><i class="fas fa-check"></i><!--node-id161--> Community Support<!--#--></li></ul><div style="margin-top: auto;"><a class="btn btn-outline-custom w-100" href="/en-us/dashboard" data-node-hydration="162"><!--node-id163-->Get Started<!--#--></a></div></div></div><div style="width: 100%;" data-node-hydration="164"><div class="glass-card pricing-card" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="165"><!--placeholder166--><p class="pricing-tier"><!--node-id167-->BASIC<!--#--></p><h3 class="pricing-amount"><!--node-id168-->$29<!--#--><span style="font-size: 1.5rem;"><!--node-id169-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id170-->$29/mo<!--#--></p><ul class="pricing-features"><li data-node-hydration="171"><i class="fas fa-check"></i><!--node-id172--> 3 Trading Bots<!--#--></li><li data-node-hydration="173"><i class="fas fa-check"></i><!--node-id174--> 10 Simulations<!--#--></li><li data-node-hydration="175"><i class="fas fa-check"></i><!--node-id176--> 10 Backtests/Day<!--#--></li><li data-node-hydration="177"><i class="fas fa-check"></i><!--node-id178--> Email Support<!--#--></li></ul><div style="margin-top: auto;"><button class="btn btn-outline-custom w-100" data-node-hydration="179,click:1"><!--node-id180-->Get Started<!--#--></button></div></div></div><div style="width: 100%;" data-node-hydration="181"><div class="glass-card pricing-card featured" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="182"><div class="pricing-badge" data-node-hydration="183">POPULAR</div><p class="pricing-tier"><!--node-id184-->PRO<!--#--></p><h3 class="pricing-amount"><!--node-id185-->$79<!--#--><span style="font-size: 1.5rem;"><!--node-id186-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id187-->$79/mo<!--#--></p><ul class="pricing-features"><li data-node-hydration="188"><i class="fas fa-check"></i><!--node-id189--> 10 Trading Bots<!--#--></li><li data-node-hydration="190"><i class="fas fa-check"></i><!--node-id191--> 50 Simulations<!--#--></li><li data-node-hydration="192"><i class="fas fa-check"></i><!--node-id193--> 50 Backtests/Day<!--#--></li><li data-node-hydration="194"><i class="fas fa-check"></i><!--node-id195--> Priority Support<!--#--></li></ul><div style="margin-top: auto;"><button class="btn btn-primary-custom w-100" data-node-hydration="196,click:1"><!--node-id197-->Get Started<!--#--></button></div></div></div><div style="width: 100%;" data-node-hydration="198"><div class="glass-card pricing-card" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="199"><!--placeholder200--><p class="pricing-tier"><!--node-id201-->ADVANCED<!--#--></p><h3 class="pricing-amount"><!--node-id202-->$149<!--#--><span style="font-size: 1.5rem;"><!--node-id203-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id204-->$149/mo<!--#--></p><ul class="pricing-features"><li data-node-hydration="205"><i class="fas fa-check"></i><!--node-id206--> 25 Trading Bots<!--#--></li><li data-node-hydration="207"><i class="fas fa-check"></i><!--node-id208--> 200 Simulations<!--#--></li><li data-node-hydration="209"><i class="fas fa-check"></i><!--node-id210--> 200 Backtests/Day<!--#--></li><li data-node-hydration="211"><i class="fas fa-check"></i><!--node-id212--> 24/7 Support<!--#--></li></ul><div style="margin-top: auto;"><button class="btn btn-outline-custom w-100" data-node-hydration="213,click:1"><!--node-id214-->Get Started<!--#--></button></div></div></div><div style="width: 100%;" data-node-hydration="215"><div class="glass-card pricing-card" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="216"><!--placeholder217--><p class="pricing-tier"><!--node-id218-->VIP<!--#--></p><h3 class="pricing-amount"><!--node-id219-->$299<!--#--><span style="font-size: 1.5rem;"><!--node-id220-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id221-->$299/mo<!--#--></p><ul class="pricing-features"><li data-node-hydration="222"><i class="fas fa-check"></i><!--node-id223--> 50 Trading Bots<!--#--></li><li data-node-hydration="224"><i class="fas fa-check"></i><!--node-id225--> 1000 Simulations<!--#--></li><li data-node-hydration="226"><i class="fas fa-check"></i><!--node-id227--> 1000 Backtests/Day<!--#--></li><li data-node-hydration="228"><i class="fas fa-check"></i><!--node-id229--> Dedicated Manager<!--#--></li></ul><div style="margin-top: auto;"><button class="btn btn-outline-custom w-100" data-node-hydration="230,click:1"><!--node-id231-->Get Started<!--#--></button></div></div></div><div style="width: 100%;" data-node-hydration="232"><div class="glass-card pricing-card" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="233"><!--placeholder234--><p class="pricing-tier"><!--node-id235-->ENTERPRISE<!--#--></p><h3 class="pricing-amount"><!--node-id236-->Custom<!--#--><span style="font-size: 1.5rem;"><!--node-id237-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id238-->White-label solution<!--#--></p><ul class="pricing-features"><li data-node-hydration="239"><i class="fas fa-check"></i><!--node-id240--> Unlimited Bots<!--#--></li><li data-node-hydration="241"><i class="fas fa-check"></i><!--node-id242--> Custom Branding<!--#--></li><li data-node-hydration="243"><i class="fas fa-check"></i><!--node-id244--> API Access<!--#--></li><li data-node-hydration="245"><i class="fas fa-check"></i><!--node-id246--> Custom Development<!--#--></li></ul><div style="margin-top: auto;"><a class="btn btn-outline-custom w-100" href="mailto:sales@kairos.trading" data-node-hydration="247"><!--node-id248-->Contact Sales<!--#--></a></div></div></div></div><!--placeholder249--></div></section><section class="testimonials-section" id="testimonials"><div class="container"><h2 class="section-title"><!--node-id250-->What Traders Say<!--#--></h2><p class="section-subtitle"><!--node-id251-->Join thousands of satisfied traders worldwide<!--#--></p><div class="row mt-5"><div class="col-lg-4 col-md-6 mb-4" data-node-hydration="252"><div class="glass-card testimonial-card"><div class="testimonial-rating"><i class="fas fa-star" data-node-hydration="253"></i><i class="fas fa-star" data-node-hydration="254"></i><i class="fas fa-star" data-node-hydration="255"></i><i class="fas fa-star" data-node-hydration="256"></i><i class="fas fa-star" data-node-hydration="257"></i></div><p class="testimonial-text"><!--node-id258-->Kairos transformed my trading completely. The automated strategies are incredibly effective, and I&#39;ve seen consistent profits every month.<!--#--></p><div class="testimonial-author"><div class="author-avatar"><!--node-id259-->JD<!--#--></div><div class="author-info"><p class="author-name" style="margin: 0; font-weight: 600;"><!--node-id260-->James Davidson<!--#--></p><p><!--node-id261-->Professional Trader<!--#--></p></div></div></div></div><div class="col-lg-4 col-md-6 mb-4" data-node-hydration="262"><div class="glass-card testimonial-card"><div class="testimonial-rating"><i class="fas fa-star" data-node-hydration="263"></i><i class="fas fa-star" data-node-hydration="264"></i><i class="fas fa-star" data-node-hydration="265"></i><i class="fas fa-star" data-node-hydration="266"></i><i class="fas fa-star" data-node-hydration="267"></i></div><p class="testimonial-text"><!--node-id268-->The real-time analytics and multi-exchange support are game-changers. I can monitor all my trades from one dashboard.<!--#--></p><div class="testimonial-author"><div class="author-avatar"><!--node-id269-->EC<!--#--></div><div class="author-info"><p class="author-name" style="margin: 0; font-weight: 600;"><!--node-id270-->Emily Chen<!--#--></p><p><!--node-id271-->Crypto Investor<!--#--></p></div></div></div></div><div class="col-lg-4 col-md-6 mb-4" data-node-hydration="272"><div class="glass-card testimonial-card"><div class="testimonial-rating"><i class="fas fa-star" data-node-hydration="273"></i><i class="fas fa-star" data-node-hydration="274"></i><i class="fas fa-star" data-node-hydration="275"></i><i class="fas fa-star" data-node-hydration="276"></i><i class="fas fa-star" data-node-hydration="277"></i></div><p class="testimonial-text"><!--node-id278-->As a developer, I appreciate the technical excellence behind Kairos. The performance is exceptional and the security measures give me peace of mind.<!--#--></p><div class="testimonial-author"><div class="author-avatar"><!--node-id279-->MR<!--#--></div><div class="author-info"><p class="author-name" style="margin: 0; font-weight: 600;"><!--node-id280-->Marcus Rodriguez<!--#--></p><p><!--node-id281-->Software Engineer &#38; Trader<!--#--></p></div></div></div></div></div></div></section><section class="cta-section"><div class="container"><div class="glass-card cta-card"><h2 class="section-title" style="margin-bottom: 1.5rem;"><!--node-id282-->Ready to Start Trading?<!--#--></h2><p class="section-subtitle" style="margin-bottom: 2.5rem;"><!--node-id283-->Join thousands of traders who trust Kairos for automated cryptocurrency trading<!--#--></p><div class="d-flex justify-content-center flex-wrap"><a class="btn btn-primary-custom btn-lg mr-3 mb-2" href="/en-us/dashboard" data-node-hydration="284"><!--node-id285-->Start Free Trial<!--#--></a><a class="btn btn-outline-custom btn-lg mb-2" href="#pricing"><!--node-id286-->View Pricing<!--#--></a></div><p class="mt-4" style="color: rgba(255,255,255,0.5); font-size: 0.9rem;"><!--node-id287-->No credit card required • 14-day free trial • Cancel anytime<!--#--></p></div></div></section><footer class="footer"><div class="container"><div class="row"><div class="col-lg-4 mb-4"><h3 class="mb-3" style="color: var(--accent-green); font-weight: 700;"><i class="fas fa-chart-line"></i><span style="margin-left: 0.5rem;"><!--node-id288-->Kairos<!--#--></span></h3><p style="color: rgba(255,255,255,0.6); line-height: 1.7;"><!--node-id289-->Professional cryptocurrency trading bot platform with advanced AI algorithms, real-time analytics, and enterprise-grade security.<!--#--></p><div class="social-links mt-4"><a href="#" aria-label="Twitter"><i class="fab fa-twitter"></i></a><a href="#" aria-label="Discord"><i class="fab fa-discord"></i></a><a href="#" aria-label="Telegram"><i class="fab fa-telegram"></i></a><a href="#" aria-label="GitHub"><i class="fab fa-github"></i></a></div></div><div class="col-lg-2 col-md-6 mb-4" data-node-hydration="290"><h3 class="mb-3" style="font-weight: 600;"><!--node-id291-->Product<!--#--></h3><ul class="footer-links"><li data-node-hydration="292"><a href="#features" data-node-hydration="293"><!--node-id294-->Features<!--#--></a></li><li data-node-hydration="295"><a href="#pricing" data-node-hydration="296"><!--node-id297-->Pricing<!--#--></a></li><li data-node-hydration="298"><a href="/en-us/dashboard" data-node-hydration="299"><!--node-id300-->Trading Dashboard<!--#--></a></li><li data-node-hydration="301"><a href="#" data-node-hydration="302"><!--node-id303-->API Documentation<!--#--></a></li></ul></div><div class="col-lg-2 col-md-6 mb-4" data-node-hydration="304"><h3 class="mb-3" style="font-weight: 600;"><!--node-id305-->Company<!--#--></h3><ul class="footer-links"><li data-node-hydration="306"><a href="#" data-node-hydration="307"><!--node-id308-->About Us<!--#--></a></li><li data-node-hydration="309"><a href="#" data-node-hydration="310"><!--node-id311-->Blog<!--#--></a></li><li data-node-hydration="312"><a href="#" data-node-hydration="313"><!--node-id314-->Careers<!--#--></a></li><li data-node-hydration="315"><a href="#" data-node-hydration="316"><!--node-id317-->Contact<!--#--></a></li></ul></div><div class="col-lg-2 col-md-6 mb-4" data-node-hydration="318"><h3 class="mb-3" style="font-weight: 600;"><!--node-id319-->Resources<!--#--></h3><ul class="footer-links"><li data-node-hydration="320"><a href="#" data-node-hydration="321"><!--node-id322-->Help Center<!--#--></a></li><li data-node-hydration="323"><a href="#" data-node-hydration="324"><!--node-id325-->Community<!--#--></a></li><li data-node-hydration="326"><a href="#" data-node-hydration="327"><!--node-id328-->Trading Guide<!--#--></a></li><li data-node-hydration="329"><a href="#" data-node-hydration="330"><!--node-id331-->Security<!--#--></a></li></ul></div><div class="col-lg-2 col-md-6 mb-4" data-node-hydration="332"><h3 class="mb-3" style="font-weight: 600;"><!--node-id333-->Legal<!--#--></h3><ul class="footer-links"><li data-node-hydration="334"><a href="#" data-node-hydration="335"><!--node-id336-->Privacy Policy<!--#--></a></li><li data-node-hydration="337"><a href="#" data-node-hydration="338"><!--node-id339-->Terms of Service<!--#--></a></li><li data-node-hydration="340"><a href="#" data-node-hydration="341"><!--node-id342-->Cookie Policy<!--#--></a></li><li data-node-hydration="343"><a href="#" data-node-hydration="344"><!--node-id345-->Compliance<!--#--></a></li></ul></div></div><hr style="border-color: rgba(255,255,255,0.1); margin: 3rem 0 2rem;"/><div class="row"><div class="col-md-6 text-center text-md-left"><p style="color: rgba(255,255,255,0.5); margin: 0;">© 2024 Kairos Trading Platform. All rights reserved.</p></div><div class="col-md-6 text-center text-md-right"><p style="color: rgba(255,255,255,0.5); margin: 0;">Made with <i class="fas fa-heart" style="color: var(--accent-green);"></i> for traders</p></div></div></div></footer></main></div></div>
     <script type="module">
         import init from "/kairos_frontend.js";
         init();

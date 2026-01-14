@@ -6,7 +6,8 @@ pub fn TradingBotCard(
     bot: TradingBotData,
     on_select: EventHandler<String>
 ) -> Element {
-    let language: Language = use_context();
+    let language_ctx = use_context::<Signal<Language>>();
+    let language = *language_ctx.read();
     let mut is_expanded = use_signal(|| false);
     let status_label = if bot.is_active {
         t(language, "bot.status.active")

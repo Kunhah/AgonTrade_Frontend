@@ -4,7 +4,8 @@ use crate::i18n::{t, Language};
 
 #[component]
 pub fn MarketDataWidget() -> Element {
-    let language: Language = use_context();
+    let language_ctx = use_context::<Signal<Language>>();
+    let language = *language_ctx.read();
     let market_data = use_signal(|| get_mock_market_data());
     let last_updated = use_signal(|| t(language, "market.updated_now").to_string());
     

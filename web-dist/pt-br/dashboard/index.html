@@ -7,15 +7,16 @@
     <meta name="description" content="Gerencie bots de trading de cripto, ajuste estratégias e revise o desempenho em um painel unificado da Kairos.">
     <meta name="robots" content="index, follow">
     <meta name="theme-color" content="#00b685">
-    <link rel="canonical" href="/pt-br/dashboard/">
-    <link rel="alternate" hreflang="en-US" href="/en-us/dashboard/">
-    <link rel="alternate" hreflang="pt-BR" href="/pt-br/dashboard/">
-    <link rel="alternate" hreflang="es-ES" href="/es/dashboard/">
-    <link rel="alternate" hreflang="x-default" href="/en-us/dashboard/">
+    <link rel="canonical" href="https://kairos.trading/pt-br/dashboard/">
+    <link rel="alternate" hreflang="en-US" href="https://kairos.trading/en-us/dashboard/">
+    <link rel="alternate" hreflang="pt-BR" href="https://kairos.trading/pt-br/dashboard/">
+    <link rel="alternate" hreflang="es-ES" href="https://kairos.trading/es/dashboard/">
+    <link rel="alternate" hreflang="x-default" href="https://kairos.trading/en-us/dashboard/">
     <meta property="og:type" content="website">
     <meta property="og:site_name" content="Kairos Trading">
     <meta property="og:title" content="Painel de Trading | Kairos">
     <meta property="og:description" content="Gerencie bots de trading de cripto, ajuste estratégias e revise o desempenho em um painel unificado da Kairos.">
+    <meta property="og:url" content="https://kairos.trading/pt-br/dashboard/">
     <meta property="og:image" content="/images/TradingUpscaled.jpeg">
     <meta property="og:locale" content="pt_BR">
     <meta name="twitter:card" content="summary_large_image">
@@ -27,9 +28,9 @@
   "@context": "https://schema.org",
   "@type": "Organization",
   "description": "Automatize negociações de criptomoedas com painéis multilíngues, análises e controles de bots que funcionam no desktop, web e mobile.",
-  "logo": "/images/KairosLogoV2(nobg).svg",
+  "logo": "https://kairos.trading/images/KairosLogoV2(nobg).svg",
   "name": "Kairos Trading",
-  "url": "/"
+  "url": "https://kairos.trading/"
 }
     </script>
     <style>/*!
@@ -11248,10 +11249,7 @@ a:focus {
     max-width: 1170px;
   }
 }</style>
-    <style>@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap');
-
-* {
+    <style>* {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
@@ -11264,6 +11262,8 @@ a:focus {
   --accent-green: #00c896;
   --accent-green-light: #00f5b4;
   --accent-green-glow: rgba(0, 200, 150, 0.25);
+  --accent-gold: #f4c46b;
+  --accent-gold-glow: rgba(244, 196, 107, 0.25);
   --glass-bg: rgba(255, 255, 255, 0.03);
   --glass-bg-hover: rgba(255, 255, 255, 0.06);
   --glass-border: rgba(255, 255, 255, 0.08);
@@ -12077,6 +12077,571 @@ body {
 
 .fade-in-up {
   animation: fadeInUp 0.8s ease-out;
+}
+
+/* ============================================
+   FREEBIES LANDING
+   ============================================ */
+.freebies-page {
+  position: relative;
+  min-height: 100vh;
+}
+
+.freebies-hero {
+  padding: 6.5rem 0 4rem;
+}
+
+.freebies-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 2.5rem;
+  align-items: center;
+}
+
+.freebies-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.28em;
+  font-size: 0.72rem;
+  color: var(--accent-green-light);
+  margin-bottom: 0.75rem;
+}
+
+.freebies-title {
+  font-size: clamp(2.3rem, 4vw, 3.8rem);
+  font-weight: 800;
+  line-height: 1.1;
+  margin-bottom: 1rem;
+}
+
+.freebies-title span {
+  color: var(--accent-gold);
+  text-shadow: 0 0 18px var(--accent-gold-glow);
+}
+
+.freebies-subtitle {
+  color: var(--text-muted);
+  font-size: 1.05rem;
+  max-width: 560px;
+  margin-bottom: 1.75rem;
+}
+
+.freebies-offer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.freebies-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(0, 200, 150, 0.12);
+  color: var(--text-light);
+  border: 1px solid rgba(0, 200, 150, 0.35);
+  font-size: 0.85rem;
+}
+
+.freebies-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  color: var(--text-muted);
+  display: grid;
+  gap: 0.65rem;
+}
+
+.freebies-list li::before {
+  content: "+";
+  color: var(--accent-green);
+  margin-right: 0.5rem;
+}
+
+.freebies-hero-card {
+  padding: 2rem;
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.35);
+}
+
+.freebies-card-header h3 {
+  margin: 0 0 0.35rem;
+  font-size: 1.5rem;
+}
+
+.freebies-card-header p {
+  color: var(--text-muted);
+  margin-bottom: 1.5rem;
+}
+
+.freebies-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.consent-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.consent-row input {
+  margin-top: 0.2rem;
+  accent-color: var(--accent-green);
+}
+
+.form-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0.25rem 0 0;
+}
+
+.form-hint.error {
+  color: var(--warning-color);
+}
+
+.freebies-submit {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+.form-disclaimer {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0.5rem 0 0;
+}
+
+.form-disclaimer a {
+  color: var(--accent-green);
+  text-decoration: none;
+}
+
+.freebies-section {
+  padding: 3.5rem 0;
+}
+
+.freebies-section-title {
+  text-align: center;
+  margin-bottom: 2.5rem;
+}
+
+.freebies-section-title p {
+  color: var(--text-muted);
+}
+
+.freebies-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 1.5rem;
+}
+
+.freebies-card {
+  padding: 1.6rem;
+  position: relative;
+}
+
+.freebies-card h3 {
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.freebies-card p {
+  color: var(--text-muted);
+}
+
+.freebies-card-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(244, 196, 107, 0.15);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-gold);
+  margin-bottom: 0.35rem;
+}
+
+.freebies-tag {
+  display: inline-block;
+  margin-top: 1rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-green-light);
+}
+
+.freebies-bonus {
+  background: rgba(6, 10, 16, 0.6);
+}
+
+.freebies-bonus-grid {
+  display: grid;
+  gap: 2rem;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  align-items: center;
+}
+
+.freebies-bonus-copy p {
+  color: var(--text-muted);
+  margin-bottom: 1.5rem;
+}
+
+.freebies-bonus-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.75rem;
+  color: var(--text-light);
+}
+
+.freebies-bonus-list li::before {
+  content: "-";
+  color: var(--accent-gold);
+  margin-right: 0.5rem;
+}
+
+.freebies-bonus-card {
+  padding: 1.8rem;
+}
+
+.freebies-steps {
+  display: grid;
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+
+.freebies-step {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.9rem;
+  align-items: start;
+}
+
+.freebies-step-number {
+  font-size: 0.8rem;
+  letter-spacing: 0.2em;
+  color: var(--accent-gold);
+}
+
+.freebies-step h4 {
+  margin: 0 0 0.25rem;
+}
+
+.freebies-step p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.freebies-secondary {
+  width: 100%;
+  text-align: center;
+}
+
+.freebies-cta {
+  margin-top: 2rem;
+  text-align: center;
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+}
+
+.freebies-cta-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.upsell-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(6, 10, 16, 0.82);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.upsell-modal {
+  position: relative;
+  width: min(520px, 100%);
+  padding: 2rem;
+}
+
+.upsell-close {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(10, 15, 24, 0.6);
+  color: var(--text-light);
+  cursor: pointer;
+}
+
+.upsell-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  font-size: 0.7rem;
+  color: var(--accent-green-light);
+  margin-bottom: 0.5rem;
+}
+
+.upsell-title {
+  margin: 0 0 0.75rem;
+  font-size: 1.6rem;
+}
+
+.upsell-copy {
+  color: var(--text-muted);
+  margin-bottom: 1rem;
+}
+
+.upsell-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1.5rem;
+  display: grid;
+  gap: 0.5rem;
+  color: var(--text-light);
+}
+
+.upsell-list li::before {
+  content: "+";
+  color: var(--accent-gold);
+  margin-right: 0.5rem;
+}
+
+.upsell-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+@keyframes floatSoft {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+.float-card {
+  animation: floatSoft 6s ease-in-out infinite;
+}
+
+@media (max-width: 768px) {
+  .freebies-hero {
+    padding: 5.5rem 0 3rem;
+  }
+
+  .freebies-hero-card {
+    padding: 1.5rem;
+  }
+
+  .freebies-offer {
+    gap: 0.5rem;
+  }
+}
+
+/* ============================================
+   AFFILIATE PAGE
+   ============================================ */
+.affiliate-page {
+  position: relative;
+  padding-bottom: 4rem;
+}
+
+.affiliate-hero {
+  padding: 7rem 0 4rem;
+}
+
+.affiliate-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.5rem;
+  align-items: center;
+}
+
+.affiliate-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.affiliate-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  font-size: 0.8rem;
+  color: var(--accent-green);
+}
+
+.affiliate-title {
+  font-size: clamp(2.4rem, 4vw, 3.6rem);
+  font-weight: 800;
+  color: var(--text-light);
+}
+
+.affiliate-subtitle {
+  color: var(--text-muted);
+  max-width: 480px;
+}
+
+.affiliate-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.affiliate-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 200, 150, 0.25);
+  background: rgba(0, 200, 150, 0.08);
+  font-size: 0.85rem;
+  color: var(--text-light);
+}
+
+.affiliate-hero-card {
+  padding: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.affiliate-hero-card h3 {
+  margin: 0;
+}
+
+.affiliate-link-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.affiliate-link-preview code {
+  background: rgba(255, 255, 255, 0.06);
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+  color: var(--text-light);
+}
+
+.affiliate-section {
+  padding: 2.5rem 0;
+}
+
+.affiliate-section-alt {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.affiliate-section-title h2 {
+  margin-bottom: 0.4rem;
+}
+
+.affiliate-section-title p {
+  color: var(--text-muted);
+}
+
+.affiliate-commission-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.affiliate-commission-card {
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.affiliate-commission-card span {
+  display: block;
+  margin-top: 0.75rem;
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--accent-green);
+}
+
+.affiliate-earnings-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.affiliate-earnings-card {
+  padding: 1.5rem;
+}
+
+.affiliate-earnings-card span {
+  display: block;
+  margin-top: 0.75rem;
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: var(--accent-gold);
+}
+
+.affiliate-page .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.affiliate-page .form-label {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.affiliate-page .form-input {
+  padding: 0.75rem 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text-light);
+}
+
+.affiliate-page .form-input:focus {
+  outline: none;
+  border-color: var(--accent-green);
+  box-shadow: 0 0 0 2px rgba(0, 200, 150, 0.2);
+}
+
+.affiliate-page .form-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.affiliate-card {
+  background: linear-gradient(140deg, rgba(0, 200, 150, 0.18), rgba(6, 10, 16, 0.8));
+  border: 1px solid rgba(0, 200, 150, 0.25);
+}
+
+.affiliate-card .card-title {
+  color: var(--accent-green);
+}
+
+@media (max-width: 1024px) {
+  .affiliate-hero-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .affiliate-commission-grid,
+  .affiliate-earnings-grid {
+    grid-template-columns: 1fr;
+  }
 }
 
 /* ============================================
@@ -23762,10 +24327,7 @@ a:focus {
   .container {
     max-width: 1170px;
   }
-}<!--#--></style><style data-node-hydration="8"><!--node-id9-->@import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800;900&display=swap');
-@import url('https://fonts.googleapis.com/css2?family=Roboto:wght@400;500;700&display=swap');
-
-* {
+}<!--#--></style><style data-node-hydration="8"><!--node-id9-->* {
   margin: 0;
   padding: 0;
   box-sizing: border-box;
@@ -23778,6 +24340,8 @@ a:focus {
   --accent-green: #00c896;
   --accent-green-light: #00f5b4;
   --accent-green-glow: rgba(0, 200, 150, 0.25);
+  --accent-gold: #f4c46b;
+  --accent-gold-glow: rgba(244, 196, 107, 0.25);
   --glass-bg: rgba(255, 255, 255, 0.03);
   --glass-bg-hover: rgba(255, 255, 255, 0.06);
   --glass-border: rgba(255, 255, 255, 0.08);
@@ -24594,6 +25158,571 @@ body {
 }
 
 /* ============================================
+   FREEBIES LANDING
+   ============================================ */
+.freebies-page {
+  position: relative;
+  min-height: 100vh;
+}
+
+.freebies-hero {
+  padding: 6.5rem 0 4rem;
+}
+
+.freebies-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 2.5rem;
+  align-items: center;
+}
+
+.freebies-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.28em;
+  font-size: 0.72rem;
+  color: var(--accent-green-light);
+  margin-bottom: 0.75rem;
+}
+
+.freebies-title {
+  font-size: clamp(2.3rem, 4vw, 3.8rem);
+  font-weight: 800;
+  line-height: 1.1;
+  margin-bottom: 1rem;
+}
+
+.freebies-title span {
+  color: var(--accent-gold);
+  text-shadow: 0 0 18px var(--accent-gold-glow);
+}
+
+.freebies-subtitle {
+  color: var(--text-muted);
+  font-size: 1.05rem;
+  max-width: 560px;
+  margin-bottom: 1.75rem;
+}
+
+.freebies-offer {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin-bottom: 1.5rem;
+}
+
+.freebies-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.4rem 0.85rem;
+  border-radius: 999px;
+  background: rgba(0, 200, 150, 0.12);
+  color: var(--text-light);
+  border: 1px solid rgba(0, 200, 150, 0.35);
+  font-size: 0.85rem;
+}
+
+.freebies-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  color: var(--text-muted);
+  display: grid;
+  gap: 0.65rem;
+}
+
+.freebies-list li::before {
+  content: "+";
+  color: var(--accent-green);
+  margin-right: 0.5rem;
+}
+
+.freebies-hero-card {
+  padding: 2rem;
+  box-shadow: 0 24px 50px rgba(0, 0, 0, 0.35);
+}
+
+.freebies-card-header h3 {
+  margin: 0 0 0.35rem;
+  font-size: 1.5rem;
+}
+
+.freebies-card-header p {
+  color: var(--text-muted);
+  margin-bottom: 1.5rem;
+}
+
+.freebies-form {
+  display: grid;
+  gap: 1rem;
+}
+
+.consent-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: flex-start;
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+
+.consent-row input {
+  margin-top: 0.2rem;
+  accent-color: var(--accent-green);
+}
+
+.form-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0.25rem 0 0;
+}
+
+.form-hint.error {
+  color: var(--warning-color);
+}
+
+.freebies-submit {
+  width: 100%;
+  margin-top: 0.5rem;
+}
+
+.form-disclaimer {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+  margin: 0.5rem 0 0;
+}
+
+.form-disclaimer a {
+  color: var(--accent-green);
+  text-decoration: none;
+}
+
+.freebies-section {
+  padding: 3.5rem 0;
+}
+
+.freebies-section-title {
+  text-align: center;
+  margin-bottom: 2.5rem;
+}
+
+.freebies-section-title p {
+  color: var(--text-muted);
+}
+
+.freebies-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 1.5rem;
+}
+
+.freebies-card {
+  padding: 1.6rem;
+  position: relative;
+}
+
+.freebies-card h3 {
+  margin-top: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.freebies-card p {
+  color: var(--text-muted);
+}
+
+.freebies-card-icon {
+  width: 44px;
+  height: 44px;
+  border-radius: 12px;
+  background: rgba(244, 196, 107, 0.15);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--accent-gold);
+  margin-bottom: 0.35rem;
+}
+
+.freebies-tag {
+  display: inline-block;
+  margin-top: 1rem;
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent-green-light);
+}
+
+.freebies-bonus {
+  background: rgba(6, 10, 16, 0.6);
+}
+
+.freebies-bonus-grid {
+  display: grid;
+  gap: 2rem;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  align-items: center;
+}
+
+.freebies-bonus-copy p {
+  color: var(--text-muted);
+  margin-bottom: 1.5rem;
+}
+
+.freebies-bonus-list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: grid;
+  gap: 0.75rem;
+  color: var(--text-light);
+}
+
+.freebies-bonus-list li::before {
+  content: "-";
+  color: var(--accent-gold);
+  margin-right: 0.5rem;
+}
+
+.freebies-bonus-card {
+  padding: 1.8rem;
+}
+
+.freebies-steps {
+  display: grid;
+  gap: 1rem;
+  margin: 1.5rem 0;
+}
+
+.freebies-step {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.9rem;
+  align-items: start;
+}
+
+.freebies-step-number {
+  font-size: 0.8rem;
+  letter-spacing: 0.2em;
+  color: var(--accent-gold);
+}
+
+.freebies-step h4 {
+  margin: 0 0 0.25rem;
+}
+
+.freebies-step p {
+  margin: 0;
+  color: var(--text-muted);
+}
+
+.freebies-secondary {
+  width: 100%;
+  text-align: center;
+}
+
+.freebies-cta {
+  margin-top: 2rem;
+  text-align: center;
+  display: grid;
+  gap: 0.5rem;
+  justify-items: center;
+}
+
+.freebies-cta-note {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.upsell-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(6, 10, 16, 0.82);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+}
+
+.upsell-modal {
+  position: relative;
+  width: min(520px, 100%);
+  padding: 2rem;
+}
+
+.upsell-close {
+  position: absolute;
+  top: 1rem;
+  right: 1rem;
+  width: 32px;
+  height: 32px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  background: rgba(10, 15, 24, 0.6);
+  color: var(--text-light);
+  cursor: pointer;
+}
+
+.upsell-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 0.22em;
+  font-size: 0.7rem;
+  color: var(--accent-green-light);
+  margin-bottom: 0.5rem;
+}
+
+.upsell-title {
+  margin: 0 0 0.75rem;
+  font-size: 1.6rem;
+}
+
+.upsell-copy {
+  color: var(--text-muted);
+  margin-bottom: 1rem;
+}
+
+.upsell-list {
+  list-style: none;
+  padding: 0;
+  margin: 0 0 1.5rem;
+  display: grid;
+  gap: 0.5rem;
+  color: var(--text-light);
+}
+
+.upsell-list li::before {
+  content: "+";
+  color: var(--accent-gold);
+  margin-right: 0.5rem;
+}
+
+.upsell-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+@keyframes floatSoft {
+  0%,
+  100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-8px);
+  }
+}
+
+.float-card {
+  animation: floatSoft 6s ease-in-out infinite;
+}
+
+@media (max-width: 768px) {
+  .freebies-hero {
+    padding: 5.5rem 0 3rem;
+  }
+
+  .freebies-hero-card {
+    padding: 1.5rem;
+  }
+
+  .freebies-offer {
+    gap: 0.5rem;
+  }
+}
+
+/* ============================================
+   AFFILIATE PAGE
+   ============================================ */
+.affiliate-page {
+  position: relative;
+  padding-bottom: 4rem;
+}
+
+.affiliate-hero {
+  padding: 7rem 0 4rem;
+}
+
+.affiliate-hero-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2.5rem;
+  align-items: center;
+}
+
+.affiliate-hero-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.affiliate-eyebrow {
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  font-size: 0.8rem;
+  color: var(--accent-green);
+}
+
+.affiliate-title {
+  font-size: clamp(2.4rem, 4vw, 3.6rem);
+  font-weight: 800;
+  color: var(--text-light);
+}
+
+.affiliate-subtitle {
+  color: var(--text-muted);
+  max-width: 480px;
+}
+
+.affiliate-highlights {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+}
+
+.affiliate-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem 0.9rem;
+  border-radius: 999px;
+  border: 1px solid rgba(0, 200, 150, 0.25);
+  background: rgba(0, 200, 150, 0.08);
+  font-size: 0.85rem;
+  color: var(--text-light);
+}
+
+.affiliate-hero-card {
+  padding: 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.affiliate-hero-card h3 {
+  margin: 0;
+}
+
+.affiliate-link-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.affiliate-link-preview code {
+  background: rgba(255, 255, 255, 0.06);
+  padding: 0.4rem 0.6rem;
+  border-radius: 8px;
+  color: var(--text-light);
+}
+
+.affiliate-section {
+  padding: 2.5rem 0;
+}
+
+.affiliate-section-alt {
+  background: rgba(255, 255, 255, 0.02);
+}
+
+.affiliate-section-title h2 {
+  margin-bottom: 0.4rem;
+}
+
+.affiliate-section-title p {
+  color: var(--text-muted);
+}
+
+.affiliate-commission-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.affiliate-commission-card {
+  padding: 1.5rem;
+  text-align: center;
+}
+
+.affiliate-commission-card span {
+  display: block;
+  margin-top: 0.75rem;
+  font-size: 2rem;
+  font-weight: 700;
+  color: var(--accent-green);
+}
+
+.affiliate-earnings-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 1.5rem;
+  margin-top: 1.5rem;
+}
+
+.affiliate-earnings-card {
+  padding: 1.5rem;
+}
+
+.affiliate-earnings-card span {
+  display: block;
+  margin-top: 0.75rem;
+  font-size: 1.3rem;
+  font-weight: 600;
+  color: var(--accent-gold);
+}
+
+.affiliate-page .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.4rem;
+}
+
+.affiliate-page .form-label {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.affiliate-page .form-input {
+  padding: 0.75rem 1rem;
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 10px;
+  background: rgba(0, 0, 0, 0.25);
+  color: var(--text-light);
+}
+
+.affiliate-page .form-input:focus {
+  outline: none;
+  border-color: var(--accent-green);
+  box-shadow: 0 0 0 2px rgba(0, 200, 150, 0.2);
+}
+
+.affiliate-page .form-hint {
+  font-size: 0.85rem;
+  color: var(--text-muted);
+}
+
+.affiliate-card {
+  background: linear-gradient(140deg, rgba(0, 200, 150, 0.18), rgba(6, 10, 16, 0.8));
+  border: 1px solid rgba(0, 200, 150, 0.25);
+}
+
+.affiliate-card .card-title {
+  color: var(--accent-green);
+}
+
+@media (max-width: 1024px) {
+  .affiliate-hero-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .affiliate-commission-grid,
+  .affiliate-earnings-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================
    DASHBOARD PAGE - Comprehensive styling
    ============================================ */
 .dashboard-page {
@@ -25054,7 +26183,7 @@ body {
     grid-template-columns: repeat(2, 1fr);
   }
 }
-<!--#--></style><div class="app-root" data-node-hydration="10"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="11,click:1"><i class="fas fa-chart-line" data-node-hydration="12"></i><span style="margin-left: 0.5rem;" data-node-hydration="13"><!--node-id14-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="15,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="16"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="17"><a href="/pt-br" class="nav-link" data-node-hydration="18,click:1"><!--node-id19-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="20,click:1"><!--node-id21-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="22,click:1"><!--node-id23-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id24-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="25,click:1"><!--node-id26-->Registrar<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="27,click:1"><!--node-id28-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="29,click:1"><!--node-id30-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="31,click:1"><!--node-id32-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><select class="language-select" value="pt-br" data-node-hydration="33,change:1,input:1"><option value="en-us" data-node-hydration="34"><!--node-id35-->English<!--#--></option><option value="pt-br" data-node-hydration="36"><!--node-id37-->Português (BR)<!--#--></option><option value="es" data-node-hydration="38"><!--node-id39-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="40"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="41,click:1"><i class="fas fa-chart-line" data-node-hydration="42"></i><span style="margin-left: 0.5rem;" data-node-hydration="43"><!--node-id44-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="45,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="46"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="47"><a href="/pt-br" class="nav-link" data-node-hydration="48,click:1"><!--node-id49-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="50,click:1"><!--node-id51-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="52,click:1"><!--node-id53-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id54-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="55,click:1"><!--node-id56-->Registrar<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="57,click:1"><!--node-id58-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="59,click:1"><!--node-id60-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="61,click:1"><!--node-id62-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><select class="language-select" value="pt-br" data-node-hydration="63,change:1,input:1"><option value="en-us" data-node-hydration="64"><!--node-id65-->English<!--#--></option><option value="pt-br" data-node-hydration="66"><!--node-id67-->Português (BR)<!--#--></option><option value="es" data-node-hydration="68"><!--node-id69-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="70"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="71,click:1"><i class="fas fa-chart-line" data-node-hydration="72"></i><span style="margin-left: 0.5rem;" data-node-hydration="73"><!--node-id74-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="75,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="76"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="77"><a href="/pt-br" class="nav-link" data-node-hydration="78,click:1"><!--node-id79-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="80,click:1"><!--node-id81-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="82,click:1"><!--node-id83-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id84-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="85,click:1"><!--node-id86-->Registrar<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="87,click:1"><!--node-id88-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="89,click:1"><!--node-id90-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="91,click:1"><!--node-id92-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><select class="language-select" value="pt-br" data-node-hydration="93,change:1,input:1"><option value="en-us" data-node-hydration="94"><!--node-id95-->English<!--#--></option><option value="pt-br" data-node-hydration="96"><!--node-id97-->Português (BR)<!--#--></option><option value="es" data-node-hydration="98"><!--node-id99-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="100"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="101,click:1"><i class="fas fa-chart-line" data-node-hydration="102"></i><span style="margin-left: 0.5rem;" data-node-hydration="103"><!--node-id104-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="105,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="106"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="107"><a href="/pt-br" class="nav-link" data-node-hydration="108,click:1"><!--node-id109-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="110,click:1"><!--node-id111-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="112,click:1"><!--node-id113-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id114-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="115,click:1"><!--node-id116-->Registrar<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="117,click:1"><!--node-id118-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="119,click:1"><!--node-id120-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="121,click:1"><!--node-id122-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><select class="language-select" value="pt-br" data-node-hydration="123,change:1,input:1"><option value="en-us" data-node-hydration="124"><!--node-id125-->English<!--#--></option><option value="pt-br" data-node-hydration="126"><!--node-id127-->Português (BR)<!--#--></option><option value="es" data-node-hydration="128"><!--node-id129-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="130"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="131,click:1"><i class="fas fa-chart-line" data-node-hydration="132"></i><span style="margin-left: 0.5rem;" data-node-hydration="133"><!--node-id134-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="135,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="136"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="137"><a href="/pt-br" class="nav-link" data-node-hydration="138,click:1"><!--node-id139-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="140,click:1"><!--node-id141-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="142,click:1"><!--node-id143-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id144-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="145,click:1"><!--node-id146-->Registrar<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="147,click:1"><!--node-id148-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="149,click:1"><!--node-id150-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="151,click:1"><!--node-id152-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><select class="language-select" value="pt-br" data-node-hydration="153,change:1,input:1"><option value="en-us" data-node-hydration="154"><!--node-id155-->English<!--#--></option><option value="pt-br" data-node-hydration="156"><!--node-id157-->Português (BR)<!--#--></option><option value="es" data-node-hydration="158"><!--node-id159-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="160"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="161,click:1"><i class="fas fa-chart-line" data-node-hydration="162"></i><span style="margin-left: 0.5rem;" data-node-hydration="163"><!--node-id164-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="165,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="166"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="167"><a href="/pt-br" class="nav-link" data-node-hydration="168,click:1"><!--node-id169-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="170,click:1"><!--node-id171-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="172,click:1"><!--node-id173-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id174-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="175,click:1"><!--node-id176-->Registrar<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="177,click:1"><!--node-id178-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="179,click:1"><!--node-id180-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="181,click:1"><!--node-id182-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><select class="language-select" value="pt-br" data-node-hydration="183,change:1,input:1"><option value="en-us" data-node-hydration="184"><!--node-id185-->English<!--#--></option><option value="pt-br" data-node-hydration="186"><!--node-id187-->Português (BR)<!--#--></option><option value="es" data-node-hydration="188"><!--node-id189-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="190"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="191,click:1"><i class="fas fa-chart-line" data-node-hydration="192"></i><span style="margin-left: 0.5rem;" data-node-hydration="193"><!--node-id194-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="195,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="196"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="197"><a href="/pt-br" class="nav-link" data-node-hydration="198,click:1"><!--node-id199-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="200,click:1"><!--node-id201-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="202,click:1"><!--node-id203-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id204-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="205,click:1"><!--node-id206-->Registrar<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="207,click:1"><!--node-id208-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="209,click:1"><!--node-id210-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="211,click:1"><!--node-id212-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><select class="language-select" value="pt-br" data-node-hydration="213,change:1,input:1"><option value="en-us" data-node-hydration="214"><!--node-id215-->English<!--#--></option><option value="pt-br" data-node-hydration="216"><!--node-id217-->Português (BR)<!--#--></option><option value="es" data-node-hydration="218"><!--node-id219-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="220"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="221,click:1"><i class="fas fa-chart-line" data-node-hydration="222"></i><span style="margin-left: 0.5rem;" data-node-hydration="223"><!--node-id224-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="225,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="226"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="227"><a href="/pt-br" class="nav-link" data-node-hydration="228,click:1"><!--node-id229-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="230,click:1"><!--node-id231-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="232,click:1"><!--node-id233-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id234-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="235,click:1"><!--node-id236-->Registrar<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="237,click:1"><!--node-id238-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="239,click:1"><!--node-id240-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="241,click:1"><!--node-id242-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><select class="language-select" value="pt-br" data-node-hydration="243,change:1,input:1"><option value="en-us" data-node-hydration="244"><!--node-id245-->English<!--#--></option><option value="pt-br" data-node-hydration="246"><!--node-id247-->Português (BR)<!--#--></option><option value="es" data-node-hydration="248"><!--node-id249-->Español<!--#--></option></select></div></div></div></div></nav><div class="dashboard-page" data-node-hydration="250"><header class="header"><nav class="nav container"><div class="nav-brand"><img src="/images/KairosLogoV2.svg" alt="Kairos Trading Bot" style="height: 40px; width: auto;"/><span style="margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);"><!--node-id251-->Kairos<!--#--></span></div><ul class="nav-links"><li><a href="/pt-br" data-node-hydration="252"><!--node-id253-->Início<!--#--></a></li><li><a class="active" href="/pt-br/dashboard" data-node-hydration="254"><!--node-id255-->Painel de Trading<!--#--></a></li><li><a href="/pt-br/analytics" data-node-hydration="256"><!--node-id257-->Análises de Trading<!--#--></a></li><li><a href="/pt-br/blog" data-node-hydration="258"><!--node-id259-->Blog<!--#--></a></li><li id="user-menu" class="hidden" data-node-hydration="260"><span id="username"><!--node-id261--><!--#--></span><button id="logout-btn" class="btn btn-secondary" data-node-hydration="262,click:1"><!--node-id263-->Sair<!--#--></button></li><li id="login-link" class="" data-node-hydration="264"><a id="login-toggle" class="btn btn-primary" href="/pt-br/login" data-node-hydration="265"><!--node-id266-->Entrar<!--#--></a></li></ul></nav></header><main class="main-content"><div class="container"><div id="auth-section" class="" data-node-hydration="267"><div class="auth-form" data-node-hydration="268"><h2 style="color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;"><!--node-id269-->Entrar no Painel<!--#--></h2><form id="login-form" data-node-hydration="270,submit:1"><div class="form-group"><label class="form-label" for="identifier"><!--node-id271-->Email ou usuário<!--#--></label><input type="text" id="identifier" name="identifier" class="form-input" required=true placeholder="email@dominio.com ou usuário" value="" data-node-hydration="272,input:1"/></div><div class="form-group"><label class="form-label" for="password"><!--node-id273-->Senha<!--#--></label><input type="password" id="password" name="password" class="form-input" required=true value="" data-node-hydration="274,input:1"/></div><div class="form-group"><button type="submit" class="btn btn-primary" style="width: 100%;"><!--node-id275-->Entrar<!--#--></button></div><div class="form-group" style="text-align: center; margin-top: 0.5rem;" data-node-hydration="276"><a class="btn btn-secondary" style="width: 100%;" href="/pt-br/register" data-node-hydration="277"><!--node-id278-->Registrar<!--#--></a></div><div id="auth-error" class="error-message hidden" data-node-hydration="279"></div></form><div style="text-align: center; margin: 1rem 0 0.75rem; color: var(--text-muted); font-size: 0.9rem;"><!--node-id280-->Ou continue com<!--#--></div><div style="display: grid; gap: 0.6rem;"><a class="btn btn-secondary" href="/api/auth/google"><!--node-id281-->Continuar com Google<!--#--></a><a class="btn btn-secondary" href="/api/auth/x"><!--node-id282-->Continuar com X<!--#--></a></div></div></div><div id="dashboard-content" class="hidden" data-node-hydration="283"><div class="stats-overview"><div class="stat-card"><span class="stat-number" id="total-bots"><!--node-id284-->0<!--#--></span><span class="stat-label"><!--node-id285-->Total de Bots<!--#--></span></div><div class="stat-card"><span class="stat-number" id="active-bots"><!--node-id286-->0<!--#--></span><span class="stat-label"><!--node-id287-->Bots Ativos<!--#--></span></div><div class="stat-card"><span class="stat-number" id="total-profit"><!--node-id288-->$0.00<!--#--></span><span class="stat-label"><!--node-id289-->Lucro Total<!--#--></span></div><div class="stat-card"><span class="stat-number" id="win-rate"><!--node-id290-->0.0%<!--#--></span><span class="stat-label"><!--node-id291-->Taxa de Acerto<!--#--></span></div></div><div class="dashboard-grid"><div class="main-panel"><div class="card"><div class="card-header"><h3 class="card-title"><!--node-id292-->Bots de Trading<!--#--></h3><button class="btn btn-primary"><!--node-id293-->+ Criar Novo Bot<!--#--></button></div><div id="bot-list" class="bot-list"><div class="loading" data-node-hydration="294"><!--node-id295-->Nenhum bot ainda<!--#--></div></div></div><div class="card"><div class="card-header"><h3 class="card-title">Live price</h3><span style="color: var(--text-muted); font-size: 0.9rem;"><!--node-id296-->Live price<!--#--></span></div><div style="margin-bottom: 0.5rem;"><div class="card" style="background: radial-gradient(120% 120% at 10% 20%, #1c2b2f 0%, #0f171c 45%, #0b1114 100%); overflow: hidden;" data-node-hydration="297"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;"><div style="display: flex; align-items: center; gap: 0.75rem;"><div style="width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, #1dd29b 0%, #12664f 100%); display: grid; place-items: center; color: #051014; font-weight: 700; font-size: 0.9rem;"><!--node-id298-->Liv<!--#--></div><div><h3 style="margin: 0; color: var(--text-light);"><!--node-id299-->Live price<!--#--></h3><span style="color: var(--text-muted); font-size: 0.8rem;"><!--node-id300-->1m | Candles<!--#--></span></div></div><div style="display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted); font-size: 0.9rem;"><span>Last</span><span style="color: var(--accent-green); font-weight: 700;"><!--node-id301-->239.50<!--#--></span><span style="padding: 0.2rem 0.5rem; border-radius: 6px; background: rgba(29,210,155,0.12); color: var(--accent-green); font-size: 0.75rem;">Live</span></div></div><svg width="100%" height="260px" viewBox="0 0 248 260" style="background: linear-gradient(180deg, rgba(255,255,255,0.02) 0%, rgba(255,255,255,0) 100%); border-radius: 12px;" data-node-hydration="302"><g data-node-hydration="303"><line x1=16 x2=232 y1=16 y2=16 stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="4 6" data-node-hydration="304"></line><text x=244 y=12 fill="var(--text-muted)" text-anchor="end" font-size="10px" data-node-hydration="305"><!--node-id306-->240.60<!--#--></text></g><g data-node-hydration="307"><line x1=16 x2=232 y1=73 y2=73 stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="4 6" data-node-hydration="308"></line><text x=244 y=69 fill="var(--text-muted)" text-anchor="end" font-size="10px" data-node-hydration="309"><!--node-id310-->234.47<!--#--></text></g><g data-node-hydration="311"><line x1=16 x2=232 y1=130 y2=130 stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="4 6" data-node-hydration="312"></line><text x=244 y=126 fill="var(--text-muted)" text-anchor="end" font-size="10px" data-node-hydration="313"><!--node-id314-->228.35<!--#--></text></g><g data-node-hydration="315"><line x1=16 x2=232 y1=187 y2=187 stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="4 6" data-node-hydration="316"></line><text x=244 y=183 fill="var(--text-muted)" text-anchor="end" font-size="10px" data-node-hydration="317"><!--node-id318-->222.22<!--#--></text></g><g data-node-hydration="319"><line x1=16 x2=232 y1=244 y2=244 stroke="rgba(255,255,255,0.06)" stroke-width="1" stroke-dasharray="4 6" data-node-hydration="320"></line><text x=244 y=240 fill="var(--text-muted)" text-anchor="end" font-size="10px" data-node-hydration="321"><!--node-id322-->216.10<!--#--></text></g><line x1=16 x2=232 y1=26.236734693877498 y2=26.236734693877498 stroke="rgba(29,210,155,0.5)" stroke-width="1.2" stroke-dasharray="6 6" data-node-hydration="323"></line><rect x=238 y=16.236734693877498 width=52 height=20 rx=6 fill="rgba(29,210,155,0.16)" stroke="rgba(29,210,155,0.8)" stroke-width="1" data-node-hydration="324"></rect><text x=264 y=30.236734693877498 fill="var(--accent-green)" text-anchor="middle" font-size="11px" data-node-hydration="325"><!--node-id326-->239.50<!--#--></text><g data-node-hydration="327"><line x1=25 x2=25 y1=163.03673469387738 y2=244 stroke="#1dd29b" stroke-width="1.4" stroke-linecap="round" stroke-opacity=0.75 data-node-hydration="328"></line><rect x=20 y=177.92653061224493 width=10 height=35.36326530612229 rx=3 fill="#1dd29b" fill-opacity=0.75 data-node-hydration="329"></rect></g><g data-node-hydration="330"><line x1=43 x2=43 y1=128.604081632653 y2=190.95510204081617 stroke="#1dd29b" stroke-width="1.4" stroke-linecap="round" stroke-opacity=0.75 data-node-hydration="331"></line><rect x=38 y=138.8408163265305 width=10 height=39.08571428571443 rx=3 fill="#1dd29b" fill-opacity=0.75 data-node-hydration="332"></rect></g><g data-node-hydration="333"><line x1=61 x2=61 y1=123.02040816326532 y2=183.51020408163265 stroke="#ff5b6b" stroke-width="1.4" stroke-linecap="round" stroke-opacity=0.75 data-node-hydration="334"></line><rect x=56 y=138.8408163265305 width=10 height=32.571428571428584 rx=3 fill="#ff5b6b" fill-opacity=0.75 data-node-hydration="335"></rect></g><g data-node-hydration="336"><line x1=79 x2=79 y1=151.869387755102 y2=214.22040816326515 stroke="#ff5b6b" stroke-width="1.4" stroke-linecap="round" stroke-opacity=0.75 data-node-hydration="337"></line><rect x=74 y=171.41224489795908 width=10 height=32.571428571428584 rx=3 fill="#ff5b6b" fill-opacity=0.75 data-node-hydration="338"></rect></g><g data-node-hydration="339"><line x1=97 x2=97 y1=166.75918367346927 y2=218.87346938775497 stroke="#1dd29b" stroke-width="1.4" stroke-linecap="round" stroke-opacity=0.75 data-node-hydration="340"></line><rect x=92 y=170.48163265306118 width=10 height=33.502040816326485 rx=3 fill="#1dd29b" fill-opacity=0.75 data-node-hydration="341"></rect></g><g data-node-hydration="342"><line x1=115 x2=115 y1=90.44897959183673 y2=173.27346938775517 stroke="#1dd29b" stroke-width="1.4" stroke-linecap="round" stroke-opacity=0.75 data-node-hydration="343"></line><rect x=110 y=103.47755102040821 width=10 height=67.00408163265297 rx=3 fill="#1dd29b" fill-opacity=0.75 data-node-hydration="344"></rect></g><g data-node-hydration="345"><line x1=133 x2=133 y1=69.04489795918357 y2=116.50612244897943 stroke="#1dd29b" stroke-width="1.4" stroke-linecap="round" stroke-opacity=0.75 data-node-hydration="346"></line><rect x=128 y=75.55918367346945 width=10 height=27.918367346938766 rx=3 fill="#1dd29b" fill-opacity=0.75 data-node-hydration="347"></rect></g><g data-node-hydration="348"><line x1=151 x2=151 y1=53.224489795918366 y2=106.26938775510193 stroke="#ff5b6b" stroke-width="1.4" stroke-linecap="round" stroke-opacity=0.75 data-node-hydration="349"></line><rect x=146 y=75.55918367346945 width=10 height=28.848979591836667 rx=3 fill="#ff5b6b" fill-opacity=0.75 data-node-hydration="350"></rect></g><g data-node-hydration="351"><line x1=169 x2=169 y1=86.72653061224484 y2=131.39591836734698 stroke="#ff5b6b" stroke-width="1.4" stroke-linecap="round" stroke-opacity=0.75 data-node-hydration="352"></line><rect x=164 y=104.40816326530611 width=10 height=21.404081632652904 rx=3 fill="#ff5b6b" fill-opacity=0.75 data-node-hydration="353"></rect></g><g data-node-hydration="354"><line x1=187 x2=187 y1=96.03265306122444 y2=145.35510204081638 stroke="#1dd29b" stroke-width="1.4" stroke-linecap="round" stroke-opacity=0.75 data-node-hydration="355"></line><rect x=182 y=98.82448979591842 width=10 height=26.987755102040595 rx=3 fill="#1dd29b" fill-opacity=0.75 data-node-hydration="356"></rect></g><g data-node-hydration="357"><line x1=205 x2=205 y1=45.77959183673459 y2=109.99183673469383 stroke="#1dd29b" stroke-width="1.4" stroke-linecap="round" stroke-opacity=0.75 data-node-hydration="358"></line><rect x=200 y=51.363265306122294 width=10 height=47.46122448979613 rx=3 fill="#1dd29b" fill-opacity=0.75 data-node-hydration="359"></rect></g><g data-node-hydration="360"><line x1=223 x2=223 y1=16 y2=66.25306122448984 stroke="#1dd29b" stroke-width="1.4" stroke-linecap="round" stroke-opacity=0.95 data-node-hydration="361"></line><rect x=218 y=26.236734693877498 width=10 height=25.126530612244796 rx=3 fill="#1dd29b" fill-opacity=0.95 data-node-hydration="362"></rect></g></svg><div style="display: flex; gap: 1rem; margin-top: 0.5rem; font-size: 0.85rem; color: var(--text-muted);"><div style="display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.55rem; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.05);" data-node-hydration="363"><span style="color: var(--text-muted);"><!--node-id364-->Vol<!--#--></span><span style="color: #6dd6b0; font-weight: 700;" data-node-hydration="365"><!--node-id366-->18.8M<!--#--></span></div><div style="display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.55rem; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.05);" data-node-hydration="367"><span style="color: var(--text-muted);"><!--node-id368-->Range<!--#--></span><span style="color: #1dd29b; font-weight: 700;" data-node-hydration="369"><!--node-id370-->216.10 - 240.60<!--#--></span></div><div style="display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.55rem; border-radius: 8px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.05);" data-node-hydration="371"><span style="color: var(--text-muted);"><!--node-id372-->Candles<!--#--></span><span style="color: #2fb07f; font-weight: 700;" data-node-hydration="373"><!--node-id374-->12<!--#--></span></div></div></div></div></div><div class="card"><div class="card-header"><h3 class="card-title"><!--node-id375-->Dados de Mercado em Tempo Real<!--#--></h3></div><div id="market-data" class="real-time-data"><div class="loading" data-node-hydration="376"><!--node-id377-->Conectando aos dados de mercado...<!--#--></div></div></div><div class="card"><div class="card-header"><h3 class="card-title">Automation tools</h3></div><div class="loading" data-node-hydration="378">Sign in to use DCA, sniper, copy trading, and portfolio tools.</div><div class="card" style="margin-top: 1rem;" data-node-hydration="379"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Create DCA Strategy</h3><div class="form-grid"><div class="form-group" data-node-hydration="380"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id381-->Bot ID<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="382,input:1"/></div><div class="form-group" data-node-hydration="383"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id384-->Symbol<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="385,input:1"/></div><div class="form-group" data-node-hydration="386"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id387-->Interval Type<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="388,input:1"/></div><div class="form-group" data-node-hydration="389"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id390-->Interval Value<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="391,input:1"/></div><div class="form-group" data-node-hydration="392"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id393-->Amount/Exec<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="394,input:1"/></div><div class="form-group" data-node-hydration="395"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id396-->Total Budget<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="397,input:1"/></div><div class="form-group" data-node-hydration="398"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id399-->Expires At (ISO)<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="400,input:1"/></div></div><button class="btn btn-primary" disabled=true data-node-hydration="401,click:1">Create DCA Strategy</button><!--placeholder402--><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;"><!--node-id403-->{
+<!--#--></style><div class="app-root" data-node-hydration="10"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="11,click:1"><i class="fas fa-chart-line" data-node-hydration="12"></i><span style="margin-left: 0.5rem;" data-node-hydration="13"><!--node-id14-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="15,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="16"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="17"><a href="/pt-br" class="nav-link" data-node-hydration="18,click:1"><!--node-id19-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="20,click:1"><!--node-id21-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="22,click:1"><!--node-id23-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id24-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="25,click:1"><!--node-id26-->Registrar<!--#--></a><a href="/pt-br/freebies" class="nav-link" data-node-hydration="27,click:1"><!--node-id28-->E-books gratis<!--#--></a><a href="/pt-br/affiliate" class="nav-link" data-node-hydration="29,click:1"><!--node-id30-->Afiliados<!--#--></a><a href="/pt-br/profile" class="nav-link" data-node-hydration="31,click:1"><!--node-id32-->Perfil<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="33,click:1"><!--node-id34-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="35,click:1"><!--node-id36-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="37,click:1"><!--node-id38-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id39-->Idioma<!--#--></label><select class="language-select" id="language-select" value="pt-br" data-node-hydration="40,change:1,input:1"><option value="en-us" data-node-hydration="41"><!--node-id42-->English<!--#--></option><option value="pt-br" data-node-hydration="43"><!--node-id44-->Português (BR)<!--#--></option><option value="es" data-node-hydration="45"><!--node-id46-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="47"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="48,click:1"><i class="fas fa-chart-line" data-node-hydration="49"></i><span style="margin-left: 0.5rem;" data-node-hydration="50"><!--node-id51-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="52,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="53"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="54"><a href="/pt-br" class="nav-link" data-node-hydration="55,click:1"><!--node-id56-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="57,click:1"><!--node-id58-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="59,click:1"><!--node-id60-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id61-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="62,click:1"><!--node-id63-->Registrar<!--#--></a><a href="/pt-br/freebies" class="nav-link" data-node-hydration="64,click:1"><!--node-id65-->E-books gratis<!--#--></a><a href="/pt-br/affiliate" class="nav-link" data-node-hydration="66,click:1"><!--node-id67-->Afiliados<!--#--></a><a href="/pt-br/profile" class="nav-link" data-node-hydration="68,click:1"><!--node-id69-->Perfil<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="70,click:1"><!--node-id71-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="72,click:1"><!--node-id73-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="74,click:1"><!--node-id75-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id76-->Idioma<!--#--></label><select class="language-select" id="language-select" value="pt-br" data-node-hydration="77,change:1,input:1"><option value="en-us" data-node-hydration="78"><!--node-id79-->English<!--#--></option><option value="pt-br" data-node-hydration="80"><!--node-id81-->Português (BR)<!--#--></option><option value="es" data-node-hydration="82"><!--node-id83-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="84"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="85,click:1"><i class="fas fa-chart-line" data-node-hydration="86"></i><span style="margin-left: 0.5rem;" data-node-hydration="87"><!--node-id88-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="89,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="90"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="91"><a href="/pt-br" class="nav-link" data-node-hydration="92,click:1"><!--node-id93-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="94,click:1"><!--node-id95-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="96,click:1"><!--node-id97-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id98-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="99,click:1"><!--node-id100-->Registrar<!--#--></a><a href="/pt-br/freebies" class="nav-link" data-node-hydration="101,click:1"><!--node-id102-->E-books gratis<!--#--></a><a href="/pt-br/affiliate" class="nav-link" data-node-hydration="103,click:1"><!--node-id104-->Afiliados<!--#--></a><a href="/pt-br/profile" class="nav-link" data-node-hydration="105,click:1"><!--node-id106-->Perfil<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="107,click:1"><!--node-id108-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="109,click:1"><!--node-id110-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="111,click:1"><!--node-id112-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id113-->Idioma<!--#--></label><select class="language-select" id="language-select" value="pt-br" data-node-hydration="114,change:1,input:1"><option value="en-us" data-node-hydration="115"><!--node-id116-->English<!--#--></option><option value="pt-br" data-node-hydration="117"><!--node-id118-->Português (BR)<!--#--></option><option value="es" data-node-hydration="119"><!--node-id120-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="121"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="122,click:1"><i class="fas fa-chart-line" data-node-hydration="123"></i><span style="margin-left: 0.5rem;" data-node-hydration="124"><!--node-id125-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="126,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="127"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="128"><a href="/pt-br" class="nav-link" data-node-hydration="129,click:1"><!--node-id130-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="131,click:1"><!--node-id132-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="133,click:1"><!--node-id134-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id135-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="136,click:1"><!--node-id137-->Registrar<!--#--></a><a href="/pt-br/freebies" class="nav-link" data-node-hydration="138,click:1"><!--node-id139-->E-books gratis<!--#--></a><a href="/pt-br/affiliate" class="nav-link" data-node-hydration="140,click:1"><!--node-id141-->Afiliados<!--#--></a><a href="/pt-br/profile" class="nav-link" data-node-hydration="142,click:1"><!--node-id143-->Perfil<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="144,click:1"><!--node-id145-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="146,click:1"><!--node-id147-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="148,click:1"><!--node-id149-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id150-->Idioma<!--#--></label><select class="language-select" id="language-select" value="pt-br" data-node-hydration="151,change:1,input:1"><option value="en-us" data-node-hydration="152"><!--node-id153-->English<!--#--></option><option value="pt-br" data-node-hydration="154"><!--node-id155-->Português (BR)<!--#--></option><option value="es" data-node-hydration="156"><!--node-id157-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="158"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="159,click:1"><i class="fas fa-chart-line" data-node-hydration="160"></i><span style="margin-left: 0.5rem;" data-node-hydration="161"><!--node-id162-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="163,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="164"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="165"><a href="/pt-br" class="nav-link" data-node-hydration="166,click:1"><!--node-id167-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="168,click:1"><!--node-id169-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="170,click:1"><!--node-id171-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id172-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="173,click:1"><!--node-id174-->Registrar<!--#--></a><a href="/pt-br/freebies" class="nav-link" data-node-hydration="175,click:1"><!--node-id176-->E-books gratis<!--#--></a><a href="/pt-br/affiliate" class="nav-link" data-node-hydration="177,click:1"><!--node-id178-->Afiliados<!--#--></a><a href="/pt-br/profile" class="nav-link" data-node-hydration="179,click:1"><!--node-id180-->Perfil<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="181,click:1"><!--node-id182-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="183,click:1"><!--node-id184-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="185,click:1"><!--node-id186-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id187-->Idioma<!--#--></label><select class="language-select" id="language-select" value="pt-br" data-node-hydration="188,change:1,input:1"><option value="en-us" data-node-hydration="189"><!--node-id190-->English<!--#--></option><option value="pt-br" data-node-hydration="191"><!--node-id192-->Português (BR)<!--#--></option><option value="es" data-node-hydration="193"><!--node-id194-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="195"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="196,click:1"><i class="fas fa-chart-line" data-node-hydration="197"></i><span style="margin-left: 0.5rem;" data-node-hydration="198"><!--node-id199-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="200,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="201"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="202"><a href="/pt-br" class="nav-link" data-node-hydration="203,click:1"><!--node-id204-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="205,click:1"><!--node-id206-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="207,click:1"><!--node-id208-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id209-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="210,click:1"><!--node-id211-->Registrar<!--#--></a><a href="/pt-br/freebies" class="nav-link" data-node-hydration="212,click:1"><!--node-id213-->E-books gratis<!--#--></a><a href="/pt-br/affiliate" class="nav-link" data-node-hydration="214,click:1"><!--node-id215-->Afiliados<!--#--></a><a href="/pt-br/profile" class="nav-link" data-node-hydration="216,click:1"><!--node-id217-->Perfil<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="218,click:1"><!--node-id219-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="220,click:1"><!--node-id221-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="222,click:1"><!--node-id223-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id224-->Idioma<!--#--></label><select class="language-select" id="language-select" value="pt-br" data-node-hydration="225,change:1,input:1"><option value="en-us" data-node-hydration="226"><!--node-id227-->English<!--#--></option><option value="pt-br" data-node-hydration="228"><!--node-id229-->Português (BR)<!--#--></option><option value="es" data-node-hydration="230"><!--node-id231-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="232"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="233,click:1"><i class="fas fa-chart-line" data-node-hydration="234"></i><span style="margin-left: 0.5rem;" data-node-hydration="235"><!--node-id236-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="237,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="238"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="239"><a href="/pt-br" class="nav-link" data-node-hydration="240,click:1"><!--node-id241-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="242,click:1"><!--node-id243-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="244,click:1"><!--node-id245-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id246-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="247,click:1"><!--node-id248-->Registrar<!--#--></a><a href="/pt-br/freebies" class="nav-link" data-node-hydration="249,click:1"><!--node-id250-->E-books gratis<!--#--></a><a href="/pt-br/affiliate" class="nav-link" data-node-hydration="251,click:1"><!--node-id252-->Afiliados<!--#--></a><a href="/pt-br/profile" class="nav-link" data-node-hydration="253,click:1"><!--node-id254-->Perfil<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="255,click:1"><!--node-id256-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="257,click:1"><!--node-id258-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="259,click:1"><!--node-id260-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id261-->Idioma<!--#--></label><select class="language-select" id="language-select" value="pt-br" data-node-hydration="262,change:1,input:1"><option value="en-us" data-node-hydration="263"><!--node-id264-->English<!--#--></option><option value="pt-br" data-node-hydration="265"><!--node-id266-->Português (BR)<!--#--></option><option value="es" data-node-hydration="267"><!--node-id268-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="269"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="270,click:1"><i class="fas fa-chart-line" data-node-hydration="271"></i><span style="margin-left: 0.5rem;" data-node-hydration="272"><!--node-id273-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="274,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="275"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="276"><a href="/pt-br" class="nav-link" data-node-hydration="277,click:1"><!--node-id278-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="279,click:1"><!--node-id280-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="281,click:1"><!--node-id282-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id283-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="284,click:1"><!--node-id285-->Registrar<!--#--></a><a href="/pt-br/freebies" class="nav-link" data-node-hydration="286,click:1"><!--node-id287-->E-books gratis<!--#--></a><a href="/pt-br/affiliate" class="nav-link" data-node-hydration="288,click:1"><!--node-id289-->Afiliados<!--#--></a><a href="/pt-br/profile" class="nav-link" data-node-hydration="290,click:1"><!--node-id291-->Perfil<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="292,click:1"><!--node-id293-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="294,click:1"><!--node-id295-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="296,click:1"><!--node-id297-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id298-->Idioma<!--#--></label><select class="language-select" id="language-select" value="pt-br" data-node-hydration="299,change:1,input:1"><option value="en-us" data-node-hydration="300"><!--node-id301-->English<!--#--></option><option value="pt-br" data-node-hydration="302"><!--node-id303-->Português (BR)<!--#--></option><option value="es" data-node-hydration="304"><!--node-id305-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="306"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="307,click:1"><i class="fas fa-chart-line" data-node-hydration="308"></i><span style="margin-left: 0.5rem;" data-node-hydration="309"><!--node-id310-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="311,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="312"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="313"><a href="/pt-br" class="nav-link" data-node-hydration="314,click:1"><!--node-id315-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="316,click:1"><!--node-id317-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="318,click:1"><!--node-id319-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id320-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="321,click:1"><!--node-id322-->Registrar<!--#--></a><a href="/pt-br/freebies" class="nav-link" data-node-hydration="323,click:1"><!--node-id324-->E-books gratis<!--#--></a><a href="/pt-br/affiliate" class="nav-link" data-node-hydration="325,click:1"><!--node-id326-->Afiliados<!--#--></a><a href="/pt-br/profile" class="nav-link" data-node-hydration="327,click:1"><!--node-id328-->Perfil<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="329,click:1"><!--node-id330-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="331,click:1"><!--node-id332-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="333,click:1"><!--node-id334-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id335-->Idioma<!--#--></label><select class="language-select" id="language-select" value="pt-br" data-node-hydration="336,change:1,input:1"><option value="en-us" data-node-hydration="337"><!--node-id338-->English<!--#--></option><option value="pt-br" data-node-hydration="339"><!--node-id340-->Português (BR)<!--#--></option><option value="es" data-node-hydration="341"><!--node-id342-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="343"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="344,click:1"><i class="fas fa-chart-line" data-node-hydration="345"></i><span style="margin-left: 0.5rem;" data-node-hydration="346"><!--node-id347-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="348,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="349"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="350"><a href="/pt-br" class="nav-link" data-node-hydration="351,click:1"><!--node-id352-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="353,click:1"><!--node-id354-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="355,click:1"><!--node-id356-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id357-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="358,click:1"><!--node-id359-->Registrar<!--#--></a><a href="/pt-br/freebies" class="nav-link" data-node-hydration="360,click:1"><!--node-id361-->E-books gratis<!--#--></a><a href="/pt-br/affiliate" class="nav-link" data-node-hydration="362,click:1"><!--node-id363-->Afiliados<!--#--></a><a href="/pt-br/profile" class="nav-link" data-node-hydration="364,click:1"><!--node-id365-->Perfil<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="366,click:1"><!--node-id367-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="368,click:1"><!--node-id369-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="370,click:1"><!--node-id371-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id372-->Idioma<!--#--></label><select class="language-select" id="language-select" value="pt-br" data-node-hydration="373,change:1,input:1"><option value="en-us" data-node-hydration="374"><!--node-id375-->English<!--#--></option><option value="pt-br" data-node-hydration="376"><!--node-id377-->Português (BR)<!--#--></option><option value="es" data-node-hydration="378"><!--node-id379-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="380"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="381,click:1"><i class="fas fa-chart-line" data-node-hydration="382"></i><span style="margin-left: 0.5rem;" data-node-hydration="383"><!--node-id384-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="385,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="386"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="387"><a href="/pt-br" class="nav-link" data-node-hydration="388,click:1"><!--node-id389-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="390,click:1"><!--node-id391-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="392,click:1"><!--node-id393-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id394-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="395,click:1"><!--node-id396-->Registrar<!--#--></a><a href="/pt-br/freebies" class="nav-link" data-node-hydration="397,click:1"><!--node-id398-->E-books gratis<!--#--></a><a href="/pt-br/affiliate" class="nav-link" data-node-hydration="399,click:1"><!--node-id400-->Afiliados<!--#--></a><a href="/pt-br/profile" class="nav-link" data-node-hydration="401,click:1"><!--node-id402-->Perfil<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="403,click:1"><!--node-id404-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="405,click:1"><!--node-id406-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="407,click:1"><!--node-id408-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id409-->Idioma<!--#--></label><select class="language-select" id="language-select" value="pt-br" data-node-hydration="410,change:1,input:1"><option value="en-us" data-node-hydration="411"><!--node-id412-->English<!--#--></option><option value="pt-br" data-node-hydration="413"><!--node-id414-->Português (BR)<!--#--></option><option value="es" data-node-hydration="415"><!--node-id416-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="417"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="418,click:1"><i class="fas fa-chart-line" data-node-hydration="419"></i><span style="margin-left: 0.5rem;" data-node-hydration="420"><!--node-id421-->Kairos<!--#--></span></a><button class="navbar-toggler" data-node-hydration="422,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="423"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="424"><a href="/pt-br" class="nav-link" data-node-hydration="425,click:1"><!--node-id426-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="427,click:1"><!--node-id428-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="429,click:1"><!--node-id430-->Painel de Trading<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id431-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="432,click:1"><!--node-id433-->Registrar<!--#--></a><a href="/pt-br/freebies" class="nav-link" data-node-hydration="434,click:1"><!--node-id435-->E-books gratis<!--#--></a><a href="/pt-br/affiliate" class="nav-link" data-node-hydration="436,click:1"><!--node-id437-->Afiliados<!--#--></a><a href="/pt-br/profile" class="nav-link" data-node-hydration="438,click:1"><!--node-id439-->Perfil<!--#--></a><a href="/pt-br/admin" class="nav-link" data-node-hydration="440,click:1"><!--node-id441-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="442,click:1"><!--node-id443-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="444,click:1"><!--node-id445-->Começar agora<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id446-->Idioma<!--#--></label><select class="language-select" id="language-select" value="pt-br" data-node-hydration="447,change:1,input:1"><option value="en-us" data-node-hydration="448"><!--node-id449-->English<!--#--></option><option value="pt-br" data-node-hydration="450"><!--node-id451-->Português (BR)<!--#--></option><option value="es" data-node-hydration="452"><!--node-id453-->Español<!--#--></option></select></div></div></div></div></nav><div class="dashboard-page" data-node-hydration="454"><header class="header"><nav class="nav container"><div class="nav-brand"><img src="/images/KairosLogoV2.svg" alt="Kairos Trading Bot" style="height: 40px; width: auto;"/><span style="margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);"><!--node-id455-->Kairos<!--#--></span></div><ul class="nav-links"><li><a href="/pt-br" data-node-hydration="456"><!--node-id457-->Início<!--#--></a></li><li><a class="active" href="/pt-br/dashboard" data-node-hydration="458"><!--node-id459-->Painel de Trading<!--#--></a></li><li><a href="/pt-br/analytics" data-node-hydration="460"><!--node-id461-->Análises de Trading<!--#--></a></li><li><a href="/pt-br/blog" data-node-hydration="462"><!--node-id463-->Blog<!--#--></a></li><li id="user-menu" class="hidden" data-node-hydration="464"><span id="username"><!--node-id465--><!--#--></span><button id="logout-btn" class="btn btn-secondary" data-node-hydration="466,click:1"><!--node-id467-->Sair<!--#--></button></li><li id="login-link" class="" data-node-hydration="468"><a id="login-toggle" class="btn btn-primary" href="/pt-br/login" data-node-hydration="469"><!--node-id470-->Entrar<!--#--></a></li></ul></nav></header><main class="main-content"><div class="container"><div id="auth-section" class="" data-node-hydration="471"><div class="auth-form" data-node-hydration="472"><h2 style="color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;"><!--node-id473-->Entrar no Painel<!--#--></h2><form id="login-form" data-node-hydration="474,submit:1"><div class="form-group"><label class="form-label" for="identifier"><!--node-id475-->Email ou usuário<!--#--></label><input type="text" id="identifier" name="identifier" class="form-input" required=true placeholder="email@dominio.com ou usuário" value="" data-node-hydration="476,input:1"/></div><div class="form-group"><label class="form-label" for="password"><!--node-id477-->Senha<!--#--></label><input type="password" id="password" name="password" class="form-input" required=true value="" data-node-hydration="478,input:1"/></div><div class="form-group"><button type="submit" class="btn btn-primary" style="width: 100%;" data-node-hydration="479"><!--node-id480-->Entrar<!--#--></button></div><div class="form-group" style="text-align: center; margin-top: 0.5rem;" data-node-hydration="481"><a class="btn btn-secondary" style="width: 100%;" href="/pt-br/register" data-node-hydration="482"><!--node-id483-->Registrar<!--#--></a></div><div id="auth-error" class="error-message hidden" data-node-hydration="484"></div></form><div style="text-align: center; margin: 1rem 0 0.75rem; color: var(--text-muted); font-size: 0.9rem;"><!--node-id485-->Ou continue com<!--#--></div><div style="display: grid; gap: 0.6rem;"><a class="btn btn-secondary" href="/api/auth/google"><!--node-id486-->Continuar com Google<!--#--></a><a class="btn btn-secondary" href="/api/auth/x"><!--node-id487-->Continuar com X<!--#--></a></div></div></div><div id="dashboard-content" class="hidden" data-node-hydration="488"><div class="stats-overview"><div class="stat-card"><span class="stat-number" id="total-bots"><!--node-id489-->0<!--#--></span><span class="stat-label"><!--node-id490-->Total de Bots<!--#--></span></div><div class="stat-card"><span class="stat-number" id="active-bots"><!--node-id491-->0<!--#--></span><span class="stat-label"><!--node-id492-->Bots Ativos<!--#--></span></div><div class="stat-card"><span class="stat-number" id="total-profit"><!--node-id493-->$0.00<!--#--></span><span class="stat-label"><!--node-id494-->Lucro Total<!--#--></span></div><div class="stat-card"><span class="stat-number" id="win-rate"><!--node-id495-->0.0%<!--#--></span><span class="stat-label"><!--node-id496-->Taxa de Acerto<!--#--></span></div></div><div class="dashboard-grid"><div class="main-panel"><div class="card"><div class="card-header"><h3 class="card-title"><!--node-id497-->Bots de Trading<!--#--></h3><button class="btn btn-primary"><!--node-id498-->+ Criar Novo Bot<!--#--></button></div><div id="bot-list" class="bot-list"><div class="loading" data-node-hydration="499"><!--node-id500-->Nenhum bot ainda<!--#--></div></div></div><div class="card"><div class="card-header"><h3 class="card-title">Live price</h3><span style="color: var(--text-muted); font-size: 0.9rem;"><!--node-id501-->Live price<!--#--></span></div><div style="margin-bottom: 0.5rem;"><div class="card" style="background: radial-gradient(120% 120% at 10% 20%, #1c2b2f 0%, #0f171c 45%, #0b1114 100%); overflow: hidden;" data-node-hydration="502"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;"><div style="display: flex; align-items: center; gap: 0.75rem;"><div style="width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, #1dd29b 0%, #12664f 100%); display: grid; place-items: center; color: #051014; font-weight: 700; font-size: 0.9rem;"><!--node-id503-->Liv<!--#--></div><div><h3 style="margin: 0; color: var(--text-light);"><!--node-id504-->Live price<!--#--></h3><span style="color: var(--text-muted); font-size: 0.8rem;"><!--node-id505-->1m | Candles<!--#--></span></div></div><div style="display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted); font-size: 0.9rem;"><span>Last</span><span style="color: var(--text-muted); font-weight: 700;">--</span></div></div><div style="height: 220px; display: grid; place-items: center; color: var(--text-muted); font-size: 0.95rem;">Waiting for data...</div></div></div></div><div class="card"><div class="card-header"><h3 class="card-title"><!--node-id506-->Dados de Mercado em Tempo Real<!--#--></h3></div><div id="market-data" class="real-time-data"><div class="loading" data-node-hydration="507"><!--node-id508-->Conectando aos dados de mercado...<!--#--></div></div></div><div class="card"><div class="card-header"><h3 class="card-title">Automation tools</h3></div><div class="loading" data-node-hydration="509">Sign in to use DCA, sniper, copy trading, and portfolio tools.</div><div class="card" style="margin-top: 1rem;" data-node-hydration="510"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Create DCA Strategy</h3><div class="form-grid"><div class="form-group" data-node-hydration="511"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id512-->Bot ID<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="513,input:1"/></div><div class="form-group" data-node-hydration="514"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id515-->Symbol<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="516,input:1"/></div><div class="form-group" data-node-hydration="517"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id518-->Interval Type<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="519,input:1"/></div><div class="form-group" data-node-hydration="520"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id521-->Interval Value<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="522,input:1"/></div><div class="form-group" data-node-hydration="523"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id524-->Amount/Exec<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="525,input:1"/></div><div class="form-group" data-node-hydration="526"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id527-->Total Budget<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="528,input:1"/></div><div class="form-group" data-node-hydration="529"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id530-->Expires At (ISO)<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="531,input:1"/></div></div><button class="btn btn-primary" disabled=true data-node-hydration="532,click:1">Create DCA Strategy</button><!--placeholder533--><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;"><!--node-id534-->{
   &#34;bot_id&#34;: &#34;&#34;,
   &#34;symbol&#34;: &#34;&#34;,
   &#34;interval_type&#34;: &#34;&#34;,
@@ -25062,7 +26191,7 @@ body {
   &#34;amount_per_execution&#34;: &#34;&#34;,
   &#34;total_budget&#34;: &#34;&#34;,
   &#34;expires_at&#34;: &#34;&#34;
-}<!--#--></pre></div><div class="card" style="margin-top: 1rem;" data-node-hydration="404"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Create Copy Trading Config</h3><div class="form-grid"><div class="form-group" data-node-hydration="405"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id406-->Bot ID<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="407,input:1"/></div><div class="form-group" data-node-hydration="408"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id409-->Wallet Address<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="410,input:1"/></div><div class="form-group" data-node-hydration="411"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id412-->Chain<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="413,input:1"/></div><div class="form-group" data-node-hydration="414"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id415-->Copy %<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="416,input:1"/></div><div class="form-group" data-node-hydration="417"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id418-->Max Amount/Trade<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="419,input:1"/></div><div class="form-group" data-node-hydration="420"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id421-->Min Amount/Trade<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="422,input:1"/></div><div class="form-group" data-node-hydration="423"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id424-->Include Tokens (csv)<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="425,input:1"/></div><div class="form-group" data-node-hydration="426"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id427-->Exclude Tokens (csv)<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="428,input:1"/></div><div class="form-group" data-node-hydration="429"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id430-->Slippage Tolerance<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="431,input:1"/></div></div><button class="btn btn-primary" disabled=true data-node-hydration="432,click:1">Create Copy Trading Config</button><!--placeholder433--><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;"><!--node-id434-->{
+}<!--#--></pre></div><div class="card" style="margin-top: 1rem;" data-node-hydration="535"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Create Copy Trading Config</h3><div class="form-grid"><div class="form-group" data-node-hydration="536"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id537-->Bot ID<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="538,input:1"/></div><div class="form-group" data-node-hydration="539"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id540-->Wallet Address<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="541,input:1"/></div><div class="form-group" data-node-hydration="542"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id543-->Chain<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="544,input:1"/></div><div class="form-group" data-node-hydration="545"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id546-->Copy %<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="547,input:1"/></div><div class="form-group" data-node-hydration="548"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id549-->Max Amount/Trade<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="550,input:1"/></div><div class="form-group" data-node-hydration="551"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id552-->Min Amount/Trade<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="553,input:1"/></div><div class="form-group" data-node-hydration="554"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id555-->Include Tokens (csv)<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="556,input:1"/></div><div class="form-group" data-node-hydration="557"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id558-->Exclude Tokens (csv)<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="559,input:1"/></div><div class="form-group" data-node-hydration="560"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id561-->Slippage Tolerance<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="562,input:1"/></div></div><button class="btn btn-primary" disabled=true data-node-hydration="563,click:1">Create Copy Trading Config</button><!--placeholder564--><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;"><!--node-id565-->{
   &#34;bot_id&#34;: &#34;&#34;,
   &#34;wallet_address&#34;: &#34;&#34;,
   &#34;chain&#34;: &#34;&#34;,
@@ -25072,7 +26201,7 @@ body {
   &#34;include_tokens&#34;: &#34;&#34;,
   &#34;exclude_tokens&#34;: &#34;&#34;,
   &#34;slippage_tolerance&#34;: &#34;&#34;
-}<!--#--></pre></div><div class="card" style="margin-top: 1rem;" data-node-hydration="435"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Create Sniper Config</h3><div class="form-grid"><div class="form-group" data-node-hydration="436"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id437-->Bot ID<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="438,input:1"/></div><div class="form-group" data-node-hydration="439"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id440-->Chain<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="441,input:1"/></div><div class="form-group" data-node-hydration="442"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id443-->Dex<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="444,input:1"/></div><div class="form-group" data-node-hydration="445"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id446-->Buy Amount<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="447,input:1"/></div><div class="form-group" data-node-hydration="448"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id449-->Max Slippage<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="450,input:1"/></div><div class="form-group" data-node-hydration="451"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id452-->Gas Price Multiplier<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="453,input:1"/></div><div class="form-group" data-node-hydration="454"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id455-->Auto Sell (true/false)<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="456,input:1"/></div><div class="form-group" data-node-hydration="457"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id458-->Take Profit %<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="459,input:1"/></div><div class="form-group" data-node-hydration="460"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id461-->Stop Loss %<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="462,input:1"/></div><div class="form-group" data-node-hydration="463"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id464-->Trailing Stop %<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="465,input:1"/></div><div class="form-group" data-node-hydration="466"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id467-->Max Retries<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="468,input:1"/></div><div class="form-group" data-node-hydration="469"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id470-->Retry Delay (ms)<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="471,input:1"/></div><div class="form-group" data-node-hydration="472"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id473-->Snipe Delay (ms)<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="474,input:1"/></div><div class="form-group" data-node-hydration="475"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id476-->Max Market Cap<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="477,input:1"/></div><div class="form-group" data-node-hydration="478"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id479-->Min Liquidity<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="480,input:1"/></div><div class="form-group" data-node-hydration="481"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id482-->Max Buy Tax<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="483,input:1"/></div><div class="form-group" data-node-hydration="484"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id485-->Max Sell Tax<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="486,input:1"/></div></div><button class="btn btn-primary" disabled=true data-node-hydration="487,click:1">Create Sniper Config</button><!--placeholder488--><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;"><!--node-id489-->{
+}<!--#--></pre></div><div class="card" style="margin-top: 1rem;" data-node-hydration="566"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Create Sniper Config</h3><div class="form-grid"><div class="form-group" data-node-hydration="567"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id568-->Bot ID<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="569,input:1"/></div><div class="form-group" data-node-hydration="570"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id571-->Chain<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="572,input:1"/></div><div class="form-group" data-node-hydration="573"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id574-->Dex<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="575,input:1"/></div><div class="form-group" data-node-hydration="576"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id577-->Buy Amount<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="578,input:1"/></div><div class="form-group" data-node-hydration="579"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id580-->Max Slippage<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="581,input:1"/></div><div class="form-group" data-node-hydration="582"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id583-->Gas Price Multiplier<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="584,input:1"/></div><div class="form-group" data-node-hydration="585"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id586-->Auto Sell (true/false)<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="587,input:1"/></div><div class="form-group" data-node-hydration="588"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id589-->Take Profit %<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="590,input:1"/></div><div class="form-group" data-node-hydration="591"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id592-->Stop Loss %<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="593,input:1"/></div><div class="form-group" data-node-hydration="594"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id595-->Trailing Stop %<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="596,input:1"/></div><div class="form-group" data-node-hydration="597"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id598-->Max Retries<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="599,input:1"/></div><div class="form-group" data-node-hydration="600"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id601-->Retry Delay (ms)<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="602,input:1"/></div><div class="form-group" data-node-hydration="603"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id604-->Snipe Delay (ms)<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="605,input:1"/></div><div class="form-group" data-node-hydration="606"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id607-->Max Market Cap<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="608,input:1"/></div><div class="form-group" data-node-hydration="609"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id610-->Min Liquidity<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="611,input:1"/></div><div class="form-group" data-node-hydration="612"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id613-->Max Buy Tax<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="614,input:1"/></div><div class="form-group" data-node-hydration="615"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id616-->Max Sell Tax<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="617,input:1"/></div></div><button class="btn btn-primary" disabled=true data-node-hydration="618,click:1">Create Sniper Config</button><!--placeholder619--><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;"><!--node-id620-->{
   &#34;bot_id&#34;: &#34;&#34;,
   &#34;chain&#34;: &#34;&#34;,
   &#34;dex&#34;: &#34;&#34;,
@@ -25090,7 +26219,7 @@ body {
   &#34;min_liquidity&#34;: &#34;&#34;,
   &#34;max_buy_tax&#34;: &#34;&#34;,
   &#34;max_sell_tax&#34;: &#34;&#34;
-}<!--#--></pre></div><div class="card" style="margin-top: 1rem;" data-node-hydration="490"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Portfolio Sources</h3><div class="form-grid"><div class="form-group" data-node-hydration="491"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id492-->Source Type<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="493,input:1"/></div><div class="form-group" data-node-hydration="494"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id495-->Source ID<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="496,input:1"/></div><div class="form-group" data-node-hydration="497"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id498-->Wallet Address<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="499,input:1"/></div><div class="form-group" data-node-hydration="500"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id501-->Exchange Name<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="502,input:1"/></div><div class="form-group" data-node-hydration="503"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id504-->Protocol Name<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="505,input:1"/></div><div class="form-group" data-node-hydration="506"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id507-->API Key<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="508,input:1"/></div><div class="form-group" data-node-hydration="509"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id510-->API Secret<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="511,input:1"/></div></div><div style="display: flex; gap: 0.5rem; flex-wrap: wrap;"><button class="btn btn-primary" disabled=true data-node-hydration="512,click:1">Add Source</button><button class="btn btn-secondary" disabled=true data-node-hydration="513,click:1">Sync Portfolio</button><button class="btn btn-secondary" disabled=true data-node-hydration="514,click:1">Load Summary</button><button class="btn btn-secondary" disabled=true data-node-hydration="515,click:1">Load Holdings</button></div><!--placeholder516--><!--placeholder517--><!--placeholder518--><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;"><!--node-id519-->{
+}<!--#--></pre></div><div class="card" style="margin-top: 1rem;" data-node-hydration="621"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Portfolio Sources</h3><div class="form-grid"><div class="form-group" data-node-hydration="622"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id623-->Source Type<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="624,input:1"/></div><div class="form-group" data-node-hydration="625"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id626-->Source ID<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="627,input:1"/></div><div class="form-group" data-node-hydration="628"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id629-->Wallet Address<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="630,input:1"/></div><div class="form-group" data-node-hydration="631"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id632-->Exchange Name<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="633,input:1"/></div><div class="form-group" data-node-hydration="634"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id635-->Protocol Name<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="636,input:1"/></div><div class="form-group" data-node-hydration="637"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id638-->API Key<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="639,input:1"/></div><div class="form-group" data-node-hydration="640"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id641-->API Secret<!--#--></label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value="" data-node-hydration="642,input:1"/></div></div><div style="display: flex; gap: 0.5rem; flex-wrap: wrap;"><button class="btn btn-primary" disabled=true data-node-hydration="643,click:1">Add Source</button><button class="btn btn-secondary" disabled=true data-node-hydration="644,click:1">Sync Portfolio</button><button class="btn btn-secondary" disabled=true data-node-hydration="645,click:1">Load Summary</button><button class="btn btn-secondary" disabled=true data-node-hydration="646,click:1">Load Holdings</button></div><!--placeholder647--><!--placeholder648--><!--placeholder649--><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;"><!--node-id650-->{
   &#34;source_type&#34;: &#34;&#34;,
   &#34;source_id&#34;: &#34;&#34;,
   &#34;wallet_address&#34;: &#34;&#34;,
@@ -25098,7 +26227,7 @@ body {
   &#34;protocol_name&#34;: &#34;&#34;,
   &#34;api_key&#34;: &#34;&#34;,
   &#34;api_secret&#34;: &#34;&#34;
-}<!--#--></pre></div></div></div><div class="sidebar"><div class="card-header"><h3 class="card-title">Supported brokers</h3></div><div class="indicator-grid"><div class="loading" data-node-hydration="520">Sign in to load brokers</div></div><div class="card-header"><h3 class="card-title"><!--node-id521-->Indicadores ao Vivo<!--#--></h3></div><div id="live-indicators"><div class="indicator-grid"><div class="indicator"><div class="indicator-label">RSI</div><div class="indicator-value" id="rsi-value"><!--node-id522-->--<!--#--></div></div><div class="indicator"><div class="indicator-label">MACD</div><div class="indicator-value" id="macd-value"><!--node-id523-->--<!--#--></div></div><div class="indicator"><div class="indicator-label">EMA</div><div class="indicator-value" id="ema-value"><!--node-id524-->--<!--#--></div></div><div class="indicator"><div class="indicator-label">VWAP</div><div class="indicator-value" id="vwap-value"><!--node-id525-->--<!--#--></div></div></div></div><div style="margin-top: 2rem;"><div class="card-header"><h3 class="card-title"><!--node-id526-->Trades Recentes<!--#--></h3></div><div id="recent-trades"><div class="loading" data-node-hydration="527"><!--node-id528-->Carregando seus bots...<!--#--></div></div></div></div></div></div></div></main></div></div></div></div></div></div></div></div></div></div>
+}<!--#--></pre></div></div></div><div class="sidebar"><div class="card affiliate-card"><div class="card-header"><h3 class="card-title">Earn by referring traders</h3><span style="color: var(--text-muted);">Activate your affiliate link in one click.</span></div><p style="margin: 0 0 1rem; color: var(--text-muted);">Share your code and earn 60%, 10%, and 5% recurring commissions.</p><a class="btn btn-primary-custom" href="/pt-br/affiliate" data-node-hydration="651">Become an affiliate</a></div><div class="card-header"><h3 class="card-title">Supported brokers</h3></div><div class="indicator-grid"><div class="loading" data-node-hydration="652">Sign in to load brokers</div></div><div class="card-header"><h3 class="card-title"><!--node-id653-->Indicadores ao Vivo<!--#--></h3></div><div id="live-indicators"><div class="indicator-grid"><div class="indicator"><div class="indicator-label">RSI</div><div class="indicator-value" id="rsi-value"><!--node-id654-->--<!--#--></div></div><div class="indicator"><div class="indicator-label">MACD</div><div class="indicator-value" id="macd-value"><!--node-id655-->--<!--#--></div></div><div class="indicator"><div class="indicator-label">EMA</div><div class="indicator-value" id="ema-value"><!--node-id656-->--<!--#--></div></div><div class="indicator"><div class="indicator-label">VWAP</div><div class="indicator-value" id="vwap-value"><!--node-id657-->--<!--#--></div></div></div></div><div style="margin-top: 2rem;"><div class="card-header"><h3 class="card-title"><!--node-id658-->Trades Recentes<!--#--></h3></div><div id="recent-trades"><div class="loading" data-node-hydration="659"><!--node-id660-->Carregando seus bots...<!--#--></div></div></div></div></div></div></div></main></div></div></div></div></div></div></div></div></div></div></div></div></div></div>
     <script type="module">
         import init from "/kairos_frontend.js";
         init();
