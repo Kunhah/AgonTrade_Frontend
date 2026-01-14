@@ -67,6 +67,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         render_profile(*lang, &format!("{}/profile", lang_path), &out_dir)?;
     }
 
+    write_sitemap(&out_dir)?;
+    write_robots(&out_dir)?;
+
     Ok(())
 }
 
@@ -236,6 +239,7 @@ fn render_document(
         "    <meta property=\"og:description\" content=\"{}\">",
         escape_attr(&seo.description)
     );
+    let _ = writeln!(&mut doc, "    <meta property=\"og:url\" content=\"{}\">", canonical_url);
     let _ = writeln!(&mut doc, "    <meta property=\"og:image\" content=\"{}\">", image);
     let _ = writeln!(
         &mut doc,
@@ -322,19 +326,66 @@ fn write_page(out_dir: &Path, relative_path: &str, contents: &str) -> Result<(),
     Ok(())
 }
 
+fn write_sitemap(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let base = site_url();
+    let slugs = [
+        "",
+        "blog",
+        "dashboard",
+        "analytics",
+        "login",
+        "register",
+        "freebies",
+        "affiliate",
+        "profile",
+    ];
+
+    let mut body = String::new();
+    for lang in available_languages() {
+        for slug in slugs.iter() {
+            let path = if slug.is_empty() {
+                format!("/{}/", lang.as_path())
+            } else {
+                format!("/{}/{}/", lang.as_path(), slug)
+            };
+            let loc = absolute_url(&base, &path);
+            body.push_str("  <url><loc>");
+            body.push_str(&loc);
+            body.push_str("</loc></url>\n");
+        }
+    }
+
+    let sitemap = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<urlset xmlns=\"http://www.sitemaps.org/schemas/sitemap/0.9\">\n{}</urlset>\n",
+        body
+    );
+    fs::write(out_dir.join("sitemap.xml"), sitemap)?;
+    Ok(())
+}
+
+fn write_robots(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let base = site_url();
+    let sitemap = absolute_url(&base, "/sitemap.xml");
+    let robots = format!("User-agent: *\nAllow: /\nSitemap: {}\n", sitemap);
+    fs::write(out_dir.join("robots.txt"), robots)?;
+    Ok(())
+}
+
 fn organization_schema(lang: Language) -> String {
+    let base = site_url();
     let schema = json!({
         "@context": "https://schema.org",
         "@type": "Organization",
         "name": SITE_NAME,
-        "url": "/",
-        "logo": "/images/KairosLogoV2(nobg).svg",
+        "url": absolute_url(&base, "/"),
+        "logo": absolute_url(&base, "/images/KairosLogoV2(nobg).svg"),
         "description": t(lang, "meta.home.description"),
     });
     serde_json::to_string_pretty(&schema).unwrap_or_default()
 }
 
 fn blog_schema(lang: Language) -> String {
+    let base = site_url();
     let posts = get_blog_posts();
     let items: Vec<_> = posts
         .iter()
@@ -343,9 +394,9 @@ fn blog_schema(lang: Language) -> String {
                 "@type": "BlogPosting",
                 "headline": post.title,
                 "description": post.excerpt,
-                "url": format!("/{}/blog/{}", lang.as_path(), post.slug),
+                "url": absolute_url(&base, &format!("/{}/blog/{}", lang.as_path(), post.slug)),
                 "datePublished": post.date,
-                "image": OG_IMAGE,
+                "image": absolute_url(&base, OG_IMAGE),
                 "author": {
                     "@type": "Organization",
                     "name": SITE_NAME,
@@ -359,7 +410,7 @@ fn blog_schema(lang: Language) -> String {
         "@context": "https://schema.org",
         "@type": "Blog",
         "name": t(lang, "meta.blog.title"),
-        "url": format!("/{}/blog/", lang.as_path()),
+        "url": absolute_url(&base, &format!("/{}/blog/", lang.as_path())),
         "inLanguage": lang.hreflang(),
         "description": t(lang, "meta.blog.description"),
         "blogPost": items,

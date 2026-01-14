@@ -557,7 +557,7 @@ async fn stripe_create_checkout(
         ));
     }
 
-    let metadata_map = metadata.into_iter().collect();
+    let metadata_map: std::collections::HashMap<String, String> = metadata.into_iter().collect();
     params.metadata = Some(metadata_map.clone());
     params.subscription_data = Some(CreateCheckoutSessionSubscriptionData {
         metadata: Some(metadata_map),
