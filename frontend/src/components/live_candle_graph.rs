@@ -14,7 +14,7 @@ use {
     wasm_bindgen_futures::JsFuture,
     wasm_bindgen_futures::spawn_local,
     gloo_timers::future::TimeoutFuture,
-    web_sys::{MessageEvent, Response, WebSocket},
+    web_sys::{MessageEvent, Request, RequestCredentials, RequestInit, RequestMode, Response, WebSocket},
 };
 
 use super::candle_graph::{Candle, CandleGraph};
@@ -283,6 +283,13 @@ async fn fetch_binance_klines(symbol: &str, interval: &str) -> Result<Vec<Candle
         .await
         .map_err(|e| format!("{e:?}"))?;
     let resp: web_sys::Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+    send_frontend_log(
+        "binance",
+        "info",
+        "rest_response",
+        Some(format!("status={} url={}", resp.status(), url)),
+    )
+    .await;
     if !resp.ok() {
         return Err(format!("HTTP {}", resp.status()));
     }
@@ -357,6 +364,7 @@ fn create_binance_ws(
 
     let on_open = Closure::wrap(Box::new(move || {
         status.set("Connected");
+        spawn_local(send_frontend_log("binance", "info", "ws_open", None));
     }) as Box<dyn FnMut()>);
     ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
 
@@ -394,11 +402,13 @@ fn create_binance_ws(
 
     let on_error = Closure::wrap(Box::new(move || {
         status.set("Error");
+        spawn_local(send_frontend_log("binance", "error", "ws_error", None));
     }) as Box<dyn FnMut()>);
     ws.set_onerror(Some(on_error.as_ref().unchecked_ref()));
 
     let on_close = Closure::wrap(Box::new(move || {
         status.set("Disconnected");
+        spawn_local(send_frontend_log("binance", "warn", "ws_close", None));
     }) as Box<dyn FnMut()>);
     ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
 
@@ -484,4 +494,35 @@ fn mock_live_candles() -> Vec<Candle> {
         Candle { time: "00:04".into(), open: 42180.0, high: 42250.0, low: 42100.0, close: 42220.0, volume: 88.7 },
         Candle { time: "00:05".into(), open: 42220.0, high: 42380.0, low: 42200.0, close: 42340.0, volume: 167.2 },
     ]
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn send_frontend_log(
+    source: &str,
+    level: &str,
+    event: &str,
+    detail: Option<String>,
+) {
+    let message = if let Some(detail) = detail {
+        format!("{event} | {detail}")
+    } else {
+        event.to_string()
+    };
+    let payload = serde_json::json!({
+        "source": source,
+        "level": level,
+        "message": message,
+    });
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    opts.set_mode(RequestMode::Cors);
+    opts.set_credentials(RequestCredentials::SameOrigin);
+    opts.set_body(&JsValue::from_str(&payload.to_string()));
+
+    if let Ok(request) = Request::new_with_str_and_init("/api/log", &opts) {
+        let _ = request.headers().set("Content-Type", "application/json");
+        if let Some(window) = web_sys::window() {
+            let _ = JsFuture::from(window.fetch_with_request(&request)).await;
+        }
+    }
 }

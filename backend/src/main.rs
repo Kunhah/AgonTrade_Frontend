@@ -19,6 +19,7 @@ use tower_governor::{governor::GovernorConfigBuilder, GovernorLayer};
 use serde_json::Value;
 use uuid::Uuid;
 use serde::Serialize;
+use serde::Deserialize;
 
 mod api_client;
 mod auth;
@@ -57,6 +58,13 @@ struct IndicatorDescriptor {
     name: &'static str,
     category: &'static str,
     description: &'static str,
+}
+
+#[derive(Debug, Deserialize)]
+struct FrontendLog {
+    source: String,
+    level: String,
+    message: String,
 }
 
 fn available_indicators() -> Vec<IndicatorDescriptor> {
@@ -338,6 +346,7 @@ async fn main() {
         .route("/api/admin/coupons", post(stripe_payment::create_coupon))
         .route("/api/admin/coupons/{code}", put(stripe_payment::update_coupon))
         .route("/api/admin/coupons/{code}", delete(stripe_payment::delete_coupon))
+        .route("/api/log", post(frontend_log_handler))
         .nest("/api/affiliate", affiliate_routes)
         .route("/api/config/referral", get(referral_config_handler))
         // WebSocket proxy
@@ -406,6 +415,22 @@ async fn register_handler(
     }
 
     Ok(Json(response))
+}
+
+async fn frontend_log_handler(Json(payload): Json<FrontendLog>) -> Result<StatusCode, StatusCode> {
+    let message = payload.message.trim();
+    let clipped = if message.len() > 500 {
+        format!("{}…", &message[..500])
+    } else {
+        message.to_string()
+    };
+    println!(
+        "[frontend][{}][{}] {}",
+        payload.level.trim(),
+        payload.source.trim(),
+        clipped
+    );
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn affiliate_register_handler(

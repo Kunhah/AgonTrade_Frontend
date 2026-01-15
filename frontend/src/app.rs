@@ -159,7 +159,7 @@ fn AppShell() -> Element {
             }
         });
     }
-    let language = *language_ctx.read();
+    let language = route_language;
     let lang_path = language.as_path().to_string();
     let on_home = matches!(route, Route::HomePage { .. });
     let mut nav_open = use_signal(|| false);
@@ -229,6 +229,7 @@ fn AppShell() -> Element {
                                 select {
                                     class: "language-select",
                                     id: "language-select",
+                                    key: "{language.as_path()}",
                                     value: language.as_path(),
                                     onchange: {
                                         let route_for_lang_switch = route_for_lang_switch.clone();
@@ -236,20 +237,17 @@ fn AppShell() -> Element {
                                         let value = evt.value().clone();
                                         let next_lang = language_from_path(&value);
                                         let target = route_for_language(&route_for_lang_switch, next_lang);
+                                        let target_path = target.to_string();
                                         navigator.replace(target);
-                                        }
-                                    },
-                                    oninput: {
-                                        let route_for_lang_switch = route_for_lang_switch.clone();
-                                        move |evt| {
-                                        let value = evt.value().clone();
-                                        let next_lang = language_from_path(&value);
-                                        let target = route_for_language(&route_for_lang_switch, next_lang);
-                                        navigator.replace(target);
+                                        debug_log(format!("[lang] change -> {}", target_path));
                                         }
                                     },
                                     for lang in available_languages().iter() {
-                                        option { value: lang.as_path(), { lang.label() } }
+                                        option {
+                                            value: lang.as_path(),
+                                            selected: *lang == language,
+                                            { lang.label() }
+                                        }
                                     }
                                 }
                             }

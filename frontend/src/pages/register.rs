@@ -91,12 +91,30 @@ pub fn RegisterPage(lang: Language) -> Element {
                 tx_status.set(None);
 
                 spawn_local(async move {
+                    log_register("register:start");
+                    send_frontend_log("register", "info", "start", None).await;
                     match perform_register_with_affiliate(&username_val, &email_val, &password_val, affiliate_val.clone()).await {
                         Ok(msg) => {
+                            log_register(&format!("register:success {}", msg));
+                            send_frontend_log(
+                                "register",
+                                "info",
+                                "success",
+                                Some(msg.clone()),
+                            )
+                            .await;
                             status_message.set(Some(msg));
                             navigator.replace(format!("/{}/login?registered=1", language.as_path()));
                         }
                         Err(err) => {
+                            log_register(&format!("register:error {}", err));
+                            send_frontend_log(
+                                "register",
+                                "error",
+                                "failure",
+                                Some(err.clone()),
+                            )
+                            .await;
                             error_message.set(Some(err));
                             loading.set(false);
                             return;
@@ -258,6 +276,42 @@ fn friendly_register_error(message: &str) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
+fn log_register(message: &str) {
+    web_sys::console::log_1(&format!("[register] {}", message).into());
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn send_frontend_log(
+    source: &str,
+    level: &str,
+    event: &str,
+    detail: Option<String>,
+) {
+    let message = if let Some(detail) = detail {
+        format!("{event} | {detail}")
+    } else {
+        event.to_string()
+    };
+    let payload = serde_json::json!({
+        "source": source,
+        "level": level,
+        "message": message,
+    });
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    opts.set_mode(RequestMode::Cors);
+    opts.set_credentials(RequestCredentials::SameOrigin);
+    opts.set_body(&JsValue::from_str(&payload.to_string()));
+
+    if let Ok(request) = Request::new_with_str_and_init("/api/log", &opts) {
+        let _ = request.headers().set("Content-Type", "application/json");
+        if let Some(window) = web_sys::window() {
+            let _ = JsFuture::from(window.fetch_with_request(&request)).await;
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
 async fn perform_register_with_affiliate(
     username: &str,
     email: &str,
@@ -288,12 +342,28 @@ async fn perform_register_with_affiliate(
         .await
         .map_err(|e| format!("{e:?}"))?;
     let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+    log_register(&format!("register:response status={}", resp.status()));
+    send_frontend_log(
+        "register",
+        "info",
+        "response",
+        Some(format!("status={}", resp.status())),
+    )
+    .await;
 
     let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
         .await
         .ok()
         .and_then(|t| t.as_string())
         .unwrap_or_else(|| "Unexpected server response".into());
+    log_register(&format!("register:body {}", text));
+    send_frontend_log(
+        "register",
+        "info",
+        "response_body",
+        Some(text.clone()),
+    )
+    .await;
 
     if resp.ok() {
         if let Ok(value) = serde_json::from_str::<Value>(&text) {

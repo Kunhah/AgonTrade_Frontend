@@ -112,8 +112,18 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                     to_owned![login];
                     let on_login = on_login.clone();
                     async move {
+                        log_auth("login:start");
+                        send_frontend_log("login", "info", "start", None).await;
                         match perform_login(&form.identifier_input, &form.password_input).await {
                             Ok((tok, user)) => {
+                                log_auth(&format!("login:success user={}", user));
+                                send_frontend_log(
+                                    "login",
+                                    "info",
+                                    "success",
+                                    Some(format!("user={}", user)),
+                                )
+                                .await;
                                 set_local_storage_item(AUTH_TOKEN_KEY, &tok);
                                 set_local_storage_item(AUTH_USER_KEY, &user);
                                 login.set(LoginState::default());
@@ -123,6 +133,14 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                                 });
                             }
                             Err(err) => {
+                                log_auth(&format!("login:error {}", err));
+                                send_frontend_log(
+                                    "login",
+                                    "error",
+                                    "failure",
+                                    Some(err.clone()),
+                                )
+                                .await;
                                 login.write().error = Some(err);
                                 login.write().loading = false;
                             }
@@ -325,6 +343,14 @@ async fn perform_login(identifier: &str, password: &str) -> Result<(String, Stri
         .await
         .map_err(|e| format!("{e:?}"))?;
     let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+    log_auth(&format!("login:response status={}", resp.status()));
+    send_frontend_log(
+        "login",
+        "info",
+        "response",
+        Some(format!("status={}", resp.status())),
+    )
+    .await;
 
     if !resp.ok() {
         let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
@@ -332,6 +358,14 @@ async fn perform_login(identifier: &str, password: &str) -> Result<(String, Stri
             .ok()
             .and_then(|t| t.as_string())
             .unwrap_or_else(|| "Invalid credentials".into());
+        log_auth(&format!("login:failure_body {}", text));
+        send_frontend_log(
+            "login",
+            "warn",
+            "response_body",
+            Some(text.clone()),
+        )
+        .await;
         return Err(parse_login_error(text));
     }
 
@@ -350,4 +384,40 @@ async fn perform_login(identifier: &str, password: &str) -> Result<(String, Stri
         .unwrap_or("")
         .to_string();
     Ok((token, user))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn log_auth(message: &str) {
+    web_sys::console::log_1(&format!("[auth] {}", message).into());
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn send_frontend_log(
+    source: &str,
+    level: &str,
+    event: &str,
+    detail: Option<String>,
+) {
+    let message = if let Some(detail) = detail {
+        format!("{event} | {detail}")
+    } else {
+        event.to_string()
+    };
+    let payload = serde_json::json!({
+        "source": source,
+        "level": level,
+        "message": message,
+    });
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    opts.set_mode(RequestMode::Cors);
+    opts.set_credentials(RequestCredentials::SameOrigin);
+    opts.set_body(&JsValue::from_str(&payload.to_string()));
+
+    if let Ok(request) = Request::new_with_str_and_init("/api/log", &opts) {
+        let _ = request.headers().set("Content-Type", "application/json");
+        if let Some(window) = web_sys::window() {
+            let _ = JsFuture::from(window.fetch_with_request(&request)).await;
+        }
+    }
 }
