@@ -385,11 +385,20 @@ async fn login_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
     Json(login_req): Json<AuthLoginRequest>,
 ) -> Result<Json<AuthLoginResponse>, (StatusCode, String)> {
-    auth_service
-        .authenticate(login_req)
-        .await
-        .map(Json)
-        .map_err(map_auth_error)
+    println!(
+        "[auth][login] attempt identifier={}",
+        login_req.username.trim()
+    );
+    match auth_service.authenticate(login_req).await {
+        Ok(resp) => {
+            println!("[auth][login] success");
+            Ok(Json(resp))
+        }
+        Err(err) => {
+            println!("[auth][login] failure: {}", err);
+            Err(map_auth_error(err))
+        }
+    }
 }
 
 async fn register_handler(
@@ -400,10 +409,25 @@ async fn register_handler(
     let affiliate = payload.affiliate_address.clone();
     let username = payload.username.clone();
     let email = payload.email.clone();
-    let response = auth_service
-        .register_user(payload)
-        .await
-        .map_err(map_auth_error)?;
+    println!(
+        "[auth][register] attempt username={} email={}",
+        username.trim(),
+        email.trim()
+    );
+    let response = match auth_service.register_user(payload).await {
+        Ok(resp) => {
+            println!("[auth][register] success username={}", username.trim());
+            resp
+        }
+        Err(err) => {
+            println!(
+                "[auth][register] failure username={} error={}",
+                username.trim(),
+                err
+            );
+            return Err(map_auth_error(err));
+        }
+    };
 
     if let Some(address) = affiliate {
         let _ = affiliate_service.record_attribution(AffiliateRegisterRequest {
