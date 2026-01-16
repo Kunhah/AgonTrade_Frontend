@@ -1,0 +1,16 @@
+use std::env;
+use std::path::PathBuf;
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let manifest_dir = PathBuf::from(env::var("CARGO_MANIFEST_DIR")?);
+    let proto_root = manifest_dir.join("../proto");
+    let proto_file = proto_root.join("kairos_bot.proto");
+
+    tonic_build::configure()
+        .build_server(false)
+        .build_client(true)
+        .build_transport(false)
+        .compile_protos(&[proto_file], &[proto_root])?;
+
+    Ok(())
+}

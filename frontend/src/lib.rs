@@ -1,5 +1,6 @@
 pub mod app;
 pub mod components;
+pub mod grpc;
 pub mod i18n;
 pub mod pages;
 pub mod seo;

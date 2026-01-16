@@ -19,6 +19,8 @@ use crate::i18n::{t, Language};
 use crate::components::candle_graph::{CandleGraph, Candle};
 use crate::components::auth_panel::{AuthPanel, AuthSession, clear_auth_storage};
 use crate::components::strategy_forms::{CopyTradingFormCard, DCAFormCard, PortfolioFormCard, SniperFormCard};
+#[cfg(target_arch = "wasm32")]
+use crate::grpc;
 
 pub use legacy::TradingBotData;
 
@@ -468,6 +470,23 @@ fn compute_stats(bots: &[Bot]) -> Stats {
 
 #[cfg(target_arch = "wasm32")]
 async fn fetch_bots(token: &str) -> Result<Vec<Bot>, String> {
+    if let Ok(list) = grpc::list_bots(token).await {
+        let bots = list
+            .into_iter()
+            .map(|bot| Bot {
+                id: bot.id,
+                name: bot.name,
+                symbol: bot.symbol,
+                broker: if bot.broker.is_empty() { None } else { Some(bot.broker) },
+                is_active: bot.is_active,
+                profit: Some(bot.profit),
+                total_trades: Some(bot.total_trades),
+                winning_trades: Some(bot.winning_trades),
+            })
+            .collect();
+        return Ok(bots);
+    }
+
     let mut opts = RequestInit::new();
     opts.set_method("GET");
     opts.set_mode(RequestMode::Cors);
@@ -497,6 +516,26 @@ async fn fetch_bots(token: &str) -> Result<Vec<Bot>, String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn fetch_brokers(token: &str) -> Result<Vec<BrokerInfo>, String> {
+    if let Ok(list) = grpc::list_brokers(token).await {
+        let brokers = list
+            .into_iter()
+            .map(|broker| BrokerInfo {
+                slug: broker.slug,
+                broker_type: broker.broker_type,
+                name: broker.name,
+                supports_futures: broker.supports_futures,
+                supports_leverage: broker.supports_leverage,
+                leverage_limits: if broker.leverage_min == 0 && broker.leverage_max == 0 {
+                    None
+                } else {
+                    Some((broker.leverage_min, broker.leverage_max))
+                },
+                required_fields: broker.required_fields,
+            })
+            .collect();
+        return Ok(brokers);
+    }
+
     let mut opts = RequestInit::new();
     opts.set_method("GET");
     opts.set_mode(RequestMode::Cors);
@@ -531,6 +570,15 @@ async fn fetch_brokers(token: &str) -> Result<Vec<BrokerInfo>, String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn start_stop_bot(token: &str, bot_id: &str, start: bool) -> Result<(), String> {
+    let grpc_result = if start {
+        grpc::start_bot(token, bot_id).await
+    } else {
+        grpc::stop_bot(token, bot_id).await
+    };
+    if grpc_result.is_ok() {
+        return Ok(());
+    }
+
     let mut opts = RequestInit::new();
     opts.set_method("POST");
     opts.set_mode(RequestMode::Cors);

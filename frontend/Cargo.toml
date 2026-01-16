@@ -28,6 +28,8 @@ gloo-timers = "0.3"
 ammonia = "3.3"
 hex = "0.4"
 tiny-keccak = { version = "2", features = ["keccak"] }
+tonic = { version = "0.12.3", default-features = false, features = ["codegen", "prost"] }
+prost = "0.13.5"
 
 [[bin]]
 name = "ssg"
@@ -64,3 +66,7 @@ web-sys = { version = "0.3", features = [
     "Window",
     "Event",
 ] }
+tonic-web-wasm-client = "0.6.0"
+
+[build-dependencies]
+tonic-build = "0.12.3"

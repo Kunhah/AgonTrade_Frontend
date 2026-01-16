@@ -27,6 +27,7 @@ COPY Cargo.toml Cargo.lock ./
 COPY backend/Cargo.toml backend/Cargo.toml
 COPY frontend/Cargo.toml frontend/Cargo.toml
 COPY vendor ./vendor
+COPY proto ./proto
 
 # Provide minimal targets so `cargo fetch` works without full sources
 RUN mkdir -p src backend/src frontend/src \
@@ -84,7 +85,7 @@ ENV WEB_DIST_DIR=/web-dist
 ENV IMAGES_DIR=/web-dist/images
 ENV STATIC_DIR=/web-dist/static
 
-# Expose the server port (Kairos backend serves on 5000)
+# Expose the server port (Kairos frontend backend serves on 5000)
 EXPOSE 5000
 
 # Start backend (serves the built frontend assets)
