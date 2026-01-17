@@ -16,6 +16,7 @@ RUN apt-get update \
     libc6-dev \
     curl \
     python3 \
+    protobuf-compiler \
  && rm -rf /var/lib/apt/lists/*
 
 # Install wasm target and wasm-pack for web builds
