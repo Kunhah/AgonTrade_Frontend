@@ -3080,7 +3080,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kairos_backend"
+name = "epochalquant_backend"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -3110,7 +3110,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "kairos_frontend"
+name = "epochalquant_frontend"
 version = "0.1.0"
 dependencies = [
  "ammonia",

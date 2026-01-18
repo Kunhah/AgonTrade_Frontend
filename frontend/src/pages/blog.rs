@@ -48,7 +48,7 @@ pub fn BlogPage(lang: Language) -> Element {
                         span {
                             style: "display: inline-flex; align-items: center; gap: 0.4rem; color: var(--accent-green); background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0, 182, 133, 0.25); padding: 0.35rem 0.8rem; border-radius: 50px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; font-size: 0.75rem;",
                             i { class: "fa fa-line-chart", style: "font-size: 0.85rem;" }
-                            "Kairos Insights"
+                            "EpochalQuant Insights"
                         }
                         h1 {
                             style: "color: var(--text-light); font-size: clamp(2.4rem, 3vw, 3.2rem); font-weight: 800; margin: 1rem 0 0.75rem; line-height: 1.1;",
@@ -157,11 +157,11 @@ pub fn BlogPage(lang: Language) -> Element {
                                 rsx! {
                                     h2 {
                                         style: "color: var(--text-light); font-size: clamp(1.6rem, 2vw, 2.2rem); margin: 1rem 0 0.7rem; line-height: 1.35;",
-                                        "Kairos research updates"
+                                        "EpochalQuant research updates"
                                     }
                                     p {
                                         style: "color: var(--text-muted); margin-bottom: 1.4rem; line-height: 1.65;",
-                                        "Insights, strategy notes, and infrastructure updates from the Kairos team."
+                                        "Insights, strategy notes, and infrastructure updates from the EpochalQuant team."
                                     }
                                 }
                             }}
@@ -310,8 +310,8 @@ pub struct BlogPost {
 pub fn get_blog_posts() -> Vec<BlogPost> {
     vec![
         BlogPost {
-            title: "Understanding Market Volatility: How Kairos Adapts to Rapid Price Changes".to_string(),
-            excerpt: "Cryptocurrency markets are known for their volatility. Learn how Kairos trading bots automatically adjust strategies to capitalize on market movements while managing risk.".to_string(),
+            title: "Understanding Market Volatility: How EpochalQuant Adapts to Rapid Price Changes".to_string(),
+            excerpt: "Cryptocurrency markets are known for their volatility. Learn how EpochalQuant trading bots automatically adjust strategies to capitalize on market movements while managing risk.".to_string(),
             slug: "understanding-market-volatility".to_string(),
             date: "March 12, 2024".to_string(),
             read_time: 6,
@@ -343,7 +343,7 @@ pub fn get_blog_posts() -> Vec<BlogPost> {
             published: true,
         },
         BlogPost {
-            title: "Building Your First Automated Trading Strategy with Kairos".to_string(),
+            title: "Building Your First Automated Trading Strategy with EpochalQuant".to_string(),
             excerpt: "A step-by-step guide to creating your first automated trading strategy, from setting up technical indicators to implementing risk management rules.".to_string(),
             slug: "first-automated-strategy".to_string(),
             date: "March 5, 2024".to_string(),

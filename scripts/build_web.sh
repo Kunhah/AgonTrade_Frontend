@@ -16,10 +16,10 @@ if ! command -v rustup &>/dev/null; then
     echo "Options:"
     echo ""
     echo "1. Use Docker to build the full application:"
-    echo "   docker build -t kairos/full:latest ."
+    echo "   docker build -t epochalquant/full:latest ."
     echo ""
     echo "2. For development, run the backend directly:"
-    echo "   cargo run --bin kairos_backend"
+    echo "   cargo run --bin epochalquant_backend"
     echo "   (The CSS changes will be served immediately)"
     echo ""
     echo "3. For deployment to Replit, the current workflow serves"
@@ -50,10 +50,10 @@ else
     fi
     
     echo "Building wasm with cargo + wasm-bindgen..."
-    cargo build -p kairos_frontend --target wasm32-unknown-unknown --release --no-default-features --features web
+    cargo build -p epochalquant_frontend --target wasm32-unknown-unknown --release --no-default-features --features web
     
     mkdir -p "$ROOT_DIR/web-dist"
-    "$WASM_BINDGEN_BIN" "$ROOT_DIR/target/wasm32-unknown-unknown/release/kairos_frontend.wasm" \
+    "$WASM_BINDGEN_BIN" "$ROOT_DIR/target/wasm32-unknown-unknown/release/epochalquant_frontend.wasm" \
         --out-dir "$ROOT_DIR/web-dist" \
         --target web
 fi
@@ -117,6 +117,6 @@ fi
 [ -f "$ROOT_DIR/frontend/robots.txt" ] && cp "$ROOT_DIR/frontend/robots.txt" "$ROOT_DIR/web-dist/robots.txt"
 
 echo "Rendering static HTML for landing and blog..."
-SSG_OUT_DIR="$ROOT_DIR/web-dist" cargo run -p kairos_frontend --bin ssg --release --no-default-features --features ssg
+SSG_OUT_DIR="$ROOT_DIR/web-dist" cargo run -p epochalquant_frontend --bin ssg --release --no-default-features --features ssg
 
 echo "Build complete. Output written to web-dist/"

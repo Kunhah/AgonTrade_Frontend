@@ -1,4 +1,4 @@
-// Kairos Backend Server with API proxy, WebSocket forwarding, and Dioxus frontend serving
+// EpochalQuant Backend Server with API proxy, WebSocket forwarding, and Dioxus frontend serving
 use axum::{
     extract::{Json, Path},
     http::{header, HeaderMap, HeaderValue, Method, StatusCode},
@@ -138,10 +138,10 @@ async fn main() {
     // Enable logging
     tracing_subscriber::fmt::init();
 
-    println!("🚀 Starting Kairos Backend Server on 0.0.0.0:5000");
+    println!("🚀 Starting EpochalQuant Backend Server on 0.0.0.0:5000");
 
     // Backend API base URL
-    let backend_url = std::env::var("KAIROS_BACKEND_URL")
+    let backend_url = std::env::var("EPOCHALQUANT_BACKEND_URL")
         .unwrap_or_else(|_| "http://localhost:8080".to_string());
 
     let api_client = Arc::new(ApiClient::new(backend_url));
@@ -189,8 +189,8 @@ async fn main() {
     let web_dist_dir = std::env::var("WEB_DIST_DIR")
         .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../web-dist").to_string());
     let web_dist_index = format!("{}/index.html", web_dist_dir);
-    let web_dist_js = format!("{}/kairos_frontend.js", web_dist_dir);
-    let web_dist_wasm = format!("{}/kairos_frontend_bg.wasm", web_dist_dir);
+    let web_dist_js = format!("{}/epochalquant_frontend.js", web_dist_dir);
+    let web_dist_wasm = format!("{}/epochalquant_frontend_bg.wasm", web_dist_dir);
     let web_dist_snippets = format!("{}/snippets", web_dist_dir);
     let images_dir = std::env::var("IMAGES_DIR")
         .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../images").to_string());
@@ -203,8 +203,8 @@ async fn main() {
         HeaderValue::from_static("public, max-age=31536000, immutable"),
     );
     let frontend_assets = Router::new()
-        .route_service("/kairos_frontend.js", ServeFile::new(&web_dist_js))
-        .route_service("/kairos_frontend_bg.wasm", ServeFile::new(&web_dist_wasm))
+        .route_service("/epochalquant_frontend.js", ServeFile::new(&web_dist_js))
+        .route_service("/epochalquant_frontend_bg.wasm", ServeFile::new(&web_dist_wasm))
         .nest_service("/snippets", ServeDir::new(&web_dist_snippets))
         .layer(static_cache);
     let cors = build_cors_layer();
@@ -370,7 +370,7 @@ async fn main() {
 
     // Start server with connect info for rate limiting IP extraction
     let listener = TcpListener::bind("0.0.0.0:5000").await.unwrap();
-    println!("✅ Kairos running at http://0.0.0.0:5000");
+    println!("✅ EpochalQuant running at http://0.0.0.0:5000");
 
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .await

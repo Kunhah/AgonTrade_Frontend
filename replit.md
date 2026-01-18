@@ -35,7 +35,7 @@ Added support for real-time candlestick data:
 
 # Overview
 
-Kairos is a comprehensive cryptocurrency trading platform with two main components: a sophisticated Rust-based trading bot backend and a modern web frontend. The trading bot is designed for automated trading across multiple cryptocurrency exchanges with enterprise-grade security, horizontal scaling capabilities, and real-time market data processing. The frontend provides a user interface for managing trading operations and monitoring bot performance.
+EpochalQuant is a comprehensive cryptocurrency trading platform with two main components: a sophisticated Rust-based trading bot backend and a modern web frontend. The trading bot is designed for automated trading across multiple cryptocurrency exchanges with enterprise-grade security, horizontal scaling capabilities, and real-time market data processing. The frontend provides a user interface for managing trading operations and monitoring bot performance.
 
 # User Preferences
 

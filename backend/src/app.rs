@@ -33,14 +33,14 @@ fn Layout(children: Element) -> Element {
             nav { class: "nav container",
                 div { class: "nav-brand",
                     img {
-                        src: "/images/KairosLogoV2(nobg).svg",
-                        alt: "Kairos Trading Bot",
+                        src: "/images/EpochalQuantLogoV2(nobg).svg",
+                        alt: "EpochalQuant Trading Bot",
                         class: "logo",
                         style: "height: 40px; width: auto;"
                     }
                     span { 
                         style: "margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);",
-                        "Kairos"
+                        "EpochalQuant"
                     }
                 }
                 ul { class: "nav-links",
@@ -71,7 +71,7 @@ fn Layout(children: Element) -> Element {
                     style: "text-align: center;",
                     p { 
                         style: "color: var(--text-muted); margin-bottom: 1rem;",
-                        "© 2024 Kairos Trading Platform. Fortune's Right Moment."
+                        "© 2024 EpochalQuant Trading Platform. Trading bots for a new era."
                     }
                     div {
                         style: "display: flex; justify-content: center; gap: 2rem; flex-wrap: wrap;",

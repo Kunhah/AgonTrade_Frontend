@@ -4,7 +4,7 @@ use std::{
 };
 
 use dioxus::prelude::*;
-use kairos_frontend::{
+use epochalquant_frontend::{
     app::{AppWithHistory, BOOTSTRAP_CSS, FONT_AWESOME_CSS, LANDING_CSS, RESPONSIVE_CSS, STYLE_CSS},
     i18n::{available_languages, t, Language},
     pages::blog::get_blog_posts,
@@ -16,12 +16,12 @@ use kairos_frontend::{
 use dioxus_fullstack_core::serialize_context;
 use serde_json::json;
 
-const SITE_NAME: &str = "Kairos Trading";
+const SITE_NAME: &str = "EpochalQuant Trading";
 const OG_IMAGE: &str = "/images/TradingUpscaled.jpeg";
-const DEFAULT_SITE_URL: &str = "https://kairos.trading";
+const DEFAULT_SITE_URL: &str = "https://epochalquant.trading";
 
 fn site_url() -> String {
-    std::env::var("KAIROS_SITE_URL")
+    std::env::var("EPOCHALQUANT_SITE_URL")
         .or_else(|_| std::env::var("SITE_URL"))
         .unwrap_or_else(|_| DEFAULT_SITE_URL.to_string())
 }
@@ -79,7 +79,7 @@ fn render_home(lang: Language, relative_path: &str, out_dir: &Path) -> Result<()
     } else {
         format!("/{}/", lang.as_path())
     };
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
     let body = render_prerendered(&mut dom);
     let seo = home_seo(lang);
@@ -90,7 +90,7 @@ fn render_home(lang: Language, relative_path: &str, out_dir: &Path) -> Result<()
 
 fn render_blog(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/blog", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
     let body = render_prerendered(&mut dom);
     let seo = blog_seo(lang);
@@ -102,7 +102,7 @@ fn render_blog(lang: Language, relative_path: &str, out_dir: &Path) -> Result<()
 
 fn render_dashboard(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/dashboard", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
     let body = render_prerendered(&mut dom);
     let seo = dashboard_seo(lang);
@@ -113,7 +113,7 @@ fn render_dashboard(lang: Language, relative_path: &str, out_dir: &Path) -> Resu
 
 fn render_analytics(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/analytics", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
     let body = render_prerendered(&mut dom);
     let seo = analytics_seo(lang);
@@ -124,7 +124,7 @@ fn render_analytics(lang: Language, relative_path: &str, out_dir: &Path) -> Resu
 
 fn render_login(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/login", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
     let body = render_prerendered(&mut dom);
     let seo = login_seo(lang);
@@ -135,7 +135,7 @@ fn render_login(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(
 
 fn render_register(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/register", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
     let body = render_prerendered(&mut dom);
     let seo = register_seo(lang);
@@ -146,7 +146,7 @@ fn render_register(lang: Language, relative_path: &str, out_dir: &Path) -> Resul
 
 fn render_affiliate(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/affiliate", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
     let body = render_prerendered(&mut dom);
     let seo = affiliate_seo(lang);
@@ -157,7 +157,7 @@ fn render_affiliate(lang: Language, relative_path: &str, out_dir: &Path) -> Resu
 
 fn render_profile(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/profile", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, kairos_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
     let body = render_prerendered(&mut dom);
     let seo = profile_seo(lang);
@@ -303,7 +303,7 @@ fn render_document(
     let _ = writeln!(&mut doc, "    <noscript>This application requires JavaScript to run.</noscript>");
     let _ = writeln!(&mut doc, "    <div id=\"main\">{}</div>", body);
     let _ = writeln!(&mut doc, "    <script type=\"module\">");
-    let _ = writeln!(&mut doc, "        import init from \"/kairos_frontend.js\";");
+    let _ = writeln!(&mut doc, "        import init from \"/epochalquant_frontend.js\";");
     let _ = writeln!(&mut doc, "        init();");
     let _ = writeln!(&mut doc, "    </script>");
     let _ = writeln!(&mut doc, "</body>");
@@ -378,7 +378,7 @@ fn organization_schema(lang: Language) -> String {
         "@type": "Organization",
         "name": SITE_NAME,
         "url": absolute_url(&base, "/"),
-        "logo": absolute_url(&base, "/images/KairosLogoV2(nobg).svg"),
+        "logo": absolute_url(&base, "/images/EpochalQuantLogoV2(nobg).svg"),
         "description": t(lang, "meta.home.description"),
     });
     serde_json::to_string_pretty(&schema).unwrap_or_default()

@@ -125,7 +125,7 @@ impl BlogService {
         let contact_points = env::var("CASSANDRA_CONTACT_POINTS")
             .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
         let keyspace = env::var("CASSANDRA_KEYSPACE")
-            .unwrap_or_else(|_| "kairos_auth".to_string());
+            .unwrap_or_else(|_| "epochalquant_auth".to_string());
 
         validate_keyspace(&keyspace).map_err(BlogError::Validation)?;
         

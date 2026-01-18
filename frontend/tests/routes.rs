@@ -1,7 +1,7 @@
 use std::str::FromStr;
 
-use kairos_frontend::app::Route;
-use kairos_frontend::i18n::Language;
+use epochalquant_frontend::app::Route;
+use epochalquant_frontend::i18n::Language;
 
 #[test]
 fn routes_match_expected_paths() {

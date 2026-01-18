@@ -1,5 +1,5 @@
-pub mod kairos_bot {
-    tonic::include_proto!("kairos.bot");
+pub mod epochalquant_bot {
+    tonic::include_proto!("epochalquant.bot");
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -13,9 +13,9 @@ fn grpc_base_url() -> Result<String, String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn grpc_client(
-) -> Result<kairos_bot::bot_service_client::BotServiceClient<tonic_web_wasm_client::Client>, String> {
+) -> Result<epochalquant_bot::bot_service_client::BotServiceClient<tonic_web_wasm_client::Client>, String> {
     let url = grpc_base_url()?;
-    Ok(kairos_bot::bot_service_client::BotServiceClient::new(
+    Ok(epochalquant_bot::bot_service_client::BotServiceClient::new(
         tonic_web_wasm_client::Client::new(url),
     ))
 }
@@ -30,9 +30,9 @@ fn set_auth_metadata(token: &str, request: &mut tonic::Request<impl Send + Sync>
 }
 
 #[cfg(target_arch = "wasm32")]
-pub async fn list_bots(token: &str) -> Result<Vec<kairos_bot::BotSummary>, String> {
+pub async fn list_bots(token: &str) -> Result<Vec<epochalquant_bot::BotSummary>, String> {
     let mut client = grpc_client().await?;
-    let mut request = tonic::Request::new(kairos_bot::ListBotsRequest {
+    let mut request = tonic::Request::new(epochalquant_bot::ListBotsRequest {
         user_id: String::new(),
         symbol: String::new(),
         active_only: false,
@@ -46,9 +46,9 @@ pub async fn list_bots(token: &str) -> Result<Vec<kairos_bot::BotSummary>, Strin
 }
 
 #[cfg(target_arch = "wasm32")]
-pub async fn list_brokers(token: &str) -> Result<Vec<kairos_bot::BrokerInfo>, String> {
+pub async fn list_brokers(token: &str) -> Result<Vec<epochalquant_bot::BrokerInfo>, String> {
     let mut client = grpc_client().await?;
-    let mut request = tonic::Request::new(kairos_bot::ListBrokersRequest {});
+    let mut request = tonic::Request::new(epochalquant_bot::ListBrokersRequest {});
     set_auth_metadata(token, &mut request)?;
     let response = client
         .list_brokers(request)
@@ -60,7 +60,7 @@ pub async fn list_brokers(token: &str) -> Result<Vec<kairos_bot::BrokerInfo>, St
 #[cfg(target_arch = "wasm32")]
 pub async fn start_bot(token: &str, bot_id: &str) -> Result<(), String> {
     let mut client = grpc_client().await?;
-    let mut request = tonic::Request::new(kairos_bot::BotActionRequest {
+    let mut request = tonic::Request::new(epochalquant_bot::BotActionRequest {
         bot_id: bot_id.to_string(),
     });
     set_auth_metadata(token, &mut request)?;
@@ -79,7 +79,7 @@ pub async fn start_bot(token: &str, bot_id: &str) -> Result<(), String> {
 #[cfg(target_arch = "wasm32")]
 pub async fn stop_bot(token: &str, bot_id: &str) -> Result<(), String> {
     let mut client = grpc_client().await?;
-    let mut request = tonic::Request::new(kairos_bot::BotActionRequest {
+    let mut request = tonic::Request::new(epochalquant_bot::BotActionRequest {
         bot_id: bot_id.to_string(),
     });
     set_auth_metadata(token, &mut request)?;

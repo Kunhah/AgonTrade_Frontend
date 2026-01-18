@@ -9,8 +9,8 @@ const DASHBOARD_BODY_HTML_EN: &str = r###"\
 <header class="header">
         <nav class="nav container">
             <div class="nav-brand">
-                <img src="/images/KairosLogoV2.svg" alt="Kairos Trading Bot" style="height: 40px; width: auto;">
-                <span style="margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);">Kairos</span>
+                <img src="/images/EpochalQuantLogoV2.svg" alt="EpochalQuant Trading Bot" style="height: 40px; width: auto;">
+                <span style="margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);">EpochalQuant</span>
             </div>
             <ul class="nav-links">
                 <li><a href="/">Home</a></li>
@@ -144,7 +144,7 @@ const DASHBOARD_BODY_HTML_EN: &str = r###"\
         
         // Check for existing authentication on page load
         document.addEventListener('DOMContentLoaded', function() {
-            authToken = localStorage.getItem('kairos_auth_token');
+            authToken = localStorage.getItem('epochalquant_auth_token');
             if (authToken) {
                 showDashboard();
                 loadDashboardData();
@@ -169,7 +169,7 @@ const DASHBOARD_BODY_HTML_EN: &str = r###"\
         }
 
         function logout() {
-            localStorage.removeItem('kairos_auth_token');
+            localStorage.removeItem('epochalquant_auth_token');
             authToken = null;
             // Close all WebSocket connections
             websockets.forEach(ws => ws.close());
@@ -197,7 +197,7 @@ const DASHBOARD_BODY_HTML_EN: &str = r###"\
                 if (response.ok) {
                     const data = await response.json();
                     authToken = data.access_token;
-                    localStorage.setItem('kairos_auth_token', authToken);
+                    localStorage.setItem('epochalquant_auth_token', authToken);
                     document.getElementById('username').textContent = data.username;
                     
                     errorElement.classList.add('hidden');
@@ -475,8 +475,8 @@ const DASHBOARD_BODY_HTML_PT: &str = r###"\
 <header class="header">
         <nav class="nav container">
             <div class="nav-brand">
-                <img src="/images/KairosLogoV2.svg" alt="Kairos Trading Bot" style="height: 40px; width: auto;">
-                <span style="margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);">Kairos</span>
+                <img src="/images/EpochalQuantLogoV2.svg" alt="EpochalQuant Trading Bot" style="height: 40px; width: auto;">
+                <span style="margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);">EpochalQuant</span>
             </div>
             <ul class="nav-links">
                 <li><a href="/">Início</a></li>
@@ -610,7 +610,7 @@ const DASHBOARD_BODY_HTML_PT: &str = r###"\
         
         // Check for existing authentication on page load
         document.addEventListener('DOMContentLoaded', function() {
-            authToken = localStorage.getItem('kairos_auth_token');
+            authToken = localStorage.getItem('epochalquant_auth_token');
             if (authToken) {
                 showDashboard();
                 loadDashboardData();
@@ -635,7 +635,7 @@ const DASHBOARD_BODY_HTML_PT: &str = r###"\
         }
 
         function logout() {
-            localStorage.removeItem('kairos_auth_token');
+            localStorage.removeItem('epochalquant_auth_token');
             authToken = null;
             // Close all WebSocket connections
             websockets.forEach(ws => ws.close());
@@ -663,7 +663,7 @@ const DASHBOARD_BODY_HTML_PT: &str = r###"\
                 if (response.ok) {
                     const data = await response.json();
                     authToken = data.access_token;
-                    localStorage.setItem('kairos_auth_token', authToken);
+                    localStorage.setItem('epochalquant_auth_token', authToken);
                     document.getElementById('username').textContent = data.username;
                     
                     errorElement.classList.add('hidden');
@@ -941,8 +941,8 @@ const DASHBOARD_BODY_HTML_ES: &str = r###"\
 <header class="header">
         <nav class="nav container">
             <div class="nav-brand">
-                <img src="/images/KairosLogoV2.svg" alt="Kairos Trading Bot" style="height: 40px; width: auto;">
-                <span style="margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);">Kairos</span>
+                <img src="/images/EpochalQuantLogoV2.svg" alt="EpochalQuant Trading Bot" style="height: 40px; width: auto;">
+                <span style="margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);">EpochalQuant</span>
             </div>
             <ul class="nav-links">
                 <li><a href="/">Inicio</a></li>
@@ -1076,7 +1076,7 @@ const DASHBOARD_BODY_HTML_ES: &str = r###"\
         
         // Check for existing authentication on page load
         document.addEventListener('DOMContentLoaded', function() {
-            authToken = localStorage.getItem('kairos_auth_token');
+            authToken = localStorage.getItem('epochalquant_auth_token');
             if (authToken) {
                 showPanel();
                 loadPanelData();
@@ -1101,7 +1101,7 @@ const DASHBOARD_BODY_HTML_ES: &str = r###"\
         }
 
         function logout() {
-            localStorage.removeItem('kairos_auth_token');
+            localStorage.removeItem('epochalquant_auth_token');
             authToken = null;
             // Close all WebSocket connections
             websockets.forEach(ws => ws.close());
@@ -1129,7 +1129,7 @@ const DASHBOARD_BODY_HTML_ES: &str = r###"\
                 if (response.ok) {
                     const data = await response.json();
                     authToken = data.access_token;
-                    localStorage.setItem('kairos_auth_token', authToken);
+                    localStorage.setItem('epochalquant_auth_token', authToken);
                     document.getElementById('username').textContent = data.username;
                     
                     errorElement.classList.add('hidden');

@@ -733,7 +733,7 @@ pub fn AdminPage(lang: Language) -> Element {
                         input {
                             class: "form-control",
                             r#type: "text",
-                            placeholder: "KAIROS10",
+                            placeholder: "EPOCHALQUANT10",
                             value: "{new_coupon_code.read()}",
                             oninput: move |evt| new_coupon_code.set(evt.value()),
                         }
@@ -1037,7 +1037,7 @@ fn seed_users() -> Vec<AdminUser> {
         AdminUser {
             id: "u-101",
             name: "Ava Li",
-            email: "ava.li@kairos.ai",
+            email: "ava.li@epochalquant.ai",
             role: "Admin",
             access: AccessLevel::Full,
             active_bots: 4,

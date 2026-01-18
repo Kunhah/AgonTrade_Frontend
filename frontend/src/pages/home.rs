@@ -287,7 +287,7 @@ pub fn HomePage(lang: Language) -> Element {
                             }
                             p { class: "hero-description",
                                 { t(language, "home.hero.subtitle") }
-                                " Build, test, and launch automated strategies with real-time guidance from Kairos."
+                                " Build, test, and launch automated strategies with real-time guidance from EpochalQuant."
                             }
                             div { class: "d-flex flex-wrap gap-3 mb-4",
                                 a { class: "btn btn-primary-custom mr-3 mb-2", href: format!("/{}/dashboard", lang_path), { t(language, "home.cta.start") } }
@@ -390,9 +390,9 @@ pub fn HomePage(lang: Language) -> Element {
                     p { class: "section-subtitle", { t(language, "home.success.subtitle") } }
                     div { class: "row mt-5",
                         { success_card("+247%", t(language, "home.success.roi"), "\"Started with $5,000, now managing over $17,000 in profitable trades.\"", "- Sarah M.") }
-                        { success_card("82%", t(language, "home.success.winrate"), "\"Consistently profitable with Kairos. The best trading bot I've used.\"", "- Michael R.") }
+                        { success_card("82%", t(language, "home.success.winrate"), "\"Consistently profitable with EpochalQuant. The best trading bot I've used.\"", "- Michael R.") }
                         { success_card("3.5x", t(language, "home.success.scale"), "\"Scaled my strategies effortlessly across exchanges.\"", "- Priya K.") }
-                        { success_card("$50K", t(language, "home.success.volume"), "\"Scaled from beginner to pro trader in just 3 months with Kairos.\"", "- David L.") }
+                        { success_card("$50K", t(language, "home.success.volume"), "\"Scaled from beginner to pro trader in just 3 months with EpochalQuant.\"", "- David L.") }
                     }
                 }
             }
@@ -450,7 +450,7 @@ pub fn HomePage(lang: Language) -> Element {
                                 input {
                                     class: "form-control",
                                     r#type: "text",
-                                    placeholder: "KAIROS10",
+                                    placeholder: "EPOCHALQUANT10",
                                     value: "{coupon_code.read()}",
                                     oninput: move |evt| coupon_code.set(evt.value()),
                                     style: "max-width: 260px;",
@@ -578,7 +578,7 @@ pub fn HomePage(lang: Language) -> Element {
                     hr { style: "border-color: rgba(255,255,255,0.1); margin: 3rem 0 2rem;" }
                     div { class: "row",
                         div { class: "col-md-6 text-center text-md-left",
-                            p { style: "color: rgba(255,255,255,0.5); margin: 0;", "© 2024 Kairos Trading Platform. All rights reserved." }
+                            p { style: "color: rgba(255,255,255,0.5); margin: 0;", "© 2024 EpochalQuant Trading Platform. All rights reserved." }
                         }
                         div { class: "col-md-6 text-center text-md-right",
                             p { style: "color: rgba(255,255,255,0.5); margin: 0;",
@@ -718,7 +718,7 @@ fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingPer
                 }
                 div { style: "margin-top: auto;",
                     if is_contact {
-                        a { class: "btn btn-outline-custom w-100", href: "mailto:sales@kairos.trading", { plan.cta } }
+                        a { class: "btn btn-outline-custom w-100", href: "mailto:sales@epochalquant.trading", { plan.cta } }
                     } else if plan_id == "free" {
                         a { class: button_class, href: format!("/{}/dashboard", lang_path), { plan.cta } }
                     } else {

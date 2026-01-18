@@ -321,7 +321,7 @@ pub async fn handle_webhook(
                         .as_ref()
                         .and_then(|m| m.get("tier_name"))
                         .map(|s| s.as_str())
-                        .unwrap_or("Kairos Plan");
+                        .unwrap_or("EpochalQuant Plan");
                     let billing_period = session
                         .metadata
                         .as_ref()
@@ -507,7 +507,7 @@ async fn stripe_create_checkout(
     let price_data = CreateCheckoutSessionLineItemsPriceData {
         currency: Currency::USD,
         product_data: Some(stripe::CreateCheckoutSessionLineItemsPriceDataProductData {
-            name: format!("Kairos {} Plan", tier_name),
+            name: format!("EpochalQuant {} Plan", tier_name),
             ..Default::default()
         }),
         unit_amount: Some(final_amount),

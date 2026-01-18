@@ -22,7 +22,7 @@ pub fn UpsellPopup(
                 p { class: "upsell-eyebrow", "E-book sent" }
                 h3 { class: "upsell-title", "Your vault is on the way." }
                 p { class: "upsell-copy",
-                    "Before you go, activate your free month and try the full Kairos bot."
+                    "Before you go, activate your free month and try the full EpochalQuant bot."
                 }
                 ul { class: "upsell-list",
                     li { "30-day full access" }

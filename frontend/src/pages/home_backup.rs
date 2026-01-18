@@ -8,7 +8,7 @@ const HOME_BODY_HTML_EN: &str = r###"
     <nav class="navbar navbar-expand-lg fixed-top" id="mainNav">
         <div class="container">
             <a class="navbar-brand" href="/">
-                <i class="fas fa-chart-line"></i> Kairos
+                <i class="fas fa-chart-line"></i> EpochalQuant
             </a>
             <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarNav">
                 <i class="fas fa-bars" style="color: var(--accent-green);"></i>
@@ -32,7 +32,7 @@ const HOME_BODY_HTML_EN: &str = r###"
         <div class="container">
             <div class="row align-items-center">
                 <div class="col-lg-6 fade-in-up">
-                    <p class="hero-subtitle">Fortune's Right Moment</p>
+                    <p class="hero-subtitle">Trading bots for a new era</p>
                     <h1 class="hero-title">Professional Crypto Trading, Automated</h1>
                     <p class="hero-description">
                         Advanced cryptocurrency trading bot with real-time market analysis, 
@@ -129,7 +129,7 @@ const HOME_BODY_HTML_EN: &str = r###"
     <!-- Features Section -->
     <section class="features-section" id="features">
         <div class="container">
-            <h2 class="section-title">Why Choose Kairos?</h2>
+            <h2 class="section-title">Why Choose EpochalQuant?</h2>
             <p class="section-subtitle">
                 Built for professional traders who demand precision, speed, and reliability
             </p>
@@ -220,7 +220,7 @@ const HOME_BODY_HTML_EN: &str = r###"
     <section class="success-section">
         <div class="container">
             <h2 class="section-title">Success Stories</h2>
-            <p class="section-subtitle">Real results from real traders using Kairos</p>
+            <p class="section-subtitle">Real results from real traders using EpochalQuant</p>
 
             <div class="row mt-5">
 
@@ -252,7 +252,7 @@ const HOME_BODY_HTML_EN: &str = r###"
                         <div class="success-percentage">82%</div>
                         <div class="success-label">Win Rate Achieved</div>
                         <p class="mt-3" style="color: rgba(255,255,255,0.6);">
-                            "Consistently profitable with Kairos. The best trading bot I've used."
+                            "Consistently profitable with EpochalQuant. The best trading bot I've used."
                         </p>
                         <p class="mb-0" style="font-weight: 600;">- Michael R.</p>
                     </div>
@@ -263,7 +263,7 @@ const HOME_BODY_HTML_EN: &str = r###"
                         <div class="success-percentage">$50K</div>
                         <div class="success-label">Monthly Trading Volume</div>
                         <p class="mt-3" style="color: rgba(255,255,255,0.6);">
-                            "Scaled from beginner to pro trader in just 3 months with Kairos."
+                            "Scaled from beginner to pro trader in just 3 months with EpochalQuant."
                         </p>
                         <p class="mb-0" style="font-weight: 600;">- David L.</p>
                     </div>
@@ -378,7 +378,7 @@ const HOME_BODY_HTML_EN: &str = r###"
                             <li><i class="fas fa-check"></i> Custom Development</li>
                         </ul>
                         
-                        <a href="mailto:sales@kairos.trading" class="btn btn-outline-custom w-100">Contact Sales</a>
+                        <a href="mailto:sales@epochalquant.trading" class="btn btn-outline-custom w-100">Contact Sales</a>
                     </div>
                 </div>
             </div>
@@ -402,7 +402,7 @@ const HOME_BODY_HTML_EN: &str = r###"
                             <i class="fas fa-star"></i>
                         </div>
                         <p class="testimonial-text">
-                            "Kairos transformed my trading completely. The automated strategies 
+                            "EpochalQuant transformed my trading completely. The automated strategies 
                             are incredibly effective, and I've seen consistent profits every month. 
                             Absolutely worth every penny!"
                         </p>
@@ -450,7 +450,7 @@ const HOME_BODY_HTML_EN: &str = r###"
                             <i class="fas fa-star"></i>
                         </div>
                         <p class="testimonial-text">
-                            "As a developer, I appreciate the technical excellence behind Kairos. 
+                            "As a developer, I appreciate the technical excellence behind EpochalQuant. 
                             The performance is exceptional, and the security measures give me 
                             complete peace of mind."
                         </p>
@@ -473,7 +473,7 @@ const HOME_BODY_HTML_EN: &str = r###"
             <div class="glass-card cta-card">
                 <h2 class="section-title" style="margin-bottom: 1.5rem;">Ready to Start Trading?</h2>
                 <p class="section-subtitle" style="margin-bottom: 2.5rem;">
-                    Join thousands of traders who trust Kairos for automated cryptocurrency trading
+                    Join thousands of traders who trust EpochalQuant for automated cryptocurrency trading
                 </p>
                 <div class="d-flex justify-content-center flex-wrap">
                     <a href="/dashboard" class="btn btn-primary-custom btn-lg mr-3 mb-2">Start Free Trial</a>
@@ -492,7 +492,7 @@ const HOME_BODY_HTML_EN: &str = r###"
             <div class="row">
                 <div class="col-lg-4 mb-4">
                     <h4 class="mb-3" style="color: var(--accent-green); font-weight: 700;">
-                        <i class="fas fa-chart-line"></i> Kairos
+                        <i class="fas fa-chart-line"></i> EpochalQuant
                     </h4>
                     <p style="color: rgba(255,255,255,0.6); line-height: 1.7;">
                         Professional cryptocurrency trading bot platform with advanced AI algorithms, 
@@ -552,7 +552,7 @@ const HOME_BODY_HTML_EN: &str = r###"
             <div class="row">
                 <div class="col-md-6 text-center text-md-left">
                     <p style="color: rgba(255,255,255,0.5); margin: 0;">
-                        © 2024 Kairos Trading Platform. All rights reserved.
+                        © 2024 EpochalQuant Trading Platform. All rights reserved.
                     </p>
                 </div>
                 <div class="col-md-6 text-center text-md-right">
@@ -752,7 +752,7 @@ const HOME_BODY_HTML_PT: &str = r###"
     <nav class="navbar navbar-expand-lg fixed-top" id="mainNav">
         <div class="container">
             <a class="navbar-brand" href="/">
-                <i class="fas fa-chart-line"></i> Kairos
+                <i class="fas fa-chart-line"></i> EpochalQuant
             </a>
             <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarNav">
                 <i class="fas fa-bars" style="color: var(--accent-green);"></i>
@@ -873,7 +873,7 @@ const HOME_BODY_HTML_PT: &str = r###"
     <!-- Features Section -->
     <section class="features-section" id="features">
         <div class="container">
-            <h2 class="section-title">Por que escolher a Kairos?</h2>
+            <h2 class="section-title">Por que escolher a EpochalQuant?</h2>
             <p class="section-subtitle">
                 Feita para traders profissionais que exigem precisão, velocidade e confiabilidade
             </p>
@@ -958,7 +958,7 @@ const HOME_BODY_HTML_PT: &str = r###"
     <section class="success-section">
         <div class="container">
             <h2 class="section-title">Histórias de Sucesso</h2>
-            <p class="section-subtitle">Resultados reais de traders usando a Kairos</p>
+            <p class="section-subtitle">Resultados reais de traders usando a EpochalQuant</p>
 
             <div class="row mt-5">
 
@@ -990,7 +990,7 @@ const HOME_BODY_HTML_PT: &str = r###"
                         <div class="success-percentage">82%</div>
                         <div class="success-label">Taxa de acerto</div>
                         <p class="mt-3" style="color: rgba(255,255,255,0.6);">
-                            "Lucro consistente com a Kairos. O melhor bot de trading que já usei."
+                            "Lucro consistente com a EpochalQuant. O melhor bot de trading que já usei."
                         </p>
                         <p class="mb-0" style="font-weight: 600;">- Michael R.</p>
                     </div>
@@ -1001,7 +1001,7 @@ const HOME_BODY_HTML_PT: &str = r###"
                         <div class="success-percentage">US$50K</div>
                         <div class="success-label">Volume mensal</div>
                         <p class="mt-3" style="color: rgba(255,255,255,0.6);">
-                            "Saí de iniciante para profissional em 3 meses com a Kairos."
+                            "Saí de iniciante para profissional em 3 meses com a EpochalQuant."
                         </p>
                         <p class="mb-0" style="font-weight: 600;">- David L.</p>
                     </div>
@@ -1116,7 +1116,7 @@ const HOME_BODY_HTML_PT: &str = r###"
                             <li><i class="fas fa-check"></i> Desenvolvimento Customizado</li>
                         </ul>
                         
-                        <a href="mailto:sales@kairos.trading" class="btn btn-outline-custom w-100">Fale com Vendas</a>
+                        <a href="mailto:sales@epochalquant.trading" class="btn btn-outline-custom w-100">Fale com Vendas</a>
                     </div>
                 </div>
             </div>
@@ -1140,7 +1140,7 @@ const HOME_BODY_HTML_PT: &str = r###"
                             <i class="fas fa-star"></i>
                         </div>
                         <p class="testimonial-text">
-                            "A Kairos transformou meu trading. As estratégias automáticas são muito eficazes e lucro todo mês."
+                            "A EpochalQuant transformou meu trading. As estratégias automáticas são muito eficazes e lucro todo mês."
                         </p>
                         <div class="testimonial-author">
                             <div class="author-avatar">JD</div>
@@ -1205,7 +1205,7 @@ const HOME_BODY_HTML_PT: &str = r###"
             <div class="glass-card cta-card">
                 <h2 class="section-title" style="margin-bottom: 1.5rem;">Pronto para começar?</h2>
                 <p class="section-subtitle" style="margin-bottom: 2.5rem;">
-                    Junte-se a milhares de traders que confiam na Kairos para trading automatizado
+                    Junte-se a milhares de traders que confiam na EpochalQuant para trading automatizado
                 </p>
                 <div class="d-flex justify-content-center flex-wrap">
                     <a href="/dashboard" class="btn btn-primary-custom btn-lg mr-3 mb-2">Teste grátis</a>
@@ -1224,7 +1224,7 @@ const HOME_BODY_HTML_PT: &str = r###"
             <div class="row">
                 <div class="col-lg-4 mb-4">
                     <h4 class="mb-3" style="color: var(--accent-green); font-weight: 700;">
-                        <i class="fas fa-chart-line"></i> Kairos
+                        <i class="fas fa-chart-line"></i> EpochalQuant
                     </h4>
                     <p style="color: rgba(255,255,255,0.6); line-height: 1.7;">
                         Plataforma profissional de bots de trading de criptomoedas com IA avançada, 
@@ -1284,7 +1284,7 @@ const HOME_BODY_HTML_PT: &str = r###"
             <div class="row">
                 <div class="col-md-6 text-center text-md-left">
                     <p style="color: rgba(255,255,255,0.5); margin: 0;">
-                        © 2024 Kairos Trading Platform. Todos os direitos reservados.
+                        © 2024 EpochalQuant Trading Platform. Todos os direitos reservados.
                     </p>
                 </div>
                 <div class="col-md-6 text-center text-md-right">
@@ -1387,7 +1387,7 @@ const HOME_BODY_HTML_ES: &str = r###"
     <nav class="navbar navbar-expand-lg fixed-top" id="mainNav">
         <div class="container">
             <a class="navbar-brand" href="/">
-                <i class="fas fa-chart-line"></i> Kairos
+                <i class="fas fa-chart-line"></i> EpochalQuant
             </a>
             <button class="navbar-toggler" type="button" data-toggle="collapse" data-target="#navbarNav">
                 <i class="fas fa-bars" style="color: var(--accent-green);"></i>
@@ -1411,7 +1411,7 @@ const HOME_BODY_HTML_ES: &str = r###"
         <div class="container">
             <div class="row align-items-center">
                 <div class="col-lg-6 fade-in-up">
-                    <p class="hero-subtitle">El Momento Correcto de la Fortuna</p>
+                    <p class="hero-subtitle">Bots de trading para una nueva era</p>
                     <h1 class="hero-title">Trading Cripto Profesional y Automatizado</h1>
                     <p class="hero-description">
                         Bot de trading con análisis de mercado en tiempo real, 
@@ -1508,7 +1508,7 @@ const HOME_BODY_HTML_ES: &str = r###"
     <!-- Features Section -->
     <section class="features-section" id="features">
         <div class="container">
-            <h2 class="section-title">¿Por qué elegir Kairos?</h2>
+            <h2 class="section-title">¿Por qué elegir EpochalQuant?</h2>
             <p class="section-subtitle">
                 Diseñada para traders profesionales que exigen precisión, velocidad y confiabilidad
             </p>
@@ -1593,7 +1593,7 @@ const HOME_BODY_HTML_ES: &str = r###"
     <section class="success-section">
         <div class="container">
             <h2 class="section-title">Historias de Éxito</h2>
-            <p class="section-subtitle">Resultados reales de traders con Kairos</p>
+            <p class="section-subtitle">Resultados reales de traders con EpochalQuant</p>
 
             <div class="row mt-5">
                 <div class="col-md-4 mb-4">
@@ -1612,7 +1612,7 @@ const HOME_BODY_HTML_ES: &str = r###"
                         <div class="success-percentage">82%</div>
                         <div class="success-label">Tasa de éxito</div>
                         <p class="mt-3" style="color: rgba(255,255,255,0.6);">
-                            "Rentable de forma consistente con Kairos. El mejor bot que he usado."
+                            "Rentable de forma consistente con EpochalQuant. El mejor bot que he usado."
                         </p>
                         <p class="mb-0" style="font-weight: 600;">- Michael R.</p>
                     </div>
@@ -1623,7 +1623,7 @@ const HOME_BODY_HTML_ES: &str = r###"
                         <div class="success-percentage">$50K</div>
                         <div class="success-label">Volumen mensual</div>
                         <p class="mt-3" style="color: rgba(255,255,255,0.6);">
-                            "Pasé de principiante a profesional en solo 3 meses con Kairos."
+                            "Pasé de principiante a profesional en solo 3 meses con EpochalQuant."
                         </p>
                         <p class="mb-0" style="font-weight: 600;">- David L.</p>
                     </div>
@@ -1738,7 +1738,7 @@ const HOME_BODY_HTML_ES: &str = r###"
                             <li><i class="fas fa-check"></i> Desarrollo Personalizado</li>
                         </ul>
                         
-                        <a href="mailto:sales@kairos.trading" class="btn btn-outline-custom w-100">Contactar Ventas</a>
+                        <a href="mailto:sales@epochalquant.trading" class="btn btn-outline-custom w-100">Contactar Ventas</a>
                     </div>
                 </div>
             </div>
@@ -1762,7 +1762,7 @@ const HOME_BODY_HTML_ES: &str = r###"
                             <i class="fas fa-star"></i>
                         </div>
                         <p class="testimonial-text">
-                            "Kairos transformó mi trading. Las estrategias automáticas son muy efectivas y gano cada mes."
+                            "EpochalQuant transformó mi trading. Las estrategias automáticas son muy efectivas y gano cada mes."
                         </p>
                         <div class="testimonial-author">
                             <div class="author-avatar">JD</div>
@@ -1827,7 +1827,7 @@ const HOME_BODY_HTML_ES: &str = r###"
             <div class="glass-card cta-card">
                 <h2 class="section-title" style="margin-bottom: 1.5rem;">¿Listo para empezar?</h2>
                 <p class="section-subtitle" style="margin-bottom: 2.5rem;">
-                    Únete a miles de traders que confían en Kairos para trading automatizado
+                    Únete a miles de traders que confían en EpochalQuant para trading automatizado
                 </p>
                 <div class="d-flex justify-content-center flex-wrap">
                     <a href="/dashboard" class="btn btn-primary-custom btn-lg mr-3 mb-2">Prueba Gratis</a>
@@ -1846,7 +1846,7 @@ const HOME_BODY_HTML_ES: &str = r###"
             <div class="row">
                 <div class="col-lg-4 mb-4">
                     <h4 class="mb-3" style="color: var(--accent-green); font-weight: 700;">
-                        <i class="fas fa-chart-line"></i> Kairos
+                        <i class="fas fa-chart-line"></i> EpochalQuant
                     </h4>
                     <p style="color: rgba(255,255,255,0.6); line-height: 1.7;">
                         Plataforma profesional de bots de trading con IA avanzada, 
@@ -1906,7 +1906,7 @@ const HOME_BODY_HTML_ES: &str = r###"
             <div class="row">
                 <div class="col-md-6 text-center text-md-left">
                     <p style="color: rgba(255,255,255,0.5); margin: 0;">
-                        © 2024 Kairos Trading Platform. Todos los derechos reservados.
+                        © 2024 EpochalQuant Trading Platform. Todos los derechos reservados.
                     </p>
                 </div>
                 <div class="col-md-6 text-center text-md-right">

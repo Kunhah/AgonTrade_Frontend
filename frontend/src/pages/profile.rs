@@ -15,7 +15,7 @@ use wasm_bindgen_futures::{spawn_local, JsFuture};
 use web_sys::{Headers, Request, RequestInit, RequestMode, Response};
 
 #[cfg(target_arch = "wasm32")]
-const AUTH_TOKEN_KEY: &str = "kairos_auth_token";
+const AUTH_TOKEN_KEY: &str = "epochalquant_auth_token";
 
 #[derive(Clone, Debug, Default)]
 struct ProfileState {

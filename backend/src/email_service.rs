@@ -112,14 +112,14 @@ impl EmailService {
         let contact_points = env::var("CASSANDRA_CONTACT_POINTS")
             .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
         let keyspace = env::var("CASSANDRA_KEYSPACE")
-            .unwrap_or_else(|_| "kairos_auth".to_string());
+            .unwrap_or_else(|_| "epochalquant_auth".to_string());
 
         validate_keyspace(&keyspace).map_err(EmailError::Configuration)?;
 
         let resend_api_key =
             env::var("RESEND_API_KEY").unwrap_or_else(|_| "".to_string());
         let from_email =
-            env::var("RESEND_FROM_EMAIL").unwrap_or_else(|_| "Kairos <no-reply@kairos.trading>".to_string());
+            env::var("RESEND_FROM_EMAIL").unwrap_or_else(|_| "EpochalQuant <no-reply@epochalquant.trading>".to_string());
         let app_base_url =
             env::var("APP_BASE_URL").unwrap_or_else(|_| "http://localhost:5000".to_string());
 
@@ -151,7 +151,7 @@ impl EmailService {
         let html = confirmation_email_html(username, &confirmation_link);
         self.send_email(
             &[email.to_string()],
-            "Confirm your Kairos login",
+            "Confirm your EpochalQuant login",
             &html,
         )
         .await
@@ -165,7 +165,7 @@ impl EmailService {
         let html = welcome_email_html(username);
         self.send_email(
             &[email.to_string()],
-            "Welcome to Kairos",
+            "Welcome to EpochalQuant",
             &html,
         )
         .await
@@ -178,7 +178,7 @@ impl EmailService {
         let html = newsletter_welcome_html();
         self.send_email(
             &[email.to_string()],
-            "Welcome to the Kairos newsletter",
+            "Welcome to the EpochalQuant newsletter",
             &html,
         )
         .await
@@ -202,7 +202,7 @@ impl EmailService {
         );
         self.send_email(
             &[email.to_string()],
-            "Your Kairos subscription is active",
+            "Your EpochalQuant subscription is active",
             &html,
         )
         .await
@@ -229,7 +229,7 @@ impl EmailService {
         let html = freebies_email_html(name.unwrap_or("trader"), &self.app_base_url);
         self.send_email(
             &[email.to_string()],
-            "Your Kairos resource vault is ready",
+            "Your EpochalQuant resource vault is ready",
             &html,
         )
         .await
@@ -261,7 +261,7 @@ impl EmailService {
 <html>
 <body style="font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; padding: 24px;">
   <div style="max-width: 640px; margin: 0 auto; background: #0f1a2f; padding: 24px; border-radius: 12px;">
-    <h2 style="margin-top: 0;">Finish your Kairos checkout</h2>
+    <h2 style="margin-top: 0;">Finish your EpochalQuant checkout</h2>
     <p>Hi {name},</p>
     <p>You left a subscription checkout in progress. Your plan is still reserved.</p>
     {items_block}
@@ -279,7 +279,7 @@ impl EmailService {
 
         self.send_email(
             &[payload.email],
-            "Complete your Kairos subscription",
+            "Complete your EpochalQuant subscription",
             &html,
         )
         .await
@@ -842,7 +842,7 @@ fn confirmation_email_html(username: &str, link: &str) -> String {
 <html>
 <head>
   <meta charset="UTF-8" />
-  <title>Confirm your Kairos account</title>
+  <title>Confirm your EpochalQuant account</title>
   <style>
     body {{ margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }}
     .wrapper {{ padding: 32px 12px; }}
@@ -862,16 +862,16 @@ fn confirmation_email_html(username: &str, link: &str) -> String {
     <div class="card">
       <div class="header">
         <div class="logo">K</div>
-        <div class="title">Kairos</div>
+        <div class="title">EpochalQuant</div>
       </div>
       <div class="hero">
         <h1>Hi {username}, confirm your account</h1>
-        <p>Thanks for joining Kairos. Click below to activate your account and access your dashboard.</p>
+        <p>Thanks for joining EpochalQuant. Click below to activate your account and access your dashboard.</p>
         <a class="cta" href="{link}">Confirm my account</a>
         <p>If you did not create an account, ignore this email.</p>
       </div>
       <div class="footer">
-        Kairos · Fortune's Right Moment · https://kairos.trading
+        EpochalQuant · Trading bots for a new era · https://epochalquant.trading
       </div>
     </div>
   </div>
@@ -888,7 +888,7 @@ fn welcome_email_html(username: &str) -> String {
 <html>
 <head>
   <meta charset="UTF-8" />
-  <title>Welcome to Kairos</title>
+  <title>Welcome to EpochalQuant</title>
   <style>
     body {{ margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }}
     .wrapper {{ padding: 32px 12px; }}
@@ -908,16 +908,16 @@ fn welcome_email_html(username: &str) -> String {
     <div class="card">
       <div class="header">
         <div class="logo">K</div>
-        <div class="title">Kairos</div>
+        <div class="title">EpochalQuant</div>
       </div>
       <div class="hero">
         <h1>Welcome aboard, {username}</h1>
         <p>Your cockpit is ready. Explore the dashboard, connect your exchange, and launch your first bot.</p>
-        <a class="cta" href="https://kairos.trading/dashboard">Go to dashboard</a>
+        <a class="cta" href="https://epochalquant.trading/dashboard">Go to dashboard</a>
         <p>If you need anything, reply to this email and our team will help.</p>
       </div>
       <div class="footer">
-        Kairos · Fortune's Right Moment · https://kairos.trading
+        EpochalQuant · Trading bots for a new era · https://epochalquant.trading
       </div>
     </div>
   </div>
@@ -932,7 +932,7 @@ fn newsletter_welcome_html() -> String {
 <html>
 <head>
   <meta charset="UTF-8" />
-  <title>Welcome to the Kairos newsletter</title>
+  <title>Welcome to the EpochalQuant newsletter</title>
   <style>
     body { margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }
     .wrapper { padding: 32px 12px; }
@@ -950,10 +950,10 @@ fn newsletter_welcome_html() -> String {
       <div class="hero">
         <h1>You're in.</h1>
         <p>Thanks for subscribing. We will send product drops, market signals, and strategy guides.</p>
-        <a class="cta" href="https://kairos.trading/blog">Read the latest</a>
+        <a class="cta" href="https://epochalquant.trading/blog">Read the latest</a>
       </div>
       <div class="footer">
-        Kairos · Fortune's Right Moment · https://kairos.trading
+        EpochalQuant · Trading bots for a new era · https://epochalquant.trading
       </div>
     </div>
   </div>
@@ -983,7 +983,7 @@ fn subscription_confirmation_html(
 <html>
 <head>
   <meta charset="UTF-8" />
-  <title>Your Kairos subscription is active</title>
+  <title>Your EpochalQuant subscription is active</title>
   <style>
     body {{ margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }}
     .wrapper {{ padding: 32px 12px; }}
@@ -1005,10 +1005,10 @@ fn subscription_confirmation_html(
         <p>Billing: <span class="highlight">{billing_period}</span></p>
         <p>Charged: <span class="highlight">{amount_line}</span></p>
         {coupon_line}
-        <a class="cta" href="https://kairos.trading/dashboard">Open dashboard</a>
+        <a class="cta" href="https://epochalquant.trading/dashboard">Open dashboard</a>
       </div>
       <div class="footer">
-        Kairos · Fortune's Right Moment · https://kairos.trading
+        EpochalQuant · Trading bots for a new era · https://epochalquant.trading
       </div>
     </div>
   </div>
@@ -1028,7 +1028,7 @@ fn freebies_email_html(name: &str, app_base_url: &str) -> String {
 <html>
 <head>
   <meta charset="UTF-8" />
-  <title>Your Kairos resource vault is ready</title>
+  <title>Your EpochalQuant resource vault is ready</title>
   <style>
     body {{ margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }}
     .wrapper {{ padding: 32px 12px; }}
@@ -1046,11 +1046,11 @@ fn freebies_email_html(name: &str, app_base_url: &str) -> String {
       <div class="hero">
         <h1>Your resource vault is ready</h1>
         <p>Hi {name},</p>
-        <p>Your starter library is unlocked. Grab the e-books and playbooks, then activate your free month to try Kairos end-to-end.</p>
+        <p>Your starter library is unlocked. Grab the e-books and playbooks, then activate your free month to try EpochalQuant end-to-end.</p>
         <a class="cta" href="{vault_url}">Open the vault</a>
       </div>
       <div class="footer">
-        Kairos · Fortune's Right Moment · https://kairos.trading
+        EpochalQuant · Trading bots for a new era · https://epochalquant.trading
       </div>
     </div>
   </div>
@@ -1063,7 +1063,7 @@ fn freebies_email_html(name: &str, app_base_url: &str) -> String {
 
 fn trial_email_subject(day: TrialEmailDay) -> &'static str {
     match day {
-        TrialEmailDay::Day0 => "Your Kairos free month is active",
+        TrialEmailDay::Day0 => "Your EpochalQuant free month is active",
         TrialEmailDay::Day1 => "Why most trading bots fail (and how to avoid it)",
         TrialEmailDay::Day3 => "A conservative bot setup you can copy",
         TrialEmailDay::Day5 => "Risk, drawdown, and capital: straight answers",
@@ -1090,7 +1090,7 @@ Your next step: deploy one bot using the starter playbook, then let it run for a
             "Why most bots fail",
             r#"Most bots fail because they overtrade, ignore risk limits, or run with no clear thesis.
 <br /><br />
-Kairos is designed to keep you in control: tighter risk caps, clear guardrails, and a focus on repeatable setups."#,
+EpochalQuant is designed to keep you in control: tighter risk caps, clear guardrails, and a focus on repeatable setups."#,
             "Review the risk checklist",
         ),
         TrialEmailDay::Day3 => (
@@ -1109,7 +1109,7 @@ Focus on repeatability, low drawdown, and a clear exit plan before you scale."#,
         ),
         TrialEmailDay::Day7 => (
             "Your trial is ending soon",
-            r#"If Kairos has helped you build a repeatable process, this is the moment to lock in your first-year discount.
+            r#"If EpochalQuant has helped you build a repeatable process, this is the moment to lock in your first-year discount.
 <br /><br />
 Upgrade before your trial ends to keep your bots running without interruption."#,
             "Claim my discount",
@@ -1143,7 +1143,7 @@ Upgrade before your trial ends to keep your bots running without interruption."#
         <a class="cta" href="{dashboard_url}">{cta_label}</a>
       </div>
       <div class="footer">
-        Kairos · Fortune's Right Moment · https://kairos.trading
+        EpochalQuant · Trading bots for a new era · https://epochalquant.trading
       </div>
     </div>
   </div>

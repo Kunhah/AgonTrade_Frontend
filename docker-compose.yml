@@ -1,13 +1,13 @@
 version: "3.9"
 
 services:
-  kairos:
+  epochalquant:
     build:
       context: .
-    image: kairos-app:latest
+    image: epochalquant-app:latest
     environment:
-      - KAIROS_BACKEND_URL=${KAIROS_BACKEND_URL:-http://localhost:8080}
-      - KAIROS_BACKEND_WS_URL=${KAIROS_BACKEND_WS_URL:-ws://localhost:8080}
+      - EPOCHALQUANT_BACKEND_URL=${EPOCHALQUANT_BACKEND_URL:-http://localhost:8080}
+      - EPOCHALQUANT_BACKEND_WS_URL=${EPOCHALQUANT_BACKEND_WS_URL:-ws://localhost:8080}
       - RUST_LOG=${RUST_LOG:-info}
       - APP_BASE_URL=${APP_BASE_URL:-http://localhost:5000}
       - RESEND_API_KEY=${RESEND_API_KEY}

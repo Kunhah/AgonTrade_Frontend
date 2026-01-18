@@ -63,12 +63,12 @@ pub enum WebSocketMessage {
 }
 
 // WebSocket client for connecting to the backend
-pub struct KairosWebSocketClient {
+pub struct EpochalQuantWebSocketClient {
     pub url: String,
     pub bot_id: Uuid,
 }
 
-impl KairosWebSocketClient {
+impl EpochalQuantWebSocketClient {
     pub fn new(base_url: &str, bot_id: Uuid) -> Self {
         Self {
             url: format!("{}/ws/{}", base_url, bot_id),

@@ -195,7 +195,7 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
             header { class: "header",
                 nav { class: "nav container",
                     div { class: "nav-brand",
-                        img { src: "/images/KairosLogoV2.svg", alt: "Kairos Trading Bot", style: "height: 40px; width: auto;" }
+                        img { src: "/images/EpochalQuantLogoV2.svg", alt: "EpochalQuant Trading Bot", style: "height: 40px; width: auto;" }
                         span { style: "margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);", { t(language, "brand.name") } }
                     }
                     ul { class: "nav-links",

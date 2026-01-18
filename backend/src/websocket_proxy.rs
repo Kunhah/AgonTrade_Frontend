@@ -75,7 +75,7 @@ async fn handle_websocket(socket: WebSocket, bot_id: Uuid, _token: String) {
     info!("WebSocket connection established for bot {}", bot_id);
 
     // Get backend WebSocket URL from environment or default
-    let backend_ws_url = std::env::var("KAIROS_BACKEND_WS_URL")
+    let backend_ws_url = std::env::var("EPOCHALQUANT_BACKEND_WS_URL")
         .unwrap_or_else(|_| "ws://localhost:8080".to_string());
     
     let backend_url = format!("{}/ws/{}", backend_ws_url, bot_id);

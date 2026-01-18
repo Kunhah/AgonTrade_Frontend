@@ -41,7 +41,7 @@ fn apply_seo_web(content: &SeoContent) {
     set_named_meta(&document, "robots", "index, follow");
     set_property_meta(&document, "og:title", &content.title);
     set_property_meta(&document, "og:description", &content.description);
-    set_property_meta(&document, "og:site_name", "Kairos Trading");
+    set_property_meta(&document, "og:site_name", "EpochalQuant Trading");
     set_property_meta(&document, "og:type", "website");
     set_property_meta(&document, "og:locale", &content.locale.replace('-', "_"));
     set_named_meta(&document, "twitter:card", "summary_large_image");

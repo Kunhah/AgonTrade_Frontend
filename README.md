@@ -1,1 +1,1 @@
-## Kairos frontend
+## EpochalQuant frontend

@@ -172,7 +172,7 @@ impl AuthService {
         let contact_points = env::var("CASSANDRA_CONTACT_POINTS")
             .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
         let keyspace = env::var("CASSANDRA_KEYSPACE")
-            .unwrap_or_else(|_| "kairos".to_string());
+            .unwrap_or_else(|_| "epochalquant".to_string());
             
         validate_keyspace(&keyspace).map_err(AuthError::Configuration)?;
 

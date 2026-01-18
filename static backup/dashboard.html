@@ -3,17 +3,17 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Kairos Trading Dashboard</title>
-    <meta name="description" content="Monitor trading bot performance, manage strategies, and review crypto analytics inside the Kairos dashboard.">
+    <title>EpochalQuant Trading Dashboard</title>
+    <meta name="description" content="Monitor trading bot performance, manage strategies, and review crypto analytics inside the EpochalQuant dashboard.">
     <meta name="robots" content="index, follow">
     <link rel="canonical" href="/en-us/dashboard">
     <meta property="og:type" content="website">
-    <meta property="og:title" content="Kairos Trading Dashboard">
-    <meta property="og:description" content="Monitor trading bot performance, manage strategies, and review crypto analytics inside the Kairos dashboard.">
+    <meta property="og:title" content="EpochalQuant Trading Dashboard">
+    <meta property="og:description" content="Monitor trading bot performance, manage strategies, and review crypto analytics inside the EpochalQuant dashboard.">
     <meta property="og:image" content="/images/TradingUpscaled.jpeg">
     <meta name="twitter:card" content="summary_large_image">
-    <meta name="twitter:title" content="Kairos Trading Dashboard">
-    <meta name="twitter:description" content="Monitor trading bot performance, manage strategies, and review crypto analytics inside the Kairos dashboard.">
+    <meta name="twitter:title" content="EpochalQuant Trading Dashboard">
+    <meta name="twitter:description" content="Monitor trading bot performance, manage strategies, and review crypto analytics inside the EpochalQuant dashboard.">
     <style>
         :root {
             --primary-dark: #080c14;
@@ -358,8 +358,8 @@
     <header class="header">
         <nav class="nav container">
             <div class="nav-brand">
-                <img src="/images/KairosLogoV2.svg" alt="Kairos Trading Bot" style="height: 40px; width: auto;">
-                <span style="margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);">Kairos</span>
+                <img src="/images/EpochalQuantLogoV2.svg" alt="EpochalQuant Trading Bot" style="height: 40px; width: auto;">
+                <span style="margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);">EpochalQuant</span>
             </div>
             <ul class="nav-links">
                 <li><a href="/">Home</a></li>
@@ -493,7 +493,7 @@
         
         // Check for existing authentication on page load
         document.addEventListener('DOMContentLoaded', function() {
-            authToken = localStorage.getItem('kairos_auth_token');
+            authToken = localStorage.getItem('epochalquant_auth_token');
             if (authToken) {
                 showDashboard();
                 loadDashboardData();
@@ -518,7 +518,7 @@
         }
 
         function logout() {
-            localStorage.removeItem('kairos_auth_token');
+            localStorage.removeItem('epochalquant_auth_token');
             authToken = null;
             // Close all WebSocket connections
             websockets.forEach(ws => ws.close());
@@ -546,7 +546,7 @@
                 if (response.ok) {
                     const data = await response.json();
                     authToken = data.access_token;
-                    localStorage.setItem('kairos_auth_token', authToken);
+                    localStorage.setItem('epochalquant_auth_token', authToken);
                     document.getElementById('username').textContent = data.username;
                     
                     errorElement.classList.add('hidden');

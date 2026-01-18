@@ -15,7 +15,7 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
 
     def resolve_lang_prefixed(self, path: str) -> str | None:
         """
-        If the request is like /en-us/kairos_frontend.js, try to serve kairos_frontend.js
+        If the request is like /en-us/epochalquant_frontend.js, try to serve epochalquant_frontend.js
         from the root of web-dist.
         """
         trimmed = path.lstrip("/")

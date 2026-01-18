@@ -28,7 +28,7 @@ outputType = "webview"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "cargo run --bin kairos_backend"
+args = "cargo run --bin epochalquant_backend"
 waitForPort = 5000
 
 [[ports]]
@@ -37,4 +37,4 @@ externalPort = 80
 
 [deployment]
 deploymentTarget = "autoscale"
-run = ["cargo", "run", "--release", "--bin", "kairos_backend"]
+run = ["cargo", "run", "--release", "--bin", "epochalquant_backend"]

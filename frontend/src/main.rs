@@ -1,4 +1,4 @@
-use kairos_frontend::app::App;
+use epochalquant_frontend::app::App;
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 use wasm_bindgen::prelude::*;
@@ -58,7 +58,7 @@ fn main() {
     // to avoid a runtime panic from the GTK/Wry stack.
     if std::env::var("DISPLAY").is_err() && std::env::var("WAYLAND_DISPLAY").is_err() {
         eprintln!(
-            "Kairos desktop UI requires a display server. Set DISPLAY or WAYLAND_DISPLAY, or build the web target instead (wasm32-unknown-unknown)."
+            "EpochalQuant desktop UI requires a display server. Set DISPLAY or WAYLAND_DISPLAY, or build the web target instead (wasm32-unknown-unknown)."
         );
         std::process::exit(1);
     }

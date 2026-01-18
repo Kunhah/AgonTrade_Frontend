@@ -143,11 +143,11 @@ pub fn FreebiesPage(lang: Language) -> Element {
                     div { class: "freebies-hero-copy fade-in-up",
                         p { class: "freebies-eyebrow", "Free Month + Resource Vault" }
                         h1 { class: "freebies-title",
-                            "Get 1 free month of Kairos "
+                            "Get 1 free month of EpochalQuant "
                             span { "+ the private trading vault." }
                         }
                         p { class: "freebies-subtitle",
-                            "Try the full Kairos trading bot free for 30 days. Plus unlock the starter library with e-books, playbooks, and monthly drops."
+                            "Try the full EpochalQuant trading bot free for 30 days. Plus unlock the starter library with e-books, playbooks, and monthly drops."
                         }
                         p { class: "freebies-subtitle",
                             "No credit card. Real product access, plus practical resources you can use immediately."
@@ -175,7 +175,7 @@ pub fn FreebiesPage(lang: Language) -> Element {
                             }
                         }
                         ul { class: "freebies-list",
-                            li { "Full Kairos access free for 1 month" }
+                            li { "Full EpochalQuant access free for 1 month" }
                             li { "Step-by-step trade setup guides" }
                             li { "Risk control checklists" }
                             li { "Monthly market memo and watchlist" }
@@ -219,7 +219,7 @@ pub fn FreebiesPage(lang: Language) -> Element {
                                     checked: *account_consent.read(),
                                     onclick: toggle_account,
                                 }
-                                span { "I want a free Kairos account and 30-day trial." }
+                                span { "I want a free EpochalQuant account and 30-day trial." }
                             }
                             div { class: "consent-row",
                                 input {

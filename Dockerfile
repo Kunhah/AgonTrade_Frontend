@@ -1,5 +1,5 @@
 # Multi-stage Dockerfile for building backend binary and bundling the frontend (wasm + assets).
-# Usage: docker build -t kairos/full:latest .
+# Usage: docker build -t epochalquant/full:latest .
 
 ARG RUST_VERSION=1.88
 FROM rust:${RUST_VERSION}-slim AS builder
@@ -42,7 +42,7 @@ RUN cargo fetch
 COPY . .
 
 # Build backend binary
-RUN cargo build --release -p kairos_backend
+RUN cargo build --release -p epochalquant_backend
 
 # Build frontend web bundle (wasm) using wasm-pack
 WORKDIR /usr/src/app/frontend
@@ -58,7 +58,7 @@ RUN cp -r css images fonts static web-dist/ 2>/dev/null || true
 # Build and run SSG to generate pre-rendered HTML pages with SEO content
 # This creates index.html files for each route/language with proper meta tags, OG tags, and structured data
 ENV SSG_OUT_DIR=/usr/src/app/web-dist
-RUN cargo build --release -p kairos_frontend --bin ssg --no-default-features --features ssg \
+RUN cargo build --release -p epochalquant_frontend --bin ssg --no-default-features --features ssg \
  && ./target/release/ssg
 
 # Fallback entry HTML only if SSG did not generate one.
@@ -75,7 +75,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # Copy the compiled binaries from builder
-COPY --from=builder /usr/src/app/target/release/kairos_backend /usr/local/bin/backend
+COPY --from=builder /usr/src/app/target/release/epochalquant_backend /usr/local/bin/backend
 # Copy frontend assets to web-dist (matches backend's expected WEB_DIST_DIR path)
 COPY --from=builder /usr/src/app/web-dist /web-dist
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
@@ -86,7 +86,7 @@ ENV WEB_DIST_DIR=/web-dist
 ENV IMAGES_DIR=/web-dist/images
 ENV STATIC_DIR=/web-dist/static
 
-# Expose the server port (Kairos frontend backend serves on 5000)
+# Expose the server port (EpochalQuant frontend backend serves on 5000)
 EXPOSE 5000
 
 # Start backend (serves the built frontend assets)

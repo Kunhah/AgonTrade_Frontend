@@ -1,3 +1,3 @@
 User-agent: *
 Allow: /
-Sitemap: https://kairos.trading/sitemap.xml
+Sitemap: https://epochalquant.trading/sitemap.xml

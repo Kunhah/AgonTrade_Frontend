@@ -15,9 +15,9 @@ use wasm_bindgen_futures::{spawn_local, JsFuture};
 use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
 
 #[cfg(target_arch = "wasm32")]
-const AUTH_TOKEN_KEY: &str = "kairos_auth_token";
+const AUTH_TOKEN_KEY: &str = "epochalquant_auth_token";
 #[cfg(target_arch = "wasm32")]
-const AUTH_USER_KEY: &str = "kairos_auth_user";
+const AUTH_USER_KEY: &str = "epochalquant_auth_user";
 #[cfg(target_arch = "wasm32")]
 const OAUTH_TOKEN_PARAM: &str = "token";
 #[cfg(target_arch = "wasm32")]

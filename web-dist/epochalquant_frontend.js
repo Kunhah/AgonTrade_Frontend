@@ -4,7 +4,7 @@ import { get_select_data } from './snippets/dioxus-web-807c31b5ece9dd6a/inline1.
 import { WebDioxusChannel } from './snippets/dioxus-web-807c31b5ece9dd6a/src/js/eval.js';
 import * as __wbg_star0 from './snippets/dioxus-interpreter-js-267e64abc8a52eaa/src/js/hydrate.js';
 import * as __wbg_star1 from './snippets/dioxus-web-807c31b5ece9dd6a/inline0.js';
-import * as __wbg_star2 from './snippets/kairos_frontend-e2748e3d44c893c2/inline0.js';
+import * as __wbg_star2 from './snippets/epochalquant_frontend-e2748e3d44c893c2/inline0.js';
 
 let wasm;
 
@@ -1862,7 +1862,7 @@ function __wbg_get_imports() {
     };
     imports['./snippets/dioxus-interpreter-js-267e64abc8a52eaa/src/js/hydrate.js'] = __wbg_star0;
     imports['./snippets/dioxus-web-807c31b5ece9dd6a/inline0.js'] = __wbg_star1;
-    imports['./snippets/kairos_frontend-e2748e3d44c893c2/inline0.js'] = __wbg_star2;
+    imports['./snippets/epochalquant_frontend-e2748e3d44c893c2/inline0.js'] = __wbg_star2;
 
     return imports;
 }
@@ -1912,7 +1912,7 @@ async function __wbg_init(module_or_path) {
     }
 
     if (typeof module_or_path === 'undefined') {
-        module_or_path = new URL('kairos_frontend_bg.wasm', import.meta.url);
+        module_or_path = new URL('epochalquant_frontend_bg.wasm', import.meta.url);
     }
     const imports = __wbg_get_imports();
 
