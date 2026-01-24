@@ -6,3 +6,4 @@ pub mod candle_graph;
 pub mod live_candle_graph;
 pub mod auth_panel;
 pub mod upsell_popup;
+pub mod org_panel;

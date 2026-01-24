@@ -19,6 +19,7 @@ use crate::i18n::{t, Language};
 use crate::components::candle_graph::{CandleGraph, Candle};
 use crate::components::auth_panel::{AuthPanel, AuthSession, clear_auth_storage};
 use crate::components::strategy_forms::{CopyTradingFormCard, DCAFormCard, PortfolioFormCard, SniperFormCard};
+use crate::components::org_panel::OrgPanel;
 #[cfg(target_arch = "wasm32")]
 use crate::grpc;
 
@@ -352,6 +353,23 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                                     SniperFormCard { token: token_value.clone() }
                                     PortfolioFormCard { token: token_value.clone() }
                                 }
+
+                                div { class: "card",
+                                    div { class: "card-header",
+                                        h3 { class: "card-title", "Risk & Compliance Tools" }
+                                    }
+                                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem;",
+                                        "Configure risk limits, manage API credentials, and export reports for your bots."
+                                    }
+                                    if token_value.is_empty() {
+                                        div { class: "loading", "Sign in to access risk, audit, and reporting tools." }
+                                    }
+                                    a {
+                                        class: "btn btn-outline-custom",
+                                        href: format!("/{}/admin", lang_path),
+                                        "Open control center"
+                                    }
+                                }
                             }
 
                             div { class: "sidebar",
@@ -365,6 +383,7 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                                     }
                                     a { class: "btn btn-primary-custom", href: format!("/{}/affiliate", lang_path), "Become an affiliate" }
                                 }
+                                OrgPanel { token: token_value.clone() }
                                 div { class: "card-header",
                                     h3 { class: "card-title", "Supported brokers" }
                                 }

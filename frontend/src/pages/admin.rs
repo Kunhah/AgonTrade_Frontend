@@ -10,6 +10,8 @@ use crate::{
     seo::{admin_seo, apply_seo},
 };
 
+const AUTH_TOKEN_KEY: &str = "epochalquant_auth_token";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AccessLevel {
     Full,
@@ -133,6 +135,78 @@ struct BlogPostUpdatePayload {
     published: Option<bool>,
 }
 
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct CredentialRow {
+    credential_id: String,
+    broker: String,
+    label: String,
+    is_active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct CredentialCreatePayload {
+    broker: String,
+    label: String,
+    api_key: String,
+    secret_key: String,
+    passphrase: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct CredentialRotatePayload {
+    api_key: String,
+    secret_key: String,
+    passphrase: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct RiskLimitPayload {
+    org_id: Option<String>,
+    scope_type: String,
+    scope_id: String,
+    max_position_size: Option<f64>,
+    max_daily_loss: Option<f64>,
+    max_notional_per_order: Option<f64>,
+    max_daily_notional: Option<f64>,
+    max_open_orders: Option<i32>,
+    max_leverage: Option<i32>,
+    allowed_margin_types: Option<Vec<String>>,
+    kill_switch: Option<bool>,
+    is_paused: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct RiskLimitResponse {
+    max_position_size: Option<f64>,
+    max_daily_loss: Option<f64>,
+    max_notional_per_order: Option<f64>,
+    max_daily_notional: Option<f64>,
+    max_open_orders: Option<i32>,
+    max_leverage: Option<i32>,
+    allowed_margin_types: Option<Vec<String>>,
+    kill_switch: Option<bool>,
+    is_paused: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct AuditEvent {
+    event_id: String,
+    actor_id: Option<String>,
+    action: String,
+    resource: String,
+    metadata: serde_json::Value,
+    created_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct OrderEvent {
+    event_id: String,
+    status: String,
+    reason: Option<String>,
+    metadata: serde_json::Value,
+    created_at: String,
+}
+
 #[component]
 pub fn AdminPage(lang: Language) -> Element {
     let language = lang;
@@ -164,6 +238,45 @@ pub fn AdminPage(lang: Language) -> Element {
     let mut new_post_image = use_signal(String::new);
     let mut new_post_tags = use_signal(String::new);
     let mut new_post_published = use_signal(|| false);
+    let token = use_signal(|| Option::<String>::None);
+    let credentials = use_signal(|| Vec::<CredentialRow>::new());
+    let credential_status = use_signal(|| Option::<String>::None);
+    let mut credential_broker = use_signal(String::new);
+    let mut credential_label = use_signal(String::new);
+    let mut credential_api_key = use_signal(String::new);
+    let mut credential_secret_key = use_signal(String::new);
+    let mut credential_passphrase = use_signal(String::new);
+    let mut rotate_credential_id = use_signal(String::new);
+    let mut rotate_api_key = use_signal(String::new);
+    let mut rotate_secret_key = use_signal(String::new);
+    let mut rotate_passphrase = use_signal(String::new);
+    let mut risk_scope_type = use_signal(|| "bot".to_string());
+    let mut risk_scope_id = use_signal(String::new);
+    let mut risk_org_id = use_signal(String::new);
+    let mut risk_max_position_size = use_signal(String::new);
+    let mut risk_max_daily_loss = use_signal(String::new);
+    let mut risk_max_notional = use_signal(String::new);
+    let mut risk_max_daily_notional = use_signal(String::new);
+    let mut risk_max_open_orders = use_signal(String::new);
+    let mut risk_max_leverage = use_signal(String::new);
+    let mut risk_allowed_margin_types = use_signal(String::new);
+    let mut risk_kill_switch = use_signal(|| false);
+    let mut risk_paused = use_signal(|| false);
+    let risk_status = use_signal(|| Option::<String>::None);
+    let audit_events = use_signal(|| Vec::<AuditEvent>::new());
+    let audit_status = use_signal(|| Option::<String>::None);
+    let mut lifecycle_order_id = use_signal(String::new);
+    let lifecycle_events = use_signal(|| Vec::<OrderEvent>::new());
+    let lifecycle_status = use_signal(|| Option::<String>::None);
+    let mut report_bot_id = use_signal(String::new);
+    let report_json = use_signal(|| Option::<String>::None);
+    let report_status = use_signal(|| Option::<String>::None);
+
+    use_effect(move || {
+        if let Some(tok) = get_local_storage_item(AUTH_TOKEN_KEY) {
+            token.set(Some(tok));
+        }
+    });
 
     let total_users = users.read().len();
     let locked_accounts = users.read().iter().filter(|u| u.access == AccessLevel::Suspended).count();
@@ -356,6 +469,345 @@ pub fn AdminPage(lang: Language) -> Element {
                         Err(err) => newsletter_status.set(Some(err)),
                     }
                 });
+            }
+        }
+    };
+
+    let refresh_credentials = {
+        to_owned![token, credentials, credential_status];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let token = token.read().clone();
+                if let Some(token) = token {
+                    credential_status.set(Some("Loading credentials...".to_string()));
+                    spawn_local(async move {
+                        match fetch_credentials(&token).await {
+                            Ok(list) => {
+                                credentials.set(list);
+                                credential_status.set(Some("Credentials loaded.".to_string()));
+                            }
+                            Err(err) => credential_status.set(Some(err)),
+                        }
+                    });
+                } else {
+                    credential_status.set(Some("Login required.".to_string()));
+                }
+            }
+        }
+    };
+
+    let create_credential_action = {
+        to_owned![
+            token,
+            credential_broker,
+            credential_label,
+            credential_api_key,
+            credential_secret_key,
+            credential_passphrase,
+            credential_status
+        ];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let token = token.read().clone();
+                if let Some(token) = token {
+                    let payload = CredentialCreatePayload {
+                        broker: credential_broker.read().trim().to_string(),
+                        label: credential_label.read().trim().to_string(),
+                        api_key: credential_api_key.read().trim().to_string(),
+                        secret_key: credential_secret_key.read().trim().to_string(),
+                        passphrase: if credential_passphrase.read().trim().is_empty() {
+                            None
+                        } else {
+                            Some(credential_passphrase.read().trim().to_string())
+                        },
+                    };
+                    credential_status.set(Some("Creating credential...".to_string()));
+                    spawn_local(async move {
+                        match create_credential(&token, payload).await {
+                            Ok(_) => credential_status.set(Some("Credential created.".to_string())),
+                            Err(err) => credential_status.set(Some(err)),
+                        }
+                    });
+                } else {
+                    credential_status.set(Some("Login required.".to_string()));
+                }
+            }
+        }
+    };
+
+    let rotate_credential_action = {
+        to_owned![
+            token,
+            rotate_credential_id,
+            rotate_api_key,
+            rotate_secret_key,
+            rotate_passphrase,
+            credential_status
+        ];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let token = token.read().clone();
+                let credential_id = rotate_credential_id.read().trim().to_string();
+                if let Some(token) = token {
+                    if credential_id.is_empty() {
+                        credential_status.set(Some("Credential ID is required.".to_string()));
+                        return;
+                    }
+                    let payload = CredentialRotatePayload {
+                        api_key: rotate_api_key.read().trim().to_string(),
+                        secret_key: rotate_secret_key.read().trim().to_string(),
+                        passphrase: if rotate_passphrase.read().trim().is_empty() {
+                            None
+                        } else {
+                            Some(rotate_passphrase.read().trim().to_string())
+                        },
+                    };
+                    credential_status.set(Some("Rotating credential...".to_string()));
+                    spawn_local(async move {
+                        match rotate_credential(&token, &credential_id, payload).await {
+                            Ok(_) => credential_status.set(Some("Credential rotated.".to_string())),
+                            Err(err) => credential_status.set(Some(err)),
+                        }
+                    });
+                } else {
+                    credential_status.set(Some("Login required.".to_string()));
+                }
+            }
+        }
+    };
+
+    let revoke_credential_action = {
+        to_owned![token, credential_status];
+        move |credential_id: String| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let token = token.read().clone();
+                if let Some(token) = token {
+                    credential_status.set(Some("Revoking credential...".to_string()));
+                    spawn_local(async move {
+                        match revoke_credential(&token, &credential_id).await {
+                            Ok(_) => credential_status.set(Some("Credential revoked.".to_string())),
+                            Err(err) => credential_status.set(Some(err)),
+                        }
+                    });
+                } else {
+                    credential_status.set(Some("Login required.".to_string()));
+                }
+            }
+        }
+    };
+
+    let save_risk_limits_action = {
+        to_owned![
+            token,
+            risk_scope_type,
+            risk_scope_id,
+            risk_org_id,
+            risk_max_position_size,
+            risk_max_daily_loss,
+            risk_max_notional,
+            risk_max_daily_notional,
+            risk_max_open_orders,
+            risk_max_leverage,
+            risk_allowed_margin_types,
+            risk_kill_switch,
+            risk_paused,
+            risk_status
+        ];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let token = token.read().clone();
+                if let Some(token) = token {
+                    let payload = RiskLimitPayload {
+                        org_id: parse_optional_string(risk_org_id.read().as_str()),
+                        scope_type: risk_scope_type.read().trim().to_string(),
+                        scope_id: risk_scope_id.read().trim().to_string(),
+                        max_position_size: parse_optional_f64(risk_max_position_size.read().as_str()),
+                        max_daily_loss: parse_optional_f64(risk_max_daily_loss.read().as_str()),
+                        max_notional_per_order: parse_optional_f64(risk_max_notional.read().as_str()),
+                        max_daily_notional: parse_optional_f64(risk_max_daily_notional.read().as_str()),
+                        max_open_orders: parse_optional_i32(risk_max_open_orders.read().as_str()),
+                        max_leverage: parse_optional_i32(risk_max_leverage.read().as_str()),
+                        allowed_margin_types: parse_margin_types(risk_allowed_margin_types.read().as_str()),
+                        kill_switch: Some(*risk_kill_switch.read()),
+                        is_paused: Some(*risk_paused.read()),
+                    };
+                    risk_status.set(Some("Saving risk limits...".to_string()));
+                    spawn_local(async move {
+                        match upsert_risk_limits(&token, payload).await {
+                            Ok(_) => risk_status.set(Some("Risk limits saved.".to_string())),
+                            Err(err) => risk_status.set(Some(err)),
+                        }
+                    });
+                } else {
+                    risk_status.set(Some("Login required.".to_string()));
+                }
+            }
+        }
+    };
+
+    let load_risk_limits_action = {
+        to_owned![
+            token,
+            risk_scope_type,
+            risk_scope_id,
+            risk_org_id,
+            risk_max_position_size,
+            risk_max_daily_loss,
+            risk_max_notional,
+            risk_max_daily_notional,
+            risk_max_open_orders,
+            risk_max_leverage,
+            risk_allowed_margin_types,
+            risk_kill_switch,
+            risk_paused,
+            risk_status
+        ];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let token = token.read().clone();
+                let scope_type = risk_scope_type.read().trim().to_string();
+                let scope_id = risk_scope_id.read().trim().to_string();
+                let org_id = risk_org_id.read().trim().to_string();
+                if let Some(token) = token {
+                    if scope_id.is_empty() {
+                        risk_status.set(Some("Scope ID is required.".to_string()));
+                        return;
+                    }
+                    risk_status.set(Some("Loading risk limits...".to_string()));
+                    spawn_local(async move {
+                        match fetch_risk_limits(&token, &scope_type, &scope_id, &org_id).await {
+                            Ok(limits) => {
+                                risk_max_position_size.set(format_optional_f64(limits.max_position_size));
+                                risk_max_daily_loss.set(format_optional_f64(limits.max_daily_loss));
+                                risk_max_notional.set(format_optional_f64(limits.max_notional_per_order));
+                                risk_max_daily_notional.set(format_optional_f64(limits.max_daily_notional));
+                                risk_max_open_orders.set(format_optional_i32(limits.max_open_orders));
+                                risk_max_leverage.set(format_optional_i32(limits.max_leverage));
+                                risk_allowed_margin_types.set(format_margin_types(limits.allowed_margin_types));
+                                risk_kill_switch.set(limits.kill_switch.unwrap_or(false));
+                                risk_paused.set(limits.is_paused.unwrap_or(false));
+                                risk_status.set(Some("Risk limits loaded.".to_string()));
+                            }
+                            Err(err) => risk_status.set(Some(err)),
+                        }
+                    });
+                } else {
+                    risk_status.set(Some("Login required.".to_string()));
+                }
+            }
+        }
+    };
+
+    let refresh_audit_action = {
+        to_owned![token, audit_events, audit_status];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let token = token.read().clone();
+                if let Some(token) = token {
+                    audit_status.set(Some("Loading audit events...".to_string()));
+                    spawn_local(async move {
+                        match fetch_audit_events(&token).await {
+                            Ok(events) => {
+                                audit_events.set(events);
+                                audit_status.set(Some("Audit events loaded.".to_string()));
+                            }
+                            Err(err) => audit_status.set(Some(err)),
+                        }
+                    });
+                } else {
+                    audit_status.set(Some("Login required.".to_string()));
+                }
+            }
+        }
+    };
+
+    let load_lifecycle_action = {
+        to_owned![token, lifecycle_order_id, lifecycle_events, lifecycle_status];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let token = token.read().clone();
+                let order_id = lifecycle_order_id.read().trim().to_string();
+                if let Some(token) = token {
+                    if order_id.is_empty() {
+                        lifecycle_status.set(Some("Order ID is required.".to_string()));
+                        return;
+                    }
+                    lifecycle_status.set(Some("Loading order lifecycle...".to_string()));
+                    spawn_local(async move {
+                        match fetch_order_lifecycle(&token, &order_id).await {
+                            Ok(events) => {
+                                lifecycle_events.set(events);
+                                lifecycle_status.set(Some("Order lifecycle loaded.".to_string()));
+                            }
+                            Err(err) => lifecycle_status.set(Some(err)),
+                        }
+                    });
+                } else {
+                    lifecycle_status.set(Some("Login required.".to_string()));
+                }
+            }
+        }
+    };
+
+    let fetch_report_action = {
+        to_owned![token, report_bot_id, report_json, report_status];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let token = token.read().clone();
+                let bot_id = report_bot_id.read().trim().to_string();
+                if let Some(token) = token {
+                    if bot_id.is_empty() {
+                        report_status.set(Some("Bot ID is required.".to_string()));
+                        return;
+                    }
+                    report_status.set(Some("Loading report...".to_string()));
+                    spawn_local(async move {
+                        match fetch_report_json(&token, &bot_id).await {
+                            Ok(json) => {
+                                report_json.set(Some(json));
+                                report_status.set(Some("Report loaded.".to_string()));
+                            }
+                            Err(err) => report_status.set(Some(err)),
+                        }
+                    });
+                } else {
+                    report_status.set(Some("Login required.".to_string()));
+                }
+            }
+        }
+    };
+
+    let download_report_action = {
+        to_owned![token, report_bot_id, report_status];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let token = token.read().clone();
+                let bot_id = report_bot_id.read().trim().to_string();
+                if let Some(token) = token {
+                    if bot_id.is_empty() {
+                        report_status.set(Some("Bot ID is required.".to_string()));
+                        return;
+                    }
+                    report_status.set(Some("Preparing CSV download...".to_string()));
+                    spawn_local(async move {
+                        match download_report_csv(&token, &bot_id).await {
+                            Ok(_) => report_status.set(Some("CSV download started.".to_string())),
+                            Err(err) => report_status.set(Some(err)),
+                        }
+                    });
+                } else {
+                    report_status.set(Some("Login required.".to_string()));
+                }
             }
         }
     };
@@ -1001,6 +1453,281 @@ pub fn AdminPage(lang: Language) -> Element {
             }
 
             div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", "Risk & Control Layer" }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Set enforceable risk limits per user, bot, or strategy." }
+                if let Some(status) = risk_status.read().clone() {
+                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "{status}" }
+                }
+                div { style: "display: grid; gap: 0.75rem;",
+                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.5rem;",
+                        select {
+                            class: "form-control",
+                            value: "{risk_scope_type.read()}",
+                            onchange: move |evt| risk_scope_type.set(evt.value()),
+                            option { value: "user", "user" }
+                            option { value: "bot", "bot" }
+                            option { value: "strategy", "strategy" }
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "Scope ID (uuid)",
+                            value: "{risk_scope_id.read()}",
+                            oninput: move |evt| risk_scope_id.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "Org ID (optional)",
+                            value: "{risk_org_id.read()}",
+                            oninput: move |evt| risk_org_id.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            placeholder: "Max position size",
+                            value: "{risk_max_position_size.read()}",
+                            oninput: move |evt| risk_max_position_size.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            placeholder: "Max daily loss",
+                            value: "{risk_max_daily_loss.read()}",
+                            oninput: move |evt| risk_max_daily_loss.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            placeholder: "Max notional/order",
+                            value: "{risk_max_notional.read()}",
+                            oninput: move |evt| risk_max_notional.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            placeholder: "Max daily notional",
+                            value: "{risk_max_daily_notional.read()}",
+                            oninput: move |evt| risk_max_daily_notional.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            placeholder: "Max open orders",
+                            value: "{risk_max_open_orders.read()}",
+                            oninput: move |evt| risk_max_open_orders.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            placeholder: "Max leverage",
+                            value: "{risk_max_leverage.read()}",
+                            oninput: move |evt| risk_max_leverage.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "Allowed margin types (comma)",
+                            value: "{risk_allowed_margin_types.read()}",
+                            oninput: move |evt| risk_allowed_margin_types.set(evt.value()),
+                        }
+                    }
+                    div { style: "display: flex; align-items: center; gap: 1rem;",
+                        label { style: "display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted);",
+                            input { r#type: "checkbox", checked: *risk_kill_switch.read(), onclick: move |_| risk_kill_switch.set(!*risk_kill_switch.read()) }
+                            "Kill switch"
+                        }
+                        label { style: "display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted);",
+                            input { r#type: "checkbox", checked: *risk_paused.read(), onclick: move |_| risk_paused.set(!*risk_paused.read()) }
+                            "Paused"
+                        }
+                    }
+                    div { style: "display: flex; gap: 0.5rem;",
+                        button { class: "btn btn-outline-custom", onclick: load_risk_limits_action, "Load limits" }
+                        button { class: "btn btn-primary-custom", onclick: save_risk_limits_action, "Save limits" }
+                    }
+                }
+            }
+
+            div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", "Credential Vault" }
+                if let Some(status) = credential_status.read().clone() {
+                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "{status}" }
+                }
+                div { style: "display: grid; gap: 0.75rem;",
+                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.5rem;",
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "Broker (binance_spot)",
+                            value: "{credential_broker.read()}",
+                            oninput: move |evt| credential_broker.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "Label",
+                            value: "{credential_label.read()}",
+                            oninput: move |evt| credential_label.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "password",
+                            placeholder: "API key",
+                            value: "{credential_api_key.read()}",
+                            oninput: move |evt| credential_api_key.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "password",
+                            placeholder: "Secret key",
+                            value: "{credential_secret_key.read()}",
+                            oninput: move |evt| credential_secret_key.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "Passphrase (optional)",
+                            value: "{credential_passphrase.read()}",
+                            oninput: move |evt| credential_passphrase.set(evt.value()),
+                        }
+                    }
+                    div { style: "display: flex; gap: 0.5rem;",
+                        button { class: "btn btn-primary-custom", onclick: create_credential_action, "Create credential" }
+                        button { class: "btn btn-outline-custom", onclick: refresh_credentials, "Refresh list" }
+                    }
+                    if !credentials.read().is_empty() {
+                        ul { style: "list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem;",
+                            for cred in credentials.read().iter() {
+                                li { style: "background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.75rem; color: var(--text-light);",
+                                    div { style: "font-weight: 600;", "{cred.label}" }
+                                    div { style: "color: var(--text-muted); font-size: 0.85rem;", "{cred.broker}" }
+                                    div { style: "color: var(--text-muted); font-size: 0.85rem;", "{cred.credential_id}" }
+                                    div { style: "display: flex; gap: 0.5rem; margin-top: 0.5rem;",
+                                        if cred.is_active {
+                                            button {
+                                                class: "btn btn-outline-danger",
+                                                onclick: move |_| revoke_credential_action(cred.credential_id.clone()),
+                                                "Revoke"
+                                            }
+                                        } else {
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Inactive" }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    div { style: "display: grid; gap: 0.5rem; margin-top: 0.5rem;",
+                        h5 { style: "color: var(--text-light); margin: 0;", "Rotate credential" }
+                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.5rem;",
+                            input {
+                                class: "form-control",
+                                r#type: "text",
+                                placeholder: "Credential ID",
+                                value: "{rotate_credential_id.read()}",
+                                oninput: move |evt| rotate_credential_id.set(evt.value()),
+                            }
+                            input {
+                                class: "form-control",
+                                r#type: "password",
+                                placeholder: "New API key",
+                                value: "{rotate_api_key.read()}",
+                                oninput: move |evt| rotate_api_key.set(evt.value()),
+                            }
+                            input {
+                                class: "form-control",
+                                r#type: "password",
+                                placeholder: "New secret key",
+                                value: "{rotate_secret_key.read()}",
+                                oninput: move |evt| rotate_secret_key.set(evt.value()),
+                            }
+                            input {
+                                class: "form-control",
+                                r#type: "text",
+                                placeholder: "New passphrase (optional)",
+                                value: "{rotate_passphrase.read()}",
+                                oninput: move |evt| rotate_passphrase.set(evt.value()),
+                            }
+                        }
+                        button { class: "btn btn-outline-custom", onclick: rotate_credential_action, "Rotate credential" }
+                    }
+                }
+            }
+
+            div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", "Compliance & Reporting" }
+                if let Some(status) = report_status.read().clone() {
+                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "{status}" }
+                }
+                div { style: "display: grid; gap: 0.75rem;",
+                    input {
+                        class: "form-control",
+                        r#type: "text",
+                        placeholder: "Bot ID (uuid)",
+                        value: "{report_bot_id.read()}",
+                        oninput: move |evt| report_bot_id.set(evt.value()),
+                    }
+                    div { style: "display: flex; gap: 0.5rem;",
+                        button { class: "btn btn-outline-custom", onclick: fetch_report_action, "View JSON" }
+                        button { class: "btn btn-primary-custom", onclick: download_report_action, "Download CSV" }
+                    }
+                    if let Some(json) = report_json.read().clone() {
+                        textarea {
+                            class: "form-control",
+                            rows: "6",
+                            readonly: true,
+                            value: "{json}",
+                        }
+                    }
+                }
+            }
+
+            div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", "Audit & Order Lifecycle" }
+                if let Some(status) = audit_status.read().clone() {
+                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "{status}" }
+                }
+                div { style: "display: grid; gap: 0.75rem;",
+                    button { class: "btn btn-outline-custom", onclick: refresh_audit_action, "Refresh audit log" }
+                    if !audit_events.read().is_empty() {
+                        ul { style: "list-style: none; padding: 0; margin: 0; display: grid; gap: 0.5rem;",
+                            for event in audit_events.read().iter() {
+                                li { style: "background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.75rem; color: var(--text-light);",
+                                    div { style: "font-weight: 600;", "{event.action}" }
+                                    div { style: "color: var(--text-muted); font-size: 0.85rem;", "{event.resource} • {event.created_at}" }
+                                    div { style: "color: var(--text-muted); font-size: 0.85rem;", "{event.event_id}" }
+                                }
+                            }
+                        }
+                    }
+                    if let Some(status) = lifecycle_status.read().clone() {
+                        p { style: "color: var(--text-muted); margin: 0;", "{status}" }
+                    }
+                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.5rem;",
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "Order ID",
+                            value: "{lifecycle_order_id.read()}",
+                            oninput: move |evt| lifecycle_order_id.set(evt.value()),
+                        }
+                        button { class: "btn btn-outline-custom", onclick: load_lifecycle_action, "Fetch lifecycle" }
+                    }
+                    if !lifecycle_events.read().is_empty() {
+                        ul { style: "list-style: none; padding: 0; margin: 0; display: grid; gap: 0.5rem;",
+                            for event in lifecycle_events.read().iter() {
+                                li { style: "background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.75rem; color: var(--text-light);",
+                                    div { style: "font-weight: 600;", "{event.status}" }
+                                    div { style: "color: var(--text-muted); font-size: 0.85rem;", "{event.created_at}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", "Newsletter Broadcast" }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Write an email and send it to all newsletter subscribers." }
                 if let Some(status) = newsletter_status.read().clone() {
@@ -1030,6 +1757,66 @@ pub fn AdminPage(lang: Language) -> Element {
             }
         }
     }
+}
+
+fn parse_optional_f64(input: &str) -> Option<f64> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        trimmed.parse::<f64>().ok()
+    }
+}
+
+fn parse_optional_string(input: &str) -> Option<String> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+fn parse_optional_i32(input: &str) -> Option<i32> {
+    let trimmed = input.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        trimmed.parse::<i32>().ok()
+    }
+}
+
+fn format_optional_f64(value: Option<f64>) -> String {
+    value.map(|v| v.to_string()).unwrap_or_default()
+}
+
+fn format_optional_i32(value: Option<i32>) -> String {
+    value.map(|v| v.to_string()).unwrap_or_default()
+}
+
+fn parse_margin_types(input: &str) -> Option<Vec<String>> {
+    let items: Vec<String> = input
+        .split(',')
+        .map(|item| item.trim().to_string())
+        .filter(|item| !item.is_empty())
+        .collect();
+    if items.is_empty() { None } else { Some(items) }
+}
+
+fn format_margin_types(value: Option<Vec<String>>) -> String {
+    value.unwrap_or_default().join(", ")
+}
+
+#[cfg(target_arch = "wasm32")]
+fn get_local_storage_item(key: &str) -> Option<String> {
+    web_sys::window()
+        .and_then(|window| window.local_storage().ok().flatten())
+        .and_then(|storage| storage.get_item(key).ok().flatten())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn get_local_storage_item(_key: &str) -> Option<String> {
+    None
 }
 
 fn seed_users() -> Vec<AdminUser> {
@@ -1482,4 +2269,401 @@ async fn send_campaign(payload: CampaignPayload) -> Result<CampaignSummary, Stri
 #[cfg(not(target_arch = "wasm32"))]
 async fn send_campaign(_payload: CampaignPayload) -> Result<CampaignSummary, String> {
     Err("Campaign send only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_credentials(token: &str) -> Result<Vec<CredentialRow>, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("GET");
+    opts.set_mode(RequestMode::Cors);
+
+    let request = Request::new_with_str_and_init("/api/credentials", &opts)
+        .map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Authorization", &format!("Bearer {token}"))
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: Vec<CredentialRow> = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    Ok(value)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_credentials(_token: &str) -> Result<Vec<CredentialRow>, String> {
+    Err("Credential fetch only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_credential(token: &str, payload: CredentialCreatePayload) -> Result<(), String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    opts.set_mode(RequestMode::Cors);
+    let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
+    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
+
+    let request = Request::new_with_str_and_init("/api/credentials", &opts)
+        .map_err(|e| format!("{e:?}"))?;
+    request.headers().set("Content-Type", "application/json").ok();
+    request
+        .headers()
+        .set("Authorization", &format!("Bearer {token}"))
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn create_credential(_token: &str, _payload: CredentialCreatePayload) -> Result<(), String> {
+    Err("Credential create only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn rotate_credential(token: &str, credential_id: &str, payload: CredentialRotatePayload) -> Result<(), String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    opts.set_mode(RequestMode::Cors);
+    let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
+    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
+
+    let url = format!("/api/credentials/{credential_id}/rotate");
+    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| format!("{e:?}"))?;
+    request.headers().set("Content-Type", "application/json").ok();
+    request
+        .headers()
+        .set("Authorization", &format!("Bearer {token}"))
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn rotate_credential(_token: &str, _credential_id: &str, _payload: CredentialRotatePayload) -> Result<(), String> {
+    Err("Credential rotate only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn revoke_credential(token: &str, credential_id: &str) -> Result<(), String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("DELETE");
+    opts.set_mode(RequestMode::Cors);
+
+    let url = format!("/api/credentials/{credential_id}");
+    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Authorization", &format!("Bearer {token}"))
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn revoke_credential(_token: &str, _credential_id: &str) -> Result<(), String> {
+    Err("Credential revoke only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn upsert_risk_limits(token: &str, payload: RiskLimitPayload) -> Result<(), String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    opts.set_mode(RequestMode::Cors);
+    let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
+    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
+
+    let request = Request::new_with_str_and_init("/api/risk/limits", &opts)
+        .map_err(|e| format!("{e:?}"))?;
+    request.headers().set("Content-Type", "application/json").ok();
+    request
+        .headers()
+        .set("Authorization", &format!("Bearer {token}"))
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn upsert_risk_limits(_token: &str, _payload: RiskLimitPayload) -> Result<(), String> {
+    Err("Risk limits update only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_risk_limits(token: &str, scope_type: &str, scope_id: &str, org_id: &str) -> Result<RiskLimitResponse, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("GET");
+    opts.set_mode(RequestMode::Cors);
+
+    let url = if org_id.is_empty() {
+        format!("/api/risk/limits?scope_type={scope_type}&scope_id={scope_id}")
+    } else {
+        format!("/api/risk/limits?scope_type={scope_type}&scope_id={scope_id}&org_id={org_id}")
+    };
+    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Authorization", &format!("Bearer {token}"))
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: RiskLimitResponse = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    Ok(value)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_risk_limits(_token: &str, _scope_type: &str, _scope_id: &str, _org_id: &str) -> Result<RiskLimitResponse, String> {
+    Err("Risk limits fetch only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_audit_events(token: &str) -> Result<Vec<AuditEvent>, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("GET");
+    opts.set_mode(RequestMode::Cors);
+
+    let request = Request::new_with_str_and_init("/api/audit/events", &opts)
+        .map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Authorization", &format!("Bearer {token}"))
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: Vec<AuditEvent> = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    Ok(value)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_audit_events(_token: &str) -> Result<Vec<AuditEvent>, String> {
+    Err("Audit fetch only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_order_lifecycle(token: &str, order_id: &str) -> Result<Vec<OrderEvent>, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("GET");
+    opts.set_mode(RequestMode::Cors);
+
+    let url = format!("/api/orders/{order_id}/lifecycle");
+    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Authorization", &format!("Bearer {token}"))
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let value: Vec<OrderEvent> = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    Ok(value)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_order_lifecycle(_token: &str, _order_id: &str) -> Result<Vec<OrderEvent>, String> {
+    Err("Order lifecycle fetch only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_report_json(token: &str, bot_id: &str) -> Result<String, String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("GET");
+    opts.set_mode(RequestMode::Cors);
+
+    let url = format!("/api/reports/trades?bot_id={bot_id}");
+    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Authorization", &format!("Bearer {token}"))
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let pretty = serde_json::to_string_pretty(&json).map_err(|e| format!("{e:?}"))?;
+    Ok(pretty)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_report_json(_token: &str, _bot_id: &str) -> Result<String, String> {
+    Err("Report fetch only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn download_report_csv(token: &str, bot_id: &str) -> Result<(), String> {
+    use wasm_bindgen::{JsCast, JsValue};
+    use wasm_bindgen_futures::JsFuture;
+    use web_sys::{Request, RequestInit, RequestMode, Response};
+
+    let mut opts = RequestInit::new();
+    opts.set_method("GET");
+    opts.set_mode(RequestMode::Cors);
+
+    let url = format!("/api/reports/trades.csv?bot_id={bot_id}");
+    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| format!("{e:?}"))?;
+    request
+        .headers()
+        .set("Authorization", &format!("Bearer {token}"))
+        .map_err(|e| format!("{e:?}"))?;
+
+    let window = web_sys::window().ok_or("No window")?;
+    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
+
+    if !resp.ok() {
+        return Err(format!("HTTP {}", resp.status()));
+    }
+
+    let blob_value = JsFuture::from(resp.blob().map_err(|e| format!("{e:?}"))?)
+        .await
+        .map_err(|e| format!("{e:?}"))?;
+    let blob: web_sys::Blob = blob_value.dyn_into().map_err(|_| "Invalid blob")?;
+    let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(|e| format!("{e:?}"))?;
+    let document = window.document().ok_or("No document")?;
+    let element = document
+        .create_element("a")
+        .map_err(|_| "Failed to create element")?;
+    let anchor: web_sys::HtmlAnchorElement = element.dyn_into().map_err(|_| "Bad anchor")?;
+    anchor.set_href(&url);
+    anchor.set_download("trades.csv");
+    anchor.click();
+    let _ = web_sys::Url::revoke_object_url(&url);
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn download_report_csv(_token: &str, _bot_id: &str) -> Result<(), String> {
+    Err("Report download only supported in web build.".into())
 }
