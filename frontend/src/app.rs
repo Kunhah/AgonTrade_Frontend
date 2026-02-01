@@ -1,3 +1,4 @@
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 use dioxus_router::{
     router, use_navigator, use_route, Link, Outlet, Routable, Router, RouterConfig,
@@ -13,15 +14,20 @@ use crate::{
         t, Language,
     },
     pages::{
-        admin::AdminPage,
+        vault::VaultPage,
         analytics::AnalyticsPage,
         affiliate::AffiliatePage,
-        blog::BlogPage,
+        blog::{BlogPage, BlogPostPage},
+        business::BusinessPage,
+        business_request::BusinessRequestPage,
         dashboard::DashboardPage,
         freebies::FreebiesPage,
         home::HomePage,
         profile::ProfilePage,
         register::RegisterPage,
+        privacy::PrivacyPage,
+        terms::TermsPage,
+        crypto_checkout::CryptoCheckoutPage,
     },
     pages::login::LoginPage,
 };
@@ -32,6 +38,8 @@ pub const STYLE_CSS: &str = include_str!("../../css/style.css");
 pub const RESPONSIVE_CSS: &str = include_str!("../../css/responsive.css");
 pub const FONT_AWESOME_CSS: &str = include_str!("../../css/font-awesome.min.css");
 pub const LANDING_CSS: &str = include_str!("../../css/landing.css");
+pub const VAULT_ROUTE_SEGMENT: &str = "vault-9f3c7b";
+pub const VAULT_API_PREFIX: &str = "/api/vault-9f3c7b";
 
 #[derive(Clone, Routable, PartialEq, Debug)]
 pub enum Route {
@@ -44,6 +52,10 @@ pub enum Route {
     BlogAuto {},
 
     #[layout(AppShell)]
+    #[route("/blog/:slug")]
+    BlogPostAuto { slug: String },
+
+    #[layout(AppShell)]
     #[route("/dashboard")]
     DashboardAuto {},
 
@@ -52,8 +64,8 @@ pub enum Route {
     AnalyticsAuto {},
 
     #[layout(AppShell)]
-    #[route("/admin")]
-    AdminAuto {},
+    #[route("/vault-9f3c7b")]
+    VaultAuto {},
 
     #[layout(AppShell)]
     #[route("/register")]
@@ -76,6 +88,22 @@ pub enum Route {
     ProfileAuto {},
 
     #[layout(AppShell)]
+    #[route("/business")]
+    BusinessAuto {},
+
+    #[layout(AppShell)]
+    #[route("/business/request")]
+    BusinessRequestAuto {},
+
+    #[layout(AppShell)]
+    #[route("/privacy")]
+    PrivacyAuto {},
+
+    #[layout(AppShell)]
+    #[route("/terms")]
+    TermsAuto {},
+
+    #[layout(AppShell)]
     #[route("/:lang/analytics")]
     AnalyticsPage { lang: Language },
 
@@ -84,8 +112,8 @@ pub enum Route {
     DashboardPage { lang: Language },
 
     #[layout(AppShell)]
-    #[route("/:lang/admin")]
-    AdminPage { lang: Language },
+    #[route("/:lang/vault-9f3c7b")]
+    VaultPage { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/register")]
@@ -108,8 +136,32 @@ pub enum Route {
     ProfilePage { lang: Language },
 
     #[layout(AppShell)]
+    #[route("/:lang/business")]
+    BusinessPage { lang: Language },
+
+    #[layout(AppShell)]
+    #[route("/:lang/business/request")]
+    BusinessRequestPage { lang: Language },
+
+    #[layout(AppShell)]
+    #[route("/:lang/privacy")]
+    PrivacyPage { lang: Language },
+
+    #[layout(AppShell)]
+    #[route("/:lang/terms")]
+    TermsPage { lang: Language },
+
+    #[layout(AppShell)]
+    #[route("/:lang/payment/crypto/:invoice_id")]
+    CryptoCheckoutPage { lang: Language, invoice_id: String },
+
+    #[layout(AppShell)]
     #[route("/:lang/blog")]
     BlogPage { lang: Language },
+
+    #[layout(AppShell)]
+    #[route("/:lang/blog/:slug")]
+    BlogPostPage { lang: Language, slug: String },
 
     #[layout(AppShell)]
     #[route("/:lang")]
@@ -149,7 +201,7 @@ fn AppShell() -> Element {
     let route: Route = use_route();
     let router_ctx = router();
     let route_language = current_language(&route);
-    let mut language_ctx = use_signal(|| route_language);
+    let language_ctx = use_signal(|| route_language);
     use_context_provider(|| language_ctx.clone());
     {
         let mut language_ctx = language_ctx.clone();
@@ -214,8 +266,9 @@ fn AppShell() -> Element {
                                         Link { class: "nav-link", to: Route::RegisterPage { lang: language }, { t(language, "nav.register") } }
                                         Link { class: "nav-link", to: Route::FreebiesPage { lang: language }, { t(language, "nav.freebies") } }
                                         Link { class: "nav-link", to: Route::AffiliatePage { lang: language }, { t(language, "nav.affiliate") } }
+                                        Link { class: "nav-link", to: Route::BusinessPage { lang: language }, { t(language, "nav.business") } }
                                         Link { class: "nav-link", to: Route::ProfilePage { lang: language }, { t(language, "nav.profile") } }
-                                        Link { class: "nav-link", to: Route::AdminPage { lang: language }, { t(language, "nav.admin") } }
+                                    Link { class: "nav-link", to: Route::VaultPage { lang: language }, { t(language, "nav.console") } }
                                     }
                                 }
                             }
@@ -329,6 +382,19 @@ fn BlogAuto() -> Element {
 }
 
 #[component]
+fn BlogPostAuto(slug: String) -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    let slug = slug.clone();
+
+    use_effect(move || {
+        navigator.replace(Route::BlogPostPage { lang: preferred, slug: slug.clone() });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
 fn DashboardAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
     let navigator = use_navigator();
@@ -398,12 +464,12 @@ fn debug_log(msg: impl std::fmt::Display) {
 }
 
 #[component]
-fn AdminAuto() -> Element {
+fn VaultAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
     let navigator = use_navigator();
 
     use_effect(move || {
-        navigator.replace(Route::AdminPage { lang: preferred });
+        navigator.replace(Route::VaultPage { lang: preferred });
     });
 
     rsx!( div {} )
@@ -469,6 +535,54 @@ fn ProfileAuto() -> Element {
     rsx!( div {} )
 }
 
+#[component]
+fn BusinessAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::BusinessPage { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
+fn BusinessRequestAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::BusinessRequestPage { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
+fn PrivacyAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::PrivacyPage { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
+fn TermsAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::TermsPage { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
 #[cfg(test)]
 mod tests {
     use super::Route;
@@ -479,14 +593,19 @@ mod tests {
     fn parses_known_static_routes() {
         assert!(matches!(Route::from_str("/"), Ok(Route::RootRedirect {})));
         assert!(matches!(Route::from_str("/blog"), Ok(Route::BlogAuto {})));
+        assert!(matches!(Route::from_str("/blog/example-post"), Ok(Route::BlogPostAuto { slug }) if slug == "example-post"));
         assert!(matches!(Route::from_str("/dashboard"), Ok(Route::DashboardAuto {})));
         assert!(matches!(Route::from_str("/analytics"), Ok(Route::AnalyticsAuto {})));
-        assert!(matches!(Route::from_str("/admin"), Ok(Route::AdminAuto {})));
+        assert!(matches!(Route::from_str("/vault-9f3c7b"), Ok(Route::VaultAuto {})));
         assert!(matches!(Route::from_str("/register"), Ok(Route::RegisterAuto {})));
         assert!(matches!(Route::from_str("/login"), Ok(Route::LoginAuto {})));
         assert!(matches!(Route::from_str("/freebies"), Ok(Route::FreebiesAuto {})));
         assert!(matches!(Route::from_str("/affiliate"), Ok(Route::AffiliateAuto {})));
         assert!(matches!(Route::from_str("/profile"), Ok(Route::ProfileAuto {})));
+        assert!(matches!(Route::from_str("/business"), Ok(Route::BusinessAuto {})));
+        assert!(matches!(Route::from_str("/business/request"), Ok(Route::BusinessRequestAuto {})));
+        assert!(matches!(Route::from_str("/privacy"), Ok(Route::PrivacyAuto {})));
+        assert!(matches!(Route::from_str("/terms"), Ok(Route::TermsAuto {})));
     }
 
     #[test]
@@ -500,8 +619,12 @@ mod tests {
             Ok(Route::AnalyticsPage { lang }) if lang == Language::PtBr
         ));
         assert!(matches!(
-            Route::from_str("/en-us/admin"),
-            Ok(Route::AdminPage { lang }) if lang == Language::EnUs
+            Route::from_str("/en-us/vault-9f3c7b"),
+            Ok(Route::VaultPage { lang }) if lang == Language::EnUs
+        ));
+        assert!(matches!(
+            Route::from_str("/en-us/blog/example-post"),
+            Ok(Route::BlogPostPage { lang, slug }) if lang == Language::EnUs && slug == "example-post"
         ));
         assert!(matches!(
             Route::from_str("/en-us/register"),
@@ -522,6 +645,22 @@ mod tests {
         assert!(matches!(
             Route::from_str("/en-us/profile"),
             Ok(Route::ProfilePage { lang }) if lang == Language::EnUs
+        ));
+        assert!(matches!(
+            Route::from_str("/en-us/business"),
+            Ok(Route::BusinessPage { lang }) if lang == Language::EnUs
+        ));
+        assert!(matches!(
+            Route::from_str("/en-us/business/request"),
+            Ok(Route::BusinessRequestPage { lang }) if lang == Language::EnUs
+        ));
+        assert!(matches!(
+            Route::from_str("/en-us/privacy"),
+            Ok(Route::PrivacyPage { lang }) if lang == Language::EnUs
+        ));
+        assert!(matches!(
+            Route::from_str("/en-us/terms"),
+            Ok(Route::TermsPage { lang }) if lang == Language::EnUs
         ));
     }
 
@@ -551,21 +690,32 @@ fn current_language(route: &Route) -> Language {
         | Route::AnalyticsPage { lang }
         | Route::DashboardPage { lang }
         | Route::BlogPage { lang }
-        | Route::AdminPage { lang }
+        | Route::BlogPostPage { lang, .. }
+        | Route::VaultPage { lang }
         | Route::RegisterPage { lang }
         | Route::LoginPage { lang }
         | Route::FreebiesPage { lang }
         | Route::AffiliatePage { lang }
-        | Route::ProfilePage { lang } => *lang,
+        | Route::ProfilePage { lang }
+        | Route::BusinessPage { lang }
+        | Route::BusinessRequestPage { lang }
+        | Route::PrivacyPage { lang }
+        | Route::TermsPage { lang }
+        | Route::CryptoCheckoutPage { lang, .. } => *lang,
         Route::BlogAuto {}
+        | Route::BlogPostAuto { .. }
         | Route::DashboardAuto {}
         | Route::AnalyticsAuto {}
-        | Route::AdminAuto {}
+        | Route::VaultAuto {}
         | Route::RegisterAuto {}
         | Route::LoginAuto {}
         | Route::FreebiesAuto {}
         | Route::AffiliateAuto {}
-        | Route::ProfileAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
+        | Route::ProfileAuto {}
+        | Route::BusinessAuto {}
+        | Route::BusinessRequestAuto {}
+        | Route::PrivacyAuto {}
+        | Route::TermsAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
         Route::NotFoundPage { _rest } => {
             if let Some(first) = _rest.first() {
                 language_from_path(first)
@@ -581,14 +731,22 @@ fn route_for_language(route: &Route, language: Language) -> Route {
     match route {
         Route::HomePage { .. } | Route::RootRedirect {} => Route::HomePage { lang: language },
         Route::BlogAuto {} | Route::BlogPage { .. } => Route::BlogPage { lang: language },
+        Route::BlogPostAuto { slug } | Route::BlogPostPage { slug, .. } => {
+            Route::BlogPostPage { lang: language, slug: slug.clone() }
+        }
         Route::DashboardAuto {} | Route::DashboardPage { .. } => Route::DashboardPage { lang: language },
         Route::AnalyticsAuto {} | Route::AnalyticsPage { .. } => Route::AnalyticsPage { lang: language },
-        Route::AdminAuto {} | Route::AdminPage { .. } => Route::AdminPage { lang: language },
+        Route::VaultAuto {} | Route::VaultPage { .. } => Route::VaultPage { lang: language },
         Route::RegisterAuto {} | Route::RegisterPage { .. } => Route::RegisterPage { lang: language },
         Route::LoginAuto {} | Route::LoginPage { .. } => Route::LoginPage { lang: language },
         Route::FreebiesAuto {} | Route::FreebiesPage { .. } => Route::FreebiesPage { lang: language },
         Route::AffiliateAuto {} | Route::AffiliatePage { .. } => Route::AffiliatePage { lang: language },
         Route::ProfileAuto {} | Route::ProfilePage { .. } => Route::ProfilePage { lang: language },
+        Route::BusinessAuto {} | Route::BusinessPage { .. } => Route::BusinessPage { lang: language },
+        Route::BusinessRequestAuto {} | Route::BusinessRequestPage { .. } => Route::BusinessRequestPage { lang: language },
+        Route::PrivacyAuto {} | Route::PrivacyPage { .. } => Route::PrivacyPage { lang: language },
+        Route::TermsAuto {} | Route::TermsPage { .. } => Route::TermsPage { lang: language },
+        Route::CryptoCheckoutPage { invoice_id, .. } => Route::CryptoCheckoutPage { lang: language, invoice_id: invoice_id.clone() },
         Route::NotFoundPage { .. } => Route::HomePage { lang: language },
     }
 }

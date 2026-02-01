@@ -1,16 +1,171 @@
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
+#[cfg(target_arch = "wasm32")]
+use dioxus_router::use_navigator;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 #[cfg(target_arch = "wasm32")]
+use serde::de::DeserializeOwned;
+#[cfg(target_arch = "wasm32")]
+use serde_json::json;
+#[cfg(target_arch = "wasm32")]
+use js_sys::Uint8Array;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::{JsCast, JsValue};
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::JsFuture;
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
+#[cfg(target_arch = "wasm32")]
+use web_sys::{Headers, Request, RequestInit, Response};
 
 use crate::{
+    app::VAULT_API_PREFIX,
     i18n::{t, Language},
-    seo::{admin_seo, apply_seo},
+    seo::{apply_seo, console_seo},
 };
+#[cfg(target_arch = "wasm32")]
+use crate::app::Route;
+#[cfg(target_arch = "wasm32")]
+use crate::utils::grpc_proxy::{grpc_bytes, grpc_json, grpc_text};
+#[cfg(target_arch = "wasm32")]
+use crate::utils::http::{set_credentials, set_csrf_header};
 
-const AUTH_TOKEN_KEY: &str = "epochalquant_auth_token";
+fn vault_api(path: &str) -> String {
+    format!(
+        "{}/{}",
+        VAULT_API_PREFIX.trim_end_matches('/'),
+        path.trim_start_matches('/')
+    )
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ApiTransport {
+    Grpc,
+    Rest,
+    Graphql,
+}
+
+fn preferred_transport() -> ApiTransport {
+    ApiTransport::Grpc
+}
+
+fn core_graphql_endpoint() -> &'static str {
+    "/api/graphql"
+}
+
+fn vault_graphql_endpoint() -> String {
+    vault_api("graphql")
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn rest_request_bytes(
+    method: &str,
+    url: &str,
+    body: Option<String>,
+) -> Result<Vec<u8>, String> {
+    let mut opts = RequestInit::new();
+    opts.set_method(method);
+    set_credentials(&mut opts);
+    if let Some(ref payload) = body {
+        opts.set_body(&JsValue::from_str(payload));
+    }
+    let headers = Headers::new().map_err(|_| "Failed to build headers")?;
+    if body.is_some() {
+        headers
+            .set("Content-Type", "application/json")
+            .map_err(|_| "Failed to set content-type header")?;
+    }
+    set_csrf_header(&headers);
+    opts.set_headers(&headers);
+    let request = Request::new_with_str_and_init(url, &opts).map_err(|_| "Failed to build request")?;
+    let window = web_sys::window().ok_or("No window")?;
+    let response_value = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|_| "Request failed")?;
+    let response: Response = response_value
+        .dyn_into()
+        .map_err(|_| "Failed to read response")?;
+    let status = response.status();
+    let buffer = JsFuture::from(
+        response
+            .array_buffer()
+            .map_err(|_| "Failed to read response body")?,
+    )
+    .await
+    .map_err(|_| "Failed to read response body")?;
+    let bytes = Uint8Array::new(&buffer).to_vec();
+    if status >= 400 {
+        let detail = String::from_utf8(bytes).unwrap_or_default();
+        if detail.is_empty() {
+            return Err(format!("HTTP {}", status));
+        }
+        return Err(detail);
+    }
+    Ok(bytes)
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn rest_text(method: &str, url: &str, body: Option<String>) -> Result<String, String> {
+    let bytes = rest_request_bytes(method, url, body).await?;
+    String::from_utf8(bytes).map_err(|e| format!("{e}"))
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn rest_json<T: DeserializeOwned>(
+    method: &str,
+    url: &str,
+    body: Option<String>,
+) -> Result<T, String> {
+    let bytes = rest_request_bytes(method, url, body).await?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("{e}"))
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Serialize)]
+struct GraphqlRequest {
+    query: String,
+    variables: serde_json::Value,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Deserialize)]
+struct GraphqlResponse<T> {
+    data: Option<T>,
+    errors: Option<Vec<GraphqlError>>,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Deserialize)]
+struct GraphqlError {
+    message: String,
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn graphql_request<T: DeserializeOwned>(
+    endpoint: &str,
+    query: &str,
+    variables: serde_json::Value,
+) -> Result<T, String> {
+    let payload = GraphqlRequest {
+        query: query.to_string(),
+        variables,
+    };
+    let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
+    let response: GraphqlResponse<T> = rest_json("POST", endpoint, Some(body)).await?;
+    if let Some(errors) = response.errors {
+        let message = errors
+            .into_iter()
+            .map(|err| err.message)
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(message);
+    }
+    response
+        .data
+        .ok_or_else(|| "GraphQL response missing data".to_string())
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum AccessLevel {
@@ -208,9 +363,11 @@ struct OrderEvent {
 }
 
 #[component]
-pub fn AdminPage(lang: Language) -> Element {
+pub fn VaultPage(lang: Language) -> Element {
     let language = lang;
-    let seo_content = admin_seo(language);
+    #[cfg(target_arch = "wasm32")]
+    let navigator = use_navigator();
+    let seo_content = console_seo(language);
     use_effect(move || {
         apply_seo(&seo_content);
     });
@@ -238,7 +395,6 @@ pub fn AdminPage(lang: Language) -> Element {
     let mut new_post_image = use_signal(String::new);
     let mut new_post_tags = use_signal(String::new);
     let mut new_post_published = use_signal(|| false);
-    let token = use_signal(|| Option::<String>::None);
     let credentials = use_signal(|| Vec::<CredentialRow>::new());
     let credential_status = use_signal(|| Option::<String>::None);
     let mut credential_broker = use_signal(String::new);
@@ -271,15 +427,44 @@ pub fn AdminPage(lang: Language) -> Element {
     let mut report_bot_id = use_signal(String::new);
     let report_json = use_signal(|| Option::<String>::None);
     let report_status = use_signal(|| Option::<String>::None);
+    let mut auth_checked = use_signal(|| false);
 
-    use_effect(move || {
-        if let Some(tok) = get_local_storage_item(AUTH_TOKEN_KEY) {
-            token.set(Some(tok));
-        }
-    });
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
+            to_owned![navigator, auth_checked];
+            move || {
+                spawn_local(async move {
+                    if verify_vault_access().await.is_err() {
+                        navigator.replace(Route::HomePage { lang: language });
+                        return;
+                    }
+                    auth_checked.set(true);
+                });
+            }
+        });
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        auth_checked.set(true);
+    }
+
+    if !*auth_checked.read() {
+        return rsx! {
+            div { class: "gradient-bg",
+                div { class: "container", style: "padding: 6rem 0; text-align: center; color: var(--text-muted);",
+                    "Checking access..."
+                }
+            }
+        };
+    }
 
     let total_users = users.read().len();
     let locked_accounts = users.read().iter().filter(|u| u.access == AccessLevel::Suspended).count();
+    let risk_kill_switch_checked = *risk_kill_switch.read();
+    let risk_paused_checked = *risk_paused.read();
+    let credentials_snapshot = credentials.read().clone();
     let total_bots: usize = bot_sessions
         .read()
         .values()
@@ -392,7 +577,7 @@ pub fn AdminPage(lang: Language) -> Element {
 
     let update_coupon_action = {
         to_owned![coupons, coupon_error];
-        move |code: String| {
+        move |_code: String| {
             #[cfg(target_arch = "wasm32")]
             {
                 let (discount_percent, active) = {
@@ -423,7 +608,7 @@ pub fn AdminPage(lang: Language) -> Element {
 
     let delete_coupon_action = {
         to_owned![coupons, coupon_error];
-        move |code: String| {
+        move |_code: String| {
             #[cfg(target_arch = "wasm32")]
             {
                 spawn_local(async move {
@@ -474,32 +659,26 @@ pub fn AdminPage(lang: Language) -> Element {
     };
 
     let refresh_credentials = {
-        to_owned![token, credentials, credential_status];
+        to_owned![credentials, credential_status];
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
-                let token = token.read().clone();
-                if let Some(token) = token {
-                    credential_status.set(Some("Loading credentials...".to_string()));
-                    spawn_local(async move {
-                        match fetch_credentials(&token).await {
-                            Ok(list) => {
-                                credentials.set(list);
-                                credential_status.set(Some("Credentials loaded.".to_string()));
-                            }
-                            Err(err) => credential_status.set(Some(err)),
+                credential_status.set(Some("Loading credentials...".to_string()));
+                spawn_local(async move {
+                    match fetch_credentials().await {
+                        Ok(list) => {
+                            credentials.set(list);
+                            credential_status.set(Some("Credentials loaded.".to_string()));
                         }
-                    });
-                } else {
-                    credential_status.set(Some("Login required.".to_string()));
-                }
+                        Err(err) => credential_status.set(Some(err)),
+                    }
+                });
             }
         }
     };
 
     let create_credential_action = {
         to_owned![
-            token,
             credential_broker,
             credential_label,
             credential_api_key,
@@ -510,36 +689,30 @@ pub fn AdminPage(lang: Language) -> Element {
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
-                let token = token.read().clone();
-                if let Some(token) = token {
-                    let payload = CredentialCreatePayload {
-                        broker: credential_broker.read().trim().to_string(),
-                        label: credential_label.read().trim().to_string(),
-                        api_key: credential_api_key.read().trim().to_string(),
-                        secret_key: credential_secret_key.read().trim().to_string(),
-                        passphrase: if credential_passphrase.read().trim().is_empty() {
-                            None
-                        } else {
-                            Some(credential_passphrase.read().trim().to_string())
-                        },
-                    };
-                    credential_status.set(Some("Creating credential...".to_string()));
-                    spawn_local(async move {
-                        match create_credential(&token, payload).await {
-                            Ok(_) => credential_status.set(Some("Credential created.".to_string())),
-                            Err(err) => credential_status.set(Some(err)),
-                        }
-                    });
-                } else {
-                    credential_status.set(Some("Login required.".to_string()));
-                }
+                let payload = CredentialCreatePayload {
+                    broker: credential_broker.read().trim().to_string(),
+                    label: credential_label.read().trim().to_string(),
+                    api_key: credential_api_key.read().trim().to_string(),
+                    secret_key: credential_secret_key.read().trim().to_string(),
+                    passphrase: if credential_passphrase.read().trim().is_empty() {
+                        None
+                    } else {
+                        Some(credential_passphrase.read().trim().to_string())
+                    },
+                };
+                credential_status.set(Some("Creating credential...".to_string()));
+                spawn_local(async move {
+                    match create_credential(payload).await {
+                        Ok(_) => credential_status.set(Some("Credential created.".to_string())),
+                        Err(err) => credential_status.set(Some(err)),
+                    }
+                });
             }
         }
     };
 
     let rotate_credential_action = {
         to_owned![
-            token,
             rotate_credential_id,
             rotate_api_key,
             rotate_secret_key,
@@ -549,60 +722,49 @@ pub fn AdminPage(lang: Language) -> Element {
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
-                let token = token.read().clone();
                 let credential_id = rotate_credential_id.read().trim().to_string();
-                if let Some(token) = token {
-                    if credential_id.is_empty() {
-                        credential_status.set(Some("Credential ID is required.".to_string()));
-                        return;
-                    }
-                    let payload = CredentialRotatePayload {
-                        api_key: rotate_api_key.read().trim().to_string(),
-                        secret_key: rotate_secret_key.read().trim().to_string(),
-                        passphrase: if rotate_passphrase.read().trim().is_empty() {
-                            None
-                        } else {
-                            Some(rotate_passphrase.read().trim().to_string())
-                        },
-                    };
-                    credential_status.set(Some("Rotating credential...".to_string()));
-                    spawn_local(async move {
-                        match rotate_credential(&token, &credential_id, payload).await {
-                            Ok(_) => credential_status.set(Some("Credential rotated.".to_string())),
-                            Err(err) => credential_status.set(Some(err)),
-                        }
-                    });
-                } else {
-                    credential_status.set(Some("Login required.".to_string()));
+                if credential_id.is_empty() {
+                    credential_status.set(Some("Credential ID is required.".to_string()));
+                    return;
                 }
+                let payload = CredentialRotatePayload {
+                    api_key: rotate_api_key.read().trim().to_string(),
+                    secret_key: rotate_secret_key.read().trim().to_string(),
+                    passphrase: if rotate_passphrase.read().trim().is_empty() {
+                        None
+                    } else {
+                        Some(rotate_passphrase.read().trim().to_string())
+                    },
+                };
+                credential_status.set(Some("Rotating credential...".to_string()));
+                spawn_local(async move {
+                    match rotate_credential(&credential_id, payload).await {
+                        Ok(_) => credential_status.set(Some("Credential rotated.".to_string())),
+                        Err(err) => credential_status.set(Some(err)),
+                    }
+                });
             }
         }
     };
 
     let revoke_credential_action = {
-        to_owned![token, credential_status];
-        move |credential_id: String| {
+        to_owned![credential_status];
+        move |_credential_id: String| {
             #[cfg(target_arch = "wasm32")]
             {
-                let token = token.read().clone();
-                if let Some(token) = token {
-                    credential_status.set(Some("Revoking credential...".to_string()));
-                    spawn_local(async move {
-                        match revoke_credential(&token, &credential_id).await {
-                            Ok(_) => credential_status.set(Some("Credential revoked.".to_string())),
-                            Err(err) => credential_status.set(Some(err)),
-                        }
-                    });
-                } else {
-                    credential_status.set(Some("Login required.".to_string()));
-                }
+                credential_status.set(Some("Revoking credential...".to_string()));
+                spawn_local(async move {
+                    match revoke_credential(&credential_id).await {
+                        Ok(_) => credential_status.set(Some("Credential revoked.".to_string())),
+                        Err(err) => credential_status.set(Some(err)),
+                    }
+                });
             }
         }
     };
 
     let save_risk_limits_action = {
         to_owned![
-            token,
             risk_scope_type,
             risk_scope_id,
             risk_org_id,
@@ -620,39 +782,33 @@ pub fn AdminPage(lang: Language) -> Element {
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
-                let token = token.read().clone();
-                if let Some(token) = token {
-                    let payload = RiskLimitPayload {
-                        org_id: parse_optional_string(risk_org_id.read().as_str()),
-                        scope_type: risk_scope_type.read().trim().to_string(),
-                        scope_id: risk_scope_id.read().trim().to_string(),
-                        max_position_size: parse_optional_f64(risk_max_position_size.read().as_str()),
-                        max_daily_loss: parse_optional_f64(risk_max_daily_loss.read().as_str()),
-                        max_notional_per_order: parse_optional_f64(risk_max_notional.read().as_str()),
-                        max_daily_notional: parse_optional_f64(risk_max_daily_notional.read().as_str()),
-                        max_open_orders: parse_optional_i32(risk_max_open_orders.read().as_str()),
-                        max_leverage: parse_optional_i32(risk_max_leverage.read().as_str()),
-                        allowed_margin_types: parse_margin_types(risk_allowed_margin_types.read().as_str()),
-                        kill_switch: Some(*risk_kill_switch.read()),
-                        is_paused: Some(*risk_paused.read()),
-                    };
-                    risk_status.set(Some("Saving risk limits...".to_string()));
-                    spawn_local(async move {
-                        match upsert_risk_limits(&token, payload).await {
-                            Ok(_) => risk_status.set(Some("Risk limits saved.".to_string())),
-                            Err(err) => risk_status.set(Some(err)),
-                        }
-                    });
-                } else {
-                    risk_status.set(Some("Login required.".to_string()));
-                }
+                let payload = RiskLimitPayload {
+                    org_id: parse_optional_string(risk_org_id.read().as_str()),
+                    scope_type: risk_scope_type.read().trim().to_string(),
+                    scope_id: risk_scope_id.read().trim().to_string(),
+                    max_position_size: parse_optional_f64(risk_max_position_size.read().as_str()),
+                    max_daily_loss: parse_optional_f64(risk_max_daily_loss.read().as_str()),
+                    max_notional_per_order: parse_optional_f64(risk_max_notional.read().as_str()),
+                    max_daily_notional: parse_optional_f64(risk_max_daily_notional.read().as_str()),
+                    max_open_orders: parse_optional_i32(risk_max_open_orders.read().as_str()),
+                    max_leverage: parse_optional_i32(risk_max_leverage.read().as_str()),
+                    allowed_margin_types: parse_margin_types(risk_allowed_margin_types.read().as_str()),
+                    kill_switch: Some(*risk_kill_switch.read()),
+                    is_paused: Some(*risk_paused.read()),
+                };
+                risk_status.set(Some("Saving risk limits...".to_string()));
+                spawn_local(async move {
+                    match upsert_risk_limits(payload).await {
+                        Ok(_) => risk_status.set(Some("Risk limits saved.".to_string())),
+                        Err(err) => risk_status.set(Some(err)),
+                    }
+                });
             }
         }
     };
 
     let load_risk_limits_action = {
         to_owned![
-            token,
             risk_scope_type,
             risk_scope_id,
             risk_org_id,
@@ -670,144 +826,119 @@ pub fn AdminPage(lang: Language) -> Element {
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
-                let token = token.read().clone();
                 let scope_type = risk_scope_type.read().trim().to_string();
                 let scope_id = risk_scope_id.read().trim().to_string();
                 let org_id = risk_org_id.read().trim().to_string();
-                if let Some(token) = token {
-                    if scope_id.is_empty() {
-                        risk_status.set(Some("Scope ID is required.".to_string()));
-                        return;
-                    }
-                    risk_status.set(Some("Loading risk limits...".to_string()));
-                    spawn_local(async move {
-                        match fetch_risk_limits(&token, &scope_type, &scope_id, &org_id).await {
-                            Ok(limits) => {
-                                risk_max_position_size.set(format_optional_f64(limits.max_position_size));
-                                risk_max_daily_loss.set(format_optional_f64(limits.max_daily_loss));
-                                risk_max_notional.set(format_optional_f64(limits.max_notional_per_order));
-                                risk_max_daily_notional.set(format_optional_f64(limits.max_daily_notional));
-                                risk_max_open_orders.set(format_optional_i32(limits.max_open_orders));
-                                risk_max_leverage.set(format_optional_i32(limits.max_leverage));
-                                risk_allowed_margin_types.set(format_margin_types(limits.allowed_margin_types));
-                                risk_kill_switch.set(limits.kill_switch.unwrap_or(false));
-                                risk_paused.set(limits.is_paused.unwrap_or(false));
-                                risk_status.set(Some("Risk limits loaded.".to_string()));
-                            }
-                            Err(err) => risk_status.set(Some(err)),
-                        }
-                    });
-                } else {
-                    risk_status.set(Some("Login required.".to_string()));
+                if scope_id.is_empty() {
+                    risk_status.set(Some("Scope ID is required.".to_string()));
+                    return;
                 }
+                risk_status.set(Some("Loading risk limits...".to_string()));
+                spawn_local(async move {
+                    match fetch_risk_limits(&scope_type, &scope_id, &org_id).await {
+                        Ok(limits) => {
+                            risk_max_position_size.set(format_optional_f64(limits.max_position_size));
+                            risk_max_daily_loss.set(format_optional_f64(limits.max_daily_loss));
+                            risk_max_notional.set(format_optional_f64(limits.max_notional_per_order));
+                            risk_max_daily_notional.set(format_optional_f64(limits.max_daily_notional));
+                            risk_max_open_orders.set(format_optional_i32(limits.max_open_orders));
+                            risk_max_leverage.set(format_optional_i32(limits.max_leverage));
+                            risk_allowed_margin_types.set(format_margin_types(limits.allowed_margin_types));
+                            risk_kill_switch.set(limits.kill_switch.unwrap_or(false));
+                            risk_paused.set(limits.is_paused.unwrap_or(false));
+                            risk_status.set(Some("Risk limits loaded.".to_string()));
+                        }
+                        Err(err) => risk_status.set(Some(err)),
+                    }
+                });
             }
         }
     };
 
     let refresh_audit_action = {
-        to_owned![token, audit_events, audit_status];
+        to_owned![audit_events, audit_status];
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
-                let token = token.read().clone();
-                if let Some(token) = token {
-                    audit_status.set(Some("Loading audit events...".to_string()));
-                    spawn_local(async move {
-                        match fetch_audit_events(&token).await {
-                            Ok(events) => {
-                                audit_events.set(events);
-                                audit_status.set(Some("Audit events loaded.".to_string()));
-                            }
-                            Err(err) => audit_status.set(Some(err)),
+                audit_status.set(Some("Loading audit events...".to_string()));
+                spawn_local(async move {
+                    match fetch_audit_events().await {
+                        Ok(events) => {
+                            audit_events.set(events);
+                            audit_status.set(Some("Audit events loaded.".to_string()));
                         }
-                    });
-                } else {
-                    audit_status.set(Some("Login required.".to_string()));
-                }
+                        Err(err) => audit_status.set(Some(err)),
+                    }
+                });
             }
         }
     };
 
     let load_lifecycle_action = {
-        to_owned![token, lifecycle_order_id, lifecycle_events, lifecycle_status];
+        to_owned![lifecycle_order_id, lifecycle_events, lifecycle_status];
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
-                let token = token.read().clone();
                 let order_id = lifecycle_order_id.read().trim().to_string();
-                if let Some(token) = token {
-                    if order_id.is_empty() {
-                        lifecycle_status.set(Some("Order ID is required.".to_string()));
-                        return;
-                    }
-                    lifecycle_status.set(Some("Loading order lifecycle...".to_string()));
-                    spawn_local(async move {
-                        match fetch_order_lifecycle(&token, &order_id).await {
-                            Ok(events) => {
-                                lifecycle_events.set(events);
-                                lifecycle_status.set(Some("Order lifecycle loaded.".to_string()));
-                            }
-                            Err(err) => lifecycle_status.set(Some(err)),
-                        }
-                    });
-                } else {
-                    lifecycle_status.set(Some("Login required.".to_string()));
+                if order_id.is_empty() {
+                    lifecycle_status.set(Some("Order ID is required.".to_string()));
+                    return;
                 }
+                lifecycle_status.set(Some("Loading order lifecycle...".to_string()));
+                spawn_local(async move {
+                    match fetch_order_lifecycle(&order_id).await {
+                        Ok(events) => {
+                            lifecycle_events.set(events);
+                            lifecycle_status.set(Some("Order lifecycle loaded.".to_string()));
+                        }
+                        Err(err) => lifecycle_status.set(Some(err)),
+                    }
+                });
             }
         }
     };
 
     let fetch_report_action = {
-        to_owned![token, report_bot_id, report_json, report_status];
+        to_owned![report_bot_id, report_json, report_status];
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
-                let token = token.read().clone();
                 let bot_id = report_bot_id.read().trim().to_string();
-                if let Some(token) = token {
-                    if bot_id.is_empty() {
-                        report_status.set(Some("Bot ID is required.".to_string()));
-                        return;
-                    }
-                    report_status.set(Some("Loading report...".to_string()));
-                    spawn_local(async move {
-                        match fetch_report_json(&token, &bot_id).await {
-                            Ok(json) => {
-                                report_json.set(Some(json));
-                                report_status.set(Some("Report loaded.".to_string()));
-                            }
-                            Err(err) => report_status.set(Some(err)),
-                        }
-                    });
-                } else {
-                    report_status.set(Some("Login required.".to_string()));
+                if bot_id.is_empty() {
+                    report_status.set(Some("Bot ID is required.".to_string()));
+                    return;
                 }
+                report_status.set(Some("Loading report...".to_string()));
+                spawn_local(async move {
+                    match fetch_report_json(&bot_id).await {
+                        Ok(json) => {
+                            report_json.set(Some(json));
+                            report_status.set(Some("Report loaded.".to_string()));
+                        }
+                        Err(err) => report_status.set(Some(err)),
+                    }
+                });
             }
         }
     };
 
     let download_report_action = {
-        to_owned![token, report_bot_id, report_status];
+        to_owned![report_bot_id, report_status];
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
-                let token = token.read().clone();
                 let bot_id = report_bot_id.read().trim().to_string();
-                if let Some(token) = token {
-                    if bot_id.is_empty() {
-                        report_status.set(Some("Bot ID is required.".to_string()));
-                        return;
-                    }
-                    report_status.set(Some("Preparing CSV download...".to_string()));
-                    spawn_local(async move {
-                        match download_report_csv(&token, &bot_id).await {
-                            Ok(_) => report_status.set(Some("CSV download started.".to_string())),
-                            Err(err) => report_status.set(Some(err)),
-                        }
-                    });
-                } else {
-                    report_status.set(Some("Login required.".to_string()));
+                if bot_id.is_empty() {
+                    report_status.set(Some("Bot ID is required.".to_string()));
+                    return;
                 }
+                report_status.set(Some("Preparing CSV download...".to_string()));
+                spawn_local(async move {
+                    match download_report_csv(&bot_id).await {
+                        Ok(_) => report_status.set(Some("CSV download started.".to_string())),
+                        Err(err) => report_status.set(Some(err)),
+                    }
+                });
             }
         }
     };
@@ -863,7 +994,7 @@ pub fn AdminPage(lang: Language) -> Element {
 
     let update_blog_post_action = {
         to_owned![blog_posts, blog_error];
-        move |slug: String| {
+        move |_slug: String| {
             #[cfg(target_arch = "wasm32")]
             {
                 let current = {
@@ -898,7 +1029,7 @@ pub fn AdminPage(lang: Language) -> Element {
 
     let delete_blog_post_action = {
         to_owned![blog_posts, blog_error];
-        move |slug: String| {
+        move |_slug: String| {
             #[cfg(target_arch = "wasm32")]
             {
                 spawn_local(async move {
@@ -985,7 +1116,7 @@ pub fn AdminPage(lang: Language) -> Element {
             move || {
                 spawn_local(async move {
                     blog_loading.set(true);
-                    match fetch_blog_posts_admin().await {
+                    match fetch_blog_posts_vault().await {
                         Ok(list) => blog_posts.set(list),
                         Err(err) => blog_error.set(Some(err)),
                     }
@@ -1011,8 +1142,8 @@ pub fn AdminPage(lang: Language) -> Element {
         div { class: "container", style: "padding: 2rem 0 3rem;",
             div { style: "display: flex; align-items: center; justify-content: space-between; margin-bottom: 1.5rem;",
                 div {
-                    h1 { style: "color: var(--text-light); font-weight: 700; margin: 0;", { t(language, "admin.title") } }
-                    p { style: "color: var(--text-muted); margin: 0.25rem 0 0;", { t(language, "admin.subtitle") } }
+                    h1 { style: "color: var(--text-light); font-weight: 700; margin: 0;", { t(language, "console.title") } }
+                    p { style: "color: var(--text-muted); margin: 0.25rem 0 0;", { t(language, "console.subtitle") } }
                 }
                 div { style: "display: flex; gap: 0.5rem;",
                     span { class: "badge badge-warning", "SOC2-ready" }
@@ -1023,21 +1154,21 @@ pub fn AdminPage(lang: Language) -> Element {
             div { class: "row",
                 div { class: "col-md-4 col-sm-6 mb-3",
                     div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                        span { style: "color: var(--text-muted); font-size: 0.9rem;", { t(language, "admin.stat.users") } }
+                        span { style: "color: var(--text-muted); font-size: 0.9rem;", { t(language, "console.stat.users") } }
                         h3 { style: "color: var(--accent-green); margin: 0.25rem 0 0;", "{total_users}" }
                         small { style: "color: var(--text-muted);", "Provisioned accounts" }
                     }
                 }
                 div { class: "col-md-4 col-sm-6 mb-3",
                     div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                        span { style: "color: var(--text-muted); font-size: 0.9rem;", { t(language, "admin.stat.locked") } }
+                        span { style: "color: var(--text-muted); font-size: 0.9rem;", { t(language, "console.stat.locked") } }
                         h3 { style: "color: #ff8b8b; margin: 0.25rem 0 0;", "{locked_accounts}" }
                         small { style: "color: var(--text-muted);", "Auto-lock after 3 failed logins" }
                     }
                 }
                 div { class: "col-md-4 col-sm-6 mb-3",
                     div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                        span { style: "color: var(--text-muted); font-size: 0.9rem;", { t(language, "admin.stat.bot_sessions") } }
+                        span { style: "color: var(--text-muted); font-size: 0.9rem;", { t(language, "console.stat.bot_sessions") } }
                         h3 { style: "color: var(--accent-green); margin: 0.25rem 0 0;", "{total_bots}" }
                         small { style: "color: var(--text-muted);", "Live trading processes" }
                     }
@@ -1048,7 +1179,7 @@ pub fn AdminPage(lang: Language) -> Element {
                 div { class: "col-lg-7 mb-4",
                     div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                         div { style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem;",
-                            h4 { style: "color: var(--text-light); margin: 0;", { t(language, "admin.section.access") } }
+                            h4 { style: "color: var(--text-light); margin: 0;", { t(language, "console.section.access") } }
                             span { style: "color: var(--text-muted); font-size: 0.9rem;", "{total_users} users" }
                         }
                         div { style: "overflow-x: auto;",
@@ -1089,7 +1220,7 @@ pub fn AdminPage(lang: Language) -> Element {
                                                             to_owned![cycle_access];
                                                             move |evt| { evt.stop_propagation(); cycle_access(id.clone()); }
                                                         },
-                                                        { t(language, "admin.action.cycle_access") }
+                                                        { t(language, "console.action.cycle_access") }
                                                     }
                                                     button {
                                                         class: "btn btn-outline-warning",
@@ -1098,7 +1229,7 @@ pub fn AdminPage(lang: Language) -> Element {
                                                             to_owned![suspend_user];
                                                             move |evt| { evt.stop_propagation(); suspend_user(id.clone()); }
                                                         },
-                                                        { t(language, "admin.action.suspend") }
+                                                        { t(language, "console.action.suspend") }
                                                     }
                                                     button {
                                                         class: "btn btn-outline-success",
@@ -1107,7 +1238,7 @@ pub fn AdminPage(lang: Language) -> Element {
                                                             to_owned![promote_user];
                                                             move |evt| { evt.stop_propagation(); promote_user(id.clone()); }
                                                         },
-                                                        { t(language, "admin.action.promote") }
+                                                        { t(language, "console.action.promote") }
                                                     }
                                                 }
                                             }
@@ -1120,7 +1251,7 @@ pub fn AdminPage(lang: Language) -> Element {
                 }
                 div { class: "col-lg-5 mb-4",
             div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", { t(language, "admin.section.bots") } }
+                h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", { t(language, "console.section.bots") } }
                 match selected_user_data {
                             Some(user) => rsx! {
                                 div {
@@ -1136,7 +1267,7 @@ pub fn AdminPage(lang: Language) -> Element {
                                                 to_owned![terminate_all_bots];
                                                 move |_| terminate_all_bots(id.clone())
                                             },
-                                            { t(language, "admin.action.terminate_all") }
+                                            { t(language, "console.action.terminate_all") }
                                         }
                                     }
                                     div { style: "margin-top: 0.75rem; display: flex; flex-direction: column; gap: 0.5rem;",
@@ -1157,7 +1288,7 @@ pub fn AdminPage(lang: Language) -> Element {
                                                             to_owned![terminate_bot];
                                                             move |_| terminate_bot(user_id.clone(), bot_id.clone())
                                                         },
-                                                        { t(language, "admin.action.terminate_bot") }
+                                                        { t(language, "console.action.terminate_bot") }
                                                     }
                                                 }
                                             }
@@ -1174,7 +1305,7 @@ pub fn AdminPage(lang: Language) -> Element {
             }
 
             div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "admin.section.coupons") } }
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "console.section.coupons") } }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Create, activate, and adjust coupon discounts." }
                 if let Some(err) = coupon_error.read().clone() {
                     div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
@@ -1437,9 +1568,9 @@ pub fn AdminPage(lang: Language) -> Element {
             }
 
             div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", { t(language, "admin.section.audit") } }
+                h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", { t(language, "console.section.audit") } }
                 if audit_log.read().is_empty() {
-                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "admin.audit.empty") } }
+                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "console.audit.empty") } }
                 } else {
                     ul { style: "list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.75rem;",
                         for entry in audit_log.read().iter() {
@@ -1534,11 +1665,17 @@ pub fn AdminPage(lang: Language) -> Element {
                     }
                     div { style: "display: flex; align-items: center; gap: 1rem;",
                         label { style: "display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted);",
-                            input { r#type: "checkbox", checked: *risk_kill_switch.read(), onclick: move |_| risk_kill_switch.set(!*risk_kill_switch.read()) }
+                            input { r#type: "checkbox", checked: risk_kill_switch_checked, onclick: move |_| {
+                                let current = *risk_kill_switch.read();
+                                risk_kill_switch.set(!current);
+                            } }
                             "Kill switch"
                         }
                         label { style: "display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted);",
-                            input { r#type: "checkbox", checked: *risk_paused.read(), onclick: move |_| risk_paused.set(!*risk_paused.read()) }
+                            input { r#type: "checkbox", checked: risk_paused_checked, onclick: move |_| {
+                                let current = *risk_paused.read();
+                                risk_paused.set(!current);
+                            } }
                             "Paused"
                         }
                     }
@@ -1596,9 +1733,9 @@ pub fn AdminPage(lang: Language) -> Element {
                         button { class: "btn btn-primary-custom", onclick: create_credential_action, "Create credential" }
                         button { class: "btn btn-outline-custom", onclick: refresh_credentials, "Refresh list" }
                     }
-                    if !credentials.read().is_empty() {
+                    if !credentials_snapshot.is_empty() {
                         ul { style: "list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem;",
-                            for cred in credentials.read().iter() {
+                            for cred in credentials_snapshot.clone().into_iter() {
                                 li { style: "background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 8px; padding: 0.75rem; color: var(--text-light);",
                                     div { style: "font-weight: 600;", "{cred.label}" }
                                     div { style: "color: var(--text-muted); font-size: 0.85rem;", "{cred.broker}" }
@@ -1808,15 +1945,33 @@ fn format_margin_types(value: Option<Vec<String>>) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn get_local_storage_item(key: &str) -> Option<String> {
-    web_sys::window()
-        .and_then(|window| window.local_storage().ok().flatten())
-        .and_then(|storage| storage.get_item(key).ok().flatten())
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn get_local_storage_item(_key: &str) -> Option<String> {
-    None
+async fn verify_vault_access() -> Result<(), String> {
+    let url = vault_api("status");
+    match preferred_transport() {
+        ApiTransport::Grpc => {
+            let _ = grpc_text("GET", &url, None).await?;
+            Ok(())
+        }
+        ApiTransport::Rest => {
+            let _ = rest_text("GET", &url, None).await?;
+            Ok(())
+        }
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct VaultStatusData {
+                vault_status: serde_json::Value,
+            }
+            let endpoint = vault_graphql_endpoint();
+            let data: VaultStatusData = graphql_request(
+                &endpoint,
+                "query VaultStatus { vault_status: vaultStatus }",
+                json!({}),
+            )
+            .await?;
+            let _ = data.vault_status;
+            Ok(())
+        }
+    }
 }
 
 fn seed_users() -> Vec<AdminUser> {
@@ -1884,7 +2039,7 @@ fn seed_bot_sessions() -> HashMap<String, Vec<BotSession>> {
     );
     map.insert(
         "u-103".to_string(),
-        vec![BotSession { id: "b-701", name: "BNB Breakout", status: "Frozen by admin", risk_score: 35 }],
+        vec![BotSession { id: "b-701", name: "BNB Breakout", status: "Frozen by policy", risk_score: 35 }],
     );
     map.insert(
         "u-104".to_string(),
@@ -1908,32 +2063,25 @@ fn seed_audit_log() -> Vec<String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn fetch_coupons() -> Result<Vec<Coupon>, String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
-
-    let request = Request::new_with_str_and_init("/api/admin/coupons", &opts)
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    let url = vault_api("coupons");
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("GET", &url, None).await,
+        ApiTransport::Rest => rest_json("GET", &url, None).await,
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct CouponsData {
+                coupons: Vec<Coupon>,
+            }
+            let endpoint = vault_graphql_endpoint();
+            let data: CouponsData = graphql_request(
+                &endpoint,
+                "query VaultCoupons { coupons { code discount_percent: discountPercent active } }",
+                json!({}),
+            )
+            .await?;
+            Ok(data.coupons)
+        }
     }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: Vec<Coupon> = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    Ok(value)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1943,38 +2091,30 @@ async fn fetch_coupons() -> Result<Vec<Coupon>, String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn create_coupon(payload: CouponUpsertPayload) -> Result<Coupon, String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
+    let url = vault_api("coupons");
     let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
-    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
-
-    let request = Request::new_with_str_and_init("/api/admin/coupons", &opts)
-        .map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("POST", &url, Some(body)).await,
+        ApiTransport::Rest => rest_json("POST", &url, Some(body)).await,
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct CouponUpsertData {
+                upsert_coupon: Coupon,
+            }
+            let endpoint = vault_graphql_endpoint();
+            let data: CouponUpsertData = graphql_request(
+                &endpoint,
+                "mutation UpsertCoupon($code: String!, $discount_percent: Int!, $active: Boolean!) { upsert_coupon: upsertCoupon(input: { code: $code, discountPercent: $discount_percent, active: $active }) { code discount_percent: discountPercent active } }",
+                json!({
+                    "code": payload.code,
+                    "discount_percent": payload.discount_percent,
+                    "active": payload.active
+                }),
+            )
+            .await?;
+            Ok(data.upsert_coupon)
+        }
     }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: Coupon = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    Ok(value)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -1984,39 +2124,30 @@ async fn create_coupon(_payload: CouponUpsertPayload) -> Result<Coupon, String> 
 
 #[cfg(target_arch = "wasm32")]
 async fn update_coupon(code: String, payload: CouponUpdatePayload) -> Result<Coupon, String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("PUT");
-    opts.set_mode(RequestMode::Cors);
+    let url = vault_api(&format!("coupons/{code}"));
     let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
-    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
-
-    let url = format!("/api/admin/coupons/{code}");
-    let request = Request::new_with_str_and_init(&url, &opts)
-        .map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("PUT", &url, Some(body)).await,
+        ApiTransport::Rest => rest_json("PUT", &url, Some(body)).await,
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct CouponUpdateData {
+                update_coupon: Coupon,
+            }
+            let endpoint = vault_graphql_endpoint();
+            let data: CouponUpdateData = graphql_request(
+                &endpoint,
+                "mutation UpdateCoupon($code: String!, $discount_percent: Int, $active: Boolean) { update_coupon: updateCoupon(code: $code, input: { discountPercent: $discount_percent, active: $active }) { code discount_percent: discountPercent active } }",
+                json!({
+                    "code": code,
+                    "discount_percent": payload.discount_percent,
+                    "active": payload.active
+                }),
+            )
+            .await?;
+            Ok(data.update_coupon)
+        }
     }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: Coupon = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    Ok(value)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -2026,29 +2157,31 @@ async fn update_coupon(_code: String, _payload: CouponUpdatePayload) -> Result<C
 
 #[cfg(target_arch = "wasm32")]
 async fn delete_coupon(code: String) -> Result<(), String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("DELETE");
-    opts.set_mode(RequestMode::Cors);
-
-    let url = format!("/api/admin/coupons/{code}");
-    let request = Request::new_with_str_and_init(&url, &opts)
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    let url = vault_api(&format!("coupons/{code}"));
+    match preferred_transport() {
+        ApiTransport::Grpc => {
+            let _ = grpc_text("DELETE", &url, None).await?;
+            Ok(())
+        }
+        ApiTransport::Rest => {
+            let _ = rest_text("DELETE", &url, None).await?;
+            Ok(())
+        }
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct CouponDeleteData {
+                delete_coupon: bool,
+            }
+            let endpoint = vault_graphql_endpoint();
+            let _ = graphql_request::<CouponDeleteData>(
+                &endpoint,
+                "mutation DeleteCoupon($code: String!) { delete_coupon: deleteCoupon(code: $code) }",
+                json!({ "code": code }),
+            )
+            .await?;
+            Ok(())
+        }
     }
-
-    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -2057,74 +2190,65 @@ async fn delete_coupon(_code: String) -> Result<(), String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_blog_posts_admin() -> Result<Vec<BlogPostAdmin>, String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
-
-    let request = Request::new_with_str_and_init("/api/admin/blog/posts", &opts)
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+async fn fetch_blog_posts_vault() -> Result<Vec<BlogPostAdmin>, String> {
+    let url = vault_api("blog/posts");
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("GET", &url, None).await,
+        ApiTransport::Rest => rest_json("GET", &url, None).await,
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct BlogPostsData {
+                blog_posts: Vec<BlogPostAdmin>,
+            }
+            let endpoint = vault_graphql_endpoint();
+            let data: BlogPostsData = graphql_request(
+                &endpoint,
+                "query VaultBlogPosts { blog_posts: blogPosts { slug title excerpt content image_url: imageUrl tags published } }",
+                json!({}),
+            )
+            .await?;
+            Ok(data.blog_posts)
+        }
     }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: Vec<BlogPostAdmin> = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    Ok(value)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn fetch_blog_posts_admin() -> Result<Vec<BlogPostAdmin>, String> {
-    Err("Blog admin fetch only supported in web build.".into())
+async fn fetch_blog_posts_vault() -> Result<Vec<BlogPostAdmin>, String> {
+    Err("Blog console fetch only supported in web build.".into())
 }
 
 #[cfg(target_arch = "wasm32")]
 async fn create_blog_post(payload: BlogPostCreatePayload) -> Result<BlogPostAdmin, String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
+    let url = vault_api("blog/posts");
     let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
-    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
-
-    let request = Request::new_with_str_and_init("/api/admin/blog/posts", &opts)
-        .map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("POST", &url, Some(body)).await,
+        ApiTransport::Rest => rest_json("POST", &url, Some(body)).await,
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct BlogPostCreateData {
+                create_blog_post: BlogPostAdmin,
+            }
+            let endpoint = vault_graphql_endpoint();
+            let data: BlogPostCreateData = graphql_request(
+                &endpoint,
+                "mutation CreateBlogPost($input: BlogPostInput!) { create_blog_post: createBlogPost(input: $input) { slug title excerpt content image_url: imageUrl tags published } }",
+                json!({
+                    "input": {
+                        "slug": payload.slug,
+                        "title": payload.title,
+                        "excerpt": payload.excerpt,
+                        "content": payload.content,
+                        "imageUrl": payload.image_url,
+                        "tags": payload.tags,
+                        "published": payload.published
+                    }
+                }),
+            )
+            .await?;
+            Ok(data.create_blog_post)
+        }
     }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: BlogPostAdmin = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    Ok(value)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -2137,39 +2261,36 @@ async fn update_blog_post(
     slug: String,
     payload: BlogPostUpdatePayload,
 ) -> Result<BlogPostAdmin, String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("PUT");
-    opts.set_mode(RequestMode::Cors);
+    let url = vault_api(&format!("blog/posts/{slug}"));
     let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
-    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
-
-    let url = format!("/api/admin/blog/posts/{slug}");
-    let request = Request::new_with_str_and_init(&url, &opts)
-        .map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("PUT", &url, Some(body)).await,
+        ApiTransport::Rest => rest_json("PUT", &url, Some(body)).await,
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct BlogPostUpdateData {
+                update_blog_post: BlogPostAdmin,
+            }
+            let endpoint = vault_graphql_endpoint();
+            let data: BlogPostUpdateData = graphql_request(
+                &endpoint,
+                "mutation UpdateBlogPost($slug: String!, $input: BlogPostUpdateInput!) { update_blog_post: updateBlogPost(slug: $slug, input: $input) { slug title excerpt content image_url: imageUrl tags published } }",
+                json!({
+                    "slug": slug,
+                    "input": {
+                        "title": payload.title,
+                        "excerpt": payload.excerpt,
+                        "content": payload.content,
+                        "imageUrl": payload.image_url,
+                        "tags": payload.tags,
+                        "published": payload.published
+                    }
+                }),
+            )
+            .await?;
+            Ok(data.update_blog_post)
+        }
     }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: BlogPostAdmin = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    Ok(value)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -2182,29 +2303,31 @@ async fn update_blog_post(
 
 #[cfg(target_arch = "wasm32")]
 async fn delete_blog_post(slug: String) -> Result<(), String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("DELETE");
-    opts.set_mode(RequestMode::Cors);
-
-    let url = format!("/api/admin/blog/posts/{slug}");
-    let request = Request::new_with_str_and_init(&url, &opts)
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    let url = vault_api(&format!("blog/posts/{slug}"));
+    match preferred_transport() {
+        ApiTransport::Grpc => {
+            let _ = grpc_text("DELETE", &url, None).await?;
+            Ok(())
+        }
+        ApiTransport::Rest => {
+            let _ = rest_text("DELETE", &url, None).await?;
+            Ok(())
+        }
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct BlogPostDeleteData {
+                delete_blog_post: bool,
+            }
+            let endpoint = vault_graphql_endpoint();
+            let _ = graphql_request::<BlogPostDeleteData>(
+                &endpoint,
+                "mutation DeleteBlogPost($slug: String!) { delete_blog_post: deleteBlogPost(slug: $slug) }",
+                json!({ "slug": slug }),
+            )
+            .await?;
+            Ok(())
+        }
     }
-
-    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -2232,38 +2355,34 @@ fn normalize_optional_input(value: &str) -> Option<String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn send_campaign(payload: CampaignPayload) -> Result<CampaignSummary, String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
+    let url = vault_api("email/campaigns");
     let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
-    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
-
-    let request = Request::new_with_str_and_init("/api/admin/email/campaigns", &opts)
-        .map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("POST", &url, Some(body)).await,
+        ApiTransport::Rest => rest_json("POST", &url, Some(body)).await,
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct CampaignSendData {
+                send_campaign: CampaignSummary,
+            }
+            let endpoint = vault_graphql_endpoint();
+            let data: CampaignSendData = graphql_request(
+                &endpoint,
+                "mutation SendCampaign($input: CampaignInput!) { send_campaign: sendCampaign(input: $input) { id name subject status recipient_count: recipientCount } }",
+                json!({
+                    "input": {
+                        "name": payload.name,
+                        "subject": payload.subject,
+                        "html": payload.html,
+                        "recipients": payload.recipients,
+                        "sendToNewsletter": payload.send_to_newsletter
+                    }
+                }),
+            )
+            .await?;
+            Ok(data.send_campaign)
+        }
     }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: CampaignSummary = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    Ok(value)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -2272,385 +2391,342 @@ async fn send_campaign(_payload: CampaignPayload) -> Result<CampaignSummary, Str
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_credentials(token: &str) -> Result<Vec<CredentialRow>, String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
-
-    let request = Request::new_with_str_and_init("/api/credentials", &opts)
-        .map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Authorization", &format!("Bearer {token}"))
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+async fn fetch_credentials() -> Result<Vec<CredentialRow>, String> {
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("GET", "/api/credentials", None).await,
+        ApiTransport::Rest => rest_json("GET", "/api/credentials", None).await,
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct CredentialListData {
+                credentials: Vec<CredentialRow>,
+            }
+            let data: CredentialListData = graphql_request(
+                core_graphql_endpoint(),
+                "query Credentials { credentials { credential_id: credentialId broker label is_active: isActive } }",
+                json!({}),
+            )
+            .await?;
+            Ok(data.credentials)
+        }
     }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: Vec<CredentialRow> = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    Ok(value)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn fetch_credentials(_token: &str) -> Result<Vec<CredentialRow>, String> {
+async fn fetch_credentials() -> Result<Vec<CredentialRow>, String> {
     Err("Credential fetch only supported in web build.".into())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn create_credential(token: &str, payload: CredentialCreatePayload) -> Result<(), String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
+async fn create_credential(payload: CredentialCreatePayload) -> Result<(), String> {
     let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
-    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
-
-    let request = Request::new_with_str_and_init("/api/credentials", &opts)
-        .map_err(|e| format!("{e:?}"))?;
-    request.headers().set("Content-Type", "application/json").ok();
-    request
-        .headers()
-        .set("Authorization", &format!("Bearer {token}"))
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    match preferred_transport() {
+        ApiTransport::Grpc => {
+            let _ = grpc_text("POST", "/api/credentials", Some(body)).await?;
+            Ok(())
+        }
+        ApiTransport::Rest => {
+            let _ = rest_text("POST", "/api/credentials", Some(body)).await?;
+            Ok(())
+        }
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct CredentialCreateData {
+                create_credential: bool,
+            }
+            let _ = graphql_request::<CredentialCreateData>(
+                core_graphql_endpoint(),
+                "mutation CreateCredential($input: CredentialInput!) { create_credential: createCredential(input: $input) }",
+                json!({
+                    "input": {
+                        "broker": payload.broker,
+                        "label": payload.label,
+                        "apiKey": payload.api_key,
+                        "secretKey": payload.secret_key,
+                        "passphrase": payload.passphrase
+                    }
+                }),
+            )
+            .await?;
+            Ok(())
+        }
     }
-
-    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn create_credential(_token: &str, _payload: CredentialCreatePayload) -> Result<(), String> {
+async fn create_credential(_payload: CredentialCreatePayload) -> Result<(), String> {
     Err("Credential create only supported in web build.".into())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn rotate_credential(token: &str, credential_id: &str, payload: CredentialRotatePayload) -> Result<(), String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
+async fn rotate_credential(credential_id: &str, payload: CredentialRotatePayload) -> Result<(), String> {
     let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
-    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
-
     let url = format!("/api/credentials/{credential_id}/rotate");
-    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| format!("{e:?}"))?;
-    request.headers().set("Content-Type", "application/json").ok();
-    request
-        .headers()
-        .set("Authorization", &format!("Bearer {token}"))
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    match preferred_transport() {
+        ApiTransport::Grpc => {
+            let _ = grpc_text("POST", &url, Some(body)).await?;
+            Ok(())
+        }
+        ApiTransport::Rest => {
+            let _ = rest_text("POST", &url, Some(body)).await?;
+            Ok(())
+        }
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct CredentialRotateData {
+                rotate_credential: bool,
+            }
+            let _ = graphql_request::<CredentialRotateData>(
+                core_graphql_endpoint(),
+                "mutation RotateCredential($credential_id: String!, $input: CredentialRotateInput!) { rotate_credential: rotateCredential(credentialId: $credential_id, input: $input) }",
+                json!({
+                    "credential_id": credential_id,
+                    "input": {
+                        "apiKey": payload.api_key,
+                        "secretKey": payload.secret_key,
+                        "passphrase": payload.passphrase
+                    }
+                }),
+            )
+            .await?;
+            Ok(())
+        }
     }
-
-    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn rotate_credential(_token: &str, _credential_id: &str, _payload: CredentialRotatePayload) -> Result<(), String> {
+async fn rotate_credential(_credential_id: &str, _payload: CredentialRotatePayload) -> Result<(), String> {
     Err("Credential rotate only supported in web build.".into())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn revoke_credential(token: &str, credential_id: &str) -> Result<(), String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("DELETE");
-    opts.set_mode(RequestMode::Cors);
-
+async fn revoke_credential(credential_id: &str) -> Result<(), String> {
     let url = format!("/api/credentials/{credential_id}");
-    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Authorization", &format!("Bearer {token}"))
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    match preferred_transport() {
+        ApiTransport::Grpc => {
+            let _ = grpc_text("DELETE", &url, None).await?;
+            Ok(())
+        }
+        ApiTransport::Rest => {
+            let _ = rest_text("DELETE", &url, None).await?;
+            Ok(())
+        }
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct CredentialRevokeData {
+                revoke_credential: bool,
+            }
+            let _ = graphql_request::<CredentialRevokeData>(
+                core_graphql_endpoint(),
+                "mutation RevokeCredential($credential_id: String!) { revoke_credential: revokeCredential(credentialId: $credential_id) }",
+                json!({ "credential_id": credential_id }),
+            )
+            .await?;
+            Ok(())
+        }
     }
-
-    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn revoke_credential(_token: &str, _credential_id: &str) -> Result<(), String> {
+async fn revoke_credential(_credential_id: &str) -> Result<(), String> {
     Err("Credential revoke only supported in web build.".into())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn upsert_risk_limits(token: &str, payload: RiskLimitPayload) -> Result<(), String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
+async fn upsert_risk_limits(payload: RiskLimitPayload) -> Result<(), String> {
     let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
-    opts.set_body(&wasm_bindgen::JsValue::from_str(&body));
-
-    let request = Request::new_with_str_and_init("/api/risk/limits", &opts)
-        .map_err(|e| format!("{e:?}"))?;
-    request.headers().set("Content-Type", "application/json").ok();
-    request
-        .headers()
-        .set("Authorization", &format!("Bearer {token}"))
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    match preferred_transport() {
+        ApiTransport::Grpc => {
+            let _ = grpc_text("POST", "/api/risk/limits", Some(body)).await?;
+            Ok(())
+        }
+        ApiTransport::Rest => {
+            let _ = rest_text("POST", "/api/risk/limits", Some(body)).await?;
+            Ok(())
+        }
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct RiskLimitUpsertData {
+                upsert_risk_limits: bool,
+            }
+            let _ = graphql_request::<RiskLimitUpsertData>(
+                core_graphql_endpoint(),
+                "mutation UpsertRiskLimits($input: RiskLimitInput!) { upsert_risk_limits: upsertRiskLimits(input: $input) }",
+                json!({
+                    "input": {
+                        "orgId": payload.org_id,
+                        "scopeType": payload.scope_type,
+                        "scopeId": payload.scope_id,
+                        "maxPositionSize": payload.max_position_size,
+                        "maxDailyLoss": payload.max_daily_loss,
+                        "maxNotionalPerOrder": payload.max_notional_per_order,
+                        "maxDailyNotional": payload.max_daily_notional,
+                        "maxOpenOrders": payload.max_open_orders,
+                        "maxLeverage": payload.max_leverage,
+                        "allowedMarginTypes": payload.allowed_margin_types,
+                        "killSwitch": payload.kill_switch,
+                        "isPaused": payload.is_paused
+                    }
+                }),
+            )
+            .await?;
+            Ok(())
+        }
     }
-
-    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn upsert_risk_limits(_token: &str, _payload: RiskLimitPayload) -> Result<(), String> {
+async fn upsert_risk_limits(_payload: RiskLimitPayload) -> Result<(), String> {
     Err("Risk limits update only supported in web build.".into())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_risk_limits(token: &str, scope_type: &str, scope_id: &str, org_id: &str) -> Result<RiskLimitResponse, String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
-
+async fn fetch_risk_limits(scope_type: &str, scope_id: &str, org_id: &str) -> Result<RiskLimitResponse, String> {
     let url = if org_id.is_empty() {
         format!("/api/risk/limits?scope_type={scope_type}&scope_id={scope_id}")
     } else {
         format!("/api/risk/limits?scope_type={scope_type}&scope_id={scope_id}&org_id={org_id}")
     };
-    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Authorization", &format!("Bearer {token}"))
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("GET", &url, None).await,
+        ApiTransport::Rest => rest_json("GET", &url, None).await,
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct RiskLimitData {
+                risk_limits: RiskLimitResponse,
+            }
+            let data: RiskLimitData = graphql_request(
+                core_graphql_endpoint(),
+                "query RiskLimits($scope_type: String!, $scope_id: String!, $org_id: String) { risk_limits: riskLimits(scopeType: $scope_type, scopeId: $scope_id, orgId: $org_id) { max_position_size: maxPositionSize max_daily_loss: maxDailyLoss max_notional_per_order: maxNotionalPerOrder max_daily_notional: maxDailyNotional max_open_orders: maxOpenOrders max_leverage: maxLeverage allowed_margin_types: allowedMarginTypes kill_switch: killSwitch is_paused: isPaused } }",
+                json!({
+                    "scope_type": scope_type,
+                    "scope_id": scope_id,
+                    "org_id": if org_id.is_empty() { serde_json::Value::Null } else { json!(org_id) }
+                }),
+            )
+            .await?;
+            Ok(data.risk_limits)
+        }
     }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: RiskLimitResponse = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    Ok(value)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn fetch_risk_limits(_token: &str, _scope_type: &str, _scope_id: &str, _org_id: &str) -> Result<RiskLimitResponse, String> {
+async fn fetch_risk_limits(_scope_type: &str, _scope_id: &str, _org_id: &str) -> Result<RiskLimitResponse, String> {
     Err("Risk limits fetch only supported in web build.".into())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_audit_events(token: &str) -> Result<Vec<AuditEvent>, String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
-
-    let request = Request::new_with_str_and_init("/api/audit/events", &opts)
-        .map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Authorization", &format!("Bearer {token}"))
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+async fn fetch_audit_events() -> Result<Vec<AuditEvent>, String> {
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("GET", "/api/audit/events", None).await,
+        ApiTransport::Rest => rest_json("GET", "/api/audit/events", None).await,
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct AuditEventsData {
+                audit_events: Vec<AuditEvent>,
+            }
+            let data: AuditEventsData = graphql_request(
+                core_graphql_endpoint(),
+                "query AuditEvents { audit_events: auditEvents { event_id: eventId actor_id: actorId action resource metadata created_at: createdAt } }",
+                json!({}),
+            )
+            .await?;
+            Ok(data.audit_events)
+        }
     }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: Vec<AuditEvent> = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    Ok(value)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn fetch_audit_events(_token: &str) -> Result<Vec<AuditEvent>, String> {
+async fn fetch_audit_events() -> Result<Vec<AuditEvent>, String> {
     Err("Audit fetch only supported in web build.".into())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_order_lifecycle(token: &str, order_id: &str) -> Result<Vec<OrderEvent>, String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
-
+async fn fetch_order_lifecycle(order_id: &str) -> Result<Vec<OrderEvent>, String> {
     let url = format!("/api/orders/{order_id}/lifecycle");
-    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Authorization", &format!("Bearer {token}"))
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("GET", &url, None).await,
+        ApiTransport::Rest => rest_json("GET", &url, None).await,
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct OrderLifecycleData {
+                order_lifecycle: Vec<OrderEvent>,
+            }
+            let data: OrderLifecycleData = graphql_request(
+                core_graphql_endpoint(),
+                "query OrderLifecycle($order_id: String!) { order_lifecycle: orderLifecycle(orderId: $order_id) { event_id: eventId status reason metadata created_at: createdAt } }",
+                json!({ "order_id": order_id }),
+            )
+            .await?;
+            Ok(data.order_lifecycle)
+        }
     }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: Vec<OrderEvent> = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    Ok(value)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn fetch_order_lifecycle(_token: &str, _order_id: &str) -> Result<Vec<OrderEvent>, String> {
+async fn fetch_order_lifecycle(_order_id: &str) -> Result<Vec<OrderEvent>, String> {
     Err("Order lifecycle fetch only supported in web build.".into())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_report_json(token: &str, bot_id: &str) -> Result<String, String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
-
+async fn fetch_report_json(bot_id: &str) -> Result<String, String> {
     let url = format!("/api/reports/trades?bot_id={bot_id}");
-    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Authorization", &format!("Bearer {token}"))
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    match preferred_transport() {
+        ApiTransport::Grpc => {
+            let value: serde_json::Value = grpc_json("GET", &url, None).await?;
+            serde_json::to_string_pretty(&value).map_err(|e| format!("{e:?}"))
+        }
+        ApiTransport::Rest => {
+            let value: serde_json::Value = rest_json("GET", &url, None).await?;
+            serde_json::to_string_pretty(&value).map_err(|e| format!("{e:?}"))
+        }
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct ReportJsonData {
+                report_json: serde_json::Value,
+            }
+            let data: ReportJsonData = graphql_request(
+                core_graphql_endpoint(),
+                "query TradeReportJson($bot_id: String!) { report_json: tradeReportJson(botId: $bot_id) }",
+                json!({ "bot_id": bot_id }),
+            )
+            .await?;
+            serde_json::to_string_pretty(&data.report_json).map_err(|e| format!("{e:?}"))
+        }
     }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let pretty = serde_json::to_string_pretty(&json).map_err(|e| format!("{e:?}"))?;
-    Ok(pretty)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn fetch_report_json(_token: &str, _bot_id: &str) -> Result<String, String> {
+async fn fetch_report_json(_bot_id: &str) -> Result<String, String> {
     Err("Report fetch only supported in web build.".into())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn download_report_csv(token: &str, bot_id: &str) -> Result<(), String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
+async fn download_report_csv(bot_id: &str) -> Result<(), String> {
+    use wasm_bindgen::JsCast;
 
     let url = format!("/api/reports/trades.csv?bot_id={bot_id}");
-    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Authorization", &format!("Bearer {token}"))
+    let bytes = match preferred_transport() {
+        ApiTransport::Grpc => grpc_bytes("GET", &url).await?,
+        ApiTransport::Rest => rest_request_bytes("GET", &url, None).await?,
+        ApiTransport::Graphql => {
+            #[derive(Deserialize)]
+            struct ReportCsvData {
+                report_csv: String,
+            }
+            let data: ReportCsvData = graphql_request(
+                core_graphql_endpoint(),
+                "query TradeReportCsv($bot_id: String!) { report_csv: tradeReportCsv(botId: $bot_id) }",
+                json!({ "bot_id": bot_id }),
+            )
+            .await?;
+            data.report_csv.into_bytes()
+        }
+    };
+    let array = js_sys::Uint8Array::from(bytes.as_slice());
+    let blob = web_sys::Blob::new_with_u8_array_sequence(&js_sys::Array::of1(&array.into()))
         .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-
-    let blob_value = JsFuture::from(resp.blob().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let blob: web_sys::Blob = blob_value.dyn_into().map_err(|_| "Invalid blob")?;
     let url = web_sys::Url::create_object_url_with_blob(&blob).map_err(|e| format!("{e:?}"))?;
+    let window = web_sys::window().ok_or("No window")?;
     let document = window.document().ok_or("No document")?;
     let element = document
         .create_element("a")
@@ -2664,6 +2740,6 @@ async fn download_report_csv(token: &str, bot_id: &str) -> Result<(), String> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn download_report_csv(_token: &str, _bot_id: &str) -> Result<(), String> {
+async fn download_report_csv(_bot_id: &str) -> Result<(), String> {
     Err("Report download only supported in web build.".into())
 }

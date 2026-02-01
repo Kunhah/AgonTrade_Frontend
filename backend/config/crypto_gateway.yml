@@ -1,0 +1,509 @@
+version: 1
+
+defaults:
+  confirmations: 3
+  payment_expiry_seconds: 900
+  amount_tolerance_bps: 50
+  strict_balance_check: false
+  state_retention_days: 30
+  auto_detect_enabled: true
+  auto_detect_max_blocks: 200
+  auto_detect_interval_seconds: 5
+
+chains:
+  ethereum:
+    enabled: true
+    type: evm
+    chain_id: 1
+
+    rpc:
+      http:
+        - https://eth.llamarpc.com
+      ws:
+        - wss://eth.llamarpc.com/ws
+
+    native_token:
+      symbol: ETH
+      decimals: 18
+      usd_price: 0.0
+
+    confirmations: 2
+
+    recipient: "0x0000000000000000000000000000000000000000"
+
+    tokens:
+      USDC:
+        type: erc20
+        symbol: USDC
+        decimals: 6
+        usd_price: 1.0
+        address: 0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48
+
+      USDT:
+        type: erc20
+        symbol: USDT
+        decimals: 6
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      DAI:
+        type: erc20
+        symbol: DAI
+        decimals: 18
+        usd_price: 1.0
+        address: 0x6B175474E89094C44Da98b954EedeAC495271d0F
+
+      WETH:
+        type: erc20
+        symbol: WETH
+        decimals: 18
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      WBTC:
+        type: erc20
+        symbol: WBTC
+        decimals: 8
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      LUSD:
+        type: erc20
+        symbol: LUSD
+        decimals: 18
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      FRAX:
+        type: erc20
+        symbol: FRAX
+        decimals: 18
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      SHIB:
+        type: erc20
+        symbol: SHIB
+        decimals: 18
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      PEPE:
+        type: erc20
+        symbol: PEPE
+        decimals: 18
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      FLOKI:
+        type: erc20
+        symbol: FLOKI
+        decimals: 9
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+  polygon:
+    enabled: true
+    type: evm
+    chain_id: 137
+
+    rpc:
+      http:
+        - https://polygon-rpc.com
+
+    native_token:
+      symbol: MATIC
+      decimals: 18
+      usd_price: 0.0
+
+    confirmations: 5
+
+    recipient: "0x0000000000000000000000000000000000000000"
+
+    tokens:
+      USDC:
+        type: erc20
+        symbol: USDC
+        decimals: 6
+        usd_price: 1.0
+        address: 0x2791Bca1f2de4661ED88A30C99A7a9449Aa84174
+
+      USDT:
+        type: erc20
+        symbol: USDT
+        decimals: 6
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      DAI:
+        type: erc20
+        symbol: DAI
+        decimals: 18
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      WETH:
+        type: erc20
+        symbol: WETH
+        decimals: 18
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      WBTC:
+        type: erc20
+        symbol: WBTC
+        decimals: 8
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      USDC_E:
+        type: erc20
+        symbol: USDC.e
+        decimals: 6
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      BONK:
+        type: erc20
+        symbol: BONK
+        decimals: 5
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      PEPE:
+        type: erc20
+        symbol: PEPE
+        decimals: 18
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      FLOKI:
+        type: erc20
+        symbol: FLOKI
+        decimals: 9
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+  bsc:
+    enabled: true
+    type: evm
+    chain_id: 56
+
+    rpc:
+      http:
+        - https://bsc-dataseed.binance.org
+
+    native_token:
+      symbol: BNB
+      decimals: 18
+      usd_price: 0.0
+
+    confirmations: 3
+
+    recipient: "0x0000000000000000000000000000000000000000"
+
+    tokens:
+      USDT:
+        type: erc20
+        symbol: USDT
+        decimals: 18
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      USDC:
+        type: erc20
+        symbol: USDC
+        decimals: 18
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      BUSD:
+        type: erc20
+        symbol: BUSD
+        decimals: 18
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      DAI:
+        type: erc20
+        symbol: DAI
+        decimals: 18
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      WBNB:
+        type: erc20
+        symbol: WBNB
+        decimals: 18
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      BTCB:
+        type: erc20
+        symbol: BTCB
+        decimals: 18
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      DOGE:
+        type: erc20
+        symbol: DOGE
+        decimals: 8
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      SHIB:
+        type: erc20
+        symbol: SHIB
+        decimals: 18
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      FLOKI:
+        type: erc20
+        symbol: FLOKI
+        decimals: 9
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+  arbitrum:
+    enabled: true
+    type: evm
+    chain_id: 42161
+
+    rpc:
+      http:
+        - https://arb1.arbitrum.io/rpc
+
+    native_token:
+      symbol: ETH
+      decimals: 18
+      usd_price: 0.0
+
+    confirmations: 5
+
+    recipient: "0x0000000000000000000000000000000000000000"
+
+    tokens:
+      USDC:
+        type: erc20
+        symbol: USDC
+        decimals: 6
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      USDT:
+        type: erc20
+        symbol: USDT
+        decimals: 6
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      DAI:
+        type: erc20
+        symbol: DAI
+        decimals: 18
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      WETH:
+        type: erc20
+        symbol: WETH
+        decimals: 18
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      WBTC:
+        type: erc20
+        symbol: WBTC
+        decimals: 8
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+  optimism:
+    enabled: true
+    type: evm
+    chain_id: 10
+
+    rpc:
+      http:
+        - https://mainnet.optimism.io
+
+    native_token:
+      symbol: ETH
+      decimals: 18
+      usd_price: 0.0
+
+    confirmations: 5
+
+    recipient: "0x0000000000000000000000000000000000000000"
+
+    tokens:
+      USDC:
+        type: erc20
+        symbol: USDC
+        decimals: 6
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      USDT:
+        type: erc20
+        symbol: USDT
+        decimals: 6
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      DAI:
+        type: erc20
+        symbol: DAI
+        decimals: 18
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      WETH:
+        type: erc20
+        symbol: WETH
+        decimals: 18
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      WBTC:
+        type: erc20
+        symbol: WBTC
+        decimals: 8
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+  base:
+    enabled: true
+    type: evm
+    chain_id: 8453
+
+    rpc:
+      http:
+        - https://mainnet.base.org
+
+    native_token:
+      symbol: ETH
+      decimals: 18
+      usd_price: 0.0
+
+    confirmations: 5
+
+    recipient: "0x0000000000000000000000000000000000000000"
+
+    tokens:
+      USDC:
+        type: erc20
+        symbol: USDC
+        decimals: 6
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      USDT:
+        type: erc20
+        symbol: USDT
+        decimals: 6
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      DAI:
+        type: erc20
+        symbol: DAI
+        decimals: 18
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      WETH:
+        type: erc20
+        symbol: WETH
+        decimals: 18
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      WBTC:
+        type: erc20
+        symbol: WBTC
+        decimals: 8
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+  avalanche:
+    enabled: true
+    type: evm
+    chain_id: 43114
+
+    rpc:
+      http:
+        - https://api.avax.network/ext/bc/C/rpc
+
+    native_token:
+      symbol: AVAX
+      decimals: 18
+      usd_price: 0.0
+
+    confirmations: 5
+
+    recipient: "0x0000000000000000000000000000000000000000"
+
+    tokens:
+      USDC:
+        type: erc20
+        symbol: USDC
+        decimals: 6
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      USDT:
+        type: erc20
+        symbol: USDT
+        decimals: 6
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      DAI:
+        type: erc20
+        symbol: DAI
+        decimals: 18
+        usd_price: 1.0
+        address: 0x0000000000000000000000000000000000000000
+
+      WETH:
+        type: erc20
+        symbol: WETH
+        decimals: 18
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+      WBTC:
+        type: erc20
+        symbol: WBTC
+        decimals: 8
+        usd_price: 0.0
+        address: 0x0000000000000000000000000000000000000000
+
+  solana:
+    enabled: true
+    type: solana
+    chain_id: 101
+
+    rpc:
+      http:
+        - https://api.mainnet-beta.solana.com
+
+    native_token:
+      symbol: SOL
+      decimals: 9
+      usd_price: 0.0
+
+    confirmations: 10
+
+    recipient: "YourSolanaRecipientPubkeyHere"
+
+    tokens:
+      USDC:
+        type: spl
+        symbol: USDC
+        decimals: 6
+        usd_price: 1.0
+        address: EPjFWdd5AufqSSqeM2q9vJ1b7bN2qWtwK1xoZ2fGr1bS

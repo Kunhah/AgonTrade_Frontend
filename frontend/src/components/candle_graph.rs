@@ -1,3 +1,4 @@
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 
 const DEFAULT_HEIGHT: f64 = 260.0;

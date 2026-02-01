@@ -12,8 +12,11 @@ use oauth2::{
 };
 use serde::Deserialize;
 use serde_json::Value;
+use uuid::Uuid;
 
 use crate::auth::{AuthError, AuthService};
+use std::time::Duration;
+use tokio::time::sleep;
 
 #[derive(Debug, Deserialize)]
 pub struct OAuthCallbackQuery {
@@ -92,35 +95,57 @@ async fn handle_oauth_callback(
             .error_description
             .clone()
             .unwrap_or(err.clone());
-        return Ok(redirect_with_error(&detail));
+        println!("[auth][oauth] provider={} error={}", provider, detail);
+        oauth_failure_delay().await;
+        return Ok(redirect_with_error("Authentication failed."));
     }
 
     let code = match query.code {
         Some(code) => code,
-        None => return Ok(redirect_with_error("Missing OAuth code.")),
+        None => {
+            println!("[auth][oauth] provider={} missing OAuth code", provider);
+            oauth_failure_delay().await;
+            return Ok(redirect_with_error("Authentication failed."));
+        }
     };
 
     let state = query.state.unwrap_or_default();
     if !state_matches_cookie(provider, &headers, &state) {
-        return Ok(redirect_with_error("Invalid OAuth state. Please retry."));
+        println!("[auth][oauth] provider={} invalid state", provider);
+        oauth_failure_delay().await;
+        return Ok(redirect_with_error("Authentication failed."));
     }
 
     let token_response = client
         .exchange_code(AuthorizationCode::new(code))
         .request_async(async_http_client)
         .await
-        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("OAuth token error: {e}")))?;
+        .map_err(|e| {
+            println!("[auth][oauth] provider={} token error={}", provider, e);
+            (StatusCode::BAD_GATEWAY, "Authentication failed".into())
+        })?;
     let access_token = token_response.access_token().secret();
 
-    let userinfo = fetch_userinfo(userinfo_url, access_token).await?;
-    let (email, username) = resolve_identity(provider, &userinfo)?;
+    let userinfo = fetch_userinfo(userinfo_url, access_token).await.map_err(|err| {
+        println!("[auth][oauth] provider={} userinfo error={:?}", provider, err);
+        (StatusCode::BAD_GATEWAY, "Authentication failed".into())
+    })?;
+    let (email, username) = resolve_identity(provider, &userinfo).map_err(|err| {
+        println!("[auth][oauth] provider={} identity error={:?}", provider, err);
+        (StatusCode::BAD_REQUEST, "Authentication failed".into())
+    })?;
 
     let login = auth_service
         .authenticate_oauth(email, username)
         .await
         .map_err(map_auth_error)?;
 
-    Ok(redirect_with_token(login.access_token, login.username))
+    Ok(redirect_with_token(
+        login.access_token,
+        login.refresh_token,
+        login.username,
+        login.expires_in,
+    ))
 }
 
 fn google_client() -> Result<BasicClient, (StatusCode, String)> {
@@ -243,15 +268,28 @@ fn redirect_with_error(error: &str) -> Response {
     Redirect::temporary(&url).into_response()
 }
 
-fn redirect_with_token(token: String, username: String) -> Response {
+fn redirect_with_token(token: String, refresh_token: String, username: String, access_expires_in: i64) -> Response {
     let base = oauth_redirect_base();
     let url = format!(
-        "{}/login?token={}&username={}",
+        "{}/login?username={}",
         base,
-        urlencoding::encode(&token),
         urlencoding::encode(&username)
     );
-    Redirect::temporary(&url).into_response()
+    let mut headers = HeaderMap::new();
+    let csrf_token = Uuid::new_v4().to_string();
+    headers.insert(
+        axum::http::header::SET_COOKIE,
+        auth_cookie("access_token", &token, access_expires_in),
+    );
+    headers.append(
+        axum::http::header::SET_COOKIE,
+        auth_cookie("refresh_token", &refresh_token, 60 * 60 * 24 * 30),
+    );
+    headers.append(
+        axum::http::header::SET_COOKIE,
+        csrf_cookie(&csrf_token, access_expires_in),
+    );
+    (headers, Redirect::temporary(&url)).into_response()
 }
 
 fn oauth_redirect_base() -> String {
@@ -265,6 +303,37 @@ fn oauth_state_cookie(provider: &str, state: &str) -> HeaderValue {
         "oauth_state_{provider}={state}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600"
     );
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn auth_cookie(name: &str, value: &str, max_age_seconds: i64) -> HeaderValue {
+    let base = oauth_redirect_base();
+    let secure = if cookie_secure(&base) { "; Secure" } else { "" };
+    let cookie = format!(
+        "{name}={value}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age_seconds}{secure}"
+    );
+    HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn csrf_cookie(value: &str, max_age_seconds: i64) -> HeaderValue {
+    let base = oauth_redirect_base();
+    let secure = if cookie_secure(&base) { "; Secure" } else { "" };
+    let cookie = format!(
+        "csrf_token={value}; SameSite=Lax; Path=/; Max-Age={max_age_seconds}{secure}"
+    );
+    HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn cookie_secure(base: &str) -> bool {
+    if base.starts_with("https://") {
+        return true;
+    }
+    matches!(
+        env::var("COOKIE_SECURE")
+            .unwrap_or_else(|_| "false".to_string())
+            .to_lowercase()
+            .as_str(),
+        "1" | "true" | "yes"
+    )
 }
 
 fn state_matches_cookie(provider: &str, headers: &HeaderMap, state: &str) -> bool {
@@ -286,13 +355,14 @@ fn state_matches_cookie(provider: &str, headers: &HeaderMap, state: &str) -> boo
 
 fn map_auth_error(err: AuthError) -> (StatusCode, String) {
     match err {
-        AuthError::InvalidCredentials => (StatusCode::UNAUTHORIZED, "Invalid credentials".into()),
-        AuthError::Unconfirmed => (StatusCode::FORBIDDEN, "Please confirm your email before logging in.".into()),
-        AuthError::AlreadyExists(msg) => (StatusCode::CONFLICT, msg),
-        AuthError::Validation(msg) => (StatusCode::BAD_REQUEST, msg),
-        AuthError::Email(msg) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Email error: {msg}")),
-        AuthError::Configuration(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg),
-        AuthError::NotFound => (StatusCode::NOT_FOUND, "Not found".into()),
-        AuthError::Database(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg),
+        AuthError::Validation(_) => (StatusCode::BAD_REQUEST, "Authentication failed".into()),
+        AuthError::Email(_) | AuthError::Configuration(_) | AuthError::Database(_) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, "Authentication failed".into())
+        }
+        _ => (StatusCode::UNAUTHORIZED, "Authentication failed".into()),
     }
+}
+
+async fn oauth_failure_delay() {
+    sleep(Duration::from_millis(350)).await;
 }

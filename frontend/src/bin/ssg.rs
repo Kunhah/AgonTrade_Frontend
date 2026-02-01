@@ -46,8 +46,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     // Default root landing page (English) plus language-prefixed variants.
     let default_lang = available_languages().first().copied().unwrap_or(Language::EnUs);
+    let blog_posts: Vec<_> = get_blog_posts()
+        .into_iter()
+        .filter(|post| post.published)
+        .collect();
+
     render_home(default_lang, "", &out_dir)?;
     render_blog(default_lang, "blog", &out_dir)?;
+    for post in &blog_posts {
+        render_blog_post(default_lang, &post.slug, &format!("blog/{}", post.slug), &out_dir)?;
+    }
     render_dashboard(default_lang, "dashboard", &out_dir)?;
     render_analytics(default_lang, "analytics", &out_dir)?;
     render_login(default_lang, "login", &out_dir)?;
@@ -59,6 +67,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let lang_path = lang.as_path();
         render_home(*lang, lang_path, &out_dir)?;
         render_blog(*lang, &format!("{}/blog", lang_path), &out_dir)?;
+        for post in &blog_posts {
+            render_blog_post(
+                *lang,
+                &post.slug,
+                &format!("{}/blog/{}", lang_path, post.slug),
+                &out_dir,
+            )?;
+        }
         render_dashboard(*lang, &format!("{}/dashboard", lang_path), &out_dir)?;
         render_analytics(*lang, &format!("{}/analytics", lang_path), &out_dir)?;
         render_login(*lang, &format!("{}/login", lang_path), &out_dir)?;
@@ -67,7 +83,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         render_profile(*lang, &format!("{}/profile", lang_path), &out_dir)?;
     }
 
-    write_sitemap(&out_dir)?;
+    write_sitemap(&out_dir, &blog_posts)?;
     write_robots(&out_dir)?;
 
     Ok(())
@@ -97,6 +113,25 @@ fn render_blog(lang: Language, relative_path: &str, out_dir: &Path) -> Result<()
     let schema = blog_schema(lang);
     let hydration = hydration_payload(&dom);
     let doc = render_document(lang, &seo, &body, Some(schema), &hydration);
+    write_page(out_dir, relative_path, &doc)
+}
+
+fn render_blog_post(
+    lang: Language,
+    slug: &str,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}/blog/{}", lang.as_path(), slug);
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
+    dom.rebuild_in_place();
+    let body = render_prerendered(&mut dom);
+    let seo = blog_seo(lang);
+    let hydration = hydration_payload(&dom);
+    let doc = render_document(lang, &seo, &body, None, &hydration);
     write_page(out_dir, relative_path, &doc)
 }
 
@@ -326,7 +361,7 @@ fn write_page(out_dir: &Path, relative_path: &str, contents: &str) -> Result<(),
     Ok(())
 }
 
-fn write_sitemap(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn write_sitemap(out_dir: &Path, posts: &[epochalquant_frontend::pages::blog::BlogPost]) -> Result<(), Box<dyn std::error::Error>> {
     let base = site_url();
     let slugs = [
         "",
@@ -348,6 +383,13 @@ fn write_sitemap(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
             } else {
                 format!("/{}/{}/", lang.as_path(), slug)
             };
+            let loc = absolute_url(&base, &path);
+            body.push_str("  <url><loc>");
+            body.push_str(&loc);
+            body.push_str("</loc></url>\n");
+        }
+        for post in posts.iter().filter(|post| post.published) {
+            let path = format!("/{}/blog/{}/", lang.as_path(), post.slug);
             let loc = absolute_url(&base, &path);
             body.push_str("  <url><loc>");
             body.push_str(&loc);

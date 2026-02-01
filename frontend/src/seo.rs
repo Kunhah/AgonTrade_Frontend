@@ -207,14 +207,14 @@ pub fn login_seo(lang: Language) -> SeoContent {
     }
 }
 
-pub fn admin_seo(lang: Language) -> SeoContent {
+pub fn console_seo(lang: Language) -> SeoContent {
     SeoContent {
-        title: t(lang, "meta.admin.title").to_string(),
-        description: t(lang, "meta.admin.description").to_string(),
-        path: page_path(lang, "admin"),
+        title: t(lang, "meta.console.title").to_string(),
+        description: t(lang, "meta.console.description").to_string(),
+        path: page_path(lang, "vault-9f3c7b"),
         image: Some("/images/TradingUpscaled.jpeg".to_string()),
         locale: lang.hreflang().to_string(),
-        alternates: alternate_locales("admin"),
+        alternates: alternate_locales("vault-9f3c7b"),
     }
 }
 
@@ -248,6 +248,50 @@ pub fn profile_seo(lang: Language) -> SeoContent {
         image: Some("/images/TradingUpscaled.jpeg".to_string()),
         locale: lang.hreflang().to_string(),
         alternates: alternate_locales("profile"),
+    }
+}
+
+pub fn business_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.business.title").to_string(),
+        description: t(lang, "meta.business.description").to_string(),
+        path: page_path(lang, "business"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("business"),
+    }
+}
+
+pub fn business_request_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.business.request.title").to_string(),
+        description: t(lang, "meta.business.request.description").to_string(),
+        path: page_path(lang, "business/request"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("business/request"),
+    }
+}
+
+pub fn privacy_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.privacy.title").to_string(),
+        description: t(lang, "meta.privacy.description").to_string(),
+        path: page_path(lang, "privacy"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("privacy"),
+    }
+}
+
+pub fn terms_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.terms.title").to_string(),
+        description: t(lang, "meta.terms.description").to_string(),
+        path: page_path(lang, "terms"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("terms"),
     }
 }
 

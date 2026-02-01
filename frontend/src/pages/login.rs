@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 use dioxus_router::use_navigator;
 
 use crate::components::auth_panel::{AuthPanel, AuthSession};
-use crate::i18n::{t, Language};
+use crate::i18n::Language;
 use crate::seo::{apply_seo, login_seo};
 use crate::app::Route;
 

@@ -1,3 +1,4 @@
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 use dioxus_router::{Link, use_navigator};
 use tiny_keccak::Hasher;
@@ -18,16 +19,14 @@ use wasm_bindgen::JsValue;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::{spawn_local, JsFuture};
 #[cfg(target_arch = "wasm32")]
-use web_sys::{Request, RequestInit, RequestMode, Response};
-#[cfg(target_arch = "wasm32")]
 use js_sys::Array;
 #[cfg(target_arch = "wasm32")]
-use web_sys::RequestCredentials;
+use crate::utils::grpc_proxy::{grpc_json, grpc_text};
 
 #[component]
 pub fn RegisterPage(lang: Language) -> Element {
     let language = lang;
-    let navigator = use_navigator();
+    let _navigator = use_navigator();
     let seo_content = register_seo(language);
     use_effect(move || {
         apply_seo(&seo_content);
@@ -297,18 +296,7 @@ async fn send_frontend_log(
         "level": level,
         "message": message,
     });
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
-    opts.set_credentials(RequestCredentials::SameOrigin);
-    opts.set_body(&JsValue::from_str(&payload.to_string()));
-
-    if let Ok(request) = Request::new_with_str_and_init("/api/log", &opts) {
-        let _ = request.headers().set("Content-Type", "application/json");
-        if let Some(window) = web_sys::window() {
-            let _ = JsFuture::from(window.fetch_with_request(&request)).await;
-        }
-    }
+    let _ = grpc_text("POST", "/api/log", Some(payload.to_string())).await;
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -318,63 +306,44 @@ async fn perform_register_with_affiliate(
     password: &str,
     affiliate_address: Option<String>,
 ) -> Result<String, String> {
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
-    opts.set_credentials(RequestCredentials::SameOrigin);
-
     let body = serde_json::json!({
         "username": username,
         "email": email,
         "password": password,
         "affiliate_address": affiliate_address,
     });
-    opts.set_body(&JsValue::from_str(&body.to_string()));
-
-    let request = Request::new_with_str_and_init("/api/auth/register", &opts).map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-    log_register(&format!("register:response status={}", resp.status()));
+    let response = match grpc_text("POST", "/api/auth/register", Some(body.to_string())).await {
+        Ok(value) => value,
+        Err(err) => {
+            log_register(&format!("register:failure_body {}", err));
+            send_frontend_log("register", "info", "response_body", Some(err.clone())).await;
+            return Err(parse_register_error(err));
+        }
+    };
+    log_register("register:response status=200");
     send_frontend_log(
         "register",
         "info",
         "response",
-        Some(format!("status={}", resp.status())),
+        Some("status=200".to_string()),
     )
     .await;
 
-    let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
-        .await
-        .ok()
-        .and_then(|t| t.as_string())
-        .unwrap_or_else(|| "Unexpected server response".into());
-    log_register(&format!("register:body {}", text));
+    log_register(&format!("register:body {}", response));
     send_frontend_log(
         "register",
         "info",
         "response_body",
-        Some(text.clone()),
+        Some(response.clone()),
     )
     .await;
 
-    if resp.ok() {
-        if let Ok(value) = serde_json::from_str::<Value>(&text) {
-            if let Some(msg) = value.get("message").and_then(|m| m.as_str()) {
-                return Ok(msg.to_string());
-            }
+    if let Ok(value) = serde_json::from_str::<Value>(&response) {
+        if let Some(msg) = value.get("message").and_then(|m| m.as_str()) {
+            return Ok(msg.to_string());
         }
-        return Ok(text);
     }
-
-    Err(parse_register_error(text))
+    Ok(response)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -393,34 +362,14 @@ async fn register_affiliate_offchain(
     email: &str,
     affiliate_address: &str,
 ) -> Result<(), String> {
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
     let body = serde_json::json!({
         "username": username,
         "email": email,
         "affiliate_address": affiliate_address,
         "source": "cex_monthly_subscription",
     });
-    opts.set_body(&JsValue::from_str(&body.to_string()));
-
-    let request = Request::new_with_str_and_init("/api/affiliate/register", &opts).map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if resp.ok() {
-        Ok(())
-    } else {
-        Err(format!("HTTP {}", resp.status()))
-    }
+    let _ = grpc_text("POST", "/api/affiliate/register", Some(body.to_string())).await?;
+    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -434,38 +383,11 @@ fn register_affiliate_offchain(
 
 #[cfg(target_arch = "wasm32")]
 async fn activate_trial(email: &str) -> Result<String, String> {
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
     let body = serde_json::json!({
         "email": email,
     });
-    opts.set_body(&JsValue::from_str(&body.to_string()));
-
-    let request = Request::new_with_str_and_init("/api/trial/activate", &opts)
-        .map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
-        .await
-        .ok()
-        .and_then(|t| t.as_string())
-        .unwrap_or_else(|| "Unexpected server response".into());
-
-    if resp.ok() {
-        Ok("Next step: log in and deploy your first bot in 10 minutes.".to_string())
-    } else {
-        Err(text)
-    }
+    let _ = grpc_text("POST", "/api/trial/activate", Some(body.to_string())).await?;
+    Ok("Next step: log in and deploy your first bot in 10 minutes.".to_string())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -475,25 +397,7 @@ async fn activate_trial(_email: &str) -> Result<String, String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn fetch_referral_contract() -> Result<String, String> {
-    let mut opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
-
-    let request = Request::new_with_str_and_init("/api/config/referral", &opts).map_err(|e| format!("{e:?}"))?;
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: Value = json.into_serde().map_err(|e| format!("{e:?}"))?;
+    let value: Value = grpc_json("GET", "/api/config/referral", None).await?;
     value
         .get("contract_address")
         .and_then(|v| v.as_str())

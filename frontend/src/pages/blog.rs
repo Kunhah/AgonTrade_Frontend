@@ -1,8 +1,11 @@
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
+#[cfg(target_arch = "wasm32")]
+use crate::utils::grpc_proxy::grpc_json;
 
 use crate::{
     i18n::{t, Language},
@@ -90,7 +93,7 @@ pub fn BlogPage(lang: Language) -> Element {
                                 span { style: "color: var(--text-light); font-size: 0.95rem;", "Composite momentum maps" }
                             }
                             a {
-                                href: "/blog/advanced-trading-strategies",
+                                href: format!("/{}/blog/advanced-trading-strategies", language.as_path()),
                                 class: "btn-primary",
                                 style: "padding: 0.65rem 1.1rem; border-radius: 10px;",
                                 { t(language, "blog.post.read_more") }
@@ -140,13 +143,13 @@ pub fn BlogPage(lang: Language) -> Element {
                                     div {
                                         style: "margin-top: 1.25rem; display: flex; gap: 0.75rem; flex-wrap: wrap;",
                                         a {
-                                            href: "/blog/{post.slug}",
+                                            href: format!("/{}/blog/{}", language.as_path(), post.slug),
                                             class: "btn-primary",
                                             style: "padding: 0.65rem 1.2rem; border-radius: 10px;",
                                             { t(language, "blog.featured.cta") }
                                         }
                                         a {
-                                            href: "/blog/{post.slug}",
+                                            href: format!("/{}/blog/{}", language.as_path(), post.slug),
                                             style: "color: var(--accent-green); font-weight: 600; display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none;",
                                             "See strategy notes"
                                             i { class: "fa fa-arrow-right" }
@@ -248,7 +251,7 @@ pub fn BlogPage(lang: Language) -> Element {
                                             div { style: "color: var(--accent-green); font-size: 0.85rem;", "{read_label}" }
                                         }
                                         a {
-                                            href: "/blog/{post.slug}",
+                                            href: format!("/{}/blog/{}", language.as_path(), post.slug),
                                             style: "display: inline-flex; align-items: center; gap: 0.4rem; color: var(--accent-green); font-weight: 600; text-decoration: none;",
                                             { t(language, "blog.post.read_more") }
                                             i { class: "fa fa-arrow-right" }
@@ -290,6 +293,94 @@ pub fn BlogPage(lang: Language) -> Element {
     }
 }
 
+#[component]
+pub fn BlogPostPage(lang: Language, slug: String) -> Element {
+    let language = lang;
+    let post = use_signal(|| find_post_by_slug(&get_blog_posts(), &slug));
+
+    let seo_content = blog_seo(language);
+    use_effect(move || {
+        apply_seo(&seo_content);
+    });
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
+            to_owned![post, slug];
+            move || {
+                spawn_local(async move {
+                    if let Ok(posts) = fetch_blog_posts().await {
+                        post.set(find_post_by_slug(&posts, &slug));
+                    }
+                });
+            }
+        });
+    }
+
+    let post_value = post.read().clone();
+
+    rsx! {
+        div { class: "gradient-bg",
+            style: "position: relative; overflow: hidden; padding: 6.5rem 0 5rem;",
+            div { class: "container", style: "position: relative; z-index: 1;",
+                match post_value {
+                    Some(post) => rsx! {
+                        div { class: "glass-card",
+                            style: "padding: 2.5rem; border-radius: 18px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.04);",
+                            h1 { style: "color: var(--text-light); font-size: clamp(2.2rem, 3vw, 3rem); font-weight: 800; margin-bottom: 0.75rem;",
+                                "{post.title}"
+                            }
+                            div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; color: var(--text-muted); font-size: 0.95rem; margin-bottom: 1.5rem;",
+                                if !post.date.is_empty() {
+                                    span { "{post.date}" }
+                                }
+                                if post.read_time > 0 {
+                                    span { "• {post.read_time} min read" }
+                                }
+                            }
+                            if let Some(image_url) = post.image_url.clone() {
+                                img {
+                                    src: "{image_url}",
+                                    alt: "{post.title}",
+                                    style: "width: 100%; border-radius: 14px; margin-bottom: 1.5rem; border: 1px solid rgba(255,255,255,0.08);"
+                                }
+                            }
+                            div { class: "blog-content",
+                                style: "color: var(--text-light); line-height: 1.75; font-size: 1.02rem;",
+                                dangerous_inner_html: "{post.content}"
+                            }
+                            if !post.tags.is_empty() {
+                                div { style: "display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 2rem;",
+                                    {post.tags.iter().map(|tag| rsx! {
+                                        span { style: "color: var(--text-light); background: rgba(255,255,255,0.06); border: 1px solid var(--glass-border); padding: 0.35rem 0.7rem; border-radius: 999px; font-size: 0.8rem;",
+                                            "{tag}"
+                                        }
+                                    })}
+                                }
+                            }
+                            div { style: "margin-top: 2.5rem;",
+                                a { class: "btn btn-outline-light", href: format!("/{}/blog", language.as_path()),
+                                    "Back to Blog"
+                                }
+                            }
+                        }
+                    },
+                    None => rsx! {
+                        div { class: "glass-card",
+                            style: "padding: 2.5rem; border-radius: 18px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.04); text-align: center;",
+                            h2 { style: "color: var(--text-light); margin-bottom: 0.75rem;", "Post not found" }
+                            p { style: "color: var(--text-muted);", "We couldn't find that article." }
+                            a { class: "btn btn-outline-light", href: format!("/{}/blog", language.as_path()),
+                                "Back to Blog"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct BlogPost {
     pub title: String,
@@ -308,6 +399,16 @@ pub struct BlogPost {
 }
 
 pub fn get_blog_posts() -> Vec<BlogPost> {
+    #[cfg(all(feature = "ssg", not(target_arch = "wasm32")))]
+    {
+        if let Ok(posts) = fetch_blog_posts_ssg() {
+            return posts;
+        }
+    }
+    default_blog_posts()
+}
+
+fn default_blog_posts() -> Vec<BlogPost> {
     vec![
         BlogPost {
             title: "Understanding Market Volatility: How EpochalQuant Adapts to Rapid Price Changes".to_string(),
@@ -378,34 +479,77 @@ pub fn get_blog_posts() -> Vec<BlogPost> {
     ]
 }
 
+fn find_post_by_slug(posts: &[BlogPost], slug: &str) -> Option<BlogPost> {
+    posts.iter().find(|post| post.slug == slug).cloned()
+}
+
+#[cfg(all(feature = "ssg", not(target_arch = "wasm32")))]
+#[derive(Clone, Debug, Deserialize)]
+struct BackendBlogPost {
+    pub title: String,
+    pub excerpt: String,
+    pub slug: String,
+    pub image_url: Option<String>,
+    pub content: String,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    #[serde(default)]
+    pub published: bool,
+    #[serde(default)]
+    pub created_at: Option<String>,
+}
+
+#[cfg(all(feature = "ssg", not(target_arch = "wasm32")))]
+fn fetch_blog_posts_ssg() -> Result<Vec<BlogPost>, String> {
+    let base = std::env::var("BLOG_API_URL")
+        .or_else(|_| std::env::var("SSG_BLOG_API_URL"))
+        .map_err(|_| "Missing BLOG_API_URL".to_string())?;
+    let url = format!("{}/api/blog/posts", base.trim_end_matches('/'));
+    let response = reqwest::blocking::get(&url).map_err(|e| e.to_string())?;
+    if !response.status().is_success() {
+        return Err(format!("Failed to fetch blog posts: {}", response.status()));
+    }
+    let backend_posts: Vec<BackendBlogPost> = response.json().map_err(|e| e.to_string())?;
+    Ok(backend_posts
+        .into_iter()
+        .filter(|post| post.published)
+        .map(|post| BlogPost {
+            title: post.title,
+            excerpt: post.excerpt,
+            slug: post.slug,
+            date: format_post_date(post.created_at.as_deref()),
+            read_time: estimate_read_time(&post.content),
+            tags: post.tags,
+            image_url: post.image_url,
+            content: post.content,
+            published: post.published,
+        })
+        .collect())
+}
+
+fn format_post_date(raw: Option<&str>) -> String {
+    let raw = match raw {
+        Some(value) => value.trim(),
+        None => return String::new(),
+    };
+    if raw.is_empty() {
+        return String::new();
+    }
+    if let Some((date, _)) = raw.split_once('T') {
+        return date.to_string();
+    }
+    raw.to_string()
+}
+
+fn estimate_read_time(content: &str) -> i32 {
+    let words = content.split_whitespace().count() as i32;
+    let minutes = (words + 199) / 200;
+    minutes.max(1)
+}
+
 #[cfg(target_arch = "wasm32")]
 async fn fetch_blog_posts() -> Result<Vec<BlogPost>, String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
-
-    let request = Request::new_with_str_and_init("/api/blog/posts", &opts)
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: Vec<BlogPost> = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    Ok(value)
+    grpc_json("GET", "/api/blog/posts", None).await
 }
 
 #[cfg(not(target_arch = "wasm32"))]

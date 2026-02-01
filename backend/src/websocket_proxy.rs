@@ -13,6 +13,8 @@ use tracing::{error, info};
 use uuid::Uuid;
 use serde::Deserialize;
 
+use crate::auth::validate_jwt_token;
+
 #[derive(Debug, Deserialize)]
 pub struct WsQuery {
     pub token: Option<String>,
@@ -39,20 +41,24 @@ fn origin_allowed(headers: &HeaderMap, allowed: &[String]) -> bool {
 }
 
 fn extract_auth_token(headers: &HeaderMap, token_query: Option<String>) -> Result<String, StatusCode> {
-    if let Some(token) = token_query {
+    if token_query.is_some() {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
+    if let Some(auth_header) = headers
+        .get("authorization")
+        .and_then(|header| header.to_str().ok())
+    {
+        if let Some(token) = auth_header.strip_prefix("Bearer ") {
+            return Ok(token.to_string());
+        }
+    }
+
+    if let Some(token) = cookie_value(headers, "access_token") {
         return Ok(token);
     }
 
-    let auth_header = headers
-        .get("authorization")
-        .and_then(|header| header.to_str().ok())
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-
-    if let Some(token) = auth_header.strip_prefix("Bearer ") {
-        Ok(token.to_string())
-    } else {
-        Err(StatusCode::UNAUTHORIZED)
-    }
+    Err(StatusCode::UNAUTHORIZED)
 }
 
 pub async fn websocket_handler(
@@ -67,6 +73,7 @@ pub async fn websocket_handler(
     }
 
     let token = extract_auth_token(&headers, params.token)?;
+    validate_jwt_token(&token).map_err(|_| StatusCode::UNAUTHORIZED)?;
 
     Ok(ws.on_upgrade(move |socket| handle_websocket(socket, bot_id, token)))
 }
@@ -78,7 +85,7 @@ async fn handle_websocket(socket: WebSocket, bot_id: Uuid, _token: String) {
     let backend_ws_url = std::env::var("EPOCHALQUANT_BACKEND_WS_URL")
         .unwrap_or_else(|_| "ws://localhost:8080".to_string());
     
-    let backend_url = format!("{}/ws/{}", backend_ws_url, bot_id);
+    let backend_url = format!("{}/ws/{}?external=true", backend_ws_url, bot_id);
     
     match connect_to_backend(backend_url, socket).await {
         Ok(_) => info!("WebSocket proxy session completed for bot {}", bot_id),
@@ -245,4 +252,15 @@ fn process_backend_message(message: &str) -> String {
             message.to_string()
         }
     }
+}
+
+fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get(axum::http::header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .split(';')
+        .map(|part| part.trim())
+        .find_map(|part| part.strip_prefix(&format!("{name}=")))
+        .map(|value| value.to_string())
 }

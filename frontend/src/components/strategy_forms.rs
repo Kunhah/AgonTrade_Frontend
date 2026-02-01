@@ -1,18 +1,13 @@
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
 #[cfg(target_arch = "wasm32")]
 use serde_json::Value;
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen::JsValue;
-#[cfg(target_arch = "wasm32")]
-use wasm_bindgen::JsCast;
-#[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen_futures::JsFuture;
-#[cfg(target_arch = "wasm32")]
-use web_sys::{Headers, Request, RequestInit, RequestMode, Response};
+use crate::utils::grpc_proxy::grpc_text;
 
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct LimitOrderForm {
@@ -112,20 +107,17 @@ pub fn LimitOrderFormCard() -> Element {
 }
 
 #[component]
-pub fn DCAFormCard(token: String) -> Element {
+pub fn DCAFormCard() -> Element {
     let form = use_signal(DCAForm::default);
     let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
     let status = use_signal(|| None::<String>);
-    let token_empty = token.is_empty();
-    let submit_token = token.clone();
     let submit = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
             let form = form.read().clone();
-            let token = submit_token.clone();
             let mut status = status.clone();
             spawn_local(async move {
-                match create_dca_strategy(&token, &form).await {
+                match create_dca_strategy(&form).await {
                     Ok(message) => status.set(Some(message)),
                     Err(err) => status.set(Some(err)),
                 }
@@ -147,7 +139,6 @@ pub fn DCAFormCard(token: String) -> Element {
             }
             button {
                 class: "btn btn-primary",
-                disabled: token_empty,
                 onclick: submit,
                 "Create DCA Strategy"
             }
@@ -162,20 +153,17 @@ pub fn DCAFormCard(token: String) -> Element {
 }
 
 #[component]
-pub fn CopyTradingFormCard(token: String) -> Element {
+pub fn CopyTradingFormCard() -> Element {
     let form = use_signal(CopyTradingForm::default);
     let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
     let status = use_signal(|| None::<String>);
-    let token_empty = token.is_empty();
-    let submit_token = token.clone();
     let submit = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
             let form = form.read().clone();
-            let token = submit_token.clone();
             let mut status = status.clone();
             spawn_local(async move {
-                match create_copy_trading_config(&token, &form).await {
+                match create_copy_trading_config(&form).await {
                     Ok(message) => status.set(Some(message)),
                     Err(err) => status.set(Some(err)),
                 }
@@ -199,7 +187,6 @@ pub fn CopyTradingFormCard(token: String) -> Element {
             }
             button {
                 class: "btn btn-primary",
-                disabled: token_empty,
                 onclick: submit,
                 "Create Copy Trading Config"
             }
@@ -214,20 +201,17 @@ pub fn CopyTradingFormCard(token: String) -> Element {
 }
 
 #[component]
-pub fn SniperFormCard(token: String) -> Element {
+pub fn SniperFormCard() -> Element {
     let form = use_signal(SniperForm::default);
     let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
     let status = use_signal(|| None::<String>);
-    let token_empty = token.is_empty();
-    let submit_token = token.clone();
     let submit = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
             let form = form.read().clone();
-            let token = submit_token.clone();
             let mut status = status.clone();
             spawn_local(async move {
-                match create_sniper_config(&token, &form).await {
+                match create_sniper_config(&form).await {
                     Ok(message) => status.set(Some(message)),
                     Err(err) => status.set(Some(err)),
                 }
@@ -259,7 +243,6 @@ pub fn SniperFormCard(token: String) -> Element {
             }
             button {
                 class: "btn btn-primary",
-                disabled: token_empty,
                 onclick: submit,
                 "Create Sniper Config"
             }
@@ -274,26 +257,20 @@ pub fn SniperFormCard(token: String) -> Element {
 }
 
 #[component]
-pub fn PortfolioFormCard(token: String) -> Element {
+pub fn PortfolioFormCard() -> Element {
     let form = use_signal(PortfolioSourceForm::default);
     let status = use_signal(|| None::<String>);
     let summary = use_signal(|| None::<String>);
     let holdings = use_signal(|| None::<String>);
-    let token_empty = token.is_empty();
     let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
-    let add_source_token = token.clone();
-    let sync_token = token.clone();
-    let summary_token = token.clone();
-    let holdings_token = token.clone();
 
     let add_source = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
             let form = form.read().clone();
-            let token = add_source_token.clone();
             let mut status = status.clone();
             spawn_local(async move {
-                match add_portfolio_source(&token, &form).await {
+                match add_portfolio_source(&form).await {
                     Ok(message) => status.set(Some(message)),
                     Err(err) => status.set(Some(err)),
                 }
@@ -304,10 +281,9 @@ pub fn PortfolioFormCard(token: String) -> Element {
     let sync = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
-            let token = sync_token.clone();
             let mut status = status.clone();
             spawn_local(async move {
-                match sync_portfolio(&token).await {
+                match sync_portfolio().await {
                     Ok(message) => status.set(Some(message)),
                     Err(err) => status.set(Some(err)),
                 }
@@ -318,10 +294,9 @@ pub fn PortfolioFormCard(token: String) -> Element {
     let load_summary = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
-            let token = summary_token.clone();
             let mut summary = summary.clone();
             spawn_local(async move {
-                match fetch_portfolio_summary(&token).await {
+                match fetch_portfolio_summary().await {
                     Ok(value) => summary.set(Some(value)),
                     Err(err) => summary.set(Some(err)),
                 }
@@ -332,10 +307,9 @@ pub fn PortfolioFormCard(token: String) -> Element {
     let load_holdings = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
-            let token = holdings_token.clone();
             let mut holdings = holdings.clone();
             spawn_local(async move {
-                match fetch_portfolio_holdings(&token).await {
+                match fetch_portfolio_holdings().await {
                     Ok(value) => holdings.set(Some(value)),
                     Err(err) => holdings.set(Some(err)),
                 }
@@ -356,10 +330,10 @@ pub fn PortfolioFormCard(token: String) -> Element {
                 {field_portfolio("API Secret", form, |f, v| f.api_secret = v)}
             }
             div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
-                button { class: "btn btn-primary", disabled: token_empty, onclick: add_source, "Add Source" }
-                button { class: "btn btn-secondary", disabled: token_empty, onclick: sync, "Sync Portfolio" }
-                button { class: "btn btn-secondary", disabled: token_empty, onclick: load_summary, "Load Summary" }
-                button { class: "btn btn-secondary", disabled: token_empty, onclick: load_holdings, "Load Holdings" }
+                button { class: "btn btn-primary", onclick: add_source, "Add Source" }
+                button { class: "btn btn-secondary", onclick: sync, "Sync Portfolio" }
+                button { class: "btn btn-secondary", onclick: load_summary, "Load Summary" }
+                button { class: "btn btn-secondary", onclick: load_holdings, "Load Holdings" }
             }
             if let Some(message) = &status.read().clone() {
                 div { class: "indicator-label", style: "margin-top: 0.5rem; color: var(--text-muted);", "{message}" }
@@ -568,86 +542,31 @@ fn optional_string(value: &str) -> Option<String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn send_authed_json(
-    token: &str,
     method: &str,
     url: &str,
     body: Option<Value>,
 ) -> Result<String, String> {
-    let mut opts = RequestInit::new();
-    opts.set_method(method);
-    opts.set_mode(RequestMode::Cors);
-    if let Some(payload) = body {
-        opts.set_body(&JsValue::from_str(&payload.to_string()));
-    }
-
-    let request = Request::new_with_str_and_init(url, &opts).map_err(|e| format!("{e:?}"))?;
-    let headers = Headers::new().map_err(|e| format!("{e:?}"))?;
-    headers.append("Content-Type", "application/json").ok();
-    headers.append("Authorization", &format!("Bearer {token}")).ok();
-    request.headers().set("Content-Type", "application/json").ok();
-    request.headers().set("Authorization", &format!("Bearer {token}")).ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
-        .await
-        .ok()
-        .and_then(|t| t.as_string())
-        .unwrap_or_else(|| "Unexpected server response".into());
-
-    if resp.ok() {
-        if let Ok(value) = serde_json::from_str::<Value>(&text) {
-            if let Some(msg) = value.get("message").and_then(|m| m.as_str()) {
-                return Ok(msg.to_string());
-            }
+    let payload = body.map(|value| value.to_string());
+    let text = grpc_text(method, url, payload).await?;
+    if let Ok(value) = serde_json::from_str::<Value>(&text) {
+        if let Some(msg) = value.get("message").and_then(|m| m.as_str()) {
+            return Ok(msg.to_string());
         }
-        return Ok(text);
     }
-
-    Err(text)
+    Ok(text)
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_authed_json(token: &str, url: &str) -> Result<String, String> {
-    let mut opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
-
-    let request = Request::new_with_str_and_init(url, &opts).map_err(|e| format!("{e:?}"))?;
-    request.headers().set("Authorization", &format!("Bearer {token}")).map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
-        .await
-        .ok()
-        .and_then(|t| t.as_string())
-        .unwrap_or_else(|| "Unexpected server response".into());
-
-    if resp.ok() {
-        if let Ok(value) = serde_json::from_str::<Value>(&text) {
-            return Ok(serde_json::to_string_pretty(&value).unwrap_or(text));
-        }
-        return Ok(text);
+async fn fetch_authed_json(url: &str) -> Result<String, String> {
+    let text = grpc_text("GET", url, None).await?;
+    if let Ok(value) = serde_json::from_str::<Value>(&text) {
+        return Ok(serde_json::to_string_pretty(&value).unwrap_or(text));
     }
-
-    Err(text)
+    Ok(text)
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn create_dca_strategy(token: &str, form: &DCAForm) -> Result<String, String> {
-    if token.is_empty() {
-        return Err("Sign in first".to_string());
-    }
-
+async fn create_dca_strategy(form: &DCAForm) -> Result<String, String> {
     let interval_value = parse_i32("interval_value", &form.interval_value)?;
     let body = serde_json::json!({
         "bot_id": form.bot_id,
@@ -658,15 +577,11 @@ async fn create_dca_strategy(token: &str, form: &DCAForm) -> Result<String, Stri
         "total_budget": form.total_budget,
         "expires_at": optional_string(&form.expires_at),
     });
-    send_authed_json(token, "POST", "/api/dca", Some(body)).await
+    send_authed_json("POST", "/api/dca", Some(body)).await
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn create_copy_trading_config(token: &str, form: &CopyTradingForm) -> Result<String, String> {
-    if token.is_empty() {
-        return Err("Sign in first".to_string());
-    }
-
+async fn create_copy_trading_config(form: &CopyTradingForm) -> Result<String, String> {
     let body = serde_json::json!({
         "bot_id": form.bot_id,
         "wallet_address": form.wallet_address,
@@ -678,15 +593,11 @@ async fn create_copy_trading_config(token: &str, form: &CopyTradingForm) -> Resu
         "exclude_tokens": optional_string(&form.exclude_tokens),
         "slippage_tolerance": form.slippage_tolerance,
     });
-    send_authed_json(token, "POST", "/api/copy-trading", Some(body)).await
+    send_authed_json("POST", "/api/copy-trading", Some(body)).await
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn create_sniper_config(token: &str, form: &SniperForm) -> Result<String, String> {
-    if token.is_empty() {
-        return Err("Sign in first".to_string());
-    }
-
+async fn create_sniper_config(form: &SniperForm) -> Result<String, String> {
     let auto_sell = parse_bool("auto_sell", &form.auto_sell)?;
     let body = serde_json::json!({
         "bot_id": form.bot_id,
@@ -707,15 +618,11 @@ async fn create_sniper_config(token: &str, form: &SniperForm) -> Result<String, 
         "max_buy_tax": form.max_buy_tax,
         "max_sell_tax": form.max_sell_tax,
     });
-    send_authed_json(token, "POST", "/api/sniper", Some(body)).await
+    send_authed_json("POST", "/api/sniper", Some(body)).await
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn add_portfolio_source(token: &str, form: &PortfolioSourceForm) -> Result<String, String> {
-    if token.is_empty() {
-        return Err("Sign in first".to_string());
-    }
-
+async fn add_portfolio_source(form: &PortfolioSourceForm) -> Result<String, String> {
     let body = serde_json::json!({
         "source_type": form.source_type,
         "source_id": form.source_id,
@@ -725,29 +632,20 @@ async fn add_portfolio_source(token: &str, form: &PortfolioSourceForm) -> Result
         "api_key": optional_string(&form.api_key),
         "api_secret": optional_string(&form.api_secret),
     });
-    send_authed_json(token, "POST", "/api/portfolio/sources", Some(body)).await
+    send_authed_json("POST", "/api/portfolio/sources", Some(body)).await
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn sync_portfolio(token: &str) -> Result<String, String> {
-    if token.is_empty() {
-        return Err("Sign in first".to_string());
-    }
-    send_authed_json(token, "POST", "/api/portfolio/sync", None).await
+async fn sync_portfolio() -> Result<String, String> {
+    send_authed_json("POST", "/api/portfolio/sync", None).await
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_portfolio_summary(token: &str) -> Result<String, String> {
-    if token.is_empty() {
-        return Err("Sign in first".to_string());
-    }
-    fetch_authed_json(token, "/api/portfolio").await
+async fn fetch_portfolio_summary() -> Result<String, String> {
+    fetch_authed_json("/api/portfolio").await
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_portfolio_holdings(token: &str) -> Result<String, String> {
-    if token.is_empty() {
-        return Err("Sign in first".to_string());
-    }
-    fetch_authed_json(token, "/api/portfolio/holdings").await
+async fn fetch_portfolio_holdings() -> Result<String, String> {
+    fetch_authed_json("/api/portfolio/holdings").await
 }

@@ -1,0 +1,94 @@
+use serde::de::DeserializeOwned;
+
+#[cfg(target_arch = "wasm32")]
+use crate::grpc::proxy_request;
+
+#[cfg(target_arch = "wasm32")]
+use crate::utils::http::get_cookie;
+
+#[cfg(target_arch = "wasm32")]
+fn build_headers(has_body: bool) -> Vec<(String, String)> {
+    let mut headers = Vec::new();
+    if has_body {
+        headers.push(("content-type".to_string(), "application/json".to_string()));
+    }
+    if let Some(token) = get_cookie("csrf_token") {
+        headers.push(("x-csrf-token".to_string(), token));
+    }
+    headers
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn grpc_json<T: DeserializeOwned>(
+    method: &str,
+    path: &str,
+    body: Option<String>,
+) -> Result<T, String> {
+    let has_body = body.is_some();
+    let body_bytes = body.map(|value| value.into_bytes());
+    let response = proxy_request(method, path, body_bytes, build_headers(has_body)).await?;
+    if response.status >= 400 {
+        let detail = String::from_utf8(response.body).unwrap_or_default();
+        if detail.is_empty() {
+            return Err(format!("HTTP {}", response.status));
+        }
+        return Err(detail);
+    }
+    let parsed = serde_json::from_slice(&response.body).map_err(|e| format!("{e}"))?;
+    Ok(parsed)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn grpc_text(
+    method: &str,
+    path: &str,
+    body: Option<String>,
+) -> Result<String, String> {
+    let has_body = body.is_some();
+    let body_bytes = body.map(|value| value.into_bytes());
+    let response = proxy_request(method, path, body_bytes, build_headers(has_body)).await?;
+    let text = String::from_utf8(response.body).map_err(|e| format!("{e}"))?;
+    if response.status >= 400 {
+        if text.is_empty() {
+            return Err(format!("HTTP {}", response.status));
+        }
+        return Err(text);
+    }
+    Ok(text)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn grpc_bytes(method: &str, path: &str) -> Result<Vec<u8>, String> {
+    let response = proxy_request(method, path, None, build_headers(false)).await?;
+    if response.status >= 400 {
+        let detail = String::from_utf8(response.body).unwrap_or_default();
+        if detail.is_empty() {
+            return Err(format!("HTTP {}", response.status));
+        }
+        return Err(detail);
+    }
+    Ok(response.body)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn grpc_json<T: DeserializeOwned>(
+    _method: &str,
+    _path: &str,
+    _body: Option<String>,
+) -> Result<T, String> {
+    Err("gRPC only supported in web build.".into())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn grpc_text(
+    _method: &str,
+    _path: &str,
+    _body: Option<String>,
+) -> Result<String, String> {
+    Err("gRPC only supported in web build.".into())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn grpc_bytes(_method: &str, _path: &str) -> Result<Vec<u8>, String> {
+    Err("gRPC only supported in web build.".into())
+}

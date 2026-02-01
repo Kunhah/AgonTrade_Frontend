@@ -15,6 +15,11 @@ use uuid::Uuid;
 
 use crate::email_service::{EmailService, TrialEmailDay};
 
+const DUMMY_PASSWORD_HASH: &str = "$2b$12$KIX0Vb9/b7F6el4nh9v/GOC5ARc5M2wI2oV/lraIwDvlJg6z8PIi2";
+const ROLE_USER_CODE: &str = "10001";
+const ROLE_ADMIN_CODE: &str = "941732879";
+const ROLE_ADMIN_ALIASES: &[&str] = &["warden-7f9c42"];
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoginRequest {
     pub username: String,
@@ -75,13 +80,25 @@ pub struct CurrentUserResponse {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-struct Claims {
+pub struct UserIdentity {
+    pub user_id: Uuid,
+    pub username: String,
+    pub email: String,
+    pub tier: i32,
+    pub is_admin: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Claims {
     sub: String,
     username: String,
     tier: UserTier,
     exp: i64,
+    nbf: i64,
     iat: i64,
     jti: String,
+    iss: String,
+    aud: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -129,6 +146,70 @@ impl UserTier {
     }
 }
 
+fn default_role_code() -> String {
+    ROLE_USER_CODE.to_string()
+}
+
+fn admin_role_code() -> String {
+    ROLE_ADMIN_CODE.to_string()
+}
+
+fn admin_role_aliases() -> Vec<String> {
+    ROLE_ADMIN_ALIASES.iter().map(|value| value.to_string()).collect()
+}
+
+fn admin_allowlist() -> Vec<String> {
+    env::var("ADMIN_USERS")
+        .unwrap_or_default()
+        .split(',')
+        .map(|value| value.trim().to_lowercase())
+        .filter(|value| !value.is_empty())
+        .collect()
+}
+
+fn normalize_roles(roles: Option<Vec<String>>) -> Vec<String> {
+    let admin_code = admin_role_code();
+    let aliases = admin_role_aliases();
+    let mut cleaned: Vec<String> = roles
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|value| {
+            let trimmed = value.trim();
+            if trimmed.is_empty() {
+                return None;
+            }
+            if trimmed.chars().all(|ch| ch.is_ascii_digit()) {
+                return Some(trimmed.to_string());
+            }
+            let lowered = trimmed.to_lowercase();
+            if aliases.iter().any(|alias| alias == &lowered) {
+                return Some(admin_code.clone());
+            }
+            None
+        })
+        .collect();
+    if cleaned.is_empty() {
+        cleaned.push(default_role_code());
+    }
+    cleaned.sort();
+    cleaned.dedup();
+    cleaned
+}
+
+fn is_admin_user(user: &UserRecord) -> bool {
+    let admin_code = admin_role_code();
+    if user.roles.iter().any(|role| role == &admin_code) {
+        return true;
+    }
+    let allowlist = admin_allowlist();
+    if allowlist.is_empty() {
+        return false;
+    }
+    let username = user.username.trim().to_lowercase();
+    let email = user.email.trim().to_lowercase();
+    allowlist.contains(&username) || allowlist.contains(&email)
+}
+
 #[derive(Debug, Error)]
 pub enum AuthError {
     #[error("database error: {0}")]
@@ -156,6 +237,7 @@ struct UserRecord {
     email: String,
     password_hash: String,
     tier: UserTier,
+    roles: Vec<String>,
     confirmed: bool,
     confirmation_token: Option<String>,
 }
@@ -219,6 +301,7 @@ impl AuthService {
         let user_id = Uuid::new_v4();
         let created_at = chrono::Utc::now();
         let tier = "Free".to_string();
+        let roles = vec![default_role_code()];
 
         let email_result = self
             .session
@@ -234,14 +317,15 @@ impl AuthService {
 
         let user_result = self.session
             .query_unpaged(
-                "INSERT INTO users (user_id, username, email, password_hash, tier, is_active, email_verified, confirmation_token, created_at, updated_at) \
-                 VALUES (?, ?, ?, ?, ?, true, false, ?, ?, ?) IF NOT EXISTS",
+                "INSERT INTO users (user_id, username, email, password_hash, tier, roles, is_active, email_verified, confirmation_token, created_at, updated_at) \
+                 VALUES (?, ?, ?, ?, ?, ?, true, false, ?, ?, ?) IF NOT EXISTS",
                 (
                     user_id,
                     username.clone(),
                     email.clone(),
                     password_hash,
                     tier.clone(),
+                    roles.clone(),
                     confirmation_token.clone(),
                     created_at,
                     created_at,
@@ -300,27 +384,32 @@ impl AuthService {
         })
     }
 
-    pub async fn authenticate(
-        &self,
-        login: LoginRequest,
-    ) -> Result<LoginResponse, AuthError> {
-        let login_id = login.username.trim();
-        let user = if is_email(login_id) {
-            self.fetch_user_by_email(login_id).await?
-        } else {
-            self.fetch_user(login_id).await?
-        }
-        .ok_or(AuthError::InvalidCredentials)?;
+pub async fn authenticate(
+    &self,
+    login: LoginRequest,
+) -> Result<LoginResponse, AuthError> {
+    let password = login.password.clone();
+    let login_id = login.username.trim();
+    let user = if is_email(login_id) {
+        self.fetch_user_by_email(login_id).await?
+    } else {
+        self.fetch_user(login_id).await?
+    }
+    .or_else(|| {
+        let _ = verify(&password, DUMMY_PASSWORD_HASH);
+        None
+    })
+    .ok_or(AuthError::InvalidCredentials)?;
 
-        if !user.confirmed {
-            return Err(AuthError::Unconfirmed);
-        }
+    if !verify(&password, &user.password_hash)
+        .map_err(|e| AuthError::Validation(e.to_string()))?
+    {
+        return Err(AuthError::InvalidCredentials);
+    }
 
-        if !verify(login.password, &user.password_hash)
-            .map_err(|e| AuthError::Validation(e.to_string()))?
-        {
-            return Err(AuthError::InvalidCredentials);
-        }
+    if !user.confirmed {
+        return Err(AuthError::Unconfirmed);
+    }
 
         let (access_token, refresh_token, expires_in) =
             generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
@@ -359,6 +448,7 @@ impl AuthService {
                 .map_err(|e| AuthError::Validation(e.to_string()))?;
             let created_at = chrono::Utc::now();
             let tier = "Free".to_string();
+            let roles = vec![default_role_code()];
 
             let email_result = self
                 .session
@@ -374,14 +464,15 @@ impl AuthService {
                 let user_result = self
                     .session
                     .query_unpaged(
-                        "INSERT INTO users (user_id, username, email, password_hash, tier, is_active, email_verified, confirmation_token, created_at, updated_at) \
-                         VALUES (?, ?, ?, ?, ?, true, true, null, ?, ?) IF NOT EXISTS",
+                        "INSERT INTO users (user_id, username, email, password_hash, tier, roles, is_active, email_verified, confirmation_token, created_at, updated_at) \
+                         VALUES (?, ?, ?, ?, ?, ?, true, true, null, ?, ?) IF NOT EXISTS",
                         (
                             user_id,
                             username.clone(),
                             email.clone(),
                             password_hash.clone(),
                             tier.clone(),
+                            roles.clone(),
                             created_at,
                             created_at,
                         ),
@@ -422,6 +513,7 @@ impl AuthService {
                     email: email.clone(),
                     password_hash,
                     tier: UserTier::from_str("free"),
+                    roles,
                     confirmed: true,
                     confirmation_token: None,
                 });
@@ -598,6 +690,26 @@ impl AuthService {
         })
     }
 
+pub async fn get_user_identity(
+    &self,
+    token: &str,
+) -> Result<UserIdentity, AuthError> {
+    let claims = validate_jwt_token(token)?;
+    let username = claims.username;
+    let user = self
+        .fetch_user(&username)
+        .await?
+        .ok_or(AuthError::InvalidCredentials)?;
+    let is_admin = is_admin_user(&user);
+    Ok(UserIdentity {
+        user_id: user.id,
+        username: user.username,
+        email: user.email,
+        tier: user.tier.as_i32(),
+        is_admin,
+    })
+}
+
     async fn fetch_user(
         &self,
         username: &str,
@@ -627,7 +739,7 @@ impl AuthService {
         let result = self
             .session
             .query_unpaged(
-                "SELECT username, user_id, email, password_hash, tier, email_verified, confirmation_token FROM users WHERE user_id = ?",
+                "SELECT username, user_id, email, password_hash, tier, roles, email_verified, confirmation_token FROM users WHERE user_id = ?",
                 (user_id,),
             )
             .await
@@ -637,11 +749,11 @@ impl AuthService {
             .into_rows_result()
             .map_err(|e| AuthError::Database(e.to_string()))?;
         let mut rows = rows_result
-            .rows::<(String, Uuid, Option<String>, String, Option<String>, Option<bool>, Option<String>)>()
+            .rows::<(String, Uuid, Option<String>, String, Option<String>, Option<Vec<String>>, Option<bool>, Option<String>)>()
             .map_err(|e| AuthError::Database(e.to_string()))?;
 
         if let Some(row) = rows.next() {
-            let (username, id, email, password_hash, tier, confirmed, confirmation_token) =
+            let (username, id, email, password_hash, tier, roles, confirmed, confirmation_token) =
                 row.map_err(|e| AuthError::Database(e.to_string()))?;
             return Ok(Some(UserRecord {
                 username,
@@ -649,6 +761,7 @@ impl AuthService {
                 email: email.unwrap_or_default(),
                 password_hash,
                 tier: UserTier::from_str(tier.as_deref().unwrap_or("free")),
+                roles: normalize_roles(roles),
                 confirmed: confirmed.unwrap_or(false),
                 confirmation_token,
             }));
@@ -683,9 +796,9 @@ impl AuthService {
             let result = self
                 .session
                 .query_unpaged(
-                    "SELECT username, user_id, email, password_hash, tier, email_verified, confirmation_token FROM users WHERE user_id = ?",
-                    (user_id,),
-                )
+                "SELECT username, user_id, email, password_hash, tier, roles, email_verified, confirmation_token FROM users WHERE user_id = ?",
+                (user_id,),
+            )
                 .await
                 .map_err(|e| AuthError::Database(e.to_string()))?;
 
@@ -693,22 +806,23 @@ impl AuthService {
                 .into_rows_result()
                 .map_err(|e| AuthError::Database(e.to_string()))?;
             let mut rows = rows_result
-                .rows::<(String, Uuid, Option<String>, String, Option<String>, Option<bool>, Option<String>)>()
-                .map_err(|e| AuthError::Database(e.to_string()))?;
+            .rows::<(String, Uuid, Option<String>, String, Option<String>, Option<Vec<String>>, Option<bool>, Option<String>)>()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
 
-            if let Some(row) = rows.next() {
-                let (username, id, email, password_hash, tier, confirmed, confirmation_token) =
-                    row.map_err(|e| AuthError::Database(e.to_string()))?;
-                return Ok(Some(UserRecord {
-                    username,
-                    id,
-                    email: email.unwrap_or_default(),
-                    password_hash,
-                    tier: UserTier::from_str(tier.as_deref().unwrap_or("free")),
-                    confirmed: confirmed.unwrap_or(false),
-                    confirmation_token,
-                }));
-            }
+        if let Some(row) = rows.next() {
+            let (username, id, email, password_hash, tier, roles, confirmed, confirmation_token) =
+                row.map_err(|e| AuthError::Database(e.to_string()))?;
+            return Ok(Some(UserRecord {
+                username,
+                id,
+                email: email.unwrap_or_default(),
+                password_hash,
+                tier: UserTier::from_str(tier.as_deref().unwrap_or("free")),
+                roles: normalize_roles(roles),
+                confirmed: confirmed.unwrap_or(false),
+                confirmation_token,
+            }));
+        }
         }
 
         Ok(None)
@@ -766,21 +880,26 @@ impl AuthService {
 }
 
 fn generate_jwt_tokens(user_id: Uuid, username: &str, tier: i32) -> Result<(String, String, i64), AuthError> {
-    let jwt_secret = env::var("JWT_SECRET")
-        .unwrap_or_else(|_| "default_jwt_secret_please_change_in_production".to_string());
+    let jwt_secret = read_jwt_secret()?;
+    let jwt_issuer = read_jwt_issuer()?;
+    let jwt_audience = read_jwt_audience()?;
     let tier = UserTier::from_i32(tier);
 
     let now = chrono::Utc::now();
-    let access_exp = now + Duration::hours(24);
+    let access_exp = now + Duration::minutes(15);
     let refresh_exp = now + Duration::days(30);
+    let issued_at = now.timestamp();
 
     let access_claims = Claims {
         sub: user_id.to_string(),
         username: username.to_string(),
         tier: tier.clone(),
         exp: access_exp.timestamp(),
-        iat: now.timestamp(),
+        nbf: issued_at,
+        iat: issued_at,
         jti: Uuid::new_v4().to_string(),
+        iss: jwt_issuer.clone(),
+        aud: jwt_audience.clone(),
     };
 
     let refresh_claims = Claims {
@@ -788,8 +907,11 @@ fn generate_jwt_tokens(user_id: Uuid, username: &str, tier: i32) -> Result<(Stri
         username: username.to_string(),
         tier,
         exp: refresh_exp.timestamp(),
-        iat: now.timestamp(),
+        nbf: issued_at,
+        iat: issued_at,
         jti: Uuid::new_v4().to_string(),
+        iss: jwt_issuer,
+        aud: jwt_audience,
     };
 
     let header = Header::new(Algorithm::HS256);
@@ -800,19 +922,58 @@ fn generate_jwt_tokens(user_id: Uuid, username: &str, tier: i32) -> Result<(Stri
     let refresh_token = encode(&header, &refresh_claims, &key)
         .map_err(|e| AuthError::Configuration(e.to_string()))?;
 
-    Ok((access_token, refresh_token, Duration::hours(24).num_seconds()))
+    Ok((access_token, refresh_token, Duration::minutes(15).num_seconds()))
 }
 
-fn validate_jwt_token(token: &str) -> Result<Claims, AuthError> {
-    let jwt_secret = env::var("JWT_SECRET")
-        .unwrap_or_else(|_| "default_jwt_secret_please_change_in_production".to_string());
+pub fn validate_jwt_token(token: &str) -> Result<Claims, AuthError> {
+    let jwt_secret = read_jwt_secret()?;
+    let jwt_issuer = read_jwt_issuer()?;
+    let jwt_audience = read_jwt_audience()?;
     let key = DecodingKey::from_secret(jwt_secret.as_ref());
-    let validation = Validation::new(Algorithm::HS256);
+    let mut validation = Validation::new(Algorithm::HS256);
+    validation.set_issuer(&[jwt_issuer]);
+    validation.set_audience(&[jwt_audience]);
+    validation.leeway = 30;
+    validation.validate_nbf = true;
 
     let token_data = decode::<Claims>(token, &key, &validation)
         .map_err(|_| AuthError::InvalidCredentials)?;
 
+    let now = chrono::Utc::now().timestamp();
+    if token_data.claims.iat > now + 30 {
+        return Err(AuthError::InvalidCredentials);
+    }
+
     Ok(token_data.claims)
+}
+
+fn read_jwt_secret() -> Result<String, AuthError> {
+    let value = env::var("JWT_SECRET")
+        .map_err(|_| AuthError::Configuration("JWT_SECRET must be set".into()))?;
+    if value.trim().len() < 32 {
+        return Err(AuthError::Configuration(
+            "JWT_SECRET must be at least 32 characters".into(),
+        ));
+    }
+    Ok(value)
+}
+
+fn read_jwt_issuer() -> Result<String, AuthError> {
+    let value = env::var("JWT_ISSUER")
+        .map_err(|_| AuthError::Configuration("JWT_ISSUER must be set".into()))?;
+    if value.trim().is_empty() {
+        return Err(AuthError::Configuration("JWT_ISSUER must be set".into()));
+    }
+    Ok(value)
+}
+
+fn read_jwt_audience() -> Result<String, AuthError> {
+    let value = env::var("JWT_AUDIENCE")
+        .map_err(|_| AuthError::Configuration("JWT_AUDIENCE must be set".into()))?;
+    if value.trim().is_empty() {
+        return Err(AuthError::Configuration("JWT_AUDIENCE must be set".into()));
+    }
+    Ok(value)
 }
 
 async fn build_session(
@@ -844,13 +1005,19 @@ async fn build_session(
 
     let _ = session
         .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS users (user_id uuid PRIMARY KEY, username text, email text, password_hash text, tier text, is_active boolean, email_verified boolean, two_factor_enabled boolean, two_factor_secret text, created_at timestamp, updated_at timestamp, last_login_at timestamp)",
+            "CREATE TABLE IF NOT EXISTS users (user_id uuid PRIMARY KEY, username text, email text, password_hash text, tier text, roles set<text>, is_active boolean, email_verified boolean, two_factor_enabled boolean, two_factor_secret text, created_at timestamp, updated_at timestamp, last_login_at timestamp)",
             &[],
         )
         .await;
     let _ = session
         .query_unpaged(
             "ALTER TABLE users ADD confirmation_token text",
+            &[],
+        )
+        .await;
+    let _ = session
+        .query_unpaged(
+            "ALTER TABLE users ADD roles set<text>",
             &[],
         )
         .await;

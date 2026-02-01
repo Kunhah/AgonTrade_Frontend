@@ -1,3 +1,4 @@
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 use serde::Deserialize;
 
@@ -11,11 +12,12 @@ use std::{cell::RefCell, rc::Rc};
 use {
     wasm_bindgen::prelude::*,
     wasm_bindgen::JsCast,
-    wasm_bindgen_futures::JsFuture,
     wasm_bindgen_futures::spawn_local,
     gloo_timers::future::TimeoutFuture,
-    web_sys::{MessageEvent, Request, RequestCredentials, RequestInit, RequestMode, Response, WebSocket},
+    web_sys::{MessageEvent, WebSocket},
 };
+#[cfg(target_arch = "wasm32")]
+use crate::utils::grpc_proxy::grpc_text;
 
 use super::candle_graph::{Candle, CandleGraph};
 
@@ -118,9 +120,9 @@ pub fn LiveCandleGraph(
 ) -> Element {
     let mut candles = use_signal(Vec::<Candle>::new);
     let mut connection_status = use_signal(|| "Connecting...");
-    let mut display_pair = use_signal(|| "BTC/USDT".to_string());
-    let mut display_timeframe = use_signal(|| "1m".to_string());
-    let mut attempted_source = use_signal(|| Option::<String>::None);
+    let display_pair = use_signal(|| "BTC/USDT".to_string());
+    let display_timeframe = use_signal(|| "1m".to_string());
+    let _attempted_source = use_signal(|| Option::<String>::None);
 
     #[cfg(target_arch = "wasm32")]
     let ws_handle: Signal<Option<Rc<RefCell<Option<WsHandle>>>>> = use_signal(|| None);
@@ -513,16 +515,5 @@ async fn send_frontend_log(
         "level": level,
         "message": message,
     });
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
-    opts.set_credentials(RequestCredentials::SameOrigin);
-    opts.set_body(&JsValue::from_str(&payload.to_string()));
-
-    if let Ok(request) = Request::new_with_str_and_init("/api/log", &opts) {
-        let _ = request.headers().set("Content-Type", "application/json");
-        if let Some(window) = web_sys::window() {
-            let _ = JsFuture::from(window.fetch_with_request(&request)).await;
-        }
-    }
+    let _ = grpc_text("POST", "/api/log", Some(payload.to_string())).await;
 }

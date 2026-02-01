@@ -1,3 +1,4 @@
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 use std::collections::{HashMap, HashSet};
 use serde::Deserialize;
@@ -7,17 +8,15 @@ use serde_json::Value;
 #[cfg(target_arch = "wasm32")]
 use js_sys::Date;
 #[cfg(target_arch = "wasm32")]
-use js_sys::encode_uri_component;
+use wasm_bindgen::JsValue;
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen::{closure::Closure, JsCast, JsValue};
+use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen_futures::{spawn_local, JsFuture};
-#[cfg(target_arch = "wasm32")]
-use web_sys::{Event, Headers, MessageEvent, Request, RequestInit, RequestMode, Response, WebSocket};
+use futures::future::{AbortHandle, Abortable};
 
 use crate::i18n::{t, Language};
 use crate::components::candle_graph::{CandleGraph, Candle};
-use crate::components::auth_panel::{AuthPanel, AuthSession, clear_auth_storage};
+use crate::components::auth_panel::{AuthPanel, AuthSession};
 use crate::components::strategy_forms::{CopyTradingFormCard, DCAFormCard, PortfolioFormCard, SniperFormCard};
 use crate::components::org_panel::OrgPanel;
 #[cfg(target_arch = "wasm32")]
@@ -72,10 +71,8 @@ struct MarketDataState {
 }
 
 #[cfg(target_arch = "wasm32")]
-struct WsHandle {
-    socket: web_sys::WebSocket,
-    _on_message: wasm_bindgen::closure::Closure<dyn FnMut(web_sys::MessageEvent)>,
-    _on_close: wasm_bindgen::closure::Closure<dyn FnMut(web_sys::Event)>,
+struct StreamHandle {
+    abort: AbortHandle,
 }
 
 #[component]
@@ -83,7 +80,6 @@ pub fn DashboardPage(lang: Language) -> Element {
     let language = lang;
     let lang_path = language.as_path().to_string();
 
-    let token = use_signal(|| Option::<String>::None);
     let username = use_signal(String::new);
     let bots = use_signal(Vec::<Bot>::new);
     let bots_loading = use_signal(|| false);
@@ -93,33 +89,40 @@ pub fn DashboardPage(lang: Language) -> Element {
     let recent_trades = use_signal(Vec::<String>::new);
     let brokers = use_signal(Vec::<BrokerInfo>::new);
     let candle_series = use_signal(HashMap::<String, Vec<Candle>>::new);
-    let ws_failed = use_signal(HashSet::<String>::new);
+    let _ws_failed = use_signal(HashSet::<String>::new);
 
 #[cfg(target_arch = "wasm32")]
-let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
+let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
 
-    // Keep WebSockets in sync with active bots.
+    // Keep streams in sync with active bots.
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![bots, token];
+            to_owned![bots, username];
             let ws_handles = ws_handles.clone();
             move || {
-                if let Some(tok) = token.read().clone() {
+                if !username.read().is_empty() {
                     let active: Vec<String> = bots
                         .read()
                         .iter()
                         .filter(|b| b.is_active)
                         .map(|b| b.id.clone())
                         .collect();
-                    synchronize_websockets(active, tok, indicators, market_data, recent_trades, ws_handles.clone(), candle_series.clone(), ws_failed.clone());
+                    synchronize_streams(
+                        active,
+                        indicators,
+                        market_data,
+                        recent_trades,
+                        ws_handles.clone(),
+                        candle_series.clone(),
+                        ws_failed.clone(),
+                    );
                 }
             }
         });
     }
 
-    let is_authed = token.read().is_some();
-    let token_value = token.read().clone().unwrap_or_default();
+    let is_authed = !username.read().is_empty();
     let bot_items = bots.read().clone();
     let stats_state = stats.read().clone();
     let indicator_state = indicators.read().clone();
@@ -145,12 +148,10 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
     };
 
     let handle_auth = {
-        to_owned![token, bots_loading, bots, stats, username, indicators, market_data, recent_trades, brokers, candle_series];
+        to_owned![bots_loading, bots, stats, username, indicators, market_data, recent_trades, brokers, candle_series];
         move |session: AuthSession| {
             username.set(session.username);
-            token.set(Some(session.token.clone()));
             load_dashboard_data(
-                session.token,
                 bots_loading,
                 bots,
                 stats,
@@ -164,11 +165,10 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
     };
 
     let logout = {
-        to_owned![token, bots, stats, username, indicators, market_data, recent_trades, brokers, candle_series];
+        to_owned![bots, stats, username, indicators, market_data, recent_trades, brokers, candle_series];
         #[cfg(target_arch = "wasm32")]
         let mut ws_handles = ws_handles.clone();
         move |_| {
-            token.set(None);
             username.set(String::new());
             #[cfg(target_arch = "wasm32")]
             {
@@ -185,7 +185,7 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
             {
                 let mut map = ws_handles.write();
                 for (_id, handle) in map.drain() {
-                    let _ = handle.socket.close();
+                    handle.abort.abort();
                 }
             }
         }
@@ -274,17 +274,17 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                                                         div { class: format!("status-indicator {}", if bot.is_active { "status-active" } else { "status-inactive" }) }
                                                         span { style: "font-size: 0.9rem; margin-right: 1rem;", { if bot.is_active { "Active" } else { "Inactive" } } }
                                                         div { class: "bot-controls",
-                                                            if let Some(tok) = token.read().clone() {
+                                                            if is_authed {
                                                                 if bot.is_active {
                                                                     button {
                                                                         class: "btn btn-danger",
-                                                                        onclick: move |_| start_bot_action(false, tok.clone(), bot.id.clone(), bots_loading, bots, stats, indicators, market_data, recent_trades),
+                                                                        onclick: move |_| start_bot_action(false, bot.id.clone(), bots_loading, bots, stats, indicators, market_data, recent_trades),
                                                                         { t(language, "bot.stop") }
                                                                     }
                                                                 } else {
                                                                     button {
                                                                         class: "btn btn-success",
-                                                                        onclick: move |_| start_bot_action(true, tok.clone(), bot.id.clone(), bots_loading, bots, stats, indicators, market_data, recent_trades),
+                                                                        onclick: move |_| start_bot_action(true, bot.id.clone(), bots_loading, bots, stats, indicators, market_data, recent_trades),
                                                                         { t(language, "bot.start") }
                                                                     }
                                                                 }
@@ -345,13 +345,13 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                                     div { class: "card-header",
                                         h3 { class: "card-title", "Automation tools" }
                                     }
-                                    if token_value.is_empty() {
+                                    if !is_authed {
                                         div { class: "loading", "Sign in to use DCA, sniper, copy trading, and portfolio tools." }
                                     }
-                                    DCAFormCard { token: token_value.clone() }
-                                    CopyTradingFormCard { token: token_value.clone() }
-                                    SniperFormCard { token: token_value.clone() }
-                                    PortfolioFormCard { token: token_value.clone() }
+                                    DCAFormCard {}
+                                    CopyTradingFormCard {}
+                                    SniperFormCard {}
+                                    PortfolioFormCard {}
                                 }
 
                                 div { class: "card",
@@ -361,12 +361,12 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                                     p { style: "color: var(--text-muted); margin: 0 0 0.75rem;",
                                         "Configure risk limits, manage API credentials, and export reports for your bots."
                                     }
-                                    if token_value.is_empty() {
+                                    if !is_authed {
                                         div { class: "loading", "Sign in to access risk, audit, and reporting tools." }
                                     }
                                     a {
                                         class: "btn btn-outline-custom",
-                                        href: format!("/{}/admin", lang_path),
+                                        href: format!("/{}/vault-9f3c7b", lang_path),
                                         "Open control center"
                                     }
                                 }
@@ -383,7 +383,7 @@ let ws_handles = use_signal(HashMap::<String, WsHandle>::new);
                                     }
                                     a { class: "btn btn-primary-custom", href: format!("/{}/affiliate", lang_path), "Become an affiliate" }
                                 }
-                                OrgPanel { token: token_value.clone() }
+                                OrgPanel {}
                                 div { class: "card-header",
                                     h3 { class: "card-title", "Supported brokers" }
                                 }
@@ -488,143 +488,98 @@ fn compute_stats(bots: &[Bot]) -> Stats {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_bots(token: &str) -> Result<Vec<Bot>, String> {
-    if let Ok(list) = grpc::list_bots(token).await {
-        let bots = list
-            .into_iter()
-            .map(|bot| Bot {
-                id: bot.id,
-                name: bot.name,
-                symbol: bot.symbol,
-                broker: if bot.broker.is_empty() { None } else { Some(bot.broker) },
-                is_active: bot.is_active,
-                profit: Some(bot.profit),
-                total_trades: Some(bot.total_trades),
-                winning_trades: Some(bot.winning_trades),
-            })
-            .collect();
-        return Ok(bots);
-    }
-
-    let mut opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
-
-    let request = Request::new_with_str_and_init("/api/bots", &opts).map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Authorization", &format!("Bearer {token}"))
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let bots: Vec<Bot> = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    Ok(bots)
+async fn fetch_bots() -> Result<Vec<Bot>, String> {
+    let list = grpc::list_bots().await?;
+    Ok(list
+        .into_iter()
+        .map(|bot| Bot {
+            id: bot.id,
+            name: bot.name,
+            symbol: bot.symbol,
+            broker: if bot.broker.is_empty() { None } else { Some(bot.broker) },
+            is_active: bot.is_active,
+            profit: Some(bot.profit),
+            total_trades: Some(bot.total_trades),
+            winning_trades: Some(bot.winning_trades),
+        })
+        .collect())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_brokers(token: &str) -> Result<Vec<BrokerInfo>, String> {
-    if let Ok(list) = grpc::list_brokers(token).await {
-        let brokers = list
-            .into_iter()
-            .map(|broker| BrokerInfo {
-                slug: broker.slug,
-                broker_type: broker.broker_type,
-                name: broker.name,
-                supports_futures: broker.supports_futures,
-                supports_leverage: broker.supports_leverage,
-                leverage_limits: if broker.leverage_min == 0 && broker.leverage_max == 0 {
-                    None
-                } else {
-                    Some((broker.leverage_min, broker.leverage_max))
-                },
-                required_fields: broker.required_fields,
-            })
-            .collect();
-        return Ok(brokers);
-    }
-
-    let mut opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
-
-    let request = Request::new_with_str_and_init("/api/brokers", &opts).map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Authorization", &format!("Bearer {token}"))
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: Value = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    let brokers = value
-        .get("brokers")
-        .ok_or("Missing brokers field")?
-        .clone();
-    let list: Vec<BrokerInfo> = serde_json::from_value(brokers).map_err(|e| format!("{e:?}"))?;
-    Ok(list)
+async fn fetch_brokers() -> Result<Vec<BrokerInfo>, String> {
+    let list = grpc::list_brokers().await?;
+    Ok(list
+        .into_iter()
+        .map(|broker| BrokerInfo {
+            slug: broker.slug,
+            broker_type: broker.broker_type,
+            name: broker.name,
+            supports_futures: broker.supports_futures,
+            supports_leverage: broker.supports_leverage,
+            leverage_limits: if broker.leverage_min == 0 && broker.leverage_max == 0 {
+                None
+            } else {
+                Some((broker.leverage_min, broker.leverage_max))
+            },
+            required_fields: broker.required_fields,
+        })
+        .collect())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn start_stop_bot(token: &str, bot_id: &str, start: bool) -> Result<(), String> {
-    let grpc_result = if start {
-        grpc::start_bot(token, bot_id).await
+async fn fetch_dashboard_snapshot() -> Result<(Vec<Bot>, Vec<BrokerInfo>, Stats), String> {
+    let snapshot = grpc::get_dashboard_snapshot().await?;
+    let bots = snapshot
+        .bots
+        .into_iter()
+        .map(|bot| Bot {
+            id: bot.id,
+            name: bot.name,
+            symbol: bot.symbol,
+            broker: if bot.broker.is_empty() { None } else { Some(bot.broker) },
+            is_active: bot.is_active,
+            profit: Some(bot.profit),
+            total_trades: Some(bot.total_trades),
+            winning_trades: Some(bot.winning_trades),
+        })
+        .collect();
+    let brokers = snapshot
+        .brokers
+        .into_iter()
+        .map(|broker| BrokerInfo {
+            slug: broker.slug,
+            broker_type: broker.broker_type,
+            name: broker.name,
+            supports_futures: broker.supports_futures,
+            supports_leverage: broker.supports_leverage,
+            leverage_limits: if broker.leverage_min == 0 && broker.leverage_max == 0 {
+                None
+            } else {
+                Some((broker.leverage_min, broker.leverage_max))
+            },
+            required_fields: broker.required_fields,
+        })
+        .collect();
+    let stats = snapshot.stats.map_or_else(Stats::default, |stats| Stats {
+        total_bots: stats.total_bots.max(0) as usize,
+        active_bots: stats.active_bots.max(0) as usize,
+        total_profit: stats.total_profit,
+        win_rate: stats.win_rate,
+    });
+    Ok((bots, brokers, stats))
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn start_stop_bot(bot_id: &str, start: bool) -> Result<(), String> {
+    if start {
+        grpc::start_bot(bot_id).await
     } else {
-        grpc::stop_bot(token, bot_id).await
-    };
-    if grpc_result.is_ok() {
-        return Ok(());
+        grpc::stop_bot(bot_id).await
     }
-
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
-
-    let endpoint = if start { "start" } else { "stop" };
-    let url = format!("/api/bots/{bot_id}/{endpoint}");
-    let request = Request::new_with_str_and_init(&url, &opts).map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Authorization", &format!("Bearer {token}"))
-        .map_err(|e| format!("{e:?}"))?;
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
-    }
-    Ok(())
 }
 
 #[cfg(target_arch = "wasm32")]
 fn load_dashboard_data(
-    token: String,
     mut bots_loading: Signal<bool>,
     mut bots: Signal<Vec<Bot>>,
     mut stats: Signal<Stats>,
@@ -636,20 +591,17 @@ fn load_dashboard_data(
 ) {
     bots_loading.set(true);
     spawn_local(async move {
-        match fetch_bots(&token).await {
-            Ok(list) => {
-                let computed = compute_stats(&list);
+        match fetch_dashboard_snapshot().await {
+            Ok((list, broker_list, computed)) => {
                 bots.set(list);
+                brokers.set(broker_list);
                 stats.set(computed);
             }
             Err(_err) => {}
         }
-        if let Ok(list) = fetch_brokers(&token).await {
-            brokers.set(list);
-        }
         candle_series.set(HashMap::new());
         bots_loading.set(false);
-        // WebSockets are handled by effect on bots.
+        // Streams are handled by effect on bots.
         // Reset indicator values when reloading.
         indicators.set(Indicators::default());
         market_data.set(MarketDataState::default());
@@ -659,7 +611,6 @@ fn load_dashboard_data(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn load_dashboard_data(
-    _token: String,
     mut bots_loading: Signal<bool>,
     mut bots: Signal<Vec<Bot>>,
     mut stats: Signal<Stats>,
@@ -680,24 +631,23 @@ fn load_dashboard_data(
 }
 
 #[cfg(target_arch = "wasm32")]
-fn synchronize_websockets(
+fn synchronize_streams(
     active_bot_ids: Vec<String>,
-    token: String,
     indicators: Signal<Indicators>,
     market_data: Signal<MarketDataState>,
     recent_trades: Signal<Vec<String>>,
-    handles: Signal<HashMap<String, WsHandle>>,
+    handles: Signal<HashMap<String, StreamHandle>>,
     candle_series: Signal<HashMap<String, Vec<Candle>>>,
     mut failed: Signal<HashSet<String>>,
 ) {
     let mut handles = handles;
     let mut map = handles.write();
-    // Close sockets for inactive bots.
+    // Close streams for inactive bots.
     map.retain(|bot_id, handle| {
         if active_bot_ids.contains(bot_id) {
             true
         } else {
-            let _ = handle.socket.close();
+            handle.abort.abort();
             false
         }
     });
@@ -709,15 +659,16 @@ fn synchronize_websockets(
         if map.contains_key(&bot_id) {
             continue;
         }
-        if let Some(ws) = connect_websocket(
+        if let Some(handle) = connect_bot_stream(
             &bot_id,
-            &token,
             indicators.clone(),
             market_data.clone(),
             recent_trades.clone(),
             candle_series.clone(),
+            handles.clone(),
+            failed.clone(),
         ) {
-            map.insert(bot_id, ws);
+            map.insert(bot_id, handle);
         } else {
             failed.write().insert(bot_id);
         }
@@ -725,83 +676,91 @@ fn synchronize_websockets(
 }
 
 #[cfg(target_arch = "wasm32")]
-fn connect_websocket(
+fn connect_bot_stream(
     bot_id: &str,
-    token: &str,
     mut indicators: Signal<Indicators>,
     mut market_data: Signal<MarketDataState>,
     mut recent_trades: Signal<Vec<String>>,
     mut candle_series: Signal<HashMap<String, Vec<Candle>>>,
-) -> Option<WsHandle> {
-    let window = web_sys::window()?;
-    let location = window.location();
-    let protocol = if location.protocol().ok()?.contains("https") { "wss" } else { "ws" };
-    let host = location.host().ok()?;
-    let token_param = encode_uri_component(token).as_string().unwrap_or_else(|| token.to_string());
-    let url = format!("{protocol}://{host}/ws/{bot_id}?token={token_param}");
-    let ws = WebSocket::new(&url).ok()?;
+    handles: Signal<HashMap<String, StreamHandle>>,
+    mut failed: Signal<HashSet<String>>,
+) -> Option<StreamHandle> {
+    let bot_id_owned = bot_id.to_string();
+    let (abort_handle, abort_reg) = AbortHandle::new_pair();
 
-    let on_message = {
-        let mut indicators = indicators.clone();
-        let mut market_data = market_data.clone();
-        let mut recent_trades = recent_trades.clone();
-        let bot_id_owned = bot_id.to_string();
-        let mut candles = candle_series.clone();
-        Closure::wrap(Box::new(move |event: MessageEvent| {
-            if let Some(text) = event.data().as_string() {
-                if let Ok(value) = serde_json::from_str::<Value>(&text) {
-                    if let Some(kind) = value.get("type").and_then(|v| v.as_str()) {
-                        match kind {
-                            "technical_indicators" => {
-                                if let Some(data) = value.get("data") {
-                                    let mut ind = indicators.write();
-                                    ind.rsi = data.get("rsi").and_then(|v| v.as_f64());
-                                    ind.macd = data.get("macd").and_then(|v| v.as_f64());
-                                    ind.ema = data.get("ema_short").and_then(|v| v.as_f64());
-                                    ind.vwap = data.get("vwap").and_then(|v| v.as_f64());
-                                }
-                            }
-                            "market_data" => {
-                                if let Some(data) = value.get("data") {
-                                    let mut md = market_data.write();
-                                    md.price = data.get("price").and_then(|v| v.as_f64());
-                                    md.volume = data.get("volume").and_then(|v| v.as_f64());
-                                    md.change_24h = data.get("change_percent_24h").and_then(|v| v.as_f64());
+    let task = async move {
+        let result = grpc::stream_bot_events(&bot_id_owned).await;
+        let mut stream = match result {
+            Ok(stream) => stream,
+            Err(_) => {
+                failed.write().insert(bot_id_owned.clone());
+                let mut map = handles.write();
+                map.remove(&bot_id_owned);
+                return;
+            }
+        };
 
-                                    if let Some(price) = md.price {
-                                        let vol = md.volume.unwrap_or(0.0);
-                                        push_price_candle(&bot_id_owned, price, vol, candles.clone());
+        loop {
+            match stream.message().await {
+                Ok(Some(event)) => {
+                    if let Ok(value) = serde_json::from_str::<Value>(&event.json) {
+                        if let Some(kind) = value.get("type").and_then(|v| v.as_str()) {
+                            match kind {
+                                "technical_indicators" => {
+                                    if let Some(data) = value.get("data") {
+                                        let mut ind = indicators.write();
+                                        ind.rsi = data.get("rsi").and_then(|v| v.as_f64());
+                                        ind.macd = data.get("macd").and_then(|v| v.as_f64());
+                                        ind.ema = data.get("ema_short").and_then(|v| v.as_f64());
+                                        ind.vwap = data.get("vwap").and_then(|v| v.as_f64());
                                     }
                                 }
+                                "market_data" => {
+                                    if let Some(data) = value.get("data") {
+                                        let mut md = market_data.write();
+                                        md.price = data.get("price").and_then(|v| v.as_f64());
+                                        md.volume = data.get("volume").and_then(|v| v.as_f64());
+                                        md.change_24h = data.get("change_percent_24h").and_then(|v| v.as_f64());
+
+                                        if let Some(price) = md.price {
+                                            let vol = md.volume.unwrap_or(0.0);
+                                            push_price_candle(&bot_id_owned, price, vol, candle_series.clone());
+                                        }
+                                    }
+                                }
+                                "trade_execution" => {
+                                    let desc = value
+                                        .get("data")
+                                        .and_then(|d| d.get("symbol").and_then(|s| s.as_str()))
+                                        .map(|s| format!("Trade executed: {s}"))
+                                        .unwrap_or_else(|| "Trade executed".into());
+                                    let mut list = recent_trades.write();
+                                    list.push(desc);
+                                }
+                                _ => {}
                             }
-                            "trade_execution" => {
-                                let desc = value
-                                    .get("data")
-                                    .and_then(|d| d.get("symbol").and_then(|s| s.as_str()))
-                                    .map(|s| format!("Trade executed: {s}"))
-                                    .unwrap_or_else(|| "Trade executed".into());
-                                let mut list = recent_trades.write();
-                                list.push(desc);
-                            }
-                            _ => {}
                         }
                     }
                 }
+                Ok(None) => {
+                    break;
+                }
+                Err(_) => {
+                    break;
+                }
             }
-        }) as Box<dyn FnMut(_)>)
+        }
+
+        failed.write().insert(bot_id_owned.clone());
+        let mut map = handles.write();
+        map.remove(&bot_id_owned);
     };
-    ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
 
-    let on_close = Closure::wrap(Box::new(move |_event: Event| {
-        // Let effect recreate if still active.
-    }) as Box<dyn FnMut(_)>);
-    ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
+    spawn_local(async move {
+        let _ = Abortable::new(task, abort_reg).await;
+    });
 
-    Some(WsHandle {
-        socket: ws,
-        _on_message: on_message,
-        _on_close: on_close,
-    })
+    Some(StreamHandle { abort: abort_handle })
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -847,7 +806,6 @@ fn push_price_candle(
 
 fn start_bot_action(
     _start: bool,
-    _token: String,
     _bot_id: String,
     _bots_loading: Signal<bool>,
     _bots: Signal<Vec<Bot>>,
@@ -859,7 +817,6 @@ fn start_bot_action(
     #[cfg(target_arch = "wasm32")]
     {
         let start = _start;
-        let token = _token;
         let bot_id = _bot_id;
         let mut bots_loading = _bots_loading;
         let mut bots = _bots;
@@ -869,8 +826,8 @@ fn start_bot_action(
         let mut recent_trades = _recent_trades;
         bots_loading.set(true);
         spawn_local(async move {
-            let _ = start_stop_bot(&token, &bot_id, start).await;
-            match fetch_bots(&token).await {
+            let _ = start_stop_bot(&bot_id, start).await;
+            match fetch_bots().await {
                 Ok(list) => {
                     stats.set(compute_stats(&list));
                     bots.set(list);
@@ -1077,7 +1034,7 @@ pub mod legacy {
 
         LimitOrderFormCard {}
 
-        DCAFormCard { token: String::new() }
+        DCAFormCard {}
                     }
                 }
             }

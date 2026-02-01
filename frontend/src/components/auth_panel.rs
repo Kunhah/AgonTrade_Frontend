@@ -2,24 +2,15 @@ use dioxus::prelude::*;
 
 #[cfg(target_arch = "wasm32")]
 use serde_json::Value;
+#[cfg(target_arch = "wasm32")]
+use serde::Deserialize;
 
 use crate::i18n::{t, Language};
+#[cfg(target_arch = "wasm32")]
+use crate::utils::grpc_proxy::{grpc_json, grpc_text};
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::spawn_local;
 
-#[cfg(target_arch = "wasm32")]
-use wasm_bindgen::JsValue;
-#[cfg(target_arch = "wasm32")]
-use wasm_bindgen::JsCast;
-#[cfg(target_arch = "wasm32")]
-use wasm_bindgen_futures::{spawn_local, JsFuture};
-#[cfg(target_arch = "wasm32")]
-use web_sys::{Request, RequestCredentials, RequestInit, RequestMode, Response};
-
-#[cfg(target_arch = "wasm32")]
-const AUTH_TOKEN_KEY: &str = "epochalquant_auth_token";
-#[cfg(target_arch = "wasm32")]
-const AUTH_USER_KEY: &str = "epochalquant_auth_user";
-#[cfg(target_arch = "wasm32")]
-const OAUTH_TOKEN_PARAM: &str = "token";
 #[cfg(target_arch = "wasm32")]
 const OAUTH_USER_PARAM: &str = "username";
 #[cfg(target_arch = "wasm32")]
@@ -35,7 +26,6 @@ struct LoginState {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct AuthSession {
-    pub token: String,
     pub username: String,
 }
 
@@ -55,7 +45,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
 
     use_effect({
         to_owned![did_restore, login];
-        let on_login = props.on_login.clone();
+        let _on_login = props.on_login.clone();
         move || {
             if *did_restore.read() {
                 return;
@@ -63,39 +53,29 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
             did_restore.set(true);
             #[cfg(target_arch = "wasm32")]
             {
-                if let Some(err) = get_query_param(OAUTH_ERROR_PARAM) {
-                    login.write().error = Some(friendly_oauth_error(&err));
-                    return;
-                }
-                if let Some(token) = get_query_param(OAUTH_TOKEN_PARAM) {
-                    let user = get_query_param(OAUTH_USER_PARAM).unwrap_or_default();
-                    if !token.trim().is_empty() {
-                        set_local_storage_item(AUTH_TOKEN_KEY, &token);
-                        if !user.trim().is_empty() {
-                            set_local_storage_item(AUTH_USER_KEY, &user);
-                        }
-                        on_login.call(AuthSession {
-                            token,
-                            username: user,
-                        });
+                let on_login = on_login.clone();
+                let mut login = login.clone();
+                spawn_local(async move {
+                    if let Some(err) = get_query_param(OAUTH_ERROR_PARAM) {
+                        login.write().error = Some(friendly_oauth_error(&err));
                         return;
                     }
-                }
-                if let Some(saved_token) = get_local_storage_item(AUTH_TOKEN_KEY) {
-                    let saved_user = get_local_storage_item(AUTH_USER_KEY).unwrap_or_default();
-                    if !saved_token.trim().is_empty() {
-                        on_login.call(AuthSession {
-                            token: saved_token,
-                            username: saved_user,
-                        });
+                    if let Ok(user) = fetch_current_user().await {
+                        on_login.call(AuthSession { username: user.username });
+                        return;
                     }
-                }
+                    if let Some(user) = get_query_param(OAUTH_USER_PARAM) {
+                        if !user.trim().is_empty() {
+                            on_login.call(AuthSession { username: user });
+                        }
+                    }
+                });
             }
         }
     });
 
     let handle_login = {
-        let on_login = props.on_login.clone();
+        let _on_login = props.on_login.clone();
         move |evt: FormEvent| {
             evt.prevent_default();
             #[cfg(target_arch = "wasm32")]
@@ -115,7 +95,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                         log_auth("login:start");
                         send_frontend_log("login", "info", "start", None).await;
                         match perform_login(&form.identifier_input, &form.password_input).await {
-                            Ok((tok, user)) => {
+                            Ok(user) => {
                                 log_auth(&format!("login:success user={}", user));
                                 send_frontend_log(
                                     "login",
@@ -124,11 +104,8 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                                     Some(format!("user={}", user)),
                                 )
                                 .await;
-                                set_local_storage_item(AUTH_TOKEN_KEY, &tok);
-                                set_local_storage_item(AUTH_USER_KEY, &user);
                                 login.set(LoginState::default());
                                 on_login.call(AuthSession {
-                                    token: tok,
                                     username: user,
                                 });
                             }
@@ -228,21 +205,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-pub fn clear_auth_storage() {
-    clear_local_storage_item(AUTH_TOKEN_KEY);
-    clear_local_storage_item(AUTH_USER_KEY);
-}
-
-#[cfg(not(target_arch = "wasm32"))]
 pub fn clear_auth_storage() {}
-
-#[cfg(target_arch = "wasm32")]
-fn get_local_storage_item(key: &str) -> Option<String> {
-    let window = web_sys::window()?;
-    let storage = window.local_storage().ok().flatten()?;
-    storage.get_item(key).ok().flatten()
-}
 
 #[cfg(target_arch = "wasm32")]
 fn get_query_param(name: &str) -> Option<String> {
@@ -268,24 +231,6 @@ fn friendly_oauth_error(raw: &str) -> String {
         "Social login failed. Please try again.".to_string()
     } else {
         format!("Social login failed: {cleaned}")
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn set_local_storage_item(key: &str, value: &str) {
-    if let Some(window) = web_sys::window() {
-        if let Ok(Some(storage)) = window.local_storage() {
-            let _ = storage.set_item(key, value);
-        }
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn clear_local_storage_item(key: &str) {
-    if let Some(window) = web_sys::window() {
-        if let Ok(Some(storage)) = window.local_storage() {
-            let _ = storage.remove_item(key);
-        }
     }
 }
 
@@ -326,64 +271,39 @@ fn friendly_login_error(message: &str) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn perform_login(identifier: &str, password: &str) -> Result<(String, String), String> {
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
-    opts.set_credentials(web_sys::RequestCredentials::SameOrigin);
-
+async fn perform_login(identifier: &str, password: &str) -> Result<String, String> {
     let body = serde_json::json!({ "username": identifier, "password": password });
-    opts.set_body(&JsValue::from_str(&body.to_string()));
-
-    let request = Request::new_with_str_and_init("/api/auth/login", &opts).map_err(|e| format!("{e:?}"))?;
-    request.headers().set("Content-Type", "application/json").ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-    log_auth(&format!("login:response status={}", resp.status()));
+    let response = match grpc_text("POST", "/api/auth/login", Some(body.to_string())).await {
+        Ok(value) => value,
+        Err(err) => {
+            log_auth(&format!("login:failure_body {}", err));
+            send_frontend_log(
+                "login",
+                "warn",
+                "response_body",
+                Some(err.clone()),
+            )
+            .await;
+            return Err(parse_login_error(err));
+        }
+    };
+    log_auth("login:response status=200");
     send_frontend_log(
         "login",
         "info",
         "response",
-        Some(format!("status={}", resp.status())),
+        Some("status=200".to_string()),
     )
     .await;
 
-    if !resp.ok() {
-        let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
-            .await
-            .ok()
-            .and_then(|t| t.as_string())
-            .unwrap_or_else(|| "Invalid credentials".into());
-        log_auth(&format!("login:failure_body {}", text));
-        send_frontend_log(
-            "login",
-            "warn",
-            "response_body",
-            Some(text.clone()),
-        )
-        .await;
-        return Err(parse_login_error(text));
+    let value: Value = serde_json::from_str(&response).map_err(|e| format!("{e:?}"))?;
+    if let Some(user) = value.get("username").and_then(|v| v.as_str()) {
+        if !user.trim().is_empty() {
+            return Ok(user.to_string());
+        }
     }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: Value = json.into_serde().map_err(|e| format!("{e:?}"))?;
-    let token = value
-        .get("access_token")
-        .and_then(|v| v.as_str())
-        .ok_or("Missing token")?
-        .to_string();
-    let user = value
-        .get("username")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .to_string();
-    Ok((token, user))
+    let current = fetch_current_user().await?;
+    Ok(current.username)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -408,16 +328,16 @@ async fn send_frontend_log(
         "level": level,
         "message": message,
     });
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
-    opts.set_credentials(RequestCredentials::SameOrigin);
-    opts.set_body(&JsValue::from_str(&payload.to_string()));
+    let _ = grpc_text("POST", "/api/log", Some(payload.to_string())).await;
+}
 
-    if let Ok(request) = Request::new_with_str_and_init("/api/log", &opts) {
-        let _ = request.headers().set("Content-Type", "application/json");
-        if let Some(window) = web_sys::window() {
-            let _ = JsFuture::from(window.fetch_with_request(&request)).await;
-        }
-    }
+#[cfg(target_arch = "wasm32")]
+async fn fetch_current_user() -> Result<CurrentUserResponse, String> {
+    grpc_json("GET", "/api/users/me", None).await
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Deserialize)]
+struct CurrentUserResponse {
+    username: String,
 }

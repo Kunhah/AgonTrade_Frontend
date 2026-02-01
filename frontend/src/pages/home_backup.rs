@@ -979,7 +979,7 @@ const HOME_BODY_HTML_PT: &str = r###"
                         <div class="success-percentage">+247%</div>
                         <div class="success-label">ROI em 6 meses</div>
                         <p class="mt-3" style="color: rgba(255,255,255,0.6);">
-                            "Comecei com US$5.000 e agora administro mais de US$17.000 em operações lucrativas."
+                            "Comecei com US$5.000 e agora gerencio mais de US$17.000 em operações lucrativas."
                         </p>
                         <p class="mb-0" style="font-weight: 600;">- Sarah M.</p>
                     </div>

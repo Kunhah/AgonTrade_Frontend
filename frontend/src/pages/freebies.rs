@@ -1,14 +1,11 @@
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 use dioxus_router::{use_navigator, Link};
 
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen::JsCast;
+use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen::JsValue;
-#[cfg(target_arch = "wasm32")]
-use wasm_bindgen_futures::{spawn_local, JsFuture};
-#[cfg(target_arch = "wasm32")]
-use web_sys::{Request, RequestInit, RequestMode, Response};
+use crate::utils::grpc_proxy::grpc_text;
 
 use crate::app::Route;
 use crate::components::upsell_popup::UpsellPopup;
@@ -385,41 +382,13 @@ async fn send_freebies_email(
     name: &str,
     subscribe_newsletter: bool,
 ) -> Result<String, String> {
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
-
     let body = serde_json::json!({
         "email": email,
         "name": if name.is_empty() { None } else { Some(name) },
         "subscribe_newsletter": subscribe_newsletter,
     });
-    opts.set_body(&JsValue::from_str(&body.to_string()));
-
-    let request = Request::new_with_str_and_init("/api/freebies/send", &opts)
-        .map_err(|e| format!("{e:?}"))?;
-    request
-        .headers()
-        .set("Content-Type", "application/json")
-        .ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    let text = JsFuture::from(resp.text().map_err(|e| format!("{e:?}"))?)
-        .await
-        .ok()
-        .and_then(|t| t.as_string())
-        .unwrap_or_else(|| "Unexpected server response".into());
-
-    if resp.ok() {
-        Ok("Vault link sent. Check your inbox.".to_string())
-    } else {
-        Err(text)
-    }
+    let _ = grpc_text("POST", "/api/freebies/send", Some(body.to_string())).await?;
+    Ok("Vault link sent. Check your inbox.".to_string())
 }
 
 #[cfg(not(target_arch = "wasm32"))]

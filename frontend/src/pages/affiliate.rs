@@ -1,3 +1,4 @@
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 use dioxus_router::Link;
 
@@ -8,18 +9,9 @@ use crate::seo::{apply_seo, affiliate_seo};
 #[cfg(target_arch = "wasm32")]
 use serde::Deserialize;
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen::JsCast;
+use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen::JsValue;
-#[cfg(target_arch = "wasm32")]
-use wasm_bindgen_futures::{spawn_local, JsFuture};
-#[cfg(target_arch = "wasm32")]
-use web_sys::{Headers, Request, RequestInit, RequestMode, Response};
-
-#[cfg(target_arch = "wasm32")]
-const AUTH_TOKEN_KEY: &str = "epochalquant_auth_token";
-#[cfg(target_arch = "wasm32")]
-const AUTH_USER_KEY: &str = "epochalquant_auth_user";
+use crate::utils::grpc_proxy::{grpc_json, grpc_text};
 
 #[derive(Clone, Debug)]
 struct ExampleEarning {
@@ -36,7 +28,6 @@ pub fn AffiliatePage(lang: Language) -> Element {
         apply_seo(&seo_content);
     });
 
-    let token = use_signal(|| Option::<String>::None);
     let username = use_signal(|| Option::<String>::None);
     let email = use_signal(|| Option::<String>::None);
     let affiliate_code = use_signal(String::new);
@@ -47,27 +38,14 @@ pub fn AffiliatePage(lang: Language) -> Element {
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![token, username, email, affiliate_code];
+            to_owned![username, email, affiliate_code];
             move || {
                 spawn_local(async move {
-                    let stored_token = get_local_storage_item(AUTH_TOKEN_KEY);
-                    let stored_user = get_local_storage_item(AUTH_USER_KEY);
-                    if let Some(tok) = stored_token {
-                        token.set(Some(tok.clone()));
-                        if let Some(user) = stored_user {
-                            if !user.trim().is_empty() {
-                                username.set(Some(user.clone()));
-                                if affiliate_code.read().trim().is_empty() {
-                                    affiliate_code.set(user);
-                                }
-                            }
-                        }
-                        if let Ok(current) = fetch_current_user(&tok).await {
-                            username.set(Some(current.username.clone()));
-                            email.set(Some(current.email.clone()));
-                            if affiliate_code.read().trim().is_empty() {
-                                affiliate_code.set(current.username);
-                            }
+                    if let Ok(current) = fetch_current_user().await {
+                        username.set(Some(current.username.clone()));
+                        email.set(Some(current.email.clone()));
+                        if affiliate_code.read().trim().is_empty() {
+                            affiliate_code.set(current.username);
                         }
                     }
                 });
@@ -77,7 +55,6 @@ pub fn AffiliatePage(lang: Language) -> Element {
 
     let activate = {
         to_owned![
-            token,
             username,
             email,
             affiliate_code,
@@ -91,12 +68,11 @@ pub fn AffiliatePage(lang: Language) -> Element {
 
             #[cfg(target_arch = "wasm32")]
             {
-                let tok = token.read().clone();
                 let user_name = username.read().clone();
                 let user_email = email.read().clone();
                 let code = affiliate_code.read().trim().to_string();
 
-                if tok.is_none() {
+                if user_name.is_none() || user_email.is_none() {
                     error_message.set(Some("Sign in to activate your affiliate link.".to_string()));
                     return;
                 }
@@ -104,17 +80,12 @@ pub fn AffiliatePage(lang: Language) -> Element {
                     error_message.set(Some("Add an affiliate code to continue.".to_string()));
                     return;
                 }
-                if user_name.is_none() || user_email.is_none() {
-                    error_message.set(Some("We could not load your profile yet. Try again in a moment.".to_string()));
-                    return;
-                }
 
                 is_activating.set(true);
-                let tok = tok.unwrap();
                 let user_name = user_name.unwrap();
                 let user_email = user_email.unwrap();
                 spawn_local(async move {
-                    match register_affiliate(&tok, &code, &user_name, &user_email).await {
+                    match register_affiliate(&code, &user_name, &user_email).await {
                         Ok(_) => {
                             status_message.set(Some("Affiliate activated. Your link is ready.".to_string()));
                         }
@@ -197,7 +168,7 @@ pub fn AffiliatePage(lang: Language) -> Element {
                                 placeholder: "your-username",
                             }
                         }
-                        if token.read().is_none() {
+                        if username.read().is_none() {
                             p { class: "form-hint", "Sign in to activate your link." }
                             Link { class: "btn btn-primary-custom", to: Route::LoginPage { lang: language }, "Sign in" }
                         } else {
@@ -277,86 +248,29 @@ struct CurrentUserResponse {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_current_user(token: &str) -> Result<CurrentUserResponse, String> {
-    let mut opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
-
-    let headers = Headers::new().map_err(|_| "Failed to build headers".to_string())?;
-    headers
-        .set("Authorization", &format!("Bearer {}", token))
-        .map_err(|_| "Failed to set auth header".to_string())?;
-    opts.set_headers(&headers);
-
-    let request = Request::new_with_str_and_init("/api/users/me", &opts)
-        .map_err(|_| "Failed to build request".to_string())?;
-    let window = web_sys::window().ok_or("Missing window".to_string())?;
-    let response = JsFuture::from(window.fetch_with_request(&request))
+async fn fetch_current_user() -> Result<CurrentUserResponse, String> {
+    grpc_json("GET", "/api/users/me", None)
         .await
-        .map_err(|_| "Failed to fetch profile".to_string())?;
-    let response: Response = response.dyn_into().map_err(|_| "Invalid response".to_string())?;
-
-    if !response.ok() {
-        return Err("Failed to fetch profile".to_string());
-    }
-
-    let json = JsFuture::from(
-        response.json().map_err(|_| "Failed to parse profile".to_string())?,
-    )
-    .await
-    .map_err(|_| "Failed to parse profile".to_string())?;
-    let data: CurrentUserResponse = json.into_serde().map_err(|_| "Invalid profile data".to_string())?;
-    Ok(data)
+        .map_err(|_| "Failed to fetch profile".to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
 async fn register_affiliate(
-    token: &str,
     affiliate_code: &str,
     username: &str,
     email: &str,
 ) -> Result<(), String> {
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
-
-    let headers = Headers::new().map_err(|_| "Failed to build headers".to_string())?;
-    headers
-        .set("Content-Type", "application/json")
-        .map_err(|_| "Failed to set content type".to_string())?;
-    headers
-        .set("Authorization", &format!("Bearer {}", token))
-        .map_err(|_| "Failed to set auth header".to_string())?;
-    opts.set_headers(&headers);
-
     let payload = serde_json::json!({
         "affiliate_address": affiliate_code,
         "username": username,
         "email": email,
         "source": "affiliate_portal"
     });
-    opts.set_body(&JsValue::from_str(&payload.to_string()));
-
-    let request = Request::new_with_str_and_init("/api/affiliate/register", &opts)
-        .map_err(|_| "Failed to build request".to_string())?;
-    let window = web_sys::window().ok_or("Missing window".to_string())?;
-    let response = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|_| "Failed to contact server".to_string())?;
-    let response: Response = response.dyn_into().map_err(|_| "Invalid response".to_string())?;
-
-    if response.ok() {
-        return Ok(());
+    match grpc_text("POST", "/api/affiliate/register", Some(payload.to_string())).await {
+        Ok(_) => Ok(()),
+        Err(err) if err.contains("409") => Err("Affiliate already exists for this email.".to_string()),
+        Err(_) => Err("Affiliate activation failed. Try again.".to_string()),
     }
-    if response.status() == 409 {
-        return Err("Affiliate already exists for this email.".to_string());
-    }
-    Err("Affiliate activation failed. Try again.".to_string())
 }
 
-#[cfg(target_arch = "wasm32")]
-fn get_local_storage_item(key: &str) -> Option<String> {
-    let window = web_sys::window()?;
-    let storage = window.local_storage().ok().flatten()?;
-    storage.get_item(key).ok().flatten()
-}
+ 

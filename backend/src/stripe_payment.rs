@@ -1,4 +1,5 @@
 use axum::{extract::{Json, Path}, http::StatusCode, response::IntoResponse, Extension};
+use axum::http::HeaderMap;
 use serde::{Deserialize, Serialize};
 use stripe::{
     CheckoutSession, CheckoutSessionMode, Client, CreateCheckoutSession,
@@ -9,11 +10,12 @@ use stripe::{
 };
 use futures::future::BoxFuture;
 use std::sync::Arc;
-use uuid::Uuid;
 use crate::affiliate::AffiliateService;
 use crate::affiliate_commissions::record_affiliate_commissions;
 use crate::email_service::EmailService;
 use crate::coupons::{Coupon, CouponService, CouponUpdateRequest, CouponUpsertRequest};
+use crate::crypto_payment::{CryptoGatewayError, CryptoInvoiceResponse, CryptoPaymentService};
+use crate::auth::{AuthService, UserIdentity};
 
 #[derive(Clone)]
 pub struct StripeService {
@@ -70,6 +72,12 @@ pub struct CreateCheckoutRequest {
     pub payment_method: Option<String>,
     pub affiliate_address: Option<String>,
     pub coupon_code: Option<String>,
+    pub crypto_chain: Option<String>,
+    pub crypto_token: Option<String>,
+    pub crypto_amount_atomic: Option<String>,
+    pub user_id: Option<String>,
+    pub user_email: Option<String>,
+    pub user_username: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -78,17 +86,14 @@ pub struct CheckoutResponse {
     pub url: String,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct CryptoInvoiceResponse {
-    pub invoice_id: String,
-    pub url: String,
-}
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PaymentResponse {
     pub id: String,
     pub url: String,
     pub gateway: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub crypto_invoice: Option<CryptoInvoiceResponse>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -109,7 +114,7 @@ trait PaymentGateway {
         &'a self,
         request: &'a CreateCheckoutRequest,
         coupon_service: &'a CouponService,
-    ) -> BoxFuture<'a, Result<PaymentResponse, StatusCode>>;
+    ) -> BoxFuture<'a, Result<PaymentResponse, CryptoGatewayError>>;
 }
 
 struct StripeGateway {
@@ -127,36 +132,76 @@ impl PaymentGateway for StripeGateway {
         &'a self,
         request: &'a CreateCheckoutRequest,
         coupon_service: &'a CouponService,
-    ) -> BoxFuture<'a, Result<PaymentResponse, StatusCode>> {
+    ) -> BoxFuture<'a, Result<PaymentResponse, CryptoGatewayError>> {
         Box::pin(async move {
             let (session_id, url) =
-                stripe_create_checkout(&self.stripe_service, coupon_service, request).await?;
+                stripe_create_checkout(&self.stripe_service, coupon_service, request)
+                    .await
+                    .map_err(|_| CryptoGatewayError::internal("Stripe checkout failed"))?;
             Ok(PaymentResponse {
                 id: session_id,
                 url,
                 gateway: "stripe".to_string(),
+                crypto_invoice: None,
             })
         })
     }
 }
 
-struct CryptoGateway;
+struct CryptoGatewayService {
+    crypto_service: Arc<CryptoPaymentService>,
+    base_url: String,
+}
 
-impl PaymentGateway for CryptoGateway {
+impl PaymentGateway for CryptoGatewayService {
     fn create_payment<'a>(
         &'a self,
         request: &'a CreateCheckoutRequest,
         coupon_service: &'a CouponService,
-    ) -> BoxFuture<'a, Result<PaymentResponse, StatusCode>> {
+    ) -> BoxFuture<'a, Result<PaymentResponse, CryptoGatewayError>> {
         Box::pin(async move {
-            let (invoice_id, url) = crypto_create_invoice(coupon_service, request).await?;
+            let invoice = crypto_create_invoice(coupon_service, request, &self.crypto_service, &self.base_url, None).await?;
             Ok(PaymentResponse {
-                id: invoice_id,
-                url,
+                id: invoice.invoice_id.clone(),
+                url: invoice.payment_uri.clone(),
                 gateway: "crypto".to_string(),
+                crypto_invoice: Some(invoice),
             })
         })
     }
+}
+
+impl CryptoGatewayService {
+    async fn create_payment_with_identity(
+        &self,
+        request: &CreateCheckoutRequest,
+        coupon_service: &CouponService,
+        identity: Option<&UserIdentity>,
+    ) -> Result<PaymentResponse, CryptoGatewayError> {
+        let invoice = crypto_create_invoice(coupon_service, request, &self.crypto_service, &self.base_url, identity).await?;
+        Ok(PaymentResponse {
+            id: invoice.invoice_id.clone(),
+            url: invoice.payment_uri.clone(),
+            gateway: "crypto".to_string(),
+            crypto_invoice: Some(invoice),
+        })
+    }
+}
+
+async fn resolve_user_identity(
+    auth_service: &AuthService,
+    headers: &HeaderMap,
+    _request: &CreateCheckoutRequest,
+) -> Option<UserIdentity> {
+    let token = extract_optional_bearer(headers)?;
+    auth_service.get_user_identity(&token).await.ok()
+}
+
+fn extract_optional_bearer(headers: &HeaderMap) -> Option<String> {
+    let auth_header = headers
+        .get("authorization")
+        .and_then(|header| header.to_str().ok())?;
+    auth_header.strip_prefix("Bearer ").map(|t| t.to_string())
 }
 
 pub async fn list_coupons(
@@ -420,28 +465,43 @@ pub async fn handle_webhook(
 
 pub async fn create_crypto_invoice(
     Extension(coupon_service): Extension<Arc<CouponService>>,
+    Extension(crypto_service): Extension<Arc<CryptoPaymentService>>,
+    Extension(base_url): Extension<String>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
     Json(request): Json<CreateCheckoutRequest>,
-) -> Result<impl IntoResponse, StatusCode> {
-    let (invoice_id, url) = crypto_create_invoice(&coupon_service, &request).await?;
+) -> Result<impl IntoResponse, CryptoGatewayError> {
+    let identity = resolve_user_identity(&auth_service, &headers, &request).await;
+    let invoice = crypto_create_invoice(&coupon_service, &request, &crypto_service, &base_url, identity.as_ref()).await?;
 
-    Ok(Json(CryptoInvoiceResponse { invoice_id, url }))
+    Ok(Json(invoice))
 }
 
 pub async fn create_payment(
     Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
     Extension(coupon_service): Extension<Arc<CouponService>>,
+    Extension(crypto_service): Extension<Arc<CryptoPaymentService>>,
+    Extension(base_url): Extension<String>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
     Json(request): Json<CreateCheckoutRequest>,
-) -> Result<Json<PaymentResponse>, StatusCode> {
+) -> Result<impl IntoResponse, CryptoGatewayError> {
+    let identity = resolve_user_identity(&auth_service, &headers, &request).await;
     let gateway = resolve_gateway(request.payment_method.as_deref());
     let response = match gateway {
         GatewayKind::Stripe => {
-            let stripe_service = stripe_service.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+            let stripe_service = stripe_service.ok_or_else(|| CryptoGatewayError::service_unavailable("Stripe not configured"))?;
             let gateway = StripeGateway::new(stripe_service);
             gateway.create_payment(&request, &coupon_service).await?
         }
         GatewayKind::Crypto => {
-            let gateway = CryptoGateway;
-            gateway.create_payment(&request, &coupon_service).await?
+            let gateway = CryptoGatewayService {
+                crypto_service,
+                base_url,
+            };
+            gateway
+                .create_payment_with_identity(&request, &coupon_service, identity.as_ref())
+                .await?
         }
     };
 
@@ -577,35 +637,33 @@ async fn stripe_create_checkout(
 async fn crypto_create_invoice(
     coupon_service: &CouponService,
     request: &CreateCheckoutRequest,
-) -> Result<(String, String), StatusCode> {
-    // Lightweight mock gateway so you can swap in your own provider by changing env vars.
-    let gateway_base = std::env::var("CRYPTO_GATEWAY_URL")
-        .unwrap_or_else(|_| "https://demo-crypto-gateway.example.com/pay".to_string());
-    let _gateway_token = std::env::var("CRYPTO_GATEWAY_TOKEN")
-        .unwrap_or_else(|_| "demo_token_change_me".to_string());
-
+    crypto_service: &CryptoPaymentService,
+    base_url: &str,
+    identity: Option<&UserIdentity>,
+) -> Result<CryptoInvoiceResponse, CryptoGatewayError> {
     let (price_amount, _, _) = get_tier_price(&request.tier, &request.billing_period);
     if price_amount == 0 {
-        return Err(StatusCode::BAD_REQUEST);
+        return Err(CryptoGatewayError::bad_request("Invalid amount"));
     }
 
-    let (final_amount, applied_coupon) =
+    let (final_amount, _applied_coupon) =
         apply_coupon_discount(coupon_service, request.coupon_code.as_deref(), price_amount)
-            .await?;
+            .await
+            .map_err(|_| CryptoGatewayError::bad_request("Invalid coupon"))?;
 
-    let invoice_id = format!("demo-{}", Uuid::new_v4());
-    let mut url = format!(
-        "{}?invoice_id={}&tier={}&billing={}&amount_cents={}",
-        gateway_base, invoice_id, request.tier, request.billing_period, final_amount
-    );
-    if let Some(coupon) = applied_coupon {
-        url = format!(
-            "{}&coupon_code={}&coupon_discount_percent={}",
-            url, coupon.code, coupon.discount_percent
-        );
-    }
-
-    Ok((invoice_id, url))
+    crypto_service
+        .create_intent(
+            final_amount,
+            request.crypto_chain.as_deref(),
+            request.crypto_token.as_deref(),
+            base_url,
+            request.crypto_amount_atomic.as_deref(),
+            identity,
+            request.user_id.as_deref(),
+            request.user_email.as_deref(),
+            request.user_username.as_deref(),
+        )
+        .await
 }
 
 async fn apply_coupon_discount(

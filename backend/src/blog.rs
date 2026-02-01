@@ -1,5 +1,6 @@
 use std::{env, sync::Arc};
 
+use ammonia::Builder;
 use axum::{extract::{Json, Path}, http::StatusCode, Extension};
 use chrono::{DateTime, Utc};
 use scylla::client::session::Session;
@@ -9,6 +10,7 @@ use scylla::response::query_result::QueryResult;
 use scylla::statement::{Consistency, Statement};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
+use url::Url;
 
 const BLOG_CONSISTENCY: Consistency = Consistency::Quorum;
 
@@ -180,16 +182,16 @@ impl BlogService {
         let slug = payload.slug;
         let title = payload.title;
         let excerpt = payload.excerpt;
-        let content = payload.content;
+        let content = sanitize_html(&payload.content);
         let tags = payload.tags;
         let published = payload.published;
+        let image_url = sanitize_image_url(payload.image_url)?;
         let mut query = Statement::new(
             "INSERT INTO blog_posts (slug, title, excerpt, content, image_url, tags, published, created_at, updated_at) \
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         );
         query.set_consistency(BLOG_CONSISTENCY);
 
-        let image_url = normalize_optional(payload.image_url);
         self.session
             .query_unpaged(
                 query,
@@ -274,11 +276,12 @@ impl BlogService {
 
         let title = payload.title.unwrap_or(current.title);
         let excerpt = payload.excerpt.unwrap_or(current.excerpt);
-        let content = payload.content.unwrap_or(current.content);
-        let image_url = payload
-            .image_url
-            .and_then(|value| normalize_optional(Some(value)))
-            .or(current.image_url);
+        let content = sanitize_html(&payload.content.unwrap_or(current.content));
+        let image_url = if payload.image_url.is_some() {
+            sanitize_image_url(payload.image_url)?
+        } else {
+            current.image_url
+        };
         let tags = payload.tags.unwrap_or(current.tags);
         let published = payload.published.unwrap_or(current.published);
         let created_at = current.created_at.unwrap_or_else(Utc::now);
@@ -513,6 +516,24 @@ fn normalize_optional(value: Option<String>) -> Option<String> {
             Some(trimmed)
         }
     })
+}
+
+fn sanitize_html(value: &str) -> String {
+    Builder::default().clean(value).to_string()
+}
+
+fn sanitize_image_url(value: Option<String>) -> Result<Option<String>, BlogError> {
+    let value = normalize_optional(value);
+    if let Some(raw) = value {
+        let parsed = Url::parse(&raw)
+            .map_err(|_| BlogError::Validation("Invalid image URL".into()))?;
+        let scheme = parsed.scheme().to_lowercase();
+        if scheme != "http" && scheme != "https" {
+            return Err(BlogError::Validation("Invalid image URL scheme".into()));
+        }
+        return Ok(Some(parsed.to_string()));
+    }
+    Ok(None)
 }
 
 async fn build_session(

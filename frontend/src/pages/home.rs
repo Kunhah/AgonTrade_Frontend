@@ -1,3 +1,4 @@
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 
 #[cfg(target_arch = "wasm32")]
@@ -5,9 +6,9 @@ use js_sys::Math;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::{JsCast, JsValue};
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen_futures::{spawn_local, JsFuture};
+use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
-use web_sys::{Request, RequestInit, RequestMode, Response};
+use crate::utils::grpc_proxy::{grpc_json, grpc_text};
 #[cfg(target_arch = "wasm32")]
 use serde_json::Value;
 
@@ -489,7 +490,7 @@ pub fn HomePage(lang: Language) -> Element {
                                             Some(coupon_value)
                                         };
                                         wasm_bindgen_futures::spawn_local(async move {
-                                            let result = start_checkout(&plan_id, billing_value, &payment_pref, coupon).await;
+                                            let result = start_checkout(&plan_id, billing_value, &payment_pref, coupon, language.as_path()).await;
                                             if let Err(err) = result {
                                                 web_sys::console::error_1(&wasm_bindgen::JsValue::from_str(&err));
                                             }
@@ -551,28 +552,28 @@ pub fn HomePage(lang: Language) -> Element {
                             }
                         }
                         { footer_col(t(language, "home.footer.product"), vec![
-                            ("#features", t(language, "home.nav.features")),
-                            ("#pricing", t(language, "home.nav.pricing")),
-                            (&format!("/{}/dashboard", lang_path), t(language, "dashboard.title")),
-                            ("#", t(language, "home.footer.api_docs")),
+                            ("#features".to_string(), t(language, "home.nav.features")),
+                            ("#pricing".to_string(), t(language, "home.nav.pricing")),
+                            (format!("/{}/dashboard", lang_path), t(language, "dashboard.title")),
+                            ("#".to_string(), t(language, "home.footer.api_docs")),
                         ]) }
                         { footer_col(t(language, "home.footer.company"), vec![
-                            ("#", t(language, "home.footer.about")),
-                            ("#", t(language, "home.footer.blog")),
-                            ("#", t(language, "home.footer.careers")),
-                            ("#", t(language, "home.footer.contact")),
+                            ("#".to_string(), t(language, "home.footer.about")),
+                            ("#".to_string(), t(language, "home.footer.blog")),
+                            ("#".to_string(), t(language, "home.footer.careers")),
+                            ("#".to_string(), t(language, "home.footer.contact")),
                         ]) }
                         { footer_col(t(language, "home.footer.resources"), vec![
-                            ("#", t(language, "home.footer.help")),
-                            ("#", t(language, "home.footer.community")),
-                            ("#", t(language, "home.footer.guide")),
-                            ("#", t(language, "home.footer.security")),
+                            ("#".to_string(), t(language, "home.footer.help")),
+                            ("#".to_string(), t(language, "home.footer.community")),
+                            ("#".to_string(), t(language, "home.footer.guide")),
+                            ("#".to_string(), t(language, "home.footer.security")),
                         ]) }
                         { footer_col(t(language, "home.footer.legal"), vec![
-                            ("#", t(language, "home.footer.privacy")),
-                            ("#", t(language, "home.footer.terms")),
-                            ("#", t(language, "home.footer.cookie")),
-                            ("#", t(language, "home.footer.compliance")),
+                            (format!("/{}/privacy", lang_path), t(language, "home.footer.privacy")),
+                            (format!("/{}/terms", lang_path), t(language, "home.footer.terms")),
+                            ("#".to_string(), t(language, "home.footer.cookie")),
+                            ("#".to_string(), t(language, "home.footer.compliance")),
                         ]) }
                     }
                     hr { style: "border-color: rgba(255,255,255,0.1); margin: 3rem 0 2rem;" }
@@ -718,7 +719,7 @@ fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingPer
                 }
                 div { style: "margin-top: auto;",
                     if is_contact {
-                        a { class: "btn btn-outline-custom w-100", href: "mailto:sales@epochalquant.trading", { plan.cta } }
+                        a { class: "btn btn-outline-custom w-100", href: format!("/{}/business/request", lang_path), { plan.cta } }
                     } else if plan_id == "free" {
                         a { class: button_class, href: format!("/{}/dashboard", lang_path), { plan.cta } }
                     } else {
@@ -761,13 +762,13 @@ fn testimonial_card(item: Testimonial) -> Element {
     }
 }
 
-fn footer_col(title: &'static str, links: Vec<(&str, &'static str)>) -> Element {
+fn footer_col(title: &'static str, links: Vec<(String, &'static str)>) -> Element {
     rsx! {
         div { class: "col-lg-2 col-md-6 mb-4",
             h3 { class: "mb-3", style: "font-weight: 600;", "{title}" }
             ul { class: "footer-links",
                 for (href, label) in links {
-                    li { a { href: href, "{label}" } }
+                    li { a { href: "{href}", "{label}" } }
                 }
             }
         }
@@ -780,48 +781,49 @@ async fn start_checkout(
     billing: &str,
     payment_method: &str,
     coupon_code: Option<String>,
+    lang_path: &str,
 ) -> Result<(), String> {
-    use wasm_bindgen::{JsCast, JsValue};
-    use wasm_bindgen_futures::JsFuture;
-    use web_sys::{Request, RequestInit, RequestMode, Response};
-
-    let mut opts = RequestInit::new();
-    opts.set_method("POST");
-    opts.set_mode(RequestMode::Cors);
-
     let body = if let Some(code) = coupon_code {
         serde_json::json!({
             "tier": tier,
             "billing_period": billing,
             "payment_method": payment_method,
             "coupon_code": code,
+            "user_username": "",
         })
     } else {
         serde_json::json!({
             "tier": tier,
             "billing_period": billing,
             "payment_method": payment_method,
+            "user_username": "",
         })
     };
-    opts.set_body(&wasm_bindgen::JsValue::from_str(&body.to_string()));
-
-    let request = Request::new_with_str_and_init("/api/payment/create", &opts).map_err(|e| format!("{e:?}"))?;
-    request.headers().set("Content-Type", "application/json").ok();
-
-    let window = web_sys::window().ok_or("No window")?;
-    let resp_value: JsValue = JsFuture::from(window.fetch_with_request(&request))
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let resp: Response = resp_value.dyn_into().map_err(|_| "Bad response")?;
-
-    if !resp.ok() {
-        return Err(format!("HTTP {}", resp.status()));
+    let value: serde_json::Value = match grpc_json("POST", "/api/payment/create", Some(body.to_string())).await {
+        Ok(val) => val,
+        Err(err) => {
+            if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&err) {
+                if let Some(msg) = parsed.get("error").and_then(|v| v.as_str()) {
+                    return Err(msg.to_string());
+                }
+            }
+            return Err(err);
+        }
+    };
+    if let Some(gateway) = value.get("gateway").and_then(|v| v.as_str()) {
+        if gateway == "crypto" {
+            if let Some(invoice) = value.get("crypto_invoice") {
+                if let Some(invoice_id) = invoice.get("invoice_id").and_then(|v| v.as_str()) {
+                    store_crypto_invoice(invoice_id, invoice)?;
+                    let target = format!("/{}/payment/crypto/{}", lang_path.trim_start_matches('/'), invoice_id);
+                    if let Some(win) = web_sys::window() {
+                        win.location().set_href(&target).ok();
+                        return Ok(());
+                    }
+                }
+            }
+        }
     }
-
-    let json: JsValue = JsFuture::from(resp.json().map_err(|e| format!("{e:?}"))?)
-        .await
-        .map_err(|e| format!("{e:?}"))?;
-    let value: serde_json::Value = json.into_serde().map_err(|e| format!("{e:?}"))?;
     if let Some(url) = value.get("url").and_then(|v: &serde_json::Value| v.as_str()) {
         if let Some(win) = web_sys::window() {
             win.location().set_href(url).ok();
@@ -830,22 +832,21 @@ async fn start_checkout(
     Ok(())
 }
 
+ 
+
+#[cfg(target_arch = "wasm32")]
+fn store_crypto_invoice(invoice_id: &str, invoice: &serde_json::Value) -> Result<(), String> {
+    let window = web_sys::window().ok_or("No window")?;
+    let storage = window.local_storage().ok().flatten().ok_or("No storage")?;
+    let key = format!("crypto_invoice_{invoice_id}");
+    let raw = serde_json::to_string(invoice).map_err(|e| format!("{e:?}"))?;
+    storage.set_item(&key, &raw).map_err(|_| "Failed to store invoice".to_string())?;
+    Ok(())
+}
+
 #[cfg(target_arch = "wasm32")]
 async fn fetch_random_price_anchor() -> Option<(String, f64)> {
-    let mut opts = RequestInit::new();
-    opts.set_method("GET");
-    opts.set_mode(RequestMode::Cors);
-
-    let request = Request::new_with_str_and_init("/api/public/prices", &opts).ok()?;
-    let window = web_sys::window()?;
-    let resp_value = JsFuture::from(window.fetch_with_request(&request)).await.ok()?;
-    let resp: Response = resp_value.dyn_into().ok()?;
-    if !resp.ok() {
-        return None;
-    }
-
-    let json: JsValue = JsFuture::from(resp.json().ok()?).await.ok()?;
-    let value: Value = json.into_serde().ok()?;
+    let value: Value = grpc_json("GET", "/api/public/prices", None).await.ok()?;
     let arr = value.as_array()?;
     if arr.is_empty() {
         return None;

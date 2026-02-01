@@ -1,14 +1,21 @@
+#![allow(dead_code)]
 // EpochalQuant Backend Server with API proxy, WebSocket forwarding, and Dioxus frontend serving
 use axum::{
+    body::Body,
     extract::{Json, Path},
-    http::{header, HeaderMap, HeaderValue, Method, StatusCode},
-    response::IntoResponse,
+    http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
+    middleware,
+    response::{IntoResponse, Response},
     routing::{delete, get, post, put},
     Extension, Router,
 };
+use axum::http::header::HeaderName;
+use axum::middleware::Next;
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::net::TcpListener;
+use tokio::time::sleep;
 use tower_http::{
     compression::CompressionLayer,
     cors::{AllowOrigin, CorsLayer},
@@ -32,6 +39,8 @@ mod stripe_payment;
 mod affiliate;
 mod affiliate_commissions;
 mod oauth;
+mod crypto_payment;
+mod grpc;
 
 use api_client::{ApiClient, CreateLimitOrder, UpdateLimitOrder, CreateDCAStrategy, UpdateDCAStrategy, DCAStrategyResponse, LimitOrderResponse};
 use auth::{
@@ -39,7 +48,6 @@ use auth::{
     ConfirmationResponse,
     CurrentUserResponse,
     LoginRequest as AuthLoginRequest,
-    LoginResponse as AuthLoginResponse,
     RegisterRequest,
     RegisterResponse,
     TrialActivateRequest,
@@ -52,6 +60,10 @@ use email_service::EmailService;
 use websocket_proxy::websocket_handler;
 use stripe_payment::StripeService;
 use affiliate::{AffiliateLinkRequest, AffiliateRegisterRequest, AffiliateService};
+use crypto_payment::CryptoPaymentService;
+
+const ADMIN_API_PREFIX: &str = "/api/vault-9f3c7b";
+const CSRF_HEADER: &str = "X-CSRF-Token";
 
 #[derive(Debug, Serialize, Clone)]
 struct IndicatorDescriptor {
@@ -114,7 +126,11 @@ fn build_cors_layer() -> CorsLayer {
         return CorsLayer::new()
             .allow_origin(AllowOrigin::any())
             .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE]);
+            .allow_headers([
+                header::AUTHORIZATION,
+                header::CONTENT_TYPE,
+                HeaderName::from_static("x-csrf-token"),
+            ]);
     }
 
     let origins: Vec<HeaderValue> = origin_strs
@@ -128,7 +144,55 @@ fn build_cors_layer() -> CorsLayer {
         CorsLayer::new()
             .allow_origin(origins)
             .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-            .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE])
+            .allow_headers([
+                header::AUTHORIZATION,
+                header::CONTENT_TYPE,
+                HeaderName::from_static("x-csrf-token"),
+            ])
+            .allow_credentials(true)
+    }
+}
+
+fn build_grpc_cors_layer() -> CorsLayer {
+    let allowed_origins_env = std::env::var("ALLOWED_ORIGINS")
+        .unwrap_or_else(|_| "http://localhost:3000,http://127.0.0.1:3000".to_string());
+
+    let origin_strs: Vec<&str> = allowed_origins_env
+        .split(',')
+        .map(|o| o.trim())
+        .filter(|o| !o.is_empty())
+        .collect();
+
+    let headers = [
+        header::CONTENT_TYPE,
+        HeaderName::from_static("x-grpc-web"),
+        HeaderName::from_static("x-user-agent"),
+        HeaderName::from_static("grpc-timeout"),
+        HeaderName::from_static("grpc-encoding"),
+        HeaderName::from_static("grpc-accept-encoding"),
+        HeaderName::from_static("x-csrf-token"),
+        HeaderName::from_static("cookie"),
+    ];
+
+    if origin_strs.iter().any(|o| *o == "*") {
+        return CorsLayer::new()
+            .allow_origin(AllowOrigin::any())
+            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+            .allow_headers(headers);
+    }
+
+    let origins: Vec<HeaderValue> = origin_strs
+        .iter()
+        .filter_map(|o| HeaderValue::from_str(o).ok())
+        .collect();
+
+    if origins.is_empty() {
+        CorsLayer::permissive()
+    } else {
+        CorsLayer::new()
+            .allow_origin(origins)
+            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+            .allow_headers(headers)
             .allow_credentials(true)
     }
 }
@@ -156,6 +220,22 @@ async fn main() {
             None
         }
     };
+    let crypto_service = Arc::new(
+        CryptoPaymentService::new_from_env()
+            .await
+            .expect("Failed to init crypto payment service"),
+    );
+    let crypto_base_url = std::env::var("APP_BASE_URL")
+        .or_else(|_| std::env::var("REPLIT_DEV_DOMAIN"))
+        .map(|domain| {
+            if domain.starts_with("http") {
+                domain
+            } else {
+                format!("https://{}", domain)
+            }
+        })
+        .unwrap_or_else(|_| "http://localhost:5000".to_string());
+    tokio::spawn(crypto_service.clone().run_confirmation_worker());
     let blog_service = Arc::new(
         BlogService::new_from_env()
             .await
@@ -227,10 +307,29 @@ async fn main() {
             .expect("Failed to create affiliate rate limit config"),
     );
 
+    // Rate limiting for admin endpoints (reduce brute force and abuse)
+    let admin_rate_limit = Arc::new(
+        GovernorConfigBuilder::default()
+            .per_second(2)
+            .burst_size(10)
+            .finish()
+            .expect("Failed to create admin rate limit config"),
+    );
+
+    // Rate limiting for public email/newsletter endpoints
+    let public_rate_limit = Arc::new(
+        GovernorConfigBuilder::default()
+            .per_second(1)
+            .burst_size(5)
+            .finish()
+            .expect("Failed to create public rate limit config"),
+    );
+
     // Sensitive auth routes with rate limiting
     let auth_routes = Router::new()
         .route("/login", post(login_handler))
         .route("/register", post(register_handler))
+        .route("/confirm/{token}", get(confirm_handler))
         .route("/google", get(google_auth_handler))
         .route("/google/callback", get(google_callback_handler))
         .route("/x", get(x_auth_handler))
@@ -243,11 +342,35 @@ async fn main() {
         .route("/link", post(affiliate_link_handler))
         .layer(GovernorLayer::new(affiliate_rate_limit));
 
+    let newsletter_routes = Router::new()
+        .route("/subscribe", post(email_service::subscribe_newsletter))
+        .route("/unsubscribe", post(email_service::unsubscribe_newsletter))
+        .layer(GovernorLayer::new(public_rate_limit.clone()));
+
+    let freebies_routes = Router::new()
+        .route("/send", post(email_service::send_freebies_email))
+        .layer(GovernorLayer::new(public_rate_limit));
+
+    let admin_routes = Router::new()
+        .route("/status", get(admin_status))
+        .route("/blog/posts", get(blog::list_admin_posts))
+        .route("/blog/posts", post(blog::create_admin_post))
+        .route("/blog/posts/{slug}", put(blog::update_admin_post))
+        .route("/blog/posts/{slug}", delete(blog::delete_admin_post))
+        .route("/newsletter/subscribers", get(email_service::list_newsletter_subscribers))
+        .route("/email/campaigns", post(email_service::send_campaign))
+        .route("/email/campaigns", get(email_service::list_campaigns))
+        .route("/coupons", get(stripe_payment::list_coupons))
+        .route("/coupons", post(stripe_payment::create_coupon))
+        .route("/coupons/{code}", put(stripe_payment::update_coupon))
+        .route("/coupons/{code}", delete(stripe_payment::delete_coupon))
+        .layer(GovernorLayer::new(admin_rate_limit))
+        .layer(middleware::from_fn(admin_auth_middleware));
+
     // Create router
     let app = Router::new()
         // Rate-limited auth routes
         .nest("/api/auth", auth_routes)
-        .route("/api/auth/confirm/{token}", get(confirm_handler))
         .route("/api/users/me", get(current_user_handler))
         .route("/api/trial/activate", post(trial_activate_handler))
         .route("/api/bots", get(proxy_get_bots))
@@ -327,26 +450,25 @@ async fn main() {
         .route("/api/payment/create", post(stripe_payment::create_payment))
         .route("/api/payment/create-checkout", post(stripe_payment::create_checkout_session))
         .route("/api/payment/create-crypto", post(stripe_payment::create_crypto_invoice))
+        .route("/api/payment/crypto/submit", post(crypto_payment::submit_crypto_tx))
+        .route("/api/payment/crypto/status/:invoice_id", get(crypto_payment::crypto_status))
         .route("/api/payment/webhook", post(stripe_payment::handle_webhook))
         .route("/payment/success", get(stripe_payment::payment_success))
         .route("/payment/cancel", get(stripe_payment::payment_cancel))
         .route("/api/blog/posts", get(blog::list_public_posts))
-        .route("/api/admin/blog/posts", get(blog::list_admin_posts))
-        .route("/api/admin/blog/posts", post(blog::create_admin_post))
-        .route("/api/admin/blog/posts/{slug}", put(blog::update_admin_post))
-        .route("/api/admin/blog/posts/{slug}", delete(blog::delete_admin_post))
-        .route("/api/newsletter/subscribe", post(email_service::subscribe_newsletter))
-        .route("/api/newsletter/unsubscribe", post(email_service::unsubscribe_newsletter))
-        .route("/api/freebies/send", post(email_service::send_freebies_email))
-        .route("/api/admin/newsletter/subscribers", get(email_service::list_newsletter_subscribers))
-        .route("/api/admin/email/campaigns", post(email_service::send_campaign))
-        .route("/api/admin/email/campaigns", get(email_service::list_campaigns))
-        .route("/api/email/abandoned-cart", post(email_service::send_abandoned_cart))
-        .route("/api/admin/coupons", get(stripe_payment::list_coupons))
-        .route("/api/admin/coupons", post(stripe_payment::create_coupon))
-        .route("/api/admin/coupons/{code}", put(stripe_payment::update_coupon))
-        .route("/api/admin/coupons/{code}", delete(stripe_payment::delete_coupon))
+        .nest("/api/email", Router::new()
+            .route("/abandoned-cart", post(email_service::send_abandoned_cart))
+            .layer(GovernorLayer::new(
+                GovernorConfigBuilder::default()
+                    .per_second(1)
+                    .burst_size(5)
+                    .finish()
+                    .expect("Failed to create email rate limit config"),
+            )))
         .route("/api/log", post(frontend_log_handler))
+        .nest(ADMIN_API_PREFIX, admin_routes)
+        .nest("/api/newsletter", newsletter_routes)
+        .nest("/api/freebies", freebies_routes)
         .nest("/api/affiliate", affiliate_routes)
         .route("/api/config/referral", get(referral_config_handler))
         // WebSocket proxy
@@ -361,12 +483,38 @@ async fn main() {
         .layer(Extension(auth_service))
         .layer(Extension(api_client))
         .layer(Extension(stripe_service))
+        .layer(Extension(crypto_service))
+        .layer(Extension(crypto_base_url))
         .layer(Extension(blog_service))
         .layer(Extension(coupon_service))
         .layer(Extension(email_service))
         .layer(Extension(affiliate_service))
         .layer(cors)
+        .layer(middleware::from_fn(csrf_middleware))
         .layer(CompressionLayer::new());
+
+    let grpc_addr = std::env::var("FRONTEND_GRPC_ADDR").unwrap_or_else(|_| "0.0.0.0:5002".to_string());
+    let grpc_base_url = std::env::var("GRPC_PROXY_BASE_URL")
+        .unwrap_or_else(|_| "http://127.0.0.1:5000".to_string());
+    let grpc_cors = build_grpc_cors_layer();
+
+    tokio::spawn(async move {
+        let addr = grpc_addr
+            .parse()
+            .expect("Invalid FRONTEND_GRPC_ADDR");
+        let service = grpc::grpc_service(grpc_base_url);
+        let service = tonic_web::enable(service);
+
+        if let Err(err) = tonic::transport::Server::builder()
+            .accept_http1(true)
+            .layer(grpc_cors)
+            .add_service(service)
+            .serve(addr)
+            .await
+        {
+            eprintln!("gRPC server error: {err}");
+        }
+    });
 
     // Start server with connect info for rate limiting IP extraction
     let listener = TcpListener::bind("0.0.0.0:5000").await.unwrap();
@@ -384,7 +532,7 @@ async fn main() {
 async fn login_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
     Json(login_req): Json<AuthLoginRequest>,
-) -> Result<Json<AuthLoginResponse>, (StatusCode, String)> {
+) -> Result<Response, (StatusCode, String)> {
     println!(
         "[auth][login] attempt identifier={}",
         login_req.username.trim()
@@ -392,11 +540,28 @@ async fn login_handler(
     match auth_service.authenticate(login_req).await {
         Ok(resp) => {
             println!("[auth][login] success");
-            Ok(Json(resp))
+            let mut headers = HeaderMap::new();
+            let access_max_age = resp.expires_in;
+            let refresh_max_age = 60 * 60 * 24 * 30;
+            let csrf_token = Uuid::new_v4().to_string();
+            headers.insert(
+                header::SET_COOKIE,
+                auth_cookie("access_token", &resp.access_token, access_max_age),
+            );
+            headers.append(
+                header::SET_COOKIE,
+                auth_cookie("refresh_token", &resp.refresh_token, refresh_max_age),
+            );
+            headers.append(
+                header::SET_COOKIE,
+                csrf_cookie(&csrf_token, access_max_age),
+            );
+            Ok((headers, Json(resp)).into_response())
         }
         Err(err) => {
+            auth_failure_delay().await;
             println!("[auth][login] failure: {}", err);
-            Err(map_auth_error(err))
+            Err(map_auth_error_public(err))
         }
     }
 }
@@ -419,13 +584,27 @@ async fn register_handler(
             println!("[auth][register] success username={}", username.trim());
             resp
         }
+        Err(auth::AuthError::AlreadyExists(_)) => {
+            auth_failure_delay().await;
+            println!(
+                "[auth][register] existing account username={} email={}",
+                username.trim(),
+                email.trim()
+            );
+            RegisterResponse {
+                success: true,
+                message: "If the account can be created, you will receive a confirmation email.".into(),
+                user_id: None,
+            }
+        }
         Err(err) => {
             println!(
                 "[auth][register] failure username={} error={}",
                 username.trim(),
                 err
             );
-            return Err(map_auth_error(err));
+            auth_failure_delay().await;
+            return Err(map_auth_error_public(err));
         }
     };
 
@@ -568,11 +747,17 @@ async fn confirm_handler(
     Path(token): Path<String>,
     Extension(auth_service): Extension<Arc<AuthService>>,
 ) -> Result<Json<ConfirmationResponse>, (StatusCode, String)> {
-    auth_service
-        .confirm_user(&token)
-        .await
-        .map(Json)
-        .map_err(map_auth_error)
+    match auth_service.confirm_user(&token).await {
+        Ok(resp) => Ok(Json(resp)),
+        Err(err) => {
+            auth_failure_delay().await;
+            println!("[auth][confirm] failure: {}", err);
+            Ok(Json(ConfirmationResponse {
+                success: true,
+                message: "If the token is valid, your account has been confirmed.".into(),
+            }))
+        }
+    }
 }
 
 async fn current_user_handler(
@@ -580,22 +765,26 @@ async fn current_user_handler(
     headers: HeaderMap,
 ) -> Result<Json<CurrentUserResponse>, (StatusCode, String)> {
     let token = extract_auth_token(&headers).map_err(|code| (code, "".into()))?;
-    auth_service
-        .get_current_user(&token)
-        .await
-        .map(Json)
-        .map_err(map_auth_error)
+    match auth_service.get_current_user(&token).await {
+        Ok(resp) => Ok(Json(resp)),
+        Err(err) => {
+            auth_failure_delay().await;
+            Err(map_auth_error_public(err))
+        }
+    }
 }
 
 async fn trial_activate_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
     Json(payload): Json<TrialActivateRequest>,
 ) -> Result<Json<TrialActivateResponse>, (StatusCode, String)> {
-    auth_service
-        .activate_free_trial(payload)
-        .await
-        .map(Json)
-        .map_err(map_auth_error)
+    match auth_service.activate_free_trial(payload).await {
+        Ok(resp) => Ok(Json(resp)),
+        Err(err) => {
+            auth_failure_delay().await;
+            Err(map_auth_error_public(err))
+        }
+    }
 }
 
 fn map_auth_error(err: auth::AuthError) -> (StatusCode, String) {
@@ -609,6 +798,44 @@ fn map_auth_error(err: auth::AuthError) -> (StatusCode, String) {
         auth::AuthError::NotFound => (StatusCode::NOT_FOUND, "Not found".into()),
         auth::AuthError::Database(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg),
     }
+}
+
+fn map_auth_error_public(err: auth::AuthError) -> (StatusCode, String) {
+    match err {
+        auth::AuthError::Validation(msg) => (StatusCode::BAD_REQUEST, msg),
+        auth::AuthError::Email(_) | auth::AuthError::Configuration(_) | auth::AuthError::Database(_) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, "Authentication failed".into())
+        }
+        _ => (StatusCode::UNAUTHORIZED, "Authentication failed".into()),
+    }
+}
+
+async fn auth_failure_delay() {
+    sleep(Duration::from_millis(350)).await;
+}
+
+async fn admin_auth_middleware(
+    request: Request<Body>,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    let auth_service = request
+        .extensions()
+        .get::<Arc<AuthService>>()
+        .cloned()
+        .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
+    let token = extract_auth_token(request.headers())?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    if !identity.is_admin {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    Ok(next.run(request).await)
+}
+
+async fn admin_status() -> Result<StatusCode, StatusCode> {
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn proxy_get_bots(
@@ -1092,14 +1319,93 @@ async fn proxy_tier_usage(Extension(api_client): Extension<Arc<ApiClient>>, head
 // ------------------------------
 
 fn extract_auth_token(headers: &HeaderMap) -> Result<String, StatusCode> {
-    let auth_header = headers
+    if let Some(auth_header) = headers
         .get("authorization")
         .and_then(|header| header.to_str().ok())
-        .ok_or(StatusCode::UNAUTHORIZED)?;
-
-    if let Some(token) = auth_header.strip_prefix("Bearer ") {
-        Ok(token.to_string())
-    } else {
-        Err(StatusCode::UNAUTHORIZED)
+    {
+        if let Some(token) = auth_header.strip_prefix("Bearer ") {
+            return Ok(token.to_string());
+        }
     }
+
+    if let Some(token) = cookie_value(headers, "access_token") {
+        return Ok(token);
+    }
+
+    Err(StatusCode::UNAUTHORIZED)
+}
+
+fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get(axum::http::header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .split(';')
+        .map(|part| part.trim())
+        .find_map(|part| part.strip_prefix(&format!("{name}=")))
+        .map(|value| value.to_string())
+}
+
+async fn csrf_middleware(
+    request: Request<Body>,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    let method = request.method().clone();
+    if method == Method::GET || method == Method::HEAD || method == Method::OPTIONS {
+        return Ok(next.run(request).await);
+    }
+
+    let path = request.uri().path();
+    if path.starts_with("/api/auth/")
+        || path.starts_with("/api/public/")
+        || path.starts_with("/api/newsletter/")
+        || path.starts_with("/api/freebies/")
+        || path.starts_with("/api/affiliate/")
+        || path == "/api/log"
+    {
+        return Ok(next.run(request).await);
+    }
+
+    let headers = request.headers();
+    let has_access_cookie = cookie_value(headers, "access_token").is_some();
+    if !has_access_cookie {
+        return Ok(next.run(request).await);
+    }
+
+    let cookie_token = cookie_value(headers, "csrf_token").unwrap_or_default();
+    let header_token = headers
+        .get(CSRF_HEADER)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    if cookie_token.is_empty() || header_token.is_empty() || cookie_token != header_token {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    Ok(next.run(request).await)
+}
+
+fn auth_cookie(name: &str, value: &str, max_age_seconds: i64) -> HeaderValue {
+    let secure = if cookie_secure() { "; Secure" } else { "" };
+    let cookie = format!(
+        "{name}={value}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age_seconds}{secure}"
+    );
+    HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn csrf_cookie(value: &str, max_age_seconds: i64) -> HeaderValue {
+    let secure = if cookie_secure() { "; Secure" } else { "" };
+    let cookie = format!(
+        "csrf_token={value}; SameSite=Lax; Path=/; Max-Age={max_age_seconds}{secure}"
+    );
+    HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn cookie_secure() -> bool {
+    matches!(
+        std::env::var("COOKIE_SECURE")
+            .unwrap_or_else(|_| "false".to_string())
+            .to_lowercase()
+            .as_str(),
+        "1" | "true" | "yes"
+    )
 }
