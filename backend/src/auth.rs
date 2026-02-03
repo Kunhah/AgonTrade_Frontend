@@ -690,25 +690,54 @@ pub async fn authenticate(
         })
     }
 
-pub async fn get_user_identity(
-    &self,
-    token: &str,
-) -> Result<UserIdentity, AuthError> {
-    let claims = validate_jwt_token(token)?;
+    pub async fn get_user_identity(
+        &self,
+        token: &str,
+    ) -> Result<UserIdentity, AuthError> {
+        let claims = validate_jwt_token(token)?;
     let username = claims.username;
     let user = self
         .fetch_user(&username)
         .await?
         .ok_or(AuthError::InvalidCredentials)?;
     let is_admin = is_admin_user(&user);
-    Ok(UserIdentity {
-        user_id: user.id,
-        username: user.username,
-        email: user.email,
-        tier: user.tier.as_i32(),
-        is_admin,
-    })
-}
+        Ok(UserIdentity {
+            user_id: user.id,
+            username: user.username,
+            email: user.email,
+            tier: user.tier.as_i32(),
+            is_admin,
+        })
+    }
+
+    pub async fn refresh_session(
+        &self,
+        refresh_token: &str,
+    ) -> Result<LoginResponse, AuthError> {
+        let claims = validate_refresh_token(refresh_token)?;
+        let user = self
+            .fetch_user(&claims.username)
+            .await?
+            .ok_or(AuthError::InvalidCredentials)?;
+
+        if !user.confirmed {
+            return Err(AuthError::Unconfirmed);
+        }
+
+        let (access_token, refresh_token, expires_in) =
+            generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
+
+        Ok(LoginResponse {
+            success: true,
+            username: user.username,
+            user_id: user.id,
+            email: user.email,
+            tier: user.tier.as_i32(),
+            access_token,
+            refresh_token,
+            expires_in,
+        })
+    }
 
     async fn fetch_user(
         &self,
@@ -880,7 +909,8 @@ pub async fn get_user_identity(
 }
 
 fn generate_jwt_tokens(user_id: Uuid, username: &str, tier: i32) -> Result<(String, String, i64), AuthError> {
-    let jwt_secret = read_jwt_secret()?;
+    let access_secret = read_access_secret()?;
+    let refresh_secret = read_refresh_secret()?;
     let jwt_issuer = read_jwt_issuer()?;
     let jwt_audience = read_jwt_audience()?;
     let tier = UserTier::from_i32(tier);
@@ -915,18 +945,19 @@ fn generate_jwt_tokens(user_id: Uuid, username: &str, tier: i32) -> Result<(Stri
     };
 
     let header = Header::new(Algorithm::HS256);
-    let key = EncodingKey::from_secret(jwt_secret.as_ref());
+    let access_key = EncodingKey::from_secret(access_secret.as_ref());
+    let refresh_key = EncodingKey::from_secret(refresh_secret.as_ref());
 
-    let access_token = encode(&header, &access_claims, &key)
+    let access_token = encode(&header, &access_claims, &access_key)
         .map_err(|e| AuthError::Configuration(e.to_string()))?;
-    let refresh_token = encode(&header, &refresh_claims, &key)
+    let refresh_token = encode(&header, &refresh_claims, &refresh_key)
         .map_err(|e| AuthError::Configuration(e.to_string()))?;
 
     Ok((access_token, refresh_token, Duration::minutes(15).num_seconds()))
 }
 
 pub fn validate_jwt_token(token: &str) -> Result<Claims, AuthError> {
-    let jwt_secret = read_jwt_secret()?;
+    let jwt_secret = read_access_secret()?;
     let jwt_issuer = read_jwt_issuer()?;
     let jwt_audience = read_jwt_audience()?;
     let key = DecodingKey::from_secret(jwt_secret.as_ref());
@@ -947,12 +978,88 @@ pub fn validate_jwt_token(token: &str) -> Result<Claims, AuthError> {
     Ok(token_data.claims)
 }
 
-fn read_jwt_secret() -> Result<String, AuthError> {
-    let value = env::var("JWT_SECRET")
-        .map_err(|_| AuthError::Configuration("JWT_SECRET must be set".into()))?;
+fn validate_refresh_token(token: &str) -> Result<Claims, AuthError> {
+    let jwt_secret = read_refresh_secret()?;
+    let jwt_issuer = read_jwt_issuer()?;
+    let jwt_audience = read_jwt_audience()?;
+    let key = DecodingKey::from_secret(jwt_secret.as_ref());
+    let mut validation = Validation::new(Algorithm::HS256);
+    validation.set_issuer(&[jwt_issuer]);
+    validation.set_audience(&[jwt_audience]);
+    validation.leeway = 30;
+    validation.validate_nbf = true;
+
+    let token_data = decode::<Claims>(token, &key, &validation)
+        .map_err(|_| AuthError::InvalidCredentials)?;
+
+    let now = chrono::Utc::now().timestamp();
+    if token_data.claims.iat > now + 30 {
+        return Err(AuthError::InvalidCredentials);
+    }
+
+    Ok(token_data.claims)
+}
+
+pub fn generate_public_token(user_id: Uuid, username: &str, tier: i32) -> Result<(String, i64), AuthError> {
+    let public_secret = read_public_secret()?;
+    let jwt_issuer = read_jwt_issuer()?;
+    let jwt_audience = read_jwt_audience()?;
+    let tier = UserTier::from_i32(tier);
+
+    let now = chrono::Utc::now();
+    let access_exp = now + Duration::minutes(15);
+    let issued_at = now.timestamp();
+
+    let claims = Claims {
+        sub: user_id.to_string(),
+        username: username.to_string(),
+        tier,
+        exp: access_exp.timestamp(),
+        nbf: issued_at,
+        iat: issued_at,
+        jti: Uuid::new_v4().to_string(),
+        iss: jwt_issuer,
+        aud: jwt_audience,
+    };
+
+    let header = Header::new(Algorithm::HS256);
+    let key = EncodingKey::from_secret(public_secret.as_ref());
+    let token = encode(&header, &claims, &key)
+        .map_err(|e| AuthError::Configuration(e.to_string()))?;
+    Ok((token, Duration::minutes(15).num_seconds()))
+}
+
+fn read_access_secret() -> Result<String, AuthError> {
+    let value = env::var("JWT_ACCESS_SECRET")
+        .or_else(|_| env::var("JWT_SECRET"))
+        .map_err(|_| AuthError::Configuration("JWT_ACCESS_SECRET must be set".into()))?;
     if value.trim().len() < 32 {
         return Err(AuthError::Configuration(
             "JWT_SECRET must be at least 32 characters".into(),
+        ));
+    }
+    Ok(value)
+}
+
+fn read_refresh_secret() -> Result<String, AuthError> {
+    let value = env::var("JWT_REFRESH_SECRET")
+        .or_else(|_| env::var("JWT_SECRET"))
+        .map_err(|_| AuthError::Configuration("JWT_REFRESH_SECRET must be set".into()))?;
+    if value.trim().len() < 32 {
+        return Err(AuthError::Configuration(
+            "JWT_REFRESH_SECRET must be at least 32 characters".into(),
+        ));
+    }
+    Ok(value)
+}
+
+fn read_public_secret() -> Result<String, AuthError> {
+    let value = env::var("JWT_PUBLIC_SECRET")
+        .or_else(|_| env::var("JWT_SECRET"))
+        .map_err(|_| AuthError::Configuration("JWT_PUBLIC_SECRET must be set".into()))?;
+    if value.trim().len() < 16 {
+        return Err(AuthError::Configuration(
+            "JWT_PUBLIC_SECRET must be at least 16 characters".into(),
         ));
     }
     Ok(value)

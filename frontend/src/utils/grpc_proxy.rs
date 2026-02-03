@@ -26,7 +26,7 @@ pub async fn grpc_json<T: DeserializeOwned>(
 ) -> Result<T, String> {
     let has_body = body.is_some();
     let body_bytes = body.map(|value| value.into_bytes());
-    let response = proxy_request(method, path, body_bytes, build_headers(has_body)).await?;
+    let response = proxy_with_refresh(method, path, body_bytes, build_headers(has_body)).await?;
     if response.status >= 400 {
         let detail = String::from_utf8(response.body).unwrap_or_default();
         if detail.is_empty() {
@@ -46,7 +46,7 @@ pub async fn grpc_text(
 ) -> Result<String, String> {
     let has_body = body.is_some();
     let body_bytes = body.map(|value| value.into_bytes());
-    let response = proxy_request(method, path, body_bytes, build_headers(has_body)).await?;
+    let response = proxy_with_refresh(method, path, body_bytes, build_headers(has_body)).await?;
     let text = String::from_utf8(response.body).map_err(|e| format!("{e}"))?;
     if response.status >= 400 {
         if text.is_empty() {
@@ -59,7 +59,7 @@ pub async fn grpc_text(
 
 #[cfg(target_arch = "wasm32")]
 pub async fn grpc_bytes(method: &str, path: &str) -> Result<Vec<u8>, String> {
-    let response = proxy_request(method, path, None, build_headers(false)).await?;
+    let response = proxy_with_refresh(method, path, None, build_headers(false)).await?;
     if response.status >= 400 {
         let detail = String::from_utf8(response.body).unwrap_or_default();
         if detail.is_empty() {
@@ -68,6 +68,21 @@ pub async fn grpc_bytes(method: &str, path: &str) -> Result<Vec<u8>, String> {
         return Err(detail);
     }
     Ok(response.body)
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn proxy_with_refresh(
+    method: &str,
+    path: &str,
+    body: Option<Vec<u8>>,
+    headers: Vec<(String, String)>,
+) -> Result<crate::grpc::epochalquant_frontend::ProxyResponse, String> {
+    let response = proxy_request(method, path, body.clone(), headers.clone()).await?;
+    if response.status == 401 {
+        let _ = proxy_request("POST", "/api/auth/refresh", None, build_headers(false)).await;
+        return proxy_request(method, path, body, headers).await;
+    }
+    Ok(response)
 }
 
 #[cfg(not(target_arch = "wasm32"))]

@@ -328,6 +328,7 @@ async fn main() {
     // Sensitive auth routes with rate limiting
     let auth_routes = Router::new()
         .route("/login", post(login_handler))
+        .route("/refresh", post(refresh_handler))
         .route("/register", post(register_handler))
         .route("/confirm/{token}", get(confirm_handler))
         .route("/google", get(google_auth_handler))
@@ -556,6 +557,14 @@ async fn login_handler(
                 header::SET_COOKIE,
                 csrf_cookie(&csrf_token, access_max_age),
             );
+            if let Ok((public_token, public_max_age)) =
+                auth::generate_public_token(resp.user_id, &resp.username, resp.tier)
+            {
+                headers.append(
+                    header::SET_COOKIE,
+                    public_cookie("access_token_public", &public_token, public_max_age),
+                );
+            }
             Ok((headers, Json(resp)).into_response())
         }
         Err(err) => {
@@ -563,6 +572,44 @@ async fn login_handler(
             println!("[auth][login] failure: {}", err);
             Err(map_auth_error_public(err))
         }
+    }
+}
+
+async fn refresh_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> Result<Response, (StatusCode, String)> {
+    let refresh_token = cookie_value(&headers, "refresh_token")
+        .ok_or((StatusCode::UNAUTHORIZED, "Missing refresh token".into()))?;
+    match auth_service.refresh_session(&refresh_token).await {
+        Ok(resp) => {
+            let mut headers = HeaderMap::new();
+            let access_max_age = resp.expires_in;
+            let refresh_max_age = 60 * 60 * 24 * 30;
+            let csrf_token = Uuid::new_v4().to_string();
+            headers.insert(
+                header::SET_COOKIE,
+                auth_cookie("access_token", &resp.access_token, access_max_age),
+            );
+            headers.append(
+                header::SET_COOKIE,
+                auth_cookie("refresh_token", &resp.refresh_token, refresh_max_age),
+            );
+            headers.append(
+                header::SET_COOKIE,
+                csrf_cookie(&csrf_token, access_max_age),
+            );
+            if let Ok((public_token, public_max_age)) =
+                auth::generate_public_token(resp.user_id, &resp.username, resp.tier)
+            {
+                headers.append(
+                    header::SET_COOKIE,
+                    public_cookie("access_token_public", &public_token, public_max_age),
+                );
+            }
+            Ok((headers, Json(resp)).into_response())
+        }
+        Err(err) => Err(map_auth_error_public(err)),
     }
 }
 
@@ -1390,6 +1437,14 @@ fn auth_cookie(name: &str, value: &str, max_age_seconds: i64) -> HeaderValue {
         "{name}={value}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age_seconds}{secure}"
     );
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn public_cookie(name: &str, value: &str, max_age_seconds: i64) -> HeaderValue {
+    let secure = if cookie_secure() { "; Secure" } else { "" };
+    let cookie = format!(
+        "{name}={value}; SameSite=Lax; Path=/; Max-Age={max_age_seconds}{secure}"
+    );
+    HeaderValue::from_str(&cookie).unwrap()
 }
 
 fn csrf_cookie(value: &str, max_age_seconds: i64) -> HeaderValue {

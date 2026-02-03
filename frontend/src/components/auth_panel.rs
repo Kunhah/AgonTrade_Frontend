@@ -9,6 +9,10 @@ use crate::i18n::{t, Language};
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::{grpc_json, grpc_text};
 #[cfg(target_arch = "wasm32")]
+use crate::utils::http::get_cookie;
+#[cfg(target_arch = "wasm32")]
+use crate::utils::public_jwt::decode_public_jwt_username;
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
 
 #[cfg(target_arch = "wasm32")]
@@ -56,13 +60,30 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                 let on_login = on_login.clone();
                 let mut login = login.clone();
                 spawn_local(async move {
+                    if login.read().identifier_input.trim().is_empty() {
+                        if let Some(token) = get_cookie("access_token_public") {
+                            if let Some(username) = decode_public_jwt_username(&token) {
+                                login.write().identifier_input = username;
+                            }
+                        }
+                    }
                     if let Some(err) = get_query_param(OAUTH_ERROR_PARAM) {
                         login.write().error = Some(friendly_oauth_error(&err));
                         return;
                     }
-                    if let Ok(user) = fetch_current_user().await {
-                        on_login.call(AuthSession { username: user.username });
-                        return;
+                    match fetch_current_user().await {
+                        Ok(user) => {
+                            on_login.call(AuthSession { username: user.username });
+                            return;
+                        }
+                        Err(_) => {
+                            if refresh_session().await.is_ok() {
+                                if let Ok(user) = fetch_current_user().await {
+                                    on_login.call(AuthSession { username: user.username });
+                                    return;
+                                }
+                            }
+                        }
                     }
                     if let Some(user) = get_query_param(OAUTH_USER_PARAM) {
                         if !user.trim().is_empty() {
@@ -334,6 +355,12 @@ async fn send_frontend_log(
 #[cfg(target_arch = "wasm32")]
 async fn fetch_current_user() -> Result<CurrentUserResponse, String> {
     grpc_json("GET", "/api/users/me", None).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn refresh_session() -> Result<(), String> {
+    let _ = grpc_text("POST", "/api/auth/refresh", None).await?;
+    Ok(())
 }
 
 #[cfg(target_arch = "wasm32")]

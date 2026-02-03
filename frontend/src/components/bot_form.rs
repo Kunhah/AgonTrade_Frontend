@@ -6,6 +6,7 @@ pub struct BotFormState {
     pub name: String,
     pub broker: String,
     pub symbol: String,
+    pub watchlist: String,
     pub quantity: String,
     pub leverage: String,
     pub margin_type: String,
@@ -15,6 +16,7 @@ pub struct BotFormState {
     pub sensitivity_sell: String,
     pub threshold: String,
     pub indicator_config: String,
+    pub only_best_signal: bool,
 }
 
 #[component]
@@ -29,6 +31,7 @@ pub fn BotForm() -> Element {
                 {input_field("Name", form, |f, v| f.name = v)}
                 {input_field("Broker", form, |f, v| f.broker = v)}
                 {input_field("Symbol", form, |f, v| f.symbol = v)}
+                {input_field("Watchlist", form, |f, v| f.watchlist = v)}
                 {input_field("Quantity", form, |f, v| f.quantity = v)}
                 {input_field("Leverage", form, |f, v| f.leverage = v)}
                 {input_field("Margin Type", form, |f, v| f.margin_type = v)}
@@ -37,6 +40,22 @@ pub fn BotForm() -> Element {
                 {input_field("Sensitivity Buy", form, |f, v| f.sensitivity_buy = v)}
                 {input_field("Sensitivity Sell", form, |f, v| f.sensitivity_sell = v)}
                 {input_field("Threshold", form, |f, v| f.threshold = v)}
+            }
+            div { class: "form-group", style: "margin-top: 0.5rem;",
+                label { style: "display: flex; align-items: center; gap: 0.5rem; color: var(--text-light);",
+                    input {
+                        r#type: "checkbox",
+                        checked: form.read().only_best_signal,
+                        onclick: move |_| {
+                            let current = form.read().only_best_signal;
+                            form.with_mut(|f| f.only_best_signal = !current);
+                        }
+                    }
+                    "Only buy best signal from watchlist"
+                }
+                small { style: "display: block; color: var(--text-muted); margin-top: 0.25rem;",
+                    "When enabled, the bot scans the watchlist and buys only the top-ranked signal."
+                }
             }
             div { class: "form-group", style: "margin-top: 0.75rem;",
                 label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Indicator Config (JSON)" }
@@ -77,6 +96,7 @@ fn input_field<F: Fn(&mut BotFormState, String) + 'static>(
         "Name" => current.name,
         "Broker" => current.broker,
         "Symbol" => current.symbol,
+        "Watchlist" => current.watchlist,
         "Quantity" => current.quantity,
         "Leverage" => current.leverage,
         "Margin Type" => current.margin_type,
