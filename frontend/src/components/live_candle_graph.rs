@@ -24,6 +24,10 @@ use super::candle_graph::{Candle, CandleGraph};
 const MAX_CANDLES: usize = 20;
 const BINANCE_WS_BASE: &str = "wss://stream.binance.com:9443/ws";
 const BINANCE_REST_BASE: &str = "https://api.binance.com/api/v3/klines";
+const KRAKEN_WS_BASE: &str = "wss://ws.kraken.com/v2";
+const STATUS_CONNECTED: &str = "Connected";
+const STATUS_CONNECTED_KRAKEN: &str = "Connected (Kraken)";
+const STATUS_SWITCHING: &str = "Switching broker...";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum DataSource {
@@ -84,6 +88,15 @@ struct TradingBotCandle {
     volume: f64,
 }
 
+#[cfg(target_arch = "wasm32")]
+#[derive(Debug, Clone, Deserialize)]
+struct KrakenOhlcMessage {
+    channel: Option<String>,
+    #[serde(rename = "type")]
+    msg_type: Option<String>,
+    data: Option<Vec<Value>>,
+}
+
 impl From<TradingBotCandle> for Candle {
     fn from(c: TradingBotCandle) -> Self {
         Candle {
@@ -123,6 +136,7 @@ pub fn LiveCandleGraph(
     let display_pair = use_signal(|| "BTC/USDT".to_string());
     let display_timeframe = use_signal(|| "1m".to_string());
     let _attempted_source = use_signal(|| Option::<String>::None);
+    let fallback_attempted = use_signal(|| false);
 
     #[cfg(target_arch = "wasm32")]
     let ws_handle: Signal<Option<Rc<RefCell<Option<WsHandle>>>>> = use_signal(|| None);
@@ -132,6 +146,8 @@ pub fn LiveCandleGraph(
         let source_clone = source.clone();
         #[cfg(target_arch = "wasm32")]
         let mut ws_handle = ws_handle.clone();
+        let attempted_source = _attempted_source.clone();
+        let fallback_attempted = fallback_attempted.clone();
         
         use_effect(move || {
             let source_key = data_source_key(&source_clone);
@@ -148,6 +164,8 @@ pub fn LiveCandleGraph(
             
             candles.set(Vec::new());
             
+            fallback_attempted.set(false);
+
             match &source_clone {
                 DataSource::Binance { symbol, interval } => {
                     display_pair.set(format_pair(symbol));
@@ -189,10 +207,48 @@ pub fn LiveCandleGraph(
                             }
                         }
                     });
-                    if let Some(handle) = create_binance_ws(symbol.clone(), interval.clone(), candles, connection_status) {
+                    let fallback_symbol = binance_to_kraken_symbol(symbol);
+                    let fallback_interval = binance_interval_to_kraken(interval);
+                    let fallback = {
+                        let fallback_symbol = fallback_symbol.clone();
+                        let fallback_attempted = fallback_attempted.clone();
+                        let mut status = connection_status.clone();
+                        let mut candles = candles.clone();
+                        let mut ws_handle = ws_handle.clone();
+                        Rc::new(move || {
+                            if *fallback_attempted.read() {
+                                return;
+                            }
+                            fallback_attempted.set(true);
+                            status.set(STATUS_SWITCHING);
+                            if let Some(handle_rc) = ws_handle.read().as_ref() {
+                                if let Some(handle) = handle_rc.borrow_mut().take() {
+                                    drop(handle);
+                                }
+                            }
+                            if let Some(handle) = create_kraken_ws(
+                                fallback_symbol.clone(),
+                                fallback_interval,
+                                candles.clone(),
+                                status.clone(),
+                            ) {
+                                ws_handle.set(Some(Rc::new(RefCell::new(Some(handle)))));
+                            } else {
+                                status.set("Error");
+                            }
+                        }) as Rc<dyn Fn()>
+                    };
+                    if let Some(handle) = create_binance_ws(
+                        symbol.clone(),
+                        interval.clone(),
+                        candles,
+                        connection_status,
+                        Some(fallback.clone()),
+                    ) {
                         ws_handle.set(Some(Rc::new(RefCell::new(Some(handle)))));
                     } else {
                         connection_status.set("Error");
+                        fallback();
                     }
                 }
                 DataSource::TradingBot { bot_id: _, ws_url } => {
@@ -225,6 +281,11 @@ pub fn LiveCandleGraph(
     let pair = display_pair.read().clone();
     let timeframe = display_timeframe.read().clone();
     let status = *connection_status.read();
+    let is_connected = status.starts_with("Connected");
+    let is_connecting = matches!(
+        status,
+        "Connecting..." | "Fetching history..." | STATUS_SWITCHING
+    );
 
     rsx! {
         div {
@@ -235,7 +296,7 @@ pub fn LiveCandleGraph(
                 span {
                     style: format!(
                         "width: 8px; height: 8px; border-radius: 50%; background: {};",
-                        if status == "Connected" { "#1dd29b" } else if status == "Connecting..." { "#ffc107" } else { "#ff5b6b" }
+                        if is_connected { "#1dd29b" } else if is_connecting { "#ffc107" } else { "#ff5b6b" }
                     ),
                 }
                 span {
@@ -269,6 +330,51 @@ fn data_source_key(source: &DataSource) -> String {
         DataSource::Binance { symbol, interval } => format!("binance:{symbol}:{interval}"),
         DataSource::TradingBot { bot_id, ws_url } => format!("bot:{bot_id}:{ws_url}"),
         DataSource::Mock => "mock".to_string(),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn binance_to_kraken_symbol(symbol: &str) -> String {
+    let symbol = symbol.to_uppercase();
+    let (base, quote) = if symbol.ends_with("USDT") {
+        (symbol.trim_end_matches("USDT").to_string(), "USDT")
+    } else if symbol.ends_with("USD") {
+        (symbol.trim_end_matches("USD").to_string(), "USD")
+    } else if symbol.ends_with("USDC") {
+        (symbol.trim_end_matches("USDC").to_string(), "USDC")
+    } else if symbol.ends_with("BTC") {
+        (symbol.trim_end_matches("BTC").to_string(), "BTC")
+    } else if symbol.ends_with("ETH") {
+        (symbol.trim_end_matches("ETH").to_string(), "ETH")
+    } else {
+        (symbol, "USD")
+    };
+    if base.is_empty() {
+        "BTC/USD".to_string()
+    } else {
+        format!("{}/{}", base, quote)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn binance_interval_to_kraken(interval: &str) -> i64 {
+    match interval {
+        "1m" => 1,
+        "3m" => 1,
+        "5m" => 5,
+        "15m" => 15,
+        "30m" => 30,
+        "1h" => 60,
+        "2h" => 60,
+        "4h" => 240,
+        "6h" => 240,
+        "8h" => 240,
+        "12h" => 240,
+        "1d" => 1440,
+        "3d" => 1440,
+        "1w" => 10080,
+        "1M" => 21600,
+        _ => 1,
     }
 }
 
@@ -352,6 +458,7 @@ fn create_binance_ws(
     interval: String,
     mut candles: Signal<Vec<Candle>>,
     mut status: Signal<&'static str>,
+    fallback: Option<Rc<dyn Fn()>>,
 ) -> Option<WsHandle> {
     let stream = format!("{}@kline_{}", symbol.to_lowercase(), interval);
     let url = format!("{}/{}", BINANCE_WS_BASE, stream);
@@ -365,7 +472,7 @@ fn create_binance_ws(
     };
 
     let on_open = Closure::wrap(Box::new(move || {
-        status.set("Connected");
+        status.set(STATUS_CONNECTED);
         spawn_local(send_frontend_log("binance", "info", "ws_open", None));
     }) as Box<dyn FnMut()>);
     ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
@@ -402,15 +509,144 @@ fn create_binance_ws(
     }) as Box<dyn FnMut(MessageEvent)>);
     ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
 
+    let fallback_on_error = fallback.clone();
     let on_error = Closure::wrap(Box::new(move || {
         status.set("Error");
         spawn_local(send_frontend_log("binance", "error", "ws_error", None));
+        if let Some(fallback) = fallback_on_error.as_ref() {
+            fallback();
+        }
+    }) as Box<dyn FnMut()>);
+    ws.set_onerror(Some(on_error.as_ref().unchecked_ref()));
+
+    let fallback_on_close = fallback.clone();
+    let on_close = Closure::wrap(Box::new(move || {
+        status.set("Disconnected");
+        spawn_local(send_frontend_log("binance", "warn", "ws_close", None));
+        if let Some(fallback) = fallback_on_close.as_ref() {
+            fallback();
+        }
+    }) as Box<dyn FnMut()>);
+    ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
+
+    Some(WsHandle {
+        socket: ws,
+        _on_open: on_open,
+        _on_message: on_message,
+        _on_error: on_error,
+        _on_close: on_close,
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn create_kraken_ws(
+    symbol: String,
+    interval: i64,
+    mut candles: Signal<Vec<Candle>>,
+    mut status: Signal<&'static str>,
+) -> Option<WsHandle> {
+    let ws = match WebSocket::new(KRAKEN_WS_BASE) {
+        Ok(ws) => ws,
+        Err(_) => {
+            status.set("Error");
+            return None;
+        }
+    };
+
+    let ws_for_open = ws.clone();
+    let symbol_for_sub = symbol.clone();
+    let on_open = Closure::wrap(Box::new(move || {
+        status.set(STATUS_CONNECTED_KRAKEN);
+        let payload = serde_json::json!({
+            "method": "subscribe",
+            "params": {
+                "channel": "ohlc",
+                "symbol": [symbol_for_sub],
+                "interval": interval,
+                "snapshot": true
+            }
+        });
+        let _ = ws_for_open.send_with_str(&payload.to_string());
+        spawn_local(send_frontend_log("kraken", "info", "ws_open", None));
+    }) as Box<dyn FnMut()>);
+    ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
+
+    let on_message = Closure::wrap(Box::new(move |e: MessageEvent| {
+        if let Some(txt) = extract_text_from_message(&e) {
+            if let Ok(msg) = serde_json::from_str::<KrakenOhlcMessage>(&txt) {
+                if msg.channel.as_deref() != Some("ohlc") {
+                    return;
+                }
+                let data = match msg.data {
+                    Some(data) => data,
+                    None => return,
+                };
+                let mut parsed = Vec::new();
+                for entry in data.iter() {
+                    if let Some(obj) = entry.as_object() {
+                        let time = obj
+                            .get("interval_begin")
+                            .and_then(|v| v.as_str())
+                            .map(format_rfc3339_time)
+                            .unwrap_or_else(|| "00:00".to_string());
+                        let open = value_to_f64(obj.get("open"));
+                        let high = value_to_f64(obj.get("high"));
+                        let low = value_to_f64(obj.get("low"));
+                        let close = value_to_f64(obj.get("close"));
+                        let volume = value_to_f64(obj.get("volume"));
+                        parsed.push(Candle {
+                            time,
+                            open,
+                            high,
+                            low,
+                            close,
+                            volume,
+                        });
+                    }
+                }
+
+                if parsed.is_empty() {
+                    return;
+                }
+
+                if msg.msg_type.as_deref() == Some("snapshot") {
+                    let mut trimmed = parsed;
+                    if trimmed.len() > MAX_CANDLES {
+                        trimmed = trimmed.split_off(trimmed.len() - MAX_CANDLES);
+                    }
+                    candles.set(trimmed);
+                } else {
+                    let mut current = candles.read().clone();
+                    for new_candle in parsed.into_iter() {
+                        if let Some(last) = current.last_mut() {
+                            if last.time == new_candle.time {
+                                *last = new_candle;
+                            } else {
+                                current.push(new_candle);
+                                if current.len() > MAX_CANDLES {
+                                    current.remove(0);
+                                }
+                            }
+                        } else {
+                            current.push(new_candle);
+                        }
+                    }
+                    candles.set(current);
+                }
+            }
+        }
+    }) as Box<dyn FnMut(MessageEvent)>);
+    ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+
+    let on_error = Closure::wrap(Box::new(move || {
+        status.set("Error");
+        spawn_local(send_frontend_log("kraken", "error", "ws_error", None));
     }) as Box<dyn FnMut()>);
     ws.set_onerror(Some(on_error.as_ref().unchecked_ref()));
 
     let on_close = Closure::wrap(Box::new(move || {
         status.set("Disconnected");
-        spawn_local(send_frontend_log("binance", "warn", "ws_close", None));
+        spawn_local(send_frontend_log("kraken", "warn", "ws_close", None));
     }) as Box<dyn FnMut()>);
     ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
 
@@ -485,6 +721,33 @@ fn format_timestamp(ms: i64) -> String {
     let mins = (secs / 60) % 60;
     let hours = (secs / 3600) % 24;
     format!("{:02}:{:02}", hours, mins)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn format_rfc3339_time(ts: &str) -> String {
+    let date = js_sys::Date::new(&JsValue::from_str(ts));
+    let hours = date.get_utc_hours();
+    let mins = date.get_utc_minutes();
+    if !hours.is_finite() || !mins.is_finite() {
+        return "00:00".to_string();
+    }
+    format!("{:02}:{:02}", hours as i32, mins as i32)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn value_to_f64(value: Option<&Value>) -> f64 {
+    match value {
+        Some(v) => {
+            if let Some(num) = v.as_f64() {
+                num
+            } else if let Some(txt) = v.as_str() {
+                txt.parse().unwrap_or(0.0)
+            } else {
+                0.0
+            }
+        }
+        None => 0.0,
+    }
 }
 
 fn mock_live_candles() -> Vec<Candle> {
