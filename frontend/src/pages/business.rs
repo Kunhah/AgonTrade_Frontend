@@ -195,27 +195,7 @@ pub fn BusinessPage(lang: Language) -> Element {
                         { t(language, "business.pricing.lede") }
                     }
                     div { class: "biz-grid biz-grid-4",
-                        div { class: "biz-card biz-price-card biz-reveal",
-                            span { class: "biz-price-label", { t(language, "business.pricing.card1.label") } }
-                            h3 { { t(language, "business.pricing.card1.title") } }
-                            p { { t(language, "business.pricing.card1.body") } }
-                            ul { class: "biz-list",
-                                li { { t(language, "business.pricing.card1.list1") } }
-                                li { { t(language, "business.pricing.card1.list2") } }
-                                li { { t(language, "business.pricing.card1.list3") } }
-                            }
-                        }
-                        div { class: "biz-card biz-price-card biz-reveal", style: "animation-delay: 60ms;",
-                            span { class: "biz-price-label", { t(language, "business.pricing.card2.label") } }
-                            h3 { { t(language, "business.pricing.card2.title") } }
-                            p { { t(language, "business.pricing.card2.body") } }
-                            ul { class: "biz-list",
-                                li { { t(language, "business.pricing.card2.list1") } }
-                                li { { t(language, "business.pricing.card2.list2") } }
-                                li { { t(language, "business.pricing.card2.list3") } }
-                            }
-                        }
-                        div { class: "biz-card biz-price-card biz-highlight biz-reveal", style: "animation-delay: 120ms;",
+                        div { class: "biz-card biz-price-card biz-highlight biz-reveal",
                             span { class: "biz-price-label", { t(language, "business.pricing.card3.label") } }
                             h3 { { t(language, "business.pricing.card3.title") } }
                             p { { t(language, "business.pricing.card3.body") } }
@@ -223,18 +203,9 @@ pub fn BusinessPage(lang: Language) -> Element {
                                 li { { t(language, "business.pricing.card3.list1") } }
                                 li { { t(language, "business.pricing.card3.list2") } }
                                 li { { t(language, "business.pricing.card3.list3") } }
+                                li { { t(language, "business.pricing.card3.list4") } }
                             }
                             a { class: "btn btn-primary-custom", href: format!("/{}/business/request", language.as_path()), { t(language, "business.pricing.card3.cta") } }
-                        }
-                        div { class: "biz-card biz-price-card biz-reveal", style: "animation-delay: 180ms;",
-                            span { class: "biz-price-label", { t(language, "business.pricing.card4.label") } }
-                            h3 { { t(language, "business.pricing.card4.title") } }
-                            p { { t(language, "business.pricing.card4.body") } }
-                            ul { class: "biz-list",
-                                li { { t(language, "business.pricing.card4.list1") } }
-                                li { { t(language, "business.pricing.card4.list2") } }
-                                li { { t(language, "business.pricing.card4.list3") } }
-                            }
                         }
                     }
                 }

@@ -362,6 +362,53 @@ struct OrderEvent {
     created_at: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct BusinessMetricsMonth {
+    month: String,
+    revenue_gross: f64,
+    revenue_net: f64,
+    refunds: f64,
+    chargebacks: f64,
+    mrr: f64,
+    arr: f64,
+    churn_rate: f64,
+    active_subscriptions: i32,
+    new_subscriptions: i32,
+    canceled_subscriptions: i32,
+    reactivated_subscriptions: i32,
+    trials_started: i32,
+    trials_converted: i32,
+    tier_purchases: HashMap<String, i32>,
+    arpu: Option<f64>,
+    ltv: Option<f64>,
+    gross_margin: Option<f64>,
+    notes: Option<String>,
+    updated_at: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct BusinessMetricsUpsertPayload {
+    month: String,
+    revenue_gross: Option<f64>,
+    revenue_net: Option<f64>,
+    refunds: Option<f64>,
+    chargebacks: Option<f64>,
+    mrr: Option<f64>,
+    arr: Option<f64>,
+    churn_rate: Option<f64>,
+    active_subscriptions: Option<i32>,
+    new_subscriptions: Option<i32>,
+    canceled_subscriptions: Option<i32>,
+    reactivated_subscriptions: Option<i32>,
+    trials_started: Option<i32>,
+    trials_converted: Option<i32>,
+    tier_purchases: Option<HashMap<String, i32>>,
+    arpu: Option<f64>,
+    ltv: Option<f64>,
+    gross_margin: Option<f64>,
+    notes: Option<String>,
+}
+
 #[component]
 pub fn VaultPage(lang: Language) -> Element {
     let language = lang;
@@ -395,6 +442,29 @@ pub fn VaultPage(lang: Language) -> Element {
     let mut new_post_image = use_signal(String::new);
     let mut new_post_tags = use_signal(String::new);
     let mut new_post_published = use_signal(|| false);
+    let business_metrics = use_signal(|| Vec::<BusinessMetricsMonth>::new());
+    let business_metrics_error = use_signal(|| Option::<String>::None);
+    let business_metrics_status = use_signal(|| Option::<String>::None);
+    let business_metrics_loading = use_signal(|| false);
+    let mut metrics_month = use_signal(String::new);
+    let mut metrics_revenue_gross = use_signal(String::new);
+    let mut metrics_revenue_net = use_signal(String::new);
+    let mut metrics_refunds = use_signal(String::new);
+    let mut metrics_chargebacks = use_signal(String::new);
+    let mut metrics_mrr = use_signal(String::new);
+    let mut metrics_arr = use_signal(String::new);
+    let mut metrics_churn_rate = use_signal(String::new);
+    let mut metrics_active_subscriptions = use_signal(String::new);
+    let mut metrics_new_subscriptions = use_signal(String::new);
+    let mut metrics_canceled_subscriptions = use_signal(String::new);
+    let mut metrics_reactivated_subscriptions = use_signal(String::new);
+    let mut metrics_trials_started = use_signal(String::new);
+    let mut metrics_trials_converted = use_signal(String::new);
+    let mut metrics_arpu = use_signal(String::new);
+    let mut metrics_ltv = use_signal(String::new);
+    let mut metrics_gross_margin = use_signal(String::new);
+    let mut metrics_tier_purchases = use_signal(String::new);
+    let mut metrics_notes = use_signal(String::new);
     let credentials = use_signal(|| Vec::<CredentialRow>::new());
     let credential_status = use_signal(|| Option::<String>::None);
     let mut credential_broker = use_signal(String::new);
@@ -1045,6 +1115,206 @@ pub fn VaultPage(lang: Language) -> Element {
         }
     };
 
+    let save_business_metrics_action = {
+        to_owned![
+            business_metrics,
+            business_metrics_error,
+            business_metrics_status,
+            metrics_month,
+            metrics_revenue_gross,
+            metrics_revenue_net,
+            metrics_refunds,
+            metrics_chargebacks,
+            metrics_mrr,
+            metrics_arr,
+            metrics_churn_rate,
+            metrics_active_subscriptions,
+            metrics_new_subscriptions,
+            metrics_canceled_subscriptions,
+            metrics_reactivated_subscriptions,
+            metrics_trials_started,
+            metrics_trials_converted,
+            metrics_arpu,
+            metrics_ltv,
+            metrics_gross_margin,
+            metrics_tier_purchases,
+            metrics_notes
+        ];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let month = metrics_month.read().trim().to_string();
+                if month.is_empty() {
+                    business_metrics_error.set(Some("Month is required (YYYY-MM).".to_string()));
+                    return;
+                }
+                business_metrics_error.set(None);
+                business_metrics_status.set(Some("Saving metrics...".to_string()));
+                let payload = BusinessMetricsUpsertPayload {
+                    month,
+                    revenue_gross: parse_optional_f64(metrics_revenue_gross.read().as_str()),
+                    revenue_net: parse_optional_f64(metrics_revenue_net.read().as_str()),
+                    refunds: parse_optional_f64(metrics_refunds.read().as_str()),
+                    chargebacks: parse_optional_f64(metrics_chargebacks.read().as_str()),
+                    mrr: parse_optional_f64(metrics_mrr.read().as_str()),
+                    arr: parse_optional_f64(metrics_arr.read().as_str()),
+                    churn_rate: parse_optional_f64(metrics_churn_rate.read().as_str()),
+                    active_subscriptions: parse_optional_i32(metrics_active_subscriptions.read().as_str()),
+                    new_subscriptions: parse_optional_i32(metrics_new_subscriptions.read().as_str()),
+                    canceled_subscriptions: parse_optional_i32(metrics_canceled_subscriptions.read().as_str()),
+                    reactivated_subscriptions: parse_optional_i32(metrics_reactivated_subscriptions.read().as_str()),
+                    trials_started: parse_optional_i32(metrics_trials_started.read().as_str()),
+                    trials_converted: parse_optional_i32(metrics_trials_converted.read().as_str()),
+                    tier_purchases: parse_tier_purchases(metrics_tier_purchases.read().as_str()),
+                    arpu: parse_optional_f64(metrics_arpu.read().as_str()),
+                    ltv: parse_optional_f64(metrics_ltv.read().as_str()),
+                    gross_margin: parse_optional_f64(metrics_gross_margin.read().as_str()),
+                    notes: parse_optional_string(metrics_notes.read().as_str()),
+                };
+                spawn_local(async move {
+                    match upsert_business_metrics(payload).await {
+                        Ok(updated) => {
+                            let mut list = business_metrics.write();
+                            if let Some(existing) = list.iter_mut().find(|m| m.month == updated.month) {
+                                *existing = updated;
+                            } else {
+                                list.push(updated);
+                            }
+                            list.sort_by(|a, b| b.month.cmp(&a.month));
+                            business_metrics_status.set(Some("Metrics saved.".to_string()));
+                        }
+                        Err(err) => business_metrics_error.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let refresh_business_metrics_action = {
+        to_owned![business_metrics, business_metrics_error, business_metrics_loading];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                business_metrics_loading.set(true);
+                spawn_local(async move {
+                    match fetch_business_metrics().await {
+                        Ok(list) => business_metrics.set(list),
+                        Err(err) => business_metrics_error.set(Some(err)),
+                    }
+                    business_metrics_loading.set(false);
+                });
+            }
+        }
+    };
+
+    let delete_business_metrics_action = {
+        to_owned![business_metrics, business_metrics_error];
+        move |month: String| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                spawn_local(async move {
+                    match delete_business_metrics(&month).await {
+                        Ok(()) => {
+                            let mut list = business_metrics.write();
+                            list.retain(|m| m.month != month);
+                        }
+                        Err(err) => business_metrics_error.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let load_metrics_form = {
+        to_owned![
+            metrics_month,
+            metrics_revenue_gross,
+            metrics_revenue_net,
+            metrics_refunds,
+            metrics_chargebacks,
+            metrics_mrr,
+            metrics_arr,
+            metrics_churn_rate,
+            metrics_active_subscriptions,
+            metrics_new_subscriptions,
+            metrics_canceled_subscriptions,
+            metrics_reactivated_subscriptions,
+            metrics_trials_started,
+            metrics_trials_converted,
+            metrics_arpu,
+            metrics_ltv,
+            metrics_gross_margin,
+            metrics_tier_purchases,
+            metrics_notes
+        ];
+        move |metric: BusinessMetricsMonth| {
+            metrics_month.set(metric.month);
+            metrics_revenue_gross.set(metric.revenue_gross.to_string());
+            metrics_revenue_net.set(metric.revenue_net.to_string());
+            metrics_refunds.set(metric.refunds.to_string());
+            metrics_chargebacks.set(metric.chargebacks.to_string());
+            metrics_mrr.set(metric.mrr.to_string());
+            metrics_arr.set(metric.arr.to_string());
+            metrics_churn_rate.set(metric.churn_rate.to_string());
+            metrics_active_subscriptions.set(metric.active_subscriptions.to_string());
+            metrics_new_subscriptions.set(metric.new_subscriptions.to_string());
+            metrics_canceled_subscriptions.set(metric.canceled_subscriptions.to_string());
+            metrics_reactivated_subscriptions.set(metric.reactivated_subscriptions.to_string());
+            metrics_trials_started.set(metric.trials_started.to_string());
+            metrics_trials_converted.set(metric.trials_converted.to_string());
+            metrics_arpu.set(format_optional_f64(metric.arpu));
+            metrics_ltv.set(format_optional_f64(metric.ltv));
+            metrics_gross_margin.set(format_optional_f64(metric.gross_margin));
+            metrics_tier_purchases.set(format_tier_purchases(&metric.tier_purchases));
+            metrics_notes.set(metric.notes.unwrap_or_default());
+        }
+    };
+
+    let clear_metrics_form = {
+        to_owned![
+            metrics_month,
+            metrics_revenue_gross,
+            metrics_revenue_net,
+            metrics_refunds,
+            metrics_chargebacks,
+            metrics_mrr,
+            metrics_arr,
+            metrics_churn_rate,
+            metrics_active_subscriptions,
+            metrics_new_subscriptions,
+            metrics_canceled_subscriptions,
+            metrics_reactivated_subscriptions,
+            metrics_trials_started,
+            metrics_trials_converted,
+            metrics_arpu,
+            metrics_ltv,
+            metrics_gross_margin,
+            metrics_tier_purchases,
+            metrics_notes
+        ];
+        move |_| {
+            metrics_month.set(String::new());
+            metrics_revenue_gross.set(String::new());
+            metrics_revenue_net.set(String::new());
+            metrics_refunds.set(String::new());
+            metrics_chargebacks.set(String::new());
+            metrics_mrr.set(String::new());
+            metrics_arr.set(String::new());
+            metrics_churn_rate.set(String::new());
+            metrics_active_subscriptions.set(String::new());
+            metrics_new_subscriptions.set(String::new());
+            metrics_canceled_subscriptions.set(String::new());
+            metrics_reactivated_subscriptions.set(String::new());
+            metrics_trials_started.set(String::new());
+            metrics_trials_converted.set(String::new());
+            metrics_arpu.set(String::new());
+            metrics_ltv.set(String::new());
+            metrics_gross_margin.set(String::new());
+            metrics_tier_purchases.set(String::new());
+            metrics_notes.set(String::new());
+        }
+    };
+
     let mut set_blog_post_field = {
         to_owned![blog_posts];
         move |slug: String, field: &str, value: String| {
@@ -1121,6 +1391,23 @@ pub fn VaultPage(lang: Language) -> Element {
                         Err(err) => blog_error.set(Some(err)),
                     }
                     blog_loading.set(false);
+                });
+            }
+        });
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
+            to_owned![business_metrics, business_metrics_error, business_metrics_loading];
+            move || {
+                spawn_local(async move {
+                    business_metrics_loading.set(true);
+                    match fetch_business_metrics().await {
+                        Ok(list) => business_metrics.set(list),
+                        Err(err) => business_metrics_error.set(Some(err)),
+                    }
+                    business_metrics_loading.set(false);
                 });
             }
         });
@@ -1584,6 +1871,270 @@ pub fn VaultPage(lang: Language) -> Element {
             }
 
             div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Business Metrics (Monthly)" }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Track revenue, churn, subscriptions, and tier purchases per month." }
+                if let Some(err) = business_metrics_error.read().clone() {
+                    div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
+                }
+                if let Some(status) = business_metrics_status.read().clone() {
+                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "{status}" }
+                }
+                div { style: "display: grid; gap: 0.75rem; margin-bottom: 1rem;",
+                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.5rem;",
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "Month (YYYY-MM)",
+                            value: "{metrics_month.read()}",
+                            oninput: move |evt| metrics_month.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            step: "0.01",
+                            placeholder: "Revenue gross",
+                            value: "{metrics_revenue_gross.read()}",
+                            oninput: move |evt| metrics_revenue_gross.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            step: "0.01",
+                            placeholder: "Revenue net",
+                            value: "{metrics_revenue_net.read()}",
+                            oninput: move |evt| metrics_revenue_net.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            step: "0.01",
+                            placeholder: "MRR",
+                            value: "{metrics_mrr.read()}",
+                            oninput: move |evt| metrics_mrr.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            step: "0.01",
+                            placeholder: "ARR",
+                            value: "{metrics_arr.read()}",
+                            oninput: move |evt| metrics_arr.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            step: "0.01",
+                            placeholder: "Churn rate (%)",
+                            value: "{metrics_churn_rate.read()}",
+                            oninput: move |evt| metrics_churn_rate.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            placeholder: "Active recurring subs",
+                            value: "{metrics_active_subscriptions.read()}",
+                            oninput: move |evt| metrics_active_subscriptions.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            placeholder: "New subscriptions",
+                            value: "{metrics_new_subscriptions.read()}",
+                            oninput: move |evt| metrics_new_subscriptions.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            placeholder: "Canceled subscriptions",
+                            value: "{metrics_canceled_subscriptions.read()}",
+                            oninput: move |evt| metrics_canceled_subscriptions.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            placeholder: "Reactivated subscriptions",
+                            value: "{metrics_reactivated_subscriptions.read()}",
+                            oninput: move |evt| metrics_reactivated_subscriptions.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            placeholder: "Trials started",
+                            value: "{metrics_trials_started.read()}",
+                            oninput: move |evt| metrics_trials_started.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            placeholder: "Trials converted",
+                            value: "{metrics_trials_converted.read()}",
+                            oninput: move |evt| metrics_trials_converted.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            step: "0.01",
+                            placeholder: "Refunds",
+                            value: "{metrics_refunds.read()}",
+                            oninput: move |evt| metrics_refunds.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            step: "0.01",
+                            placeholder: "Chargebacks",
+                            value: "{metrics_chargebacks.read()}",
+                            oninput: move |evt| metrics_chargebacks.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            step: "0.01",
+                            placeholder: "ARPU",
+                            value: "{metrics_arpu.read()}",
+                            oninput: move |evt| metrics_arpu.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            step: "0.01",
+                            placeholder: "LTV",
+                            value: "{metrics_ltv.read()}",
+                            oninput: move |evt| metrics_ltv.set(evt.value()),
+                        }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            step: "0.01",
+                            placeholder: "Gross margin (%)",
+                            value: "{metrics_gross_margin.read()}",
+                            oninput: move |evt| metrics_gross_margin.set(evt.value()),
+                        }
+                    }
+                    textarea {
+                        class: "form-control",
+                        rows: "2",
+                        placeholder: "Tier purchases (e.g. Starter=120, Pro=45)",
+                        value: "{metrics_tier_purchases.read()}",
+                        oninput: move |evt| metrics_tier_purchases.set(evt.value()),
+                    }
+                    textarea {
+                        class: "form-control",
+                        rows: "2",
+                        placeholder: "Notes (optional)",
+                        value: "{metrics_notes.read()}",
+                        oninput: move |evt| metrics_notes.set(evt.value()),
+                    }
+                    div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
+                        button { class: "btn btn-primary-custom", onclick: save_business_metrics_action, "Save metrics" }
+                        button { class: "btn btn-outline-custom", onclick: refresh_business_metrics_action, "Refresh list" }
+                        button { class: "btn btn-outline-custom", onclick: clear_metrics_form, "Clear form" }
+                    }
+                }
+                if *business_metrics_loading.read() {
+                    p { style: "color: var(--text-muted); margin: 0;", "Loading business metrics..." }
+                } else if business_metrics.read().is_empty() {
+                    p { style: "color: var(--text-muted); margin: 0;", "No monthly metrics yet." }
+                } else {
+                    div { style: "display: grid; gap: 0.75rem;",
+                        {business_metrics.read().iter().cloned().map(|metric| {
+                            let month = metric.month.clone();
+                            let metric_clone = metric.clone();
+                            let tier_summary = format_tier_purchases(&metric.tier_purchases);
+                            rsx! {
+                                div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.9rem; display: grid; gap: 0.6rem;",
+                                    div { style: "display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;",
+                                        div { style: "font-weight: 700; color: var(--text-light);", "{metric.month}" }
+                                        div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
+                                            if let Some(updated_at) = metric.updated_at.clone() {
+                                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Updated {updated_at}" }
+                                            }
+                                            button {
+                                                class: "btn btn-outline-custom btn-sm",
+                                                onclick: {
+                                                    let metric_clone = metric_clone.clone();
+                                                    to_owned![load_metrics_form];
+                                                    move |_| load_metrics_form(metric_clone.clone())
+                                                },
+                                                "Load"
+                                            }
+                                            button {
+                                                class: "btn btn-outline-danger btn-sm",
+                                                onclick: {
+                                                    let month = month.clone();
+                                                    to_owned![delete_business_metrics_action];
+                                                    move |_| delete_business_metrics_action(month.clone())
+                                                },
+                                                "Delete"
+                                            }
+                                        }
+                                    }
+                                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.5rem;",
+                                        div {
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Revenue (gross/net)" }
+                                            div { style: "color: var(--text-light); font-weight: 600;", "{format_money(metric.revenue_gross)} / {format_money(metric.revenue_net)}" }
+                                        }
+                                        div {
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "MRR / ARR" }
+                                            div { style: "color: var(--text-light); font-weight: 600;", "{format_money(metric.mrr)} / {format_money(metric.arr)}" }
+                                        }
+                                        div {
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Churn rate" }
+                                            div { style: "color: var(--text-light); font-weight: 600;", "{format_percent(metric.churn_rate)}" }
+                                        }
+                                        div {
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Active subs" }
+                                            div { style: "color: var(--text-light); font-weight: 600;", "{metric.active_subscriptions}" }
+                                        }
+                                        div {
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "New / Canceled" }
+                                            div { style: "color: var(--text-light); font-weight: 600;", "{metric.new_subscriptions} / {metric.canceled_subscriptions}" }
+                                        }
+                                        div {
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Reactivated" }
+                                            div { style: "color: var(--text-light); font-weight: 600;", "{metric.reactivated_subscriptions}" }
+                                        }
+                                        div {
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Trials (start/convert)" }
+                                            div { style: "color: var(--text-light); font-weight: 600;", "{metric.trials_started} / {metric.trials_converted}" }
+                                        }
+                                        div {
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Refunds / Chargebacks" }
+                                            div { style: "color: var(--text-light); font-weight: 600;", "{format_money(metric.refunds)} / {format_money(metric.chargebacks)}" }
+                                        }
+                                        if let Some(arpu) = metric.arpu {
+                                            div {
+                                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "ARPU" }
+                                                div { style: "color: var(--text-light); font-weight: 600;", "{format_money(arpu)}" }
+                                            }
+                                        }
+                                        if let Some(ltv) = metric.ltv {
+                                            div {
+                                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "LTV" }
+                                                div { style: "color: var(--text-light); font-weight: 600;", "{format_money(ltv)}" }
+                                            }
+                                        }
+                                        if let Some(gross_margin) = metric.gross_margin {
+                                            div {
+                                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Gross margin" }
+                                                div { style: "color: var(--text-light); font-weight: 600;", "{format_percent(gross_margin)}" }
+                                            }
+                                        }
+                                    }
+                                    if !tier_summary.is_empty() {
+                                        div { style: "color: var(--text-muted); font-size: 0.85rem;", "Tier purchases: {tier_summary}" }
+                                    }
+                                    if let Some(notes) = metric.notes.clone() {
+                                        div { style: "color: var(--text-light); font-size: 0.9rem;", "{notes}" }
+                                    }
+                                }
+                            }
+                        })}
+                    }
+                }
+            }
+
+            div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", "Risk & Control Layer" }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Set enforceable risk limits per user, bot, or strategy." }
                 if let Some(status) = risk_status.read().clone() {
@@ -1929,6 +2480,50 @@ fn format_optional_f64(value: Option<f64>) -> String {
 
 fn format_optional_i32(value: Option<i32>) -> String {
     value.map(|v| v.to_string()).unwrap_or_default()
+}
+
+fn parse_tier_purchases(input: &str) -> Option<HashMap<String, i32>> {
+    let mut map = HashMap::new();
+    for raw in input.split(',') {
+        let item = raw.trim();
+        if item.is_empty() {
+            continue;
+        }
+        let (tier, count) = if let Some((left, right)) = item.split_once('=') {
+            (left, right)
+        } else if let Some((left, right)) = item.split_once(':') {
+            (left, right)
+        } else {
+            continue;
+        };
+        let tier = tier.trim();
+        let count = count.trim();
+        if tier.is_empty() {
+            continue;
+        }
+        if let Ok(value) = count.parse::<i32>() {
+            map.insert(tier.to_string(), value);
+        }
+    }
+    if map.is_empty() { None } else { Some(map) }
+}
+
+fn format_tier_purchases(value: &HashMap<String, i32>) -> String {
+    let mut items: Vec<_> = value.iter().collect();
+    items.sort_by(|(a, _), (b, _)| a.cmp(b));
+    items
+        .into_iter()
+        .map(|(tier, count)| format!("{tier}={count}"))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn format_money(value: f64) -> String {
+    format!(\"${:.2}\", value)
+}
+
+fn format_percent(value: f64) -> String {
+    format!(\"{:.2}%\", value)
 }
 
 fn parse_margin_types(input: &str) -> Option<Vec<String>> {
@@ -2333,6 +2928,62 @@ async fn delete_blog_post(slug: String) -> Result<(), String> {
 #[cfg(not(target_arch = "wasm32"))]
 async fn delete_blog_post(_slug: String) -> Result<(), String> {
     Err("Blog post delete only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_business_metrics() -> Result<Vec<BusinessMetricsMonth>, String> {
+    let url = vault_api("business-metrics");
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("GET", &url, None).await,
+        ApiTransport::Rest => rest_json("GET", &url, None).await,
+        ApiTransport::Graphql => Err("Business metrics not available via GraphQL.".into()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_business_metrics() -> Result<Vec<BusinessMetricsMonth>, String> {
+    Err("Business metrics fetch only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn upsert_business_metrics(
+    payload: BusinessMetricsUpsertPayload,
+) -> Result<BusinessMetricsMonth, String> {
+    let url = vault_api("business-metrics");
+    let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("POST", &url, Some(body)).await,
+        ApiTransport::Rest => rest_json("POST", &url, Some(body)).await,
+        ApiTransport::Graphql => Err("Business metrics not available via GraphQL.".into()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn upsert_business_metrics(
+    _payload: BusinessMetricsUpsertPayload,
+) -> Result<BusinessMetricsMonth, String> {
+    Err("Business metrics upsert only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn delete_business_metrics(month: &str) -> Result<(), String> {
+    let url = vault_api(&format!("business-metrics/{month}"));
+    match preferred_transport() {
+        ApiTransport::Grpc => {
+            let _ = grpc_text("DELETE", &url, None).await?;
+            Ok(())
+        }
+        ApiTransport::Rest => {
+            let _ = rest_text("DELETE", &url, None).await?;
+            Ok(())
+        }
+        ApiTransport::Graphql => Err("Business metrics not available via GraphQL.".into()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn delete_business_metrics(_month: &str) -> Result<(), String> {
+    Err("Business metrics delete only supported in web build.".into())
 }
 
 fn parse_tags(value: &str) -> Vec<String> {

@@ -17,6 +17,10 @@ fn routes_match_expected_paths() {
         Route::AffiliateAuto {}
     );
     assert_eq!(
+        Route::from_str("/reseller").unwrap(),
+        Route::ResellerAuto {}
+    );
+    assert_eq!(
         Route::from_str("/profile").unwrap(),
         Route::ProfileAuto {}
     );
@@ -41,6 +45,12 @@ fn routes_match_expected_paths() {
     assert_eq!(
         Route::from_str("/en-us/affiliate").unwrap(),
         Route::AffiliatePage {
+            lang: Language::EnUs
+        }
+    );
+    assert_eq!(
+        Route::from_str("/en-us/reseller").unwrap(),
+        Route::ResellerPage {
             lang: Language::EnUs
         }
     );

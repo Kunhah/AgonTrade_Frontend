@@ -35,6 +35,7 @@ pub fn RegisterPage(lang: Language) -> Element {
     let mut username = use_signal(String::new);
     let mut email = use_signal(String::new);
     let mut password = use_signal(String::new);
+    let accept_risk = use_signal(|| false);
     let affiliate = use_signal(affiliate_from_query);
     let contract_address = use_signal(|| Option::<String>::None);
     let status_message = use_signal(|| Option::<String>::None);
@@ -69,6 +70,7 @@ pub fn RegisterPage(lang: Language) -> Element {
             tx_status,
             loading,
             contract_address,
+            accept_risk,
             language
         ];
         move |evt: FormEvent| {
@@ -79,6 +81,10 @@ pub fn RegisterPage(lang: Language) -> Element {
                 let username_val = username.read().clone();
                 let email_val = email.read().clone();
                 let password_val = password.read().clone();
+                if !*accept_risk.read() {
+                    error_message.set(Some(t(language, "register.disclaimer.error").to_string()));
+                    return;
+                }
                 let affiliate_val = affiliate.read().clone();
                 if username_val.trim().is_empty() || email_val.trim().is_empty() || password_val.trim().is_empty() {
                     error_message.set(Some("All fields are required.".into()));
@@ -185,6 +191,16 @@ pub fn RegisterPage(lang: Language) -> Element {
                                     value: "{password.read()}",
                                     oninput: move |evt| password.set(evt.value().clone()),
                                     placeholder: "••••••••",
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "form-label", style: "display: flex; align-items: center; gap: 0.6rem;" ,
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: *accept_risk.read(),
+                                        oninput: move |_| accept_risk.set(!*accept_risk.read()),
+                                    }
+                                    span { style: "color: var(--text-muted); font-size: 0.95rem;", { t(language, "register.disclaimer") } }
                                 }
                             }
                             button {

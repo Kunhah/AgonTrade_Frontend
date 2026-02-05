@@ -1,5 +1,5 @@
 use axum::{extract::{Json, Path, Query}, http::StatusCode, response::IntoResponse, Extension};
-use chrono::{DateTime, Duration, Utc};
+use chrono::{DateTime, Duration, Utc, Datelike};
 use reqwest::Client;
 use scylla::client::session::Session;
 use scylla::client::session_builder::SessionBuilder;
@@ -10,6 +10,7 @@ use std::{collections::HashMap, sync::Arc};
 use tokio::sync::RwLock;
 use uuid::Uuid;
 use bs58;
+use crate::reseller::ResellerService;
 
 const ERC20_TRANSFER_TOPIC: &str = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
@@ -169,6 +170,7 @@ pub struct CryptoPaymentService {
     state_path: Arc<String>,
     scan_cursors: Arc<RwLock<HashMap<String, ScanCursor>>>,
     store: Arc<CryptoPaymentStore>,
+    business_metrics: Arc<RwLock<Option<Arc<crate::business_metrics::BusinessMetricsService>>>>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -179,6 +181,8 @@ struct PaymentIntent {
     token_symbol: String,
     token_address: Option<String>,
     recipient: String,
+    #[serde(default)]
+    amount_cents: i64,
     amount_expected: u128,
     amount_minimum: u128,
     decimals: u8,
@@ -200,6 +204,16 @@ struct PaymentIntent {
     user_email: Option<String>,
     #[serde(default)]
     user_username: Option<String>,
+    #[serde(default)]
+    reseller_id: Option<String>,
+    #[serde(default)]
+    reseller_link_id: Option<String>,
+    #[serde(default)]
+    reseller_price_cents: Option<i64>,
+    #[serde(default)]
+    tier_name: Option<String>,
+    #[serde(default)]
+    billing_period: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -251,7 +265,16 @@ impl CryptoPaymentService {
             state_path: Arc::new(state_path),
             scan_cursors: Arc::new(RwLock::new(scan_cursors)),
             store,
+            business_metrics: Arc::new(RwLock::new(None)),
         })
+    }
+
+    pub async fn set_business_metrics(
+        &self,
+        service: Arc<crate::business_metrics::BusinessMetricsService>,
+    ) {
+        let mut guard = self.business_metrics.write().await;
+        *guard = Some(service);
     }
 
     pub async fn create_intent(
@@ -265,6 +288,11 @@ impl CryptoPaymentService {
         user_id: Option<&str>,
         user_email: Option<&str>,
         user_username: Option<&str>,
+        reseller_id: Option<String>,
+        reseller_link_id: Option<String>,
+        reseller_price_cents: Option<i64>,
+        tier_name: Option<String>,
+        billing_period: Option<String>,
     ) -> Result<CryptoInvoiceResponse, CryptoGatewayError> {
         if amount_cents <= 0 {
             return Err(CryptoGatewayError::bad_request("Invalid amount"));
@@ -332,6 +360,7 @@ impl CryptoPaymentService {
             token_symbol: token_symbol.clone(),
             token_address: token_address.clone(),
             recipient: recipient.clone(),
+            amount_cents,
             amount_expected,
             amount_minimum,
             decimals,
@@ -346,6 +375,11 @@ impl CryptoPaymentService {
             user_id,
             user_email,
             user_username,
+            reseller_id,
+            reseller_link_id,
+            reseller_price_cents,
+            tier_name,
+            billing_period,
         };
 
         let invoice_id = intent.id.to_string();
@@ -496,12 +530,51 @@ impl CryptoPaymentService {
 
         let response = status_response(intent);
         let status_changed = intent.status != previous_status;
+        let updated_intent = if status_changed {
+            Some(intent.clone())
+        } else {
+            None
+        };
         drop(intents);
         if status_changed {
             self.persist_state().await?;
             let intents = self.intents.read().await;
             if let Some(intent) = intents.get(&intent_id) {
                 self.store.upsert_payment(intent).await?;
+            }
+        }
+        if let Some(intent) = updated_intent {
+            if matches!(intent.status, PaymentStatus::Confirmed) {
+                let metrics_service = { self.business_metrics.read().await.clone() };
+                if let Some(metrics_service) = metrics_service {
+                    let event_id = format!("crypto_confirmed:{}", intent.id);
+                    let month = intent
+                        .confirmed_at
+                        .as_ref()
+                        .map(month_from_datetime)
+                        .unwrap_or_else(current_month);
+                    let amount_dollars = intent.amount_cents as f64 / 100.0;
+                    let mut delta = crate::business_metrics::MetricsDelta::default();
+                    delta.revenue_gross = amount_dollars;
+                    delta.revenue_net = amount_dollars;
+                    if let Some(tier_name) = intent.tier_name.clone() {
+                        if !tier_name.is_empty() {
+                            delta.tier_purchases.insert(tier_name, 1);
+                        }
+                    }
+                    let billing_period = intent
+                        .billing_period
+                        .clone()
+                        .unwrap_or_else(|| "monthly".to_string());
+                    let monthly_amount = if billing_period == "annual" {
+                        amount_dollars / 12.0
+                    } else {
+                        amount_dollars
+                    };
+                    delta.mrr = monthly_amount;
+                    delta.arr = monthly_amount * 12.0;
+                    let _ = metrics_service.apply_delta(&event_id, &month, delta).await;
+                }
             }
         }
         Ok(response)
@@ -792,6 +865,47 @@ impl CryptoPaymentService {
 
         Ok((fallback.symbol.clone(), Some(address), fallback.decimals, fallback.usd_price))
     }
+
+    pub async fn get_reseller_metadata(&self, invoice_id: &str) -> Option<ResellerMetadata> {
+        let intent_id = parse_uuid(invoice_id).ok()?;
+        let intents = self.intents.read().await;
+        let intent = intents.get(&intent_id)?;
+        let reseller_id = intent.reseller_id.clone()?;
+        Some(ResellerMetadata {
+            reseller_id,
+            reseller_link_id: intent.reseller_link_id.clone(),
+            reseller_price_cents: intent.reseller_price_cents,
+            user_email: intent.user_email.clone(),
+        })
+    }
+
+    pub async fn get_metrics_metadata(&self, invoice_id: &str) -> Option<MetricsMetadata> {
+        let intent_id = parse_uuid(invoice_id).ok()?;
+        let intents = self.intents.read().await;
+        let intent = intents.get(&intent_id)?;
+        Some(MetricsMetadata {
+            amount_cents: intent.amount_cents,
+            confirmed_at: intent.confirmed_at,
+            tier_name: intent.tier_name.clone(),
+            billing_period: intent.billing_period.clone(),
+        })
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct ResellerMetadata {
+    pub reseller_id: String,
+    pub reseller_link_id: Option<String>,
+    pub reseller_price_cents: Option<i64>,
+    pub user_email: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct MetricsMetadata {
+    pub amount_cents: i64,
+    pub confirmed_at: Option<DateTime<Utc>>,
+    pub tier_name: Option<String>,
+    pub billing_period: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -911,6 +1025,7 @@ impl CryptoPaymentStore {
              token_symbol text,\
              token_address text,\
              recipient text,\
+             amount_cents bigint,\
              amount_expected text,\
              amount_minimum text,\
              tx_hash text,\
@@ -919,7 +1034,12 @@ impl CryptoPaymentStore {
              confirmed_at timestamp,\
              user_id uuid,\
              user_email text,\
-             user_username text\
+             user_username text,\
+             reseller_id text,\
+             reseller_link_id text,\
+             reseller_price_cents bigint,\
+             tier_name text,\
+             billing_period text\
              )",
         );
         stmt.set_consistency(Consistency::Quorum);
@@ -933,14 +1053,32 @@ impl CryptoPaymentStore {
         let _ = session
             .query_unpaged("ALTER TABLE crypto_payments ADD user_username text", ())
             .await;
+        let _ = session
+            .query_unpaged("ALTER TABLE crypto_payments ADD reseller_id text", ())
+            .await;
+        let _ = session
+            .query_unpaged("ALTER TABLE crypto_payments ADD reseller_link_id text", ())
+            .await;
+        let _ = session
+            .query_unpaged("ALTER TABLE crypto_payments ADD reseller_price_cents bigint", ())
+            .await;
+        let _ = session
+            .query_unpaged("ALTER TABLE crypto_payments ADD amount_cents bigint", ())
+            .await;
+        let _ = session
+            .query_unpaged("ALTER TABLE crypto_payments ADD tier_name text", ())
+            .await;
+        let _ = session
+            .query_unpaged("ALTER TABLE crypto_payments ADD billing_period text", ())
+            .await;
 
         Ok(Self { session })
     }
 
     async fn upsert_payment(&self, intent: &PaymentIntent) -> Result<(), CryptoGatewayError> {
         let mut stmt = Statement::new(
-            "INSERT INTO crypto_payments (invoice_id, chain, chain_id, token_symbol, token_address, recipient, amount_expected, amount_minimum, tx_hash, status, created_at, confirmed_at, user_id, user_email, user_username) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            "INSERT INTO crypto_payments (invoice_id, chain, chain_id, token_symbol, token_address, recipient, amount_cents, amount_expected, amount_minimum, tx_hash, status, created_at, confirmed_at, user_id, user_email, user_username, reseller_id, reseller_link_id, reseller_price_cents, tier_name, billing_period) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         );
         stmt.set_consistency(Consistency::Quorum);
         let status = format!("{:?}", intent.status);
@@ -954,6 +1092,7 @@ impl CryptoPaymentStore {
                     intent.token_symbol.clone(),
                     intent.token_address.clone().unwrap_or_default(),
                     intent.recipient.clone(),
+                    intent.amount_cents,
                     intent.amount_expected.to_string(),
                     intent.amount_minimum.to_string(),
                     intent.tx_hash.clone().unwrap_or_default(),
@@ -963,6 +1102,11 @@ impl CryptoPaymentStore {
                     intent.user_id,
                     intent.user_email.clone().unwrap_or_default(),
                     intent.user_username.clone().unwrap_or_default(),
+                    intent.reseller_id.clone().unwrap_or_default(),
+                    intent.reseller_link_id.clone().unwrap_or_default(),
+                    intent.reseller_price_cents.unwrap_or_default(),
+                    intent.tier_name.clone().unwrap_or_default(),
+                    intent.billing_period.clone().unwrap_or_default(),
                 ),
             )
             .await
@@ -1000,6 +1144,15 @@ async fn build_session(contact_points: &str, keyspace: &str) -> Result<Session, 
     builder.use_keyspace(keyspace, true).build().await
 }
 
+fn month_from_datetime(dt: &DateTime<Utc>) -> String {
+    format!("{:04}-{:02}", dt.year(), dt.month())
+}
+
+fn current_month() -> String {
+    let now = Utc::now();
+    month_from_datetime(&now)
+}
+
 pub async fn submit_crypto_tx(
     Extension(crypto_service): Extension<Arc<CryptoPaymentService>>,
     Json(payload): Json<SubmitTxRequest>,
@@ -1012,12 +1165,65 @@ pub async fn submit_crypto_tx(
 
 pub async fn crypto_status(
     Extension(crypto_service): Extension<Arc<CryptoPaymentService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Extension(business_metrics): Extension<Arc<crate::business_metrics::BusinessMetricsService>>,
     Path(invoice_id): Path<String>,
     Query(query): Query<CryptoStatusQuery>,
 ) -> Result<impl IntoResponse, CryptoGatewayError> {
     let response = crypto_service
         .get_status(&invoice_id, query.tx_hash.as_deref())
         .await?;
+
+    if response.status == "confirmed" {
+        if let Some(meta) = crypto_service.get_reseller_metadata(&invoice_id).await {
+            if let Some(price_cents) = meta.reseller_price_cents {
+                let link_id = meta
+                    .reseller_link_id
+                    .as_deref()
+                    .and_then(|value| Uuid::parse_str(value).ok());
+                let reference = format!("crypto:{}", invoice_id);
+                let _ = reseller_service
+                    .record_one_time_payment(
+                        &meta.reseller_id,
+                        link_id,
+                        price_cents,
+                        meta.user_email.clone(),
+                        &reference,
+                    )
+                    .await;
+            }
+        }
+
+        if let Some(meta) = crypto_service.get_metrics_metadata(&invoice_id).await {
+            let event_id = format!("crypto_confirmed:{invoice_id}");
+            let month = meta
+                .confirmed_at
+                .as_ref()
+                .map(month_from_datetime)
+                .unwrap_or_else(current_month);
+            let amount_dollars = meta.amount_cents as f64 / 100.0;
+            let mut delta = crate::business_metrics::MetricsDelta::default();
+            delta.revenue_gross = amount_dollars;
+            delta.revenue_net = amount_dollars;
+            if let Some(tier_name) = meta.tier_name.clone() {
+                if !tier_name.is_empty() {
+                    delta.tier_purchases.insert(tier_name, 1);
+                }
+            }
+            let billing_period = meta
+                .billing_period
+                .clone()
+                .unwrap_or_else(|| "monthly".to_string());
+            let monthly_amount = if billing_period == "annual" {
+                amount_dollars / 12.0
+            } else {
+                amount_dollars
+            };
+            delta.mrr = monthly_amount;
+            delta.arr = monthly_amount * 12.0;
+            let _ = business_metrics.apply_delta(&event_id, &month, delta).await;
+        }
+    }
     Ok(Json(response))
 }
 
@@ -1152,7 +1358,11 @@ fn normalize_address(input: &str) -> Option<String> {
     if !trimmed.starts_with("0x") || trimmed.len() != 42 {
         return None;
     }
-    Some(trimmed.to_lowercase())
+    let normalized = trimmed.to_lowercase();
+    if normalized == "0x0000000000000000000000000000000000000000" {
+        return None;
+    }
+    Some(normalized)
 }
 
 fn normalize_hash(input: &str) -> Result<String, CryptoGatewayError> {

@@ -11,6 +11,8 @@ use wasm_bindgen_futures::spawn_local;
 use crate::utils::grpc_proxy::{grpc_json, grpc_text};
 #[cfg(target_arch = "wasm32")]
 use serde_json::Value;
+#[cfg(target_arch = "wasm32")]
+use serde::Deserialize;
 
 use crate::{
     components::candle_graph::Candle,
@@ -70,6 +72,9 @@ pub fn HomePage(lang: Language) -> Element {
     let mut selected_payment = use_signal(|| "card".to_string());
     let selected_plan = use_signal(|| None::<SelectedPlan>);
     let mut coupon_code = use_signal(String::new);
+    let reseller_token = use_signal(reseller_token_from_query);
+    let reseller_offer = use_signal(|| Option::<ResellerOffer>::None);
+    let reseller_error = use_signal(|| Option::<String>::None);
     let payment_methods = vec![
         PaymentMethod {
             id: "card",
@@ -195,24 +200,6 @@ pub fn HomePage(lang: Language) -> Element {
             contact: false,
         },
         PricingPlan {
-            id: "api_license",
-            tier: t(language, "home.pricing.api_license.tier"),
-            monthly_amount: "$199",
-            monthly_value: Some(199.0),
-            annual_amount: "$2,029.80",
-            period: t(language, "home.pricing.api_license.period"),
-            yearly_hint: Some(t(language, "home.pricing.api_license.yearly")),
-            features: vec![
-                t(language, "home.pricing.features.commercial_api"),
-                t(language, "home.pricing.features.unlimited_calls"),
-                t(language, "home.pricing.features.priority"),
-            ],
-            cta: t(language, "home.pricing.cta.buy_api"),
-            primary: false,
-            featured: false,
-            contact: false,
-        },
-        PricingPlan {
             id: "enterprise",
             tier: t(language, "home.pricing.enterprise.tier"),
             monthly_amount: t(language, "home.pricing.enterprise.amount"),
@@ -221,10 +208,10 @@ pub fn HomePage(lang: Language) -> Element {
             period: t(language, "home.pricing.enterprise.period"),
             yearly_hint: None,
             features: vec![
-                t(language, "home.pricing.features.unlimited"),
-                t(language, "home.pricing.features.branding"),
-                t(language, "home.pricing.features.api"),
-                t(language, "home.pricing.features.custom"),
+                t(language, "home.pricing.features.tailored_bots"),
+                t(language, "home.pricing.features.commercial_usage"),
+                t(language, "home.pricing.features.risk_compliance_panels"),
+                t(language, "home.pricing.features.enterprise_deployments"),
             ],
             cta: t(language, "home.pricing.cta.contact"),
             primary: false,
@@ -272,6 +259,40 @@ pub fn HomePage(lang: Language) -> Element {
             )
         })
     });
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
+            to_owned![reseller_token, reseller_offer, reseller_error, billing_period, selected_plan];
+            let plans = plans.clone();
+            move || {
+                if let Some(token) = reseller_token.read().clone() {
+                    spawn_local(async move {
+                        match fetch_reseller_offer(&token).await {
+                            Ok(offer) => {
+                                if offer.billing_period == "annual" {
+                                    billing_period.set(BillingPeriod::Annual);
+                                } else {
+                                    billing_period.set(BillingPeriod::Monthly);
+                                }
+                                if let Some(plan) = plans.iter().find(|p| p.id == offer.tier.as_str()) {
+                                    selected_plan.set(Some(SelectedPlan {
+                                        id: plan.id.to_string(),
+                                        tier: plan.tier.to_string(),
+                                    }));
+                                }
+                                reseller_offer.set(Some(offer));
+                                reseller_error.set(None);
+                            }
+                            Err(err) => {
+                                reseller_error.set(Some(err));
+                            }
+                        }
+                    });
+                }
+            }
+        });
+    }
 
     rsx! {
         main {
@@ -403,6 +424,23 @@ pub fn HomePage(lang: Language) -> Element {
                 div { class: "container",
                     h2 { class: "section-title", { t(language, "home.pricing.title") } }
                     p { class: "section-subtitle", { t(language, "home.pricing.subtitle") } }
+                    if let Some(offer) = reseller_offer.read().clone() {
+                        div { class: "glass-card",
+                            style: "padding: 1rem 1.25rem; border-radius: 14px; margin-top: 1rem; border: 1px solid rgba(0, 182, 133, 0.35); background: rgba(0, 182, 133, 0.08);",
+                            h4 { style: "margin: 0 0 0.35rem; color: var(--text-light);", "Reseller offer detected" }
+                            p { style: "margin: 0; color: rgba(255,255,255,0.7);",
+                                "Tier: "
+                                strong { "{offer.tier.to_uppercase()}" }
+                                " • Billing: "
+                                strong { "{offer.billing_period}" }
+                                " • Price: "
+                                strong { "{format!(\"${:.2}\", offer.price_cents as f64 / 100.0)}" }
+                            }
+                        }
+                    }
+                    if let Some(err) = reseller_error.read().clone() {
+                        div { class: "alert alert-warning", style: "margin-top: 1rem;", "{err}" }
+                    }
                     div {
                         class: "d-flex flex-wrap align-items-start justify-content-between",
                         style: "gap: 1rem; margin-top: 1.5rem;",
@@ -446,6 +484,12 @@ pub fn HomePage(lang: Language) -> Element {
                                 }
                             }
                             p { class: "mb-3", style: "color: rgba(255,255,255,0.7);", "{detail_text}" }
+                            if let Some(offer) = reseller_offer.read().clone() {
+                                p { class: "mb-2", style: "color: rgba(0,182,133,0.9); font-weight: 600;",
+                                    "Reseller price: "
+                                    "{format!(\"${:.2}\", offer.price_cents as f64 / 100.0)}"
+                                }
+                            }
                             p { class: "mb-2 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Coupon code" }
                             div { class: "d-flex", style: "gap: 0.5rem; align-items: center;",
                                 input {
@@ -489,8 +533,17 @@ pub fn HomePage(lang: Language) -> Element {
                                         } else {
                                             Some(coupon_value)
                                         };
+                                        let reseller_token = reseller_token.read().clone();
                                         wasm_bindgen_futures::spawn_local(async move {
-                                            let result = start_checkout(&plan_id, billing_value, &payment_pref, coupon, language.as_path()).await;
+                                            let result = start_checkout(
+                                                &plan_id,
+                                                billing_value,
+                                                &payment_pref,
+                                                coupon,
+                                                reseller_token,
+                                                language.as_path(),
+                                            )
+                                            .await;
                                             if let Err(err) = result {
                                                 web_sys::console::error_1(&wasm_bindgen::JsValue::from_str(&err));
                                             }
@@ -781,6 +834,7 @@ async fn start_checkout(
     billing: &str,
     payment_method: &str,
     coupon_code: Option<String>,
+    reseller_token: Option<String>,
     lang_path: &str,
 ) -> Result<(), String> {
     let body = if let Some(code) = coupon_code {
@@ -789,6 +843,7 @@ async fn start_checkout(
             "billing_period": billing,
             "payment_method": payment_method,
             "coupon_code": code,
+            "reseller_token": reseller_token,
             "user_username": "",
         })
     } else {
@@ -796,6 +851,7 @@ async fn start_checkout(
             "tier": tier,
             "billing_period": billing,
             "payment_method": payment_method,
+            "reseller_token": reseller_token,
             "user_username": "",
         })
     };
@@ -842,6 +898,51 @@ fn store_crypto_invoice(invoice_id: &str, invoice: &serde_json::Value) -> Result
     let raw = serde_json::to_string(invoice).map_err(|e| format!("{e:?}"))?;
     storage.set_item(&key, &raw).map_err(|_| "Failed to store invoice".to_string())?;
     Ok(())
+}
+
+#[derive(Clone)]
+struct ResellerOffer {
+    price_cents: i64,
+    tier: String,
+    billing_period: String,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Deserialize)]
+struct ResellerDecodeResponse {
+    price_cents: i64,
+    tier: String,
+    billing_period: String,
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_reseller_offer(token: &str) -> Result<ResellerOffer, String> {
+    let url = format!("/api/reseller/decode?token={}", token);
+    let value: ResellerDecodeResponse = grpc_json("GET", &url, None).await?;
+    Ok(ResellerOffer {
+        price_cents: value.price_cents,
+        tier: value.tier,
+        billing_period: value.billing_period,
+    })
+}
+
+fn reseller_token_from_query() -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let window = web_sys::window()?;
+        let location = window.location();
+        let search = location.search().ok()?;
+        let trimmed = search.trim_start_matches('?');
+        for pair in trimmed.split('&') {
+            let mut parts = pair.splitn(2, '=');
+            if let (Some(key), Some(value)) = (parts.next(), parts.next()) {
+                if key == "r" && !value.is_empty() {
+                    return Some(value.to_string());
+                }
+            }
+        }
+    }
+    None
 }
 
 #[cfg(target_arch = "wasm32")]

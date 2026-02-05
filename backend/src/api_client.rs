@@ -603,6 +603,10 @@ impl ApiClient {
         resp.json::<Value>().await.map_err(|e| e.to_string())
     }
 
+    pub async fn get_raw(&self, token: &str, path: &str) -> Result<reqwest::Response, String> {
+        self.get_auth(token, path).await
+    }
+
     // Limit orders
     pub async fn create_limit_order(&self, token: &str, payload: CreateLimitOrder) -> Result<LimitOrderResponse, String> {
         let response = self.client

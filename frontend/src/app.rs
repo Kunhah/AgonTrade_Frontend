@@ -17,6 +17,7 @@ use crate::{
         vault::VaultPage,
         analytics::AnalyticsPage,
         affiliate::AffiliatePage,
+        reseller::ResellerPage,
         blog::{BlogPage, BlogPostPage},
         business::BusinessPage,
         business_request::BusinessRequestPage,
@@ -84,6 +85,10 @@ pub enum Route {
     AffiliateAuto {},
 
     #[layout(AppShell)]
+    #[route("/reseller")]
+    ResellerAuto {},
+
+    #[layout(AppShell)]
     #[route("/profile")]
     ProfileAuto {},
 
@@ -130,6 +135,10 @@ pub enum Route {
     #[layout(AppShell)]
     #[route("/:lang/affiliate")]
     AffiliatePage { lang: Language },
+
+    #[layout(AppShell)]
+    #[route("/:lang/reseller")]
+    ResellerPage { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/profile")]
@@ -266,6 +275,7 @@ fn AppShell() -> Element {
                                         Link { class: "nav-link", to: Route::RegisterPage { lang: language }, { t(language, "nav.register") } }
                                         Link { class: "nav-link", to: Route::FreebiesPage { lang: language }, { t(language, "nav.freebies") } }
                                         Link { class: "nav-link", to: Route::AffiliatePage { lang: language }, { t(language, "nav.affiliate") } }
+                                        Link { class: "nav-link", to: Route::ResellerPage { lang: language }, { t(language, "nav.reseller") } }
                                         Link { class: "nav-link", to: Route::BusinessPage { lang: language }, { t(language, "nav.business") } }
                                         Link { class: "nav-link", to: Route::ProfilePage { lang: language }, { t(language, "nav.profile") } }
                                     Link { class: "nav-link", to: Route::VaultPage { lang: language }, { t(language, "nav.console") } }
@@ -524,6 +534,18 @@ fn AffiliateAuto() -> Element {
 }
 
 #[component]
+fn ResellerAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::ResellerPage { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
 fn ProfileAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
     let navigator = use_navigator();
@@ -601,6 +623,7 @@ mod tests {
         assert!(matches!(Route::from_str("/login"), Ok(Route::LoginAuto {})));
         assert!(matches!(Route::from_str("/freebies"), Ok(Route::FreebiesAuto {})));
         assert!(matches!(Route::from_str("/affiliate"), Ok(Route::AffiliateAuto {})));
+        assert!(matches!(Route::from_str("/reseller"), Ok(Route::ResellerAuto {})));
         assert!(matches!(Route::from_str("/profile"), Ok(Route::ProfileAuto {})));
         assert!(matches!(Route::from_str("/business"), Ok(Route::BusinessAuto {})));
         assert!(matches!(Route::from_str("/business/request"), Ok(Route::BusinessRequestAuto {})));
@@ -637,6 +660,10 @@ mod tests {
         assert!(matches!(
             Route::from_str("/en-us/freebies"),
             Ok(Route::FreebiesPage { lang }) if lang == Language::EnUs
+        ));
+        assert!(matches!(
+            Route::from_str("/en-us/reseller"),
+            Ok(Route::ResellerPage { lang }) if lang == Language::EnUs
         ));
         assert!(matches!(
             Route::from_str("/en-us/affiliate"),
@@ -696,6 +723,7 @@ fn current_language(route: &Route) -> Language {
         | Route::LoginPage { lang }
         | Route::FreebiesPage { lang }
         | Route::AffiliatePage { lang }
+        | Route::ResellerPage { lang }
         | Route::ProfilePage { lang }
         | Route::BusinessPage { lang }
         | Route::BusinessRequestPage { lang }
@@ -711,6 +739,7 @@ fn current_language(route: &Route) -> Language {
         | Route::LoginAuto {}
         | Route::FreebiesAuto {}
         | Route::AffiliateAuto {}
+        | Route::ResellerAuto {}
         | Route::ProfileAuto {}
         | Route::BusinessAuto {}
         | Route::BusinessRequestAuto {}
@@ -741,6 +770,7 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::LoginAuto {} | Route::LoginPage { .. } => Route::LoginPage { lang: language },
         Route::FreebiesAuto {} | Route::FreebiesPage { .. } => Route::FreebiesPage { lang: language },
         Route::AffiliateAuto {} | Route::AffiliatePage { .. } => Route::AffiliatePage { lang: language },
+        Route::ResellerAuto {} | Route::ResellerPage { .. } => Route::ResellerPage { lang: language },
         Route::ProfileAuto {} | Route::ProfilePage { .. } => Route::ProfilePage { lang: language },
         Route::BusinessAuto {} | Route::BusinessPage { .. } => Route::BusinessPage { lang: language },
         Route::BusinessRequestAuto {} | Route::BusinessRequestPage { .. } => Route::BusinessRequestPage { lang: language },

@@ -76,15 +76,20 @@ RUN apt-get update \
 
 # Copy the compiled binaries from builder
 COPY --from=builder /usr/src/app/target/release/epochalquant_backend /usr/local/bin/backend
+# Copy backend config (crypto gateway, etc.)
+COPY --from=builder /usr/src/app/backend/config /app/config
 # Copy frontend assets to web-dist (matches backend's expected WEB_DIST_DIR path)
 COPY --from=builder /usr/src/app/web-dist /web-dist
 COPY entrypoint.sh /usr/local/bin/entrypoint.sh
 RUN chmod +x /usr/local/bin/entrypoint.sh
+RUN mkdir -p /app/data
 
 ENV RUST_LOG=info
 ENV WEB_DIST_DIR=/web-dist
 ENV IMAGES_DIR=/web-dist/images
 ENV STATIC_DIR=/web-dist/static
+ENV CRYPTO_GATEWAY_CONFIG_PATH=/app/config/crypto_gateway.yml
+ENV CRYPTO_GATEWAY_STATE_PATH=/app/data/crypto_gateway_state.json
 
 # Expose the server port (EpochalQuant frontend backend serves on 5000)
 EXPOSE 5000

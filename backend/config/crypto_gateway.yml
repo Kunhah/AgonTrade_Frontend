@@ -6,13 +6,13 @@ defaults:
   amount_tolerance_bps: 50
   strict_balance_check: false
   state_retention_days: 30
-  auto_detect_enabled: true
+  auto_detect_enabled: false
   auto_detect_max_blocks: 200
   auto_detect_interval_seconds: 5
 
 chains:
   ethereum:
-    enabled: true
+    enabled: false
     type: evm
     chain_id: 1
 
@@ -29,7 +29,7 @@ chains:
 
     confirmations: 2
 
-    recipient: "0x0000000000000000000000000000000000000000"
+    recipient: "CHANGE_ME"
 
     tokens:
       USDC:
@@ -44,7 +44,7 @@ chains:
         symbol: USDT
         decimals: 6
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       DAI:
         type: erc20
@@ -58,52 +58,52 @@ chains:
         symbol: WETH
         decimals: 18
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       WBTC:
         type: erc20
         symbol: WBTC
         decimals: 8
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       LUSD:
         type: erc20
         symbol: LUSD
         decimals: 18
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       FRAX:
         type: erc20
         symbol: FRAX
         decimals: 18
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       SHIB:
         type: erc20
         symbol: SHIB
         decimals: 18
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       PEPE:
         type: erc20
         symbol: PEPE
         decimals: 18
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       FLOKI:
         type: erc20
         symbol: FLOKI
         decimals: 9
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
   polygon:
-    enabled: true
+    enabled: false
     type: evm
     chain_id: 137
 
@@ -118,7 +118,7 @@ chains:
 
     confirmations: 5
 
-    recipient: "0x0000000000000000000000000000000000000000"
+    recipient: "CHANGE_ME"
 
     tokens:
       USDC:
@@ -133,59 +133,59 @@ chains:
         symbol: USDT
         decimals: 6
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       DAI:
         type: erc20
         symbol: DAI
         decimals: 18
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       WETH:
         type: erc20
         symbol: WETH
         decimals: 18
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       WBTC:
         type: erc20
         symbol: WBTC
         decimals: 8
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       USDC_E:
         type: erc20
         symbol: USDC.e
         decimals: 6
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       BONK:
         type: erc20
         symbol: BONK
         decimals: 5
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       PEPE:
         type: erc20
         symbol: PEPE
         decimals: 18
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       FLOKI:
         type: erc20
         symbol: FLOKI
         decimals: 9
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
   bsc:
-    enabled: true
+    enabled: false
     type: evm
     chain_id: 56
 
@@ -200,7 +200,7 @@ chains:
 
     confirmations: 3
 
-    recipient: "0x0000000000000000000000000000000000000000"
+    recipient: "CHANGE_ME"
 
     tokens:
       USDT:
@@ -208,66 +208,66 @@ chains:
         symbol: USDT
         decimals: 18
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       USDC:
         type: erc20
         symbol: USDC
         decimals: 18
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       BUSD:
         type: erc20
         symbol: BUSD
         decimals: 18
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       DAI:
         type: erc20
         symbol: DAI
         decimals: 18
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       WBNB:
         type: erc20
         symbol: WBNB
         decimals: 18
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       BTCB:
         type: erc20
         symbol: BTCB
         decimals: 18
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       DOGE:
         type: erc20
         symbol: DOGE
         decimals: 8
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       SHIB:
         type: erc20
         symbol: SHIB
         decimals: 18
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       FLOKI:
         type: erc20
         symbol: FLOKI
         decimals: 9
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
   arbitrum:
-    enabled: true
+    enabled: false
     type: evm
     chain_id: 42161
 
@@ -282,7 +282,7 @@ chains:
 
     confirmations: 5
 
-    recipient: "0x0000000000000000000000000000000000000000"
+    recipient: "CHANGE_ME"
 
     tokens:
       USDC:
@@ -290,38 +290,38 @@ chains:
         symbol: USDC
         decimals: 6
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       USDT:
         type: erc20
         symbol: USDT
         decimals: 6
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       DAI:
         type: erc20
         symbol: DAI
         decimals: 18
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       WETH:
         type: erc20
         symbol: WETH
         decimals: 18
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       WBTC:
         type: erc20
         symbol: WBTC
         decimals: 8
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
   optimism:
-    enabled: true
+    enabled: false
     type: evm
     chain_id: 10
 
@@ -336,7 +336,7 @@ chains:
 
     confirmations: 5
 
-    recipient: "0x0000000000000000000000000000000000000000"
+    recipient: "CHANGE_ME"
 
     tokens:
       USDC:
@@ -344,38 +344,38 @@ chains:
         symbol: USDC
         decimals: 6
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       USDT:
         type: erc20
         symbol: USDT
         decimals: 6
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       DAI:
         type: erc20
         symbol: DAI
         decimals: 18
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       WETH:
         type: erc20
         symbol: WETH
         decimals: 18
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       WBTC:
         type: erc20
         symbol: WBTC
         decimals: 8
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
   base:
-    enabled: true
+    enabled: false
     type: evm
     chain_id: 8453
 
@@ -390,7 +390,7 @@ chains:
 
     confirmations: 5
 
-    recipient: "0x0000000000000000000000000000000000000000"
+    recipient: "CHANGE_ME"
 
     tokens:
       USDC:
@@ -398,38 +398,38 @@ chains:
         symbol: USDC
         decimals: 6
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       USDT:
         type: erc20
         symbol: USDT
         decimals: 6
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       DAI:
         type: erc20
         symbol: DAI
         decimals: 18
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       WETH:
         type: erc20
         symbol: WETH
         decimals: 18
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       WBTC:
         type: erc20
         symbol: WBTC
         decimals: 8
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
   avalanche:
-    enabled: true
+    enabled: false
     type: evm
     chain_id: 43114
 
@@ -444,7 +444,7 @@ chains:
 
     confirmations: 5
 
-    recipient: "0x0000000000000000000000000000000000000000"
+    recipient: "CHANGE_ME"
 
     tokens:
       USDC:
@@ -452,38 +452,38 @@ chains:
         symbol: USDC
         decimals: 6
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       USDT:
         type: erc20
         symbol: USDT
         decimals: 6
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       DAI:
         type: erc20
         symbol: DAI
         decimals: 18
         usd_price: 1.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       WETH:
         type: erc20
         symbol: WETH
         decimals: 18
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
       WBTC:
         type: erc20
         symbol: WBTC
         decimals: 8
         usd_price: 0.0
-        address: 0x0000000000000000000000000000000000000000
+        address: CHANGE_ME
 
   solana:
-    enabled: true
+    enabled: false
     type: solana
     chain_id: 101
 
@@ -498,7 +498,7 @@ chains:
 
     confirmations: 10
 
-    recipient: "YourSolanaRecipientPubkeyHere"
+    recipient: "CHANGE_ME"
 
     tokens:
       USDC:

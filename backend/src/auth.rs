@@ -671,6 +671,30 @@ pub async fn authenticate(
         })
     }
 
+    pub async fn mark_trial_converted_by_email(&self, email: &str) -> Result<bool, AuthError> {
+        let normalized = email.trim().to_lowercase();
+        if normalized.is_empty() || !is_email(&normalized) {
+            return Err(AuthError::Validation("Valid email is required".into()));
+        }
+        let user = match self.fetch_user_by_email(&normalized).await? {
+            Some(user) => user,
+            None => return Ok(false),
+        };
+        if !self.trial_exists(user.id).await? {
+            return Ok(false);
+        }
+        let now = Utc::now();
+        let result = self
+            .session
+            .query_unpaged(
+                "UPDATE user_trials SET converted_at = ? WHERE user_id = ? IF converted_at = null",
+                (now, user.id),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        lwt_was_applied(result)
+    }
+
     pub async fn get_current_user(
         &self,
         token: &str,
@@ -1160,9 +1184,12 @@ async fn build_session(
         .await;
     let _ = session
         .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS user_trials (user_id uuid PRIMARY KEY, email text, trial_tier text, started_at timestamp, ends_at timestamp, created_at timestamp)",
+            "CREATE TABLE IF NOT EXISTS user_trials (user_id uuid PRIMARY KEY, email text, trial_tier text, started_at timestamp, ends_at timestamp, created_at timestamp, converted_at timestamp)",
             &[],
         )
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE user_trials ADD converted_at timestamp", &[])
         .await;
 
     Ok(session)

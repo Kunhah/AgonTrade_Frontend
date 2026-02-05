@@ -2,7 +2,7 @@
 // EpochalQuant Backend Server with API proxy, WebSocket forwarding, and Dioxus frontend serving
 use axum::{
     body::Body,
-    extract::{Json, Path},
+    extract::{Json, Path, Query},
     http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
     middleware,
     response::{IntoResponse, Response},
@@ -27,6 +27,7 @@ use serde_json::Value;
 use uuid::Uuid;
 use serde::Serialize;
 use serde::Deserialize;
+use url::form_urlencoded;
 
 mod api_client;
 mod auth;
@@ -38,9 +39,11 @@ mod email_service;
 mod stripe_payment;
 mod affiliate;
 mod affiliate_commissions;
+mod reseller;
 mod oauth;
 mod crypto_payment;
 mod grpc;
+mod business_metrics;
 
 use api_client::{ApiClient, CreateLimitOrder, UpdateLimitOrder, CreateDCAStrategy, UpdateDCAStrategy, DCAStrategyResponse, LimitOrderResponse};
 use auth::{
@@ -60,7 +63,13 @@ use email_service::EmailService;
 use websocket_proxy::websocket_handler;
 use stripe_payment::StripeService;
 use affiliate::{AffiliateLinkRequest, AffiliateRegisterRequest, AffiliateService};
+use reseller::{
+    ResellerService, ResellerRegisterRequest, ResellerLinkRequest, ResellerLinkResponse,
+    ResellerAccount, ResellerCredits, ResellerLink, ResellerSale,
+};
 use crypto_payment::CryptoPaymentService;
+use business_metrics::{BusinessMetricsService, MetricsDelta};
+use chrono::Datelike;
 
 const ADMIN_API_PREFIX: &str = "/api/vault-9f3c7b";
 const CSRF_HEADER: &str = "X-CSRF-Token";
@@ -77,6 +86,32 @@ struct FrontendLog {
     source: String,
     level: String,
     message: String,
+}
+
+#[derive(Debug, Deserialize)]
+struct OrgQuery {
+    org_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ReportQuery {
+    bot_id: String,
+    org_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RiskQuery {
+    scope_type: String,
+    scope_id: String,
+    org_id: Option<String>,
+}
+
+fn build_query(params: &[(&str, String)]) -> String {
+    let mut serializer = form_urlencoded::Serializer::new(String::new());
+    for (key, value) in params {
+        serializer.append_pair(key, value);
+    }
+    serializer.finish()
 }
 
 fn available_indicators() -> Vec<IndicatorDescriptor> {
@@ -220,11 +255,6 @@ async fn main() {
             None
         }
     };
-    let crypto_service = Arc::new(
-        CryptoPaymentService::new_from_env()
-            .await
-            .expect("Failed to init crypto payment service"),
-    );
     let crypto_base_url = std::env::var("APP_BASE_URL")
         .or_else(|_| std::env::var("REPLIT_DEV_DOMAIN"))
         .map(|domain| {
@@ -235,7 +265,6 @@ async fn main() {
             }
         })
         .unwrap_or_else(|_| "http://localhost:5000".to_string());
-    tokio::spawn(crypto_service.clone().run_confirmation_worker());
     let blog_service = Arc::new(
         BlogService::new_from_env()
             .await
@@ -251,6 +280,20 @@ async fn main() {
             .await
             .expect("Failed to init coupon service"),
     );
+    let business_metrics_service = Arc::new(
+        BusinessMetricsService::new_from_env()
+            .await
+            .expect("Failed to init business metrics service"),
+    );
+    let crypto_service = Arc::new(
+        CryptoPaymentService::new_from_env()
+            .await
+            .expect("Failed to init crypto payment service"),
+    );
+    crypto_service
+        .set_business_metrics(business_metrics_service.clone())
+        .await;
+    tokio::spawn(crypto_service.clone().run_confirmation_worker());
     let auth_service = Arc::new(
         AuthService::new_from_env(email_service.clone())
             .await
@@ -262,6 +305,12 @@ async fn main() {
             .expect("Failed to init Cassandra affiliate service"),
     );
     println!("📦 AffiliateService initialized with Cassandra database");
+    let reseller_service = Arc::new(
+        ResellerService::new_from_env()
+            .await
+            .expect("Failed to init Cassandra reseller service"),
+    );
+    println!("📦 ResellerService initialized with Cassandra database");
 
     // ServeDir points to your Dioxus build output folder
     // Serve the wasm/web build output (scripts/build_web.sh writes to web-dist/ at repo root).
@@ -306,6 +355,14 @@ async fn main() {
             .finish()
             .expect("Failed to create affiliate rate limit config"),
     );
+    // Rate limiting for reseller endpoints
+    let reseller_rate_limit = Arc::new(
+        GovernorConfigBuilder::default()
+            .per_second(1)
+            .burst_size(3)
+            .finish()
+            .expect("Failed to create reseller rate limit config"),
+    );
 
     // Rate limiting for admin endpoints (reduce brute force and abuse)
     let admin_rate_limit = Arc::new(
@@ -343,6 +400,15 @@ async fn main() {
         .route("/link", post(affiliate_link_handler))
         .layer(GovernorLayer::new(affiliate_rate_limit));
 
+    // Reseller routes with rate limiting
+    let reseller_routes = Router::new()
+        .route("/register", post(reseller_register_handler))
+        .route("/me", get(reseller_me_handler))
+        .route("/link", post(reseller_link_handler))
+        .route("/sales", get(reseller_sales_handler))
+        .route("/decode", get(reseller_decode_handler))
+        .layer(GovernorLayer::new(reseller_rate_limit));
+
     let newsletter_routes = Router::new()
         .route("/subscribe", post(email_service::subscribe_newsletter))
         .route("/unsubscribe", post(email_service::unsubscribe_newsletter))
@@ -365,6 +431,12 @@ async fn main() {
         .route("/coupons", post(stripe_payment::create_coupon))
         .route("/coupons/{code}", put(stripe_payment::update_coupon))
         .route("/coupons/{code}", delete(stripe_payment::delete_coupon))
+        .route("/business-metrics", get(business_metrics::list_business_metrics))
+        .route("/business-metrics", post(business_metrics::upsert_business_metric))
+        .route("/business-metrics/{month}", get(business_metrics::get_business_metric))
+        .route("/business-metrics/{month}", delete(business_metrics::delete_business_metric))
+        .route("/resellers/approve", post(reseller_admin_approve_handler))
+        .route("/resellers/credits", post(reseller_admin_credits_handler))
         .layer(GovernorLayer::new(admin_rate_limit))
         .layer(middleware::from_fn(admin_auth_middleware));
 
@@ -377,6 +449,8 @@ async fn main() {
         .route("/api/bots", get(proxy_get_bots))
         .route("/api/bots", post(proxy_create_bot))
         .route("/api/bots/{id}", get(proxy_get_bot))
+        .route("/api/bots/{id}", put(proxy_update_bot))
+        .route("/api/bots/{id}", delete(proxy_delete_bot))
         .route("/api/bots/{id}/start", post(proxy_start_bot))
         .route("/api/bots/{id}/stop", post(proxy_stop_bot))
         .route("/api/bots/{id}/performance", get(proxy_bot_performance))
@@ -412,6 +486,27 @@ async fn main() {
         .route("/api/portfolio/sync", post(proxy_portfolio_sync))
         .route("/api/portfolio/sources", post(proxy_portfolio_add_source))
         .route("/api/portfolio/holdings", get(proxy_portfolio_holdings))
+        // Credentials
+        .route("/api/credentials", get(proxy_list_credentials))
+        .route("/api/credentials", post(proxy_create_credential))
+        .route("/api/credentials/{id}/rotate", post(proxy_rotate_credential))
+        .route("/api/credentials/{id}", delete(proxy_revoke_credential))
+        // Risk
+        .route("/api/risk/limits", get(proxy_get_risk_limits))
+        .route("/api/risk/limits", post(proxy_upsert_risk_limits))
+        // Reports
+        .route("/api/reports/trades", get(proxy_report_trades))
+        .route("/api/reports/trades.csv", get(proxy_report_trades_csv))
+        // Audit
+        .route("/api/audit/events", get(proxy_audit_events))
+        .route("/api/orders/{order_id}/lifecycle", get(proxy_order_lifecycle))
+        // Orgs
+        .route("/api/orgs", post(proxy_create_org))
+        .route("/api/orgs", get(proxy_list_orgs))
+        .route("/api/orgs/{org_id}/members", get(proxy_list_org_members))
+        .route("/api/orgs/{org_id}/members", post(proxy_add_org_member))
+        .route("/api/orgs/{org_id}/members/{member_id}", put(proxy_update_org_member))
+        .route("/api/orgs/{org_id}/members/{member_id}", delete(proxy_remove_org_member))
         // Copy trading
         .route("/api/copy-trading", post(proxy_copy_trading_create))
         .route("/api/copy-trading", get(proxy_copy_trading_list))
@@ -471,6 +566,7 @@ async fn main() {
         .nest("/api/newsletter", newsletter_routes)
         .nest("/api/freebies", freebies_routes)
         .nest("/api/affiliate", affiliate_routes)
+        .nest("/api/reseller", reseller_routes)
         .route("/api/config/referral", get(referral_config_handler))
         // WebSocket proxy
         .route("/ws/{bot_id}", get(websocket_handler))
@@ -490,6 +586,8 @@ async fn main() {
         .layer(Extension(coupon_service))
         .layer(Extension(email_service))
         .layer(Extension(affiliate_service))
+        .layer(Extension(reseller_service))
+        .layer(Extension(business_metrics_service))
         .layer(cors)
         .layer(middleware::from_fn(csrf_middleware))
         .layer(CompressionLayer::new());
@@ -752,6 +850,188 @@ async fn affiliate_link_handler(
     Ok(StatusCode::NO_CONTENT)
 }
 
+#[derive(Serialize)]
+struct ResellerMeResponse {
+    account: Option<ResellerAccount>,
+    credits: Option<ResellerCredits>,
+    link: Option<ResellerLink>,
+}
+
+async fn reseller_register_handler(
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Json(payload): Json<ResellerRegisterRequest>,
+) -> Result<Json<ResellerAccount>, (StatusCode, String)> {
+    let reseller_id = payload.reseller_id.trim();
+    if reseller_id.is_empty() || reseller_id.len() > 64 {
+        return Err((StatusCode::BAD_REQUEST, "Invalid reseller id".to_string()));
+    }
+    let username = payload.username.trim();
+    if username.is_empty() || username.len() > 64 {
+        return Err((StatusCode::BAD_REQUEST, "Invalid username".to_string()));
+    }
+    let email = payload.email.trim();
+    if email.is_empty() || email.len() > 256 || !is_valid_email(email) {
+        return Err((StatusCode::BAD_REQUEST, "Invalid email format".to_string()));
+    }
+    let record = reseller_service
+        .register_reseller(payload)
+        .await
+        .map_err(|e| {
+            let status = if e.to_lowercase().contains("exists") {
+                StatusCode::CONFLICT
+            } else {
+                StatusCode::INTERNAL_SERVER_ERROR
+            };
+            (status, e)
+        })?;
+    Ok(Json(record))
+}
+
+async fn reseller_me_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    headers: HeaderMap,
+) -> Result<Json<ResellerMeResponse>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, "".into()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+    let account = reseller_service.get_reseller_by_email(&identity.email).await;
+    let (credits, link) = if let Some(ref account) = account {
+        let credits = reseller_service.get_credits(&account.reseller_id).await;
+        let link = reseller_service.get_link(&account.reseller_id).await;
+        (credits, link)
+    } else {
+        (None, None)
+    };
+    Ok(Json(ResellerMeResponse {
+        account,
+        credits,
+        link,
+    }))
+}
+
+async fn reseller_link_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    headers: HeaderMap,
+    Json(payload): Json<ResellerLinkRequest>,
+) -> Result<Json<ResellerLinkResponse>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, "".into()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+    let account = reseller_service
+        .get_reseller_by_email(&identity.email)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))?;
+
+    let base_url = std::env::var("APP_BASE_URL")
+        .or_else(|_| std::env::var("REPLIT_DEV_DOMAIN"))
+        .map(|domain| {
+            if domain.starts_with("http") {
+                domain
+            } else {
+                format!("https://{}", domain)
+            }
+        })
+        .unwrap_or_else(|_| "http://localhost:5000".to_string());
+
+    let response = reseller_service
+        .create_link(&account.reseller_id, payload, &base_url)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(response))
+}
+
+async fn reseller_sales_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<ResellerSale>>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, "".into()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+    let account = reseller_service
+        .get_reseller_by_email(&identity.email)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))?;
+    let sales = reseller_service.list_sales(&account.reseller_id).await;
+    Ok(Json(sales))
+}
+
+#[derive(Deserialize)]
+struct ResellerDecodeQuery {
+    token: String,
+}
+
+#[derive(Serialize)]
+struct ResellerDecodeResponse {
+    reseller_id: String,
+    link_id: String,
+    price_cents: i64,
+    tier: String,
+    billing_period: String,
+    max_uses: i32,
+}
+
+async fn reseller_decode_handler(
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Query(query): Query<ResellerDecodeQuery>,
+) -> Result<Json<ResellerDecodeResponse>, (StatusCode, String)> {
+    let claims = reseller_service
+        .validate_link_token(&query.token)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(ResellerDecodeResponse {
+        reseller_id: claims.sub,
+        link_id: claims.link_id,
+        price_cents: claims.price_cents,
+        tier: claims.tier,
+        billing_period: claims.billing_period,
+        max_uses: claims.max_uses,
+    }))
+}
+
+#[derive(Deserialize)]
+struct ResellerAdminApproveRequest {
+    reseller_id: String,
+    approved: bool,
+    notes: Option<String>,
+}
+
+async fn reseller_admin_approve_handler(
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Json(payload): Json<ResellerAdminApproveRequest>,
+) -> Result<StatusCode, StatusCode> {
+    reseller_service
+        .set_approved(&payload.reseller_id, payload.approved, payload.notes)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct ResellerAdminCreditsRequest {
+    reseller_id: String,
+    available_licenses: i32,
+}
+
+async fn reseller_admin_credits_handler(
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Json(payload): Json<ResellerAdminCreditsRequest>,
+) -> Result<StatusCode, StatusCode> {
+    reseller_service
+        .set_credits(&payload.reseller_id, payload.available_licenses)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 async fn referral_config_handler() -> impl IntoResponse {
     #[derive(Serialize)]
     struct ReferralConfigResponse {
@@ -823,10 +1103,20 @@ async fn current_user_handler(
 
 async fn trial_activate_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(business_metrics): Extension<Arc<BusinessMetricsService>>,
     Json(payload): Json<TrialActivateRequest>,
 ) -> Result<Json<TrialActivateResponse>, (StatusCode, String)> {
+    let email = payload.email.clone();
     match auth_service.activate_free_trial(payload).await {
-        Ok(resp) => Ok(Json(resp)),
+        Ok(resp) => {
+            let now = chrono::Utc::now();
+            let month = format!("{:04}-{:02}", now.year(), now.month());
+            let mut delta = MetricsDelta::default();
+            delta.trials_started = 1;
+            let event_id = format!("trial_started:{}", email.trim().to_lowercase());
+            let _ = business_metrics.apply_delta(&event_id, &month, delta).await;
+            Ok(Json(resp))
+        }
         Err(err) => {
             auth_failure_delay().await;
             Err(map_auth_error_public(err))
@@ -920,6 +1210,33 @@ async fn proxy_get_bot(
     }
 }
 
+async fn proxy_update_bot(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .put_json(&token, &format!("/api/bots/{}", id), &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_delete_bot(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .delete_json(&token, &format!("/api/bots/{}", id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
 async fn proxy_start_bot(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
@@ -969,8 +1286,16 @@ async fn proxy_trading_history(
 }
 
 // Indicators
-async fn list_indicators() -> Result<Json<Value>, StatusCode> {
-    Ok(Json(serde_json::to_value(available_indicators()).unwrap()))
+async fn list_indicators(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, "/api/bots/indicators")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Limit orders
@@ -1187,6 +1512,217 @@ async fn proxy_portfolio_holdings(
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
     api_client.get_json(&token, "/api/portfolio/holdings").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// Credentials
+async fn proxy_list_credentials(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Query(query): Query<OrgQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let path = if let Some(org_id) = query.org_id {
+        let qs = build_query(&[("org_id", org_id)]);
+        format!("/api/credentials?{}", qs)
+    } else {
+        "/api/credentials".to_string()
+    };
+    api_client.get_json(&token, &path).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_create_credential(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client.post_json(&token, "/api/credentials", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_rotate_credential(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client.post_json(&token, &format!("/api/credentials/{}/rotate", id), &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_revoke_credential(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(query): Query<OrgQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let path = if let Some(org_id) = query.org_id {
+        let qs = build_query(&[("org_id", org_id)]);
+        format!("/api/credentials/{}?{}", id, qs)
+    } else {
+        format!("/api/credentials/{}", id)
+    };
+    api_client.delete_json(&token, &path).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// Risk
+async fn proxy_upsert_risk_limits(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client.post_json(&token, "/api/risk/limits", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_get_risk_limits(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Query(query): Query<RiskQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let mut params = vec![
+        ("scope_type", query.scope_type),
+        ("scope_id", query.scope_id),
+    ];
+    if let Some(org_id) = query.org_id {
+        params.push(("org_id", org_id));
+    }
+    let qs = build_query(&params);
+    let path = format!("/api/risk/limits?{}", qs);
+    api_client.get_json(&token, &path).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// Reports
+async fn proxy_report_trades(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Query(query): Query<ReportQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let mut params = vec![("bot_id", query.bot_id)];
+    if let Some(org_id) = query.org_id {
+        params.push(("org_id", org_id));
+    }
+    let qs = build_query(&params);
+    let path = format!("/api/reports/trades?{}", qs);
+    api_client.get_json(&token, &path).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_report_trades_csv(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Query(query): Query<ReportQuery>,
+) -> Result<Response, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let mut params = vec![("bot_id", query.bot_id)];
+    if let Some(org_id) = query.org_id {
+        params.push(("org_id", org_id));
+    }
+    let qs = build_query(&params);
+    let path = format!("/api/reports/trades.csv?{}", qs);
+    let upstream = api_client.get_raw(&token, &path).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let status = upstream.status();
+    let bytes = upstream.bytes().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut builder = Response::builder().status(status);
+    if let Some(value) = upstream.headers().get(header::CONTENT_TYPE) {
+        builder = builder.header(header::CONTENT_TYPE, value);
+    }
+    if let Some(value) = upstream.headers().get(header::CONTENT_DISPOSITION) {
+        builder = builder.header(header::CONTENT_DISPOSITION, value);
+    }
+    builder.body(Body::from(bytes)).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// Audit
+async fn proxy_audit_events(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Query(query): Query<OrgQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let path = if let Some(org_id) = query.org_id {
+        let qs = build_query(&[("org_id", org_id)]);
+        format!("/api/audit/events?{}", qs)
+    } else {
+        "/api/audit/events".to_string()
+    };
+    api_client.get_json(&token, &path).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_order_lifecycle(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(order_id): Path<String>,
+    Query(query): Query<OrgQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let path = if let Some(org_id) = query.org_id {
+        let qs = build_query(&[("org_id", org_id)]);
+        format!("/api/orders/{}/lifecycle?{}", order_id, qs)
+    } else {
+        format!("/api/orders/{}/lifecycle", order_id)
+    };
+    api_client.get_json(&token, &path).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// Orgs
+async fn proxy_create_org(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client.post_json(&token, "/api/orgs", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_list_orgs(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client.get_json(&token, "/api/orgs").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_list_org_members(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client.get_json(&token, &format!("/api/orgs/{}/members", org_id)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_add_org_member(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client.post_json(&token, &format!("/api/orgs/{}/members", org_id), &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_update_org_member(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, member_id)): Path<(Uuid, Uuid)>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client.put_json(&token, &format!("/api/orgs/{}/members/{}", org_id, member_id), &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_remove_org_member(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, member_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client.delete_json(&token, &format!("/api/orgs/{}/members/{}", org_id, member_id)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Copy trading

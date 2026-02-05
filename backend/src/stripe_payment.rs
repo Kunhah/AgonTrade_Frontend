@@ -10,12 +10,17 @@ use stripe::{
 };
 use futures::future::BoxFuture;
 use std::sync::Arc;
+use uuid::Uuid;
+use chrono::Datelike;
+use std::collections::HashMap;
 use crate::affiliate::AffiliateService;
 use crate::affiliate_commissions::record_affiliate_commissions;
 use crate::email_service::EmailService;
 use crate::coupons::{Coupon, CouponService, CouponUpdateRequest, CouponUpsertRequest};
 use crate::crypto_payment::{CryptoGatewayError, CryptoInvoiceResponse, CryptoPaymentService};
+use crate::business_metrics::{BusinessMetricsService, MetricsDelta};
 use crate::auth::{AuthService, UserIdentity};
+use crate::reseller::ResellerService;
 
 #[derive(Clone)]
 pub struct StripeService {
@@ -71,6 +76,7 @@ pub struct CreateCheckoutRequest {
     pub billing_period: String,
     pub payment_method: Option<String>,
     pub affiliate_address: Option<String>,
+    pub reseller_token: Option<String>,
     pub coupon_code: Option<String>,
     pub crypto_chain: Option<String>,
     pub crypto_token: Option<String>,
@@ -100,6 +106,15 @@ pub struct PaymentResponse {
 enum GatewayKind {
     Stripe,
     Crypto,
+}
+
+#[derive(Debug, Clone)]
+struct ResellerCheckout {
+    reseller_id: String,
+    link_id: String,
+    price_cents: i64,
+    tier: String,
+    billing_period: String,
 }
 
 fn resolve_gateway(payment_method: Option<&str>) -> GatewayKind {
@@ -135,7 +150,7 @@ impl PaymentGateway for StripeGateway {
     ) -> BoxFuture<'a, Result<PaymentResponse, CryptoGatewayError>> {
         Box::pin(async move {
             let (session_id, url) =
-                stripe_create_checkout(&self.stripe_service, coupon_service, request)
+                stripe_create_checkout(&self.stripe_service, coupon_service, request, None)
                     .await
                     .map_err(|_| CryptoGatewayError::internal("Stripe checkout failed"))?;
             Ok(PaymentResponse {
@@ -160,7 +175,15 @@ impl PaymentGateway for CryptoGatewayService {
         coupon_service: &'a CouponService,
     ) -> BoxFuture<'a, Result<PaymentResponse, CryptoGatewayError>> {
         Box::pin(async move {
-            let invoice = crypto_create_invoice(coupon_service, request, &self.crypto_service, &self.base_url, None).await?;
+            let invoice = crypto_create_invoice(
+                coupon_service,
+                request,
+                &self.crypto_service,
+                &self.base_url,
+                None,
+                None,
+            )
+            .await?;
             Ok(PaymentResponse {
                 id: invoice.invoice_id.clone(),
                 url: invoice.payment_uri.clone(),
@@ -177,8 +200,17 @@ impl CryptoGatewayService {
         request: &CreateCheckoutRequest,
         coupon_service: &CouponService,
         identity: Option<&UserIdentity>,
+        reseller_checkout: Option<&ResellerCheckout>,
     ) -> Result<PaymentResponse, CryptoGatewayError> {
-        let invoice = crypto_create_invoice(coupon_service, request, &self.crypto_service, &self.base_url, identity).await?;
+        let invoice = crypto_create_invoice(
+            coupon_service,
+            request,
+            &self.crypto_service,
+            &self.base_url,
+            identity,
+            reseller_checkout,
+        )
+        .await?;
         Ok(PaymentResponse {
             id: invoice.invoice_id.clone(),
             url: invoice.payment_uri.clone(),
@@ -202,6 +234,27 @@ fn extract_optional_bearer(headers: &HeaderMap) -> Option<String> {
         .get("authorization")
         .and_then(|header| header.to_str().ok())?;
     auth_header.strip_prefix("Bearer ").map(|t| t.to_string())
+}
+
+async fn resolve_reseller_checkout(
+    reseller_service: Option<&ResellerService>,
+    token: Option<&str>,
+) -> Result<Option<ResellerCheckout>, StatusCode> {
+    let Some(token) = token else {
+        return Ok(None);
+    };
+    let reseller_service = reseller_service.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let claims = reseller_service
+        .validate_link_token(token)
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    Ok(Some(ResellerCheckout {
+        reseller_id: claims.sub,
+        link_id: claims.link_id,
+        price_cents: claims.price_cents,
+        tier: claims.tier,
+        billing_period: claims.billing_period,
+    }))
 }
 
 pub async fn list_coupons(
@@ -297,11 +350,17 @@ pub async fn create_checkout_session(
     Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
     Extension(coupon_service): Extension<Arc<CouponService>>,
     Extension(_affiliate_service): Extension<Arc<AffiliateService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
     Json(request): Json<CreateCheckoutRequest>,
 ) -> Result<impl IntoResponse, StatusCode> {
     let stripe_service = stripe_service.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let reseller_checkout = resolve_reseller_checkout(
+        Some(reseller_service.as_ref()),
+        request.reseller_token.as_deref(),
+    )
+    .await?;
     let (session_id, url) =
-        stripe_create_checkout(&stripe_service, &coupon_service, &request).await?;
+        stripe_create_checkout(&stripe_service, &coupon_service, &request, reseller_checkout.as_ref()).await?;
 
     let response = CheckoutResponse {
         session_id,
@@ -322,7 +381,10 @@ pub struct WebhookEvent {
 pub async fn handle_webhook(
     Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
     Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
     Extension(email_service): Extension<Arc<EmailService>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(business_metrics): Extension<Arc<BusinessMetricsService>>,
     headers: axum::http::HeaderMap,
     body: String,
 ) -> Result<impl IntoResponse, StatusCode> {
@@ -343,6 +405,7 @@ pub async fn handle_webhook(
         StatusCode::BAD_REQUEST
     })?;
 
+    let event_month = month_from_unix(event.created);
     match event.type_ {
         EventType::CheckoutSessionCompleted => {
             if let EventObject::CheckoutSession(session) = event.data.object {
@@ -397,6 +460,16 @@ pub async fn handle_webhook(
                     {
                         tracing::warn!("subscription email failed: {}", err);
                     }
+
+                    if let Ok(converted) = auth_service.mark_trial_converted_by_email(&email).await {
+                        if converted {
+                            let mut trial_delta = MetricsDelta::default();
+                            trial_delta.trials_converted = 1;
+                            let _ = business_metrics
+                                .apply_delta(&format!("trial_converted:{}", event.id), &event_month, trial_delta)
+                                .await;
+                        }
+                    }
                 }
 
                 let webhook_event = WebhookEvent {
@@ -406,6 +479,36 @@ pub async fn handle_webhook(
                     tier: Some(tier),
                 };
 
+                let tier_label = session
+                    .metadata
+                    .as_ref()
+                    .and_then(|m| m.get("tier_name"))
+                    .map(|s| s.as_str())
+                    .unwrap_or("Unknown")
+                    .to_string();
+                let billing_period = session
+                    .metadata
+                    .as_ref()
+                    .and_then(|m| m.get("billing_period"))
+                    .map(|s| s.as_str())
+                    .unwrap_or("monthly");
+                let amount_cents = session.amount_total.unwrap_or(0);
+                let monthly_amount = if billing_period == "annual" {
+                    (amount_cents as f64 / 100.0) / 12.0
+                } else {
+                    amount_cents as f64 / 100.0
+                };
+                let mut delta = MetricsDelta::default();
+                delta.new_subscriptions = 1;
+                delta.active_subscriptions = 1;
+                delta.mrr = monthly_amount;
+                delta.arr = monthly_amount * 12.0;
+                delta.tier_purchases.insert(tier_label, 1);
+
+                let _ = business_metrics
+                    .apply_delta(&event.id, &event_month, delta)
+                    .await;
+
                 tracing::info!("Payment successful for tier {}: {:?}", tier, webhook_event);
             }
         }
@@ -414,6 +517,19 @@ pub async fn handle_webhook(
                 let amount = invoice.amount_paid.or(invoice.total).unwrap_or(0);
                 let customer_email = invoice.customer_email.clone();
                 let subscription_id = invoice.subscription.as_ref().map(|s| format!("{:?}", s));
+                let tier_label = invoice
+                    .subscription_details
+                    .as_ref()
+                    .and_then(|details| details.metadata.as_ref())
+                    .and_then(|metadata| metadata.get("tier_name").cloned())
+                    .filter(|value| !value.is_empty())
+                    .or_else(|| {
+                        invoice
+                            .metadata
+                            .as_ref()
+                            .and_then(|metadata| metadata.get("tier_name").cloned())
+                            .filter(|value| !value.is_empty())
+                    });
                 let affiliate_from_metadata = invoice
                     .subscription_details
                     .as_ref()
@@ -448,11 +564,138 @@ pub async fn handle_webhook(
                     subscription_id,
                 )
                 .await;
+
+                let reseller_from_metadata = invoice
+                    .subscription_details
+                    .as_ref()
+                    .and_then(|details| details.metadata.as_ref())
+                    .and_then(|metadata| metadata.get("reseller_id").cloned())
+                    .filter(|value| !value.is_empty())
+                    .or_else(|| {
+                        invoice
+                            .metadata
+                            .as_ref()
+                            .and_then(|metadata| metadata.get("reseller_id").cloned())
+                            .filter(|value| !value.is_empty())
+                    });
+
+                if let Some(reseller_id) = reseller_from_metadata {
+                    let link_id = invoice
+                        .subscription_details
+                        .as_ref()
+                        .and_then(|details| details.metadata.as_ref())
+                        .and_then(|metadata| metadata.get("reseller_link_id").cloned())
+                        .or_else(|| {
+                            invoice
+                                .metadata
+                                .as_ref()
+                                .and_then(|metadata| metadata.get("reseller_link_id").cloned())
+                        })
+                        .and_then(|value| Uuid::parse_str(&value).ok());
+                    let _ = reseller_service
+                        .record_subscription_payment(
+                            &reseller_id,
+                            link_id,
+                            amount,
+                            customer_email,
+                            subscription_id,
+                        )
+                        .await;
+                }
+
+                let mut delta = MetricsDelta::default();
+                let amount_dollars = amount as f64 / 100.0;
+                delta.revenue_gross = amount_dollars;
+                delta.revenue_net = amount_dollars;
+                if let Some(tier_name) = tier_label {
+                    delta.tier_purchases.insert(tier_name, 1);
+                }
+                let _ = business_metrics
+                    .apply_delta(&event.id, &event_month, delta)
+                    .await;
             }
         }
         EventType::CustomerSubscriptionDeleted => {
             if let EventObject::Subscription(subscription) = event.data.object {
                 tracing::info!("Subscription cancelled: {:?}", subscription.id);
+                let mut delta = MetricsDelta::default();
+                delta.active_subscriptions = -1;
+                delta.canceled_subscriptions = 1;
+                if let Some(monthly_amount) = monthly_amount_from_metadata(subscription.metadata.as_ref()) {
+                    delta.mrr = -monthly_amount;
+                    delta.arr = -monthly_amount * 12.0;
+                }
+                let _ = business_metrics
+                    .apply_delta(&event.id, &event_month, delta)
+                    .await;
+            }
+        }
+        EventType::CustomerSubscriptionUpdated => {
+            if let EventObject::Subscription(subscription) = event.data.object {
+                let current_status = format!("{:?}", subscription.status).to_lowercase();
+                let previous_status = event
+                    .data
+                    .previous_attributes
+                    .as_ref()
+                    .and_then(|value| value.get("status"))
+                    .and_then(|value| value.as_str())
+                    .map(|value| value.to_lowercase());
+                if current_status == "active" {
+                    if matches!(
+                        previous_status.as_deref(),
+                        Some("canceled") | Some("unpaid") | Some("past_due") | Some("paused")
+                    ) {
+                        let mut delta = MetricsDelta::default();
+                        delta.active_subscriptions = 1;
+                        delta.reactivated_subscriptions = 1;
+                        if let Some(monthly_amount) =
+                            monthly_amount_from_metadata(subscription.metadata.as_ref())
+                        {
+                            delta.mrr = monthly_amount;
+                            delta.arr = monthly_amount * 12.0;
+                        }
+                        let event_id = format!("subscription_reactivated:{}", event.id);
+                        let _ = business_metrics
+                            .apply_delta(&event_id, &event_month, delta)
+                            .await;
+                    }
+                }
+            }
+        }
+        EventType::ChargeRefunded => {
+            if let EventObject::Charge(charge) = event.data.object {
+                let refunded = charge.amount_refunded.unwrap_or(0);
+                if refunded > 0 {
+                    let mut delta = MetricsDelta::default();
+                    let amount_dollars = refunded as f64 / 100.0;
+                    delta.refunds = amount_dollars;
+                    delta.revenue_net = -amount_dollars;
+                    let monthly_amount = monthly_amount_from_metadata(charge.metadata.as_ref())
+                        .unwrap_or(amount_dollars);
+                    delta.mrr = -monthly_amount;
+                    delta.arr = -monthly_amount * 12.0;
+                    let _ = business_metrics
+                        .apply_delta(&event.id, &event_month, delta)
+                        .await;
+                }
+            }
+        }
+        EventType::ChargeDisputeCreated => {
+            if let EventObject::Dispute(dispute) = event.data.object {
+                let amount = dispute.amount.unwrap_or(0);
+                if amount > 0 {
+                    let mut delta = MetricsDelta::default();
+                    let amount_dollars = amount as f64 / 100.0;
+                    delta.chargebacks = amount_dollars;
+                    delta.revenue_net = -amount_dollars;
+                    let monthly_amount = monthly_amount_from_metadata(dispute.metadata.as_ref())
+                        .unwrap_or(amount_dollars);
+                    delta.mrr = -monthly_amount;
+                    delta.arr = -monthly_amount * 12.0;
+                    let _ = business_metrics
+                        .apply_delta(&event.id, &event_month, delta)
+                        .await;
+                }
             }
         }
         _ => {
@@ -463,16 +706,67 @@ pub async fn handle_webhook(
     Ok(StatusCode::OK)
 }
 
+fn month_from_unix(timestamp: i64) -> String {
+    let dt = chrono::DateTime::<chrono::Utc>::from_timestamp(timestamp, 0)
+        .unwrap_or_else(chrono::Utc::now);
+    format!("{:04}-{:02}", dt.year(), dt.month())
+}
+
+fn tier_key_from_number(tier: i32) -> Option<&'static str> {
+    match tier {
+        0 => Some("free"),
+        1 => Some("basic"),
+        2 => Some("pro"),
+        3 => Some("advanced"),
+        4 => Some("vip"),
+        5 => Some("enterprise"),
+        _ => None,
+    }
+}
+
+fn monthly_amount_from_metadata(metadata: Option<&HashMap<String, String>>) -> Option<f64> {
+    let meta = metadata?;
+    let billing_period = meta.get("billing_period")?.as_str();
+    let tier_number = meta.get("tier")?.parse::<i32>().ok()?;
+    let tier_key = tier_key_from_number(tier_number)?;
+    let (amount_cents, _, _) = get_tier_price(tier_key, billing_period);
+    if amount_cents <= 0 {
+        return None;
+    }
+    let amount_dollars = amount_cents as f64 / 100.0;
+    let monthly = if billing_period == "annual" {
+        amount_dollars / 12.0
+    } else {
+        amount_dollars
+    };
+    Some(monthly)
+}
+
 pub async fn create_crypto_invoice(
     Extension(coupon_service): Extension<Arc<CouponService>>,
     Extension(crypto_service): Extension<Arc<CryptoPaymentService>>,
     Extension(base_url): Extension<String>,
     Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
     headers: HeaderMap,
     Json(request): Json<CreateCheckoutRequest>,
 ) -> Result<impl IntoResponse, CryptoGatewayError> {
     let identity = resolve_user_identity(&auth_service, &headers, &request).await;
-    let invoice = crypto_create_invoice(&coupon_service, &request, &crypto_service, &base_url, identity.as_ref()).await?;
+    let reseller_checkout = resolve_reseller_checkout(
+        Some(reseller_service.as_ref()),
+        request.reseller_token.as_deref(),
+    )
+    .await
+    .map_err(|_| CryptoGatewayError::bad_request("Invalid reseller link"))?;
+    let invoice = crypto_create_invoice(
+        &coupon_service,
+        &request,
+        &crypto_service,
+        &base_url,
+        identity.as_ref(),
+        reseller_checkout.as_ref(),
+    )
+    .await?;
 
     Ok(Json(invoice))
 }
@@ -483,16 +777,36 @@ pub async fn create_payment(
     Extension(crypto_service): Extension<Arc<CryptoPaymentService>>,
     Extension(base_url): Extension<String>,
     Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
     headers: HeaderMap,
     Json(request): Json<CreateCheckoutRequest>,
 ) -> Result<impl IntoResponse, CryptoGatewayError> {
     let identity = resolve_user_identity(&auth_service, &headers, &request).await;
+    let reseller_checkout = resolve_reseller_checkout(
+        Some(reseller_service.as_ref()),
+        request.reseller_token.as_deref(),
+    )
+    .await
+    .map_err(|_| CryptoGatewayError::bad_request("Invalid reseller link"))?;
     let gateway = resolve_gateway(request.payment_method.as_deref());
     let response = match gateway {
         GatewayKind::Stripe => {
             let stripe_service = stripe_service.ok_or_else(|| CryptoGatewayError::service_unavailable("Stripe not configured"))?;
             let gateway = StripeGateway::new(stripe_service);
-            gateway.create_payment(&request, &coupon_service).await?
+            let (session_id, url) = stripe_create_checkout(
+                &gateway.stripe_service,
+                &coupon_service,
+                &request,
+                reseller_checkout.as_ref(),
+            )
+            .await
+            .map_err(|_| CryptoGatewayError::internal("Stripe checkout failed"))?;
+            PaymentResponse {
+                id: session_id,
+                url,
+                gateway: "stripe".to_string(),
+                crypto_invoice: None,
+            }
         }
         GatewayKind::Crypto => {
             let gateway = CryptoGatewayService {
@@ -500,7 +814,12 @@ pub async fn create_payment(
                 base_url,
             };
             gateway
-                .create_payment_with_identity(&request, &coupon_service, identity.as_ref())
+                .create_payment_with_identity(
+                    &request,
+                    &coupon_service,
+                    identity.as_ref(),
+                    reseller_checkout.as_ref(),
+                )
                 .await?
         }
     };
@@ -548,18 +867,32 @@ async fn stripe_create_checkout(
     stripe_service: &StripeService,
     coupon_service: &CouponService,
     request: &CreateCheckoutRequest,
+    reseller_checkout: Option<&ResellerCheckout>,
 ) -> Result<(String, String), StatusCode> {
-    let (price_amount, tier_name, tier_number) = get_tier_price(&request.tier, &request.billing_period);
+    let (price_amount, tier_name, tier_number, billing_period) = if let Some(reseller) = reseller_checkout {
+        (
+            reseller.price_cents,
+            reseller.tier.as_str(),
+            get_tier_price(&reseller.tier, &reseller.billing_period).2,
+            reseller.billing_period.as_str(),
+        )
+    } else {
+        let (amount, name, tier_number) = get_tier_price(&request.tier, &request.billing_period);
+        (amount, name, tier_number, request.billing_period.as_str())
+    };
 
     if price_amount == 0 {
         return Err(StatusCode::BAD_REQUEST);
     }
 
-    let (final_amount, applied_coupon) =
+    let (final_amount, applied_coupon) = if reseller_checkout.is_some() {
+        (price_amount, None)
+    } else {
         apply_coupon_discount(coupon_service, request.coupon_code.as_deref(), price_amount)
-            .await?;
+            .await?
+    };
 
-    let interval = match request.billing_period.as_str() {
+    let interval = match billing_period {
         "annual" => CreateCheckoutSessionLineItemsPriceDataRecurringInterval::Year,
         _ => CreateCheckoutSessionLineItemsPriceDataRecurringInterval::Month,
     };
@@ -592,7 +925,7 @@ async fn stripe_create_checkout(
     let mut metadata = vec![
         ("tier".to_string(), tier_number.to_string()),
         ("tier_name".to_string(), tier_name.to_string()),
-        ("billing_period".to_string(), request.billing_period.clone()),
+        ("billing_period".to_string(), billing_period.to_string()),
         (
             "payment_method".to_string(),
             request
@@ -608,6 +941,12 @@ async fn stripe_create_checkout(
                 .unwrap_or_default(),
         ),
     ];
+
+    if let Some(reseller) = reseller_checkout {
+        metadata.push(("reseller_id".to_string(), reseller.reseller_id.clone()));
+        metadata.push(("reseller_link_id".to_string(), reseller.link_id.clone()));
+        metadata.push(("reseller_price_cents".to_string(), reseller.price_cents.to_string()));
+    }
 
     if let Some(coupon) = applied_coupon {
         metadata.push(("coupon_code".to_string(), coupon.code));
@@ -640,16 +979,36 @@ async fn crypto_create_invoice(
     crypto_service: &CryptoPaymentService,
     base_url: &str,
     identity: Option<&UserIdentity>,
+    reseller_checkout: Option<&ResellerCheckout>,
 ) -> Result<CryptoInvoiceResponse, CryptoGatewayError> {
-    let (price_amount, _, _) = get_tier_price(&request.tier, &request.billing_period);
+    let price_amount = if let Some(reseller) = reseller_checkout {
+        reseller.price_cents
+    } else {
+        let (amount, _, _) = get_tier_price(&request.tier, &request.billing_period);
+        amount
+    };
     if price_amount == 0 {
         return Err(CryptoGatewayError::bad_request("Invalid amount"));
     }
 
-    let (final_amount, _applied_coupon) =
+    let (final_amount, _applied_coupon) = if reseller_checkout.is_some() {
+        (price_amount, None)
+    } else {
         apply_coupon_discount(coupon_service, request.coupon_code.as_deref(), price_amount)
             .await
-            .map_err(|_| CryptoGatewayError::bad_request("Invalid coupon"))?;
+            .map_err(|_| CryptoGatewayError::bad_request("Invalid coupon"))?
+    };
+
+    let tier_name = if let Some(reseller) = reseller_checkout {
+        reseller.tier.clone()
+    } else {
+        request.tier.clone()
+    };
+    let billing_period = if let Some(reseller) = reseller_checkout {
+        reseller.billing_period.clone()
+    } else {
+        request.billing_period.clone()
+    };
 
     crypto_service
         .create_intent(
@@ -662,6 +1021,11 @@ async fn crypto_create_invoice(
             request.user_id.as_deref(),
             request.user_email.as_deref(),
             request.user_username.as_deref(),
+            reseller_checkout.map(|r| r.reseller_id.clone()),
+            reseller_checkout.map(|r| r.link_id.clone()),
+            reseller_checkout.map(|r| r.price_cents),
+            Some(tier_name),
+            Some(billing_period),
         )
         .await
 }

@@ -7,6 +7,7 @@ pub mod register;
 pub mod login;
 pub mod freebies;
 pub mod affiliate;
+pub mod reseller;
 pub mod profile;
 pub mod business;
 pub mod business_request;
