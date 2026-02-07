@@ -1,6 +1,12 @@
 use dioxus::prelude::*;
 use serde::{Serialize, Deserialize};
 use std::collections::BTreeMap;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::spawn_local;
+#[cfg(target_arch = "wasm32")]
+use serde_json::Value;
+#[cfg(target_arch = "wasm32")]
+use crate::utils::grpc_proxy::grpc_text;
 
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct BotFormState {
@@ -21,8 +27,10 @@ pub struct BotFormState {
 }
 
 #[component]
-pub fn BotForm() -> Element {
+pub fn BotForm(on_created: EventHandler<String>) -> Element {
     let mut form = use_signal(BotFormState::default);
+    let status = use_signal(|| Option::<String>::None);
+    let is_submitting = use_signal(|| false);
     let form_state = form.read();
     let as_json = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
     let indicator_valid = || {
@@ -48,6 +56,11 @@ pub fn BotForm() -> Element {
         let msg = "Symbol is required.".to_string();
         validation_errors.push(msg.clone());
         field_errors.insert("Symbol", msg);
+    }
+    if form_state.quantity.trim().is_empty() {
+        let msg = "Quantity is required.".to_string();
+        validation_errors.push(msg.clone());
+        field_errors.insert("Quantity", msg);
     }
     if !indicator_valid() {
         let msg = "Indicator config must be valid JSON or empty.".to_string();
@@ -90,6 +103,7 @@ pub fn BotForm() -> Element {
     validate_min("Quantity", &form_state.quantity, 0.000_000_1, &mut validation_errors);
     validate_min("Leverage", &form_state.leverage, 1.0, &mut validation_errors);
     let can_submit = validation_errors.is_empty();
+    let submit_disabled = !can_submit || *is_submitting.read();
 
     rsx! {
         div { class: "card",
@@ -299,14 +313,47 @@ pub fn BotForm() -> Element {
                     }
                 }
             }
+            if let Some(msg) = &status.read().clone() {
+                div { class: "form-group", style: "margin-top: 0.75rem; color: var(--text-muted);",
+                    "{msg}"
+                }
+            }
             button {
                 class: "btn-primary",
                 style: "margin-top: 0.75rem;",
-                disabled: !can_submit,
+                disabled: submit_disabled,
                 onclick: move |_| {
-                    // TODO: wire to backend create bot endpoint
+                    if submit_disabled {
+                        return;
+                    }
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        let form = form.read().clone();
+                        let mut status = status.clone();
+                        let mut is_submitting = is_submitting.clone();
+                        let on_created = on_created.clone();
+                        is_submitting.set(true);
+                        status.set(None);
+                        spawn_local(async move {
+                            match create_bot(&form).await {
+                                Ok(message) => {
+                                    status.set(Some(message));
+                                    form.set(BotFormState::default());
+                                    on_created.call(message);
+                                }
+                                Err(err) => {
+                                    status.set(Some(err));
+                                }
+                            }
+                            is_submitting.set(false);
+                        });
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        status.set(Some("Bot creation is only supported in the web build.".to_string()));
+                    }
                 },
-                "Create Bot"
+                { if *is_submitting.read() { "Creating..." } else { "Create Bot" } }
             }
         }
     }
@@ -350,4 +397,84 @@ fn input_field<F: Fn(&mut BotFormState, String) + 'static>(
             }
         }
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn parse_f64(field: &str, value: &str) -> Result<f64, String> {
+    value.trim().parse::<f64>().map_err(|_| format!("Invalid {field}"))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn parse_i32(field: &str, value: &str) -> Result<i32, String> {
+    value.trim().parse::<i32>().map_err(|_| format!("Invalid {field}"))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn optional_string(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn optional_f64(field: &str, value: &str) -> Result<Option<f64>, String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(parse_f64(field, trimmed)?))
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn optional_i32(field: &str, value: &str) -> Result<Option<i32>, String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(parse_i32(field, trimmed)?))
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_bot(form: &BotFormState) -> Result<String, String> {
+    let quantity = parse_f64("Quantity", &form.quantity)?;
+    let leverage = optional_i32("Leverage", &form.leverage)?;
+    let sensitivity_buy = optional_f64("Sensitivity Buy", &form.sensitivity_buy)?;
+    let sensitivity_sell = optional_f64("Sensitivity Sell", &form.sensitivity_sell)?;
+    let threshold = optional_f64("Threshold", &form.threshold)?;
+    let indicator_config = if form.indicator_config.trim().is_empty() {
+        None
+    } else {
+        let value: Value = serde_json::from_str(&form.indicator_config)
+            .map_err(|_| "Indicator config must be valid JSON.".to_string())?;
+        Some(value)
+    };
+
+    let body = serde_json::json!({
+        "name": form.name.trim(),
+        "broker": form.broker.trim(),
+        "symbol": form.symbol.trim(),
+        "quantity": quantity,
+        "leverage": leverage,
+        "margin_type": optional_string(&form.margin_type),
+        "position_side": optional_string(&form.position_side),
+        "timeframe": optional_string(&form.timeframe),
+        "sensitivity_buy": sensitivity_buy,
+        "sensitivity_sell": sensitivity_sell,
+        "threshold": threshold,
+        "indicator_config": indicator_config,
+        "is_minimal": true,
+    });
+
+    let text = grpc_text("POST", "/api/bots", Some(body.to_string())).await?;
+    if let Ok(value) = serde_json::from_str::<Value>(&text) {
+        if let Some(name) = value.get("name").and_then(|v| v.as_str()) {
+            return Ok(format!("Bot created: {name}"));
+        }
+    }
+    Ok("Bot created.".to_string())
 }

@@ -4,6 +4,8 @@ use dioxus::prelude::*;
 use serde_json::Value;
 #[cfg(target_arch = "wasm32")]
 use serde::Deserialize;
+#[cfg(target_arch = "wasm32")]
+use web_sys::window;
 
 use crate::i18n::{t, Language};
 #[cfg(target_arch = "wasm32")]
@@ -49,7 +51,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
 
     use_effect({
         to_owned![did_restore, login];
-        let _on_login = props.on_login.clone();
+        let on_login = props.on_login.clone();
         move || {
             if *did_restore.read() {
                 return;
@@ -96,7 +98,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
     });
 
     let handle_login = {
-        let _on_login = props.on_login.clone();
+        let on_login = props.on_login.clone();
         move |evt: FormEvent| {
             evt.prevent_default();
             #[cfg(target_arch = "wasm32")]
@@ -226,7 +228,39 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
     }
 }
 
-pub fn clear_auth_storage() {}
+pub fn clear_auth_storage() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        clear_cookie("access_token");
+        clear_cookie("refresh_token");
+        clear_cookie("access_token_public");
+        clear_cookie("csrf_token");
+        clear_local_storage("epochalquant_auth_token");
+
+        spawn_local(async move {
+            let _ = grpc_text("POST", "/api/auth/logout", None).await;
+        });
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn clear_cookie(name: &str) {
+    if let Some(window) = window() {
+        if let Some(document) = window.document() {
+            let value = format!("{name}=; Path=/; Max-Age=0; SameSite=Lax");
+            let _ = document.set_cookie(&value);
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn clear_local_storage(key: &str) {
+    if let Some(window) = window() {
+        if let Ok(Some(storage)) = window.local_storage() {
+            let _ = storage.remove_item(key);
+        }
+    }
+}
 
 #[cfg(target_arch = "wasm32")]
 fn get_query_param(name: &str) -> Option<String> {

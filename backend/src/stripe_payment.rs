@@ -560,8 +560,8 @@ pub async fn handle_webhook(
                     primary_affiliate,
                     amount,
                     "subscription_recurring",
-                    customer_email,
-                    subscription_id,
+                    customer_email.clone(),
+                    subscription_id.clone(),
                 )
                 .await;
 
@@ -597,8 +597,8 @@ pub async fn handle_webhook(
                             &reseller_id,
                             link_id,
                             amount,
-                            customer_email,
-                            subscription_id,
+                            customer_email.clone(),
+                            subscription_id.clone(),
                         )
                         .await;
                 }
@@ -621,7 +621,7 @@ pub async fn handle_webhook(
                 let mut delta = MetricsDelta::default();
                 delta.active_subscriptions = -1;
                 delta.canceled_subscriptions = 1;
-                if let Some(monthly_amount) = monthly_amount_from_metadata(subscription.metadata.as_ref()) {
+                if let Some(monthly_amount) = monthly_amount_from_metadata(&subscription.metadata) {
                     delta.mrr = -monthly_amount;
                     delta.arr = -monthly_amount * 12.0;
                 }
@@ -649,7 +649,7 @@ pub async fn handle_webhook(
                         delta.active_subscriptions = 1;
                         delta.reactivated_subscriptions = 1;
                         if let Some(monthly_amount) =
-                            monthly_amount_from_metadata(subscription.metadata.as_ref())
+                            monthly_amount_from_metadata(&subscription.metadata)
                         {
                             delta.mrr = monthly_amount;
                             delta.arr = monthly_amount * 12.0;
@@ -664,13 +664,13 @@ pub async fn handle_webhook(
         }
         EventType::ChargeRefunded => {
             if let EventObject::Charge(charge) = event.data.object {
-                let refunded = charge.amount_refunded.unwrap_or(0);
+                let refunded = charge.amount_refunded;
                 if refunded > 0 {
                     let mut delta = MetricsDelta::default();
                     let amount_dollars = refunded as f64 / 100.0;
                     delta.refunds = amount_dollars;
                     delta.revenue_net = -amount_dollars;
-                    let monthly_amount = monthly_amount_from_metadata(charge.metadata.as_ref())
+                    let monthly_amount = monthly_amount_from_metadata(&charge.metadata)
                         .unwrap_or(amount_dollars);
                     delta.mrr = -monthly_amount;
                     delta.arr = -monthly_amount * 12.0;
@@ -682,13 +682,13 @@ pub async fn handle_webhook(
         }
         EventType::ChargeDisputeCreated => {
             if let EventObject::Dispute(dispute) = event.data.object {
-                let amount = dispute.amount.unwrap_or(0);
+                let amount = dispute.amount;
                 if amount > 0 {
                     let mut delta = MetricsDelta::default();
                     let amount_dollars = amount as f64 / 100.0;
                     delta.chargebacks = amount_dollars;
                     delta.revenue_net = -amount_dollars;
-                    let monthly_amount = monthly_amount_from_metadata(dispute.metadata.as_ref())
+                    let monthly_amount = monthly_amount_from_metadata(&dispute.metadata)
                         .unwrap_or(amount_dollars);
                     delta.mrr = -monthly_amount;
                     delta.arr = -monthly_amount * 12.0;
@@ -724,10 +724,9 @@ fn tier_key_from_number(tier: i32) -> Option<&'static str> {
     }
 }
 
-fn monthly_amount_from_metadata(metadata: Option<&HashMap<String, String>>) -> Option<f64> {
-    let meta = metadata?;
-    let billing_period = meta.get("billing_period")?.as_str();
-    let tier_number = meta.get("tier")?.parse::<i32>().ok()?;
+fn monthly_amount_from_metadata(metadata: &HashMap<String, String>) -> Option<f64> {
+    let billing_period = metadata.get("billing_period")?.as_str();
+    let tier_number = metadata.get("tier")?.parse::<i32>().ok()?;
     let tier_key = tier_key_from_number(tier_number)?;
     let (amount_cents, _, _) = get_tier_price(tier_key, billing_period);
     if amount_cents <= 0 {

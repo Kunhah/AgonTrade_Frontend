@@ -386,6 +386,7 @@ async fn main() {
     let auth_routes = Router::new()
         .route("/login", post(login_handler))
         .route("/refresh", post(refresh_handler))
+        .route("/logout", post(logout_handler))
         .route("/register", post(register_handler))
         .route("/confirm/{token}", get(confirm_handler))
         .route("/google", get(google_auth_handler))
@@ -709,6 +710,19 @@ async fn refresh_handler(
         }
         Err(err) => Err(map_auth_error_public(err)),
     }
+}
+
+async fn logout_handler() -> impl IntoResponse {
+    let mut response = Response::builder()
+        .status(StatusCode::NO_CONTENT)
+        .body(Body::empty())
+        .unwrap();
+    let headers = response.headers_mut();
+    headers.append(header::SET_COOKIE, clear_cookie("access_token", true));
+    headers.append(header::SET_COOKIE, clear_cookie("refresh_token", true));
+    headers.append(header::SET_COOKIE, clear_cookie("access_token_public", false));
+    headers.append(header::SET_COOKIE, clear_cookie("csrf_token", false));
+    response
 }
 
 async fn register_handler(
@@ -1624,14 +1638,21 @@ async fn proxy_report_trades_csv(
     }
     let qs = build_query(&params);
     let path = format!("/api/reports/trades.csv?{}", qs);
-    let upstream = api_client.get_raw(&token, &path).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let upstream = api_client
+        .get_raw(&token, &path)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let status = upstream.status();
-    let bytes = upstream.bytes().await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let headers = upstream.headers().clone();
+    let bytes = upstream
+        .bytes()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let mut builder = Response::builder().status(status);
-    if let Some(value) = upstream.headers().get(header::CONTENT_TYPE) {
+    if let Some(value) = headers.get(header::CONTENT_TYPE) {
         builder = builder.header(header::CONTENT_TYPE, value);
     }
-    if let Some(value) = upstream.headers().get(header::CONTENT_DISPOSITION) {
+    if let Some(value) = headers.get(header::CONTENT_DISPOSITION) {
         builder = builder.header(header::CONTENT_DISPOSITION, value);
     }
     builder.body(Body::from(bytes)).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -1987,6 +2008,15 @@ fn csrf_cookie(value: &str, max_age_seconds: i64) -> HeaderValue {
     let secure = if cookie_secure() { "; Secure" } else { "" };
     let cookie = format!(
         "csrf_token={value}; SameSite=Lax; Path=/; Max-Age={max_age_seconds}{secure}"
+    );
+    HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn clear_cookie(name: &str, http_only: bool) -> HeaderValue {
+    let secure = if cookie_secure() { "; Secure" } else { "" };
+    let http_only_flag = if http_only { "; HttpOnly" } else { "" };
+    let cookie = format!(
+        "{name}=; SameSite=Lax; Path=/; Max-Age=0{http_only_flag}{secure}"
     );
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }

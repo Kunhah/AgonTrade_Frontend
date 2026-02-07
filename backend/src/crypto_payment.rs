@@ -5,6 +5,7 @@ use scylla::client::session::Session;
 use scylla::client::session_builder::SessionBuilder;
 use scylla::errors::NewSessionError;
 use scylla::statement::{Consistency, Statement};
+use scylla::value::{CqlTimestamp, CqlValue};
 use serde::{Deserialize, Serialize};
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::RwLock;
@@ -1082,33 +1083,39 @@ impl CryptoPaymentStore {
         );
         stmt.set_consistency(Consistency::Quorum);
         let status = format!("{:?}", intent.status);
+        let values: Vec<Option<CqlValue>> = vec![
+            Some(CqlValue::Uuid(intent.id)),
+            Some(CqlValue::Text(intent.chain.clone())),
+            Some(CqlValue::BigInt(intent.chain_id as i64)),
+            Some(CqlValue::Text(intent.token_symbol.clone())),
+            Some(CqlValue::Text(intent.token_address.clone().unwrap_or_default())),
+            Some(CqlValue::Text(intent.recipient.clone())),
+            Some(CqlValue::BigInt(intent.amount_cents)),
+            Some(CqlValue::Text(intent.amount_expected.to_string())),
+            Some(CqlValue::Text(intent.amount_minimum.to_string())),
+            Some(CqlValue::Text(intent.tx_hash.clone().unwrap_or_default())),
+            Some(CqlValue::Text(status)),
+            Some(CqlValue::Timestamp(CqlTimestamp::from(intent.created_at))),
+            intent
+                .confirmed_at
+                .map(|ts| CqlValue::Timestamp(CqlTimestamp::from(ts))),
+            intent.user_id.map(CqlValue::Uuid),
+            Some(CqlValue::Text(intent.user_email.clone().unwrap_or_default())),
+            Some(CqlValue::Text(intent.user_username.clone().unwrap_or_default())),
+            Some(CqlValue::Text(intent.reseller_id.clone().unwrap_or_default())),
+            Some(CqlValue::Text(
+                intent.reseller_link_id.clone().unwrap_or_default(),
+            )),
+            Some(CqlValue::BigInt(
+                intent.reseller_price_cents.unwrap_or_default(),
+            )),
+            Some(CqlValue::Text(intent.tier_name.clone().unwrap_or_default())),
+            Some(CqlValue::Text(
+                intent.billing_period.clone().unwrap_or_default(),
+            )),
+        ];
         self.session
-            .query_unpaged(
-                stmt,
-                (
-                    intent.id,
-                    intent.chain.clone(),
-                    intent.chain_id as i64,
-                    intent.token_symbol.clone(),
-                    intent.token_address.clone().unwrap_or_default(),
-                    intent.recipient.clone(),
-                    intent.amount_cents,
-                    intent.amount_expected.to_string(),
-                    intent.amount_minimum.to_string(),
-                    intent.tx_hash.clone().unwrap_or_default(),
-                    status,
-                    intent.created_at,
-                    intent.confirmed_at,
-                    intent.user_id,
-                    intent.user_email.clone().unwrap_or_default(),
-                    intent.user_username.clone().unwrap_or_default(),
-                    intent.reseller_id.clone().unwrap_or_default(),
-                    intent.reseller_link_id.clone().unwrap_or_default(),
-                    intent.reseller_price_cents.unwrap_or_default(),
-                    intent.tier_name.clone().unwrap_or_default(),
-                    intent.billing_period.clone().unwrap_or_default(),
-                ),
-            )
+            .query_unpaged(stmt, values)
             .await
             .map_err(|e| CryptoGatewayError::internal(format!("Failed to write payment record: {e}")))?;
         Ok(())

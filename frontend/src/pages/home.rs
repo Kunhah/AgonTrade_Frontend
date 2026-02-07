@@ -434,7 +434,7 @@ pub fn HomePage(lang: Language) -> Element {
                                 " • Billing: "
                                 strong { "{offer.billing_period}" }
                                 " • Price: "
-                                strong { "{format!(\"${:.2}\", offer.price_cents as f64 / 100.0)}" }
+                                strong { {format!("${:.2}", offer.price_cents as f64 / 100.0)} }
                             }
                         }
                     }
@@ -487,7 +487,7 @@ pub fn HomePage(lang: Language) -> Element {
                             if let Some(offer) = reseller_offer.read().clone() {
                                 p { class: "mb-2", style: "color: rgba(0,182,133,0.9); font-weight: 600;",
                                     "Reseller price: "
-                                    "{format!(\"${:.2}\", offer.price_cents as f64 / 100.0)}"
+                                    {format!("${:.2}", offer.price_cents as f64 / 100.0)}
                                 }
                             }
                             p { class: "mb-2 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Coupon code" }

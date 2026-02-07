@@ -2519,11 +2519,11 @@ fn format_tier_purchases(value: &HashMap<String, i32>) -> String {
 }
 
 fn format_money(value: f64) -> String {
-    format!(\"${:.2}\", value)
+    format!("${:.2}", value)
 }
 
 fn format_percent(value: f64) -> String {
-    format!(\"{:.2}%\", value)
+    format!("{:.2}%", value)
 }
 
 fn parse_margin_types(input: &str) -> Option<Vec<String>> {

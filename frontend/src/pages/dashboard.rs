@@ -16,9 +16,11 @@ use futures::future::{AbortHandle, Abortable};
 
 use crate::i18n::{t, Language};
 use crate::components::candle_graph::{CandleGraph, Candle};
-use crate::components::auth_panel::{AuthPanel, AuthSession};
+use crate::components::auth_panel::{AuthPanel, AuthSession, clear_auth_storage};
+use crate::components::bot_form::BotForm;
 use crate::components::strategy_forms::{CopyTradingFormCard, DCAFormCard, PortfolioFormCard, SniperFormCard};
 use crate::components::org_panel::OrgPanel;
+use crate::seo::{apply_seo, dashboard_seo};
 #[cfg(target_arch = "wasm32")]
 use crate::grpc;
 
@@ -79,6 +81,10 @@ struct StreamHandle {
 pub fn DashboardPage(lang: Language) -> Element {
     let language = lang;
     let lang_path = language.as_path().to_string();
+    let seo_content = dashboard_seo(language);
+    use_effect(move || {
+        apply_seo(&seo_content);
+    });
 
     let username = use_signal(String::new);
     let bots = use_signal(Vec::<Bot>::new);
@@ -89,7 +95,9 @@ pub fn DashboardPage(lang: Language) -> Element {
     let recent_trades = use_signal(Vec::<String>::new);
     let brokers = use_signal(Vec::<BrokerInfo>::new);
     let candle_series = use_signal(HashMap::<String, Vec<Candle>>::new);
-    let _ws_failed = use_signal(HashSet::<String>::new);
+    let ws_failed = use_signal(HashSet::<String>::new);
+    let show_create_bot = use_signal(|| false);
+    let create_bot_notice = use_signal(|| Option::<String>::None);
 
 #[cfg(target_arch = "wasm32")]
 let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
@@ -164,6 +172,44 @@ let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
         }
     };
 
+    let open_create_bot = {
+        let mut show_create_bot = show_create_bot.clone();
+        move |_| {
+            show_create_bot.set(true);
+        }
+    };
+
+    let close_create_bot = {
+        let mut show_create_bot = show_create_bot.clone();
+        move |_| {
+            show_create_bot.set(false);
+        }
+    };
+
+    let on_bot_created = {
+        to_owned![bots_loading, bots, stats, indicators, market_data, recent_trades, brokers, candle_series, create_bot_notice];
+        move |message: String| {
+            create_bot_notice.set(Some(message));
+            load_dashboard_data(
+                bots_loading,
+                bots,
+                stats,
+                indicators,
+                market_data,
+                recent_trades,
+                brokers,
+                candle_series,
+            );
+        }
+    };
+
+    let dismiss_notice = {
+        let mut create_bot_notice = create_bot_notice.clone();
+        move |_| {
+            create_bot_notice.set(None);
+        }
+    };
+
     let logout = {
         to_owned![bots, stats, username, indicators, market_data, recent_trades, brokers, candle_series];
         #[cfg(target_arch = "wasm32")]
@@ -217,6 +263,17 @@ let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
 
             main { class: "main-content",
                 div { class: "container",
+                    if let Some(message) = create_bot_notice.read().clone() {
+                        div { class: "alert alert-success", style: "margin-bottom: 1rem; display: flex; justify-content: space-between; align-items: center;",
+                            span { "{message}" }
+                            button {
+                                class: "btn btn-secondary",
+                                style: "margin-left: 1rem;",
+                                onclick: dismiss_notice,
+                                "Dismiss"
+                            }
+                        }
+                    }
                     div { id: "auth-section", class: if is_authed { "hidden" } else { "" },
                         AuthPanel {
                             lang: language,
@@ -248,18 +305,24 @@ let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
                         div { class: "dashboard-grid",
                             div { class: "main-panel",
                                 div { class: "card",
-                                    div { class: "card-header",
-                                        h3 { class: "card-title", { t(language, "dashboard.trading_bots") } }
-                                        button { class: "btn btn-primary", { t(language, "dashboard.create_new_bot") } }
-                                    }
-                                    div { id: "bot-list", class: "bot-list",
-                                        if *bots_loading.read() {
-                                            div { class: "loading", { t(language, "dashboard.loading_short") } }
-                                        } else if bot_items.is_empty() {
-                                            div { class: "loading", { t(language, "dashboard.no_bots") } }
-                                        } else {
-                                            for bot in bot_items.iter().cloned() {
-                                                div { class: "bot-item",
+                                div { class: "card-header",
+                                    h3 { class: "card-title", { t(language, "dashboard.trading_bots") } }
+                                    button { class: "btn btn-primary", onclick: open_create_bot, { t(language, "dashboard.create_new_bot") } }
+                                }
+                                div { id: "bot-list", class: "bot-list",
+                                    if *bots_loading.read() {
+                                        div { class: "loading", { t(language, "dashboard.loading_short") } }
+                                    } else if bot_items.is_empty() {
+                                        div { class: "loading", { t(language, "dashboard.no_bots") } }
+                                        button {
+                                            class: "btn btn-primary",
+                                            style: "margin-top: 0.75rem;",
+                                            onclick: open_create_bot,
+                                            { t(language, "dashboard.create_first_bot") }
+                                        }
+                                    } else {
+                                        for bot in bot_items.iter().cloned() {
+                                            div { class: "bot-item",
                                                     div { class: "bot-info",
                                                         div { class: "bot-name", "{bot.name}" }
                                                         div { class: "bot-symbol", { format!("{} • {}", bot.symbol, bot.broker.clone().unwrap_or_default()) } }
@@ -348,10 +411,12 @@ let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
                                     if !is_authed {
                                         div { class: "loading", "Sign in to use DCA, sniper, copy trading, and portfolio tools." }
                                     }
-                                    DCAFormCard {}
-                                    CopyTradingFormCard {}
-                                    SniperFormCard {}
-                                    PortfolioFormCard {}
+                                    if is_authed {
+                                        DCAFormCard {}
+                                        CopyTradingFormCard {}
+                                        SniperFormCard {}
+                                        PortfolioFormCard {}
+                                    }
                                 }
 
                                 div { class: "card",
@@ -364,10 +429,12 @@ let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
                                     if !is_authed {
                                         div { class: "loading", "Sign in to access risk, audit, and reporting tools." }
                                     }
-                                    a {
-                                        class: "btn btn-outline-custom",
-                                        href: format!("/{}/vault-9f3c7b", lang_path),
-                                        "Open control center"
+                                    if is_authed {
+                                        a {
+                                            class: "btn btn-outline-custom",
+                                            href: format!("/{}/vault-9f3c7b", lang_path),
+                                            "Open control center"
+                                        }
                                     }
                                 }
                             }
@@ -466,6 +533,27 @@ let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
                                 }
                             }
                         }
+                    }
+                }
+            }
+
+            if *show_create_bot.read() {
+                div { class: "upsell-overlay",
+                    onclick: close_create_bot,
+                    div {
+                        class: "upsell-modal glass-card",
+                        onclick: move |evt| evt.stop_propagation(),
+                        button {
+                            class: "upsell-close",
+                            r#type: "button",
+                            onclick: close_create_bot,
+                            "X"
+                        }
+                        h3 { class: "upsell-title", "Create Trading Bot" }
+                        p { class: "upsell-copy",
+                            "Start with a minimal bot and tune advanced fields when you are ready."
+                        }
+                        BotForm { on_created: on_bot_created }
                     }
                 }
             }
@@ -1029,7 +1117,7 @@ pub mod legacy {
                         }
 
         div { class: "card", style: "margin-top: 1rem;",
-            BotForm {}
+            BotForm { on_created: move |_message: String| {} }
         }
 
         LimitOrderFormCard {}

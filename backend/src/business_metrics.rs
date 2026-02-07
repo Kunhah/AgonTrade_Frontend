@@ -4,8 +4,10 @@ use scylla::client::session::Session;
 use scylla::client::session_builder::SessionBuilder;
 use scylla::errors::NewSessionError;
 use scylla::statement::{Consistency, Statement, SerialConsistency};
+use scylla::value::{CqlTimestamp, CqlValue, Row};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::convert::TryInto;
 use std::sync::Arc;
 use thiserror::Error;
 
@@ -68,7 +70,7 @@ pub enum BusinessMetricsError {
     NotFound,
 }
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct BusinessMetricsService {
     session: Arc<Session>,
 }
@@ -203,28 +205,7 @@ impl BusinessMetricsService {
             .into_rows_result()
             .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
         let mut rows = rows_result
-            .rows::<(
-                String,
-                f64,
-                f64,
-                f64,
-                f64,
-                f64,
-                f64,
-                f64,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                HashMap<String, i32>,
-                Option<f64>,
-                Option<f64>,
-                Option<f64>,
-                Option<String>,
-                Option<DateTime<Utc>>,
-            )>()
+            .rows::<Row>()
             .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
 
         let mut metrics = Vec::new();
@@ -233,50 +214,7 @@ impl BusinessMetricsService {
             .transpose()
             .map_err(|e| BusinessMetricsError::Database(e.to_string()))?
         {
-            let (
-                month,
-                revenue_gross,
-                revenue_net,
-                refunds,
-                chargebacks,
-                mrr,
-                arr,
-                churn_rate,
-                active_subscriptions,
-                new_subscriptions,
-                canceled_subscriptions,
-                reactivated_subscriptions,
-                trials_started,
-                trials_converted,
-                tier_purchases,
-                arpu,
-                ltv,
-                gross_margin,
-                notes,
-                updated_at,
-            ) = row;
-            metrics.push(BusinessMetricsMonth {
-                month,
-                revenue_gross,
-                revenue_net,
-                refunds,
-                chargebacks,
-                mrr,
-                arr,
-                churn_rate,
-                active_subscriptions,
-                new_subscriptions,
-                canceled_subscriptions,
-                reactivated_subscriptions,
-                trials_started,
-                trials_converted,
-                tier_purchases,
-                arpu,
-                ltv,
-                gross_margin,
-                notes,
-                updated_at,
-            });
+            metrics.push(row_to_metrics(row)?);
         }
 
         Ok(metrics)
@@ -300,28 +238,7 @@ impl BusinessMetricsService {
             .into_rows_result()
             .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
         let mut rows = rows_result
-            .rows::<(
-                String,
-                f64,
-                f64,
-                f64,
-                f64,
-                f64,
-                f64,
-                f64,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                i32,
-                HashMap<String, i32>,
-                Option<f64>,
-                Option<f64>,
-                Option<f64>,
-                Option<String>,
-                Option<DateTime<Utc>>,
-            )>()
+            .rows::<Row>()
             .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
 
         let row = rows
@@ -329,51 +246,7 @@ impl BusinessMetricsService {
             .transpose()
             .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
 
-        Ok(row.map(
-            |(
-                month,
-                revenue_gross,
-                revenue_net,
-                refunds,
-                chargebacks,
-                mrr,
-                arr,
-                churn_rate,
-                active_subscriptions,
-                new_subscriptions,
-                canceled_subscriptions,
-                reactivated_subscriptions,
-                trials_started,
-                trials_converted,
-                tier_purchases,
-                arpu,
-                ltv,
-                gross_margin,
-                notes,
-                updated_at,
-            )| BusinessMetricsMonth {
-                month,
-                revenue_gross,
-                revenue_net,
-                refunds,
-                chargebacks,
-                mrr,
-                arr,
-                churn_rate,
-                active_subscriptions,
-                new_subscriptions,
-                canceled_subscriptions,
-                reactivated_subscriptions,
-                trials_started,
-                trials_converted,
-                tier_purchases,
-                arpu,
-                ltv,
-                gross_margin,
-                notes,
-                updated_at,
-            },
-        ))
+        Ok(row.map(row_to_metrics).transpose()?)
     }
 
     pub async fn upsert_month(
@@ -473,32 +346,9 @@ impl BusinessMetricsService {
             "INSERT INTO business_metrics_monthly (month, revenue_gross, revenue_net, refunds, chargebacks, mrr, arr, churn_rate, active_subscriptions, new_subscriptions, canceled_subscriptions, reactivated_subscriptions, trials_started, trials_converted, tier_purchases, arpu, ltv, gross_margin, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         );
         insert.set_consistency(METRICS_CONSISTENCY);
+        let insert_values = build_metrics_values(&resolved, None, now);
         self.session
-            .query_unpaged(
-                insert,
-                (
-                    &resolved.month,
-                    resolved.revenue_gross,
-                    resolved.revenue_net,
-                    resolved.refunds,
-                    resolved.chargebacks,
-                    resolved.mrr,
-                    resolved.arr,
-                    resolved.churn_rate,
-                    resolved.active_subscriptions,
-                    resolved.new_subscriptions,
-                    resolved.canceled_subscriptions,
-                    resolved.reactivated_subscriptions,
-                    resolved.trials_started,
-                    resolved.trials_converted,
-                    resolved.tier_purchases.clone(),
-                    resolved.arpu,
-                    resolved.ltv,
-                    resolved.gross_margin,
-                    resolved.notes.clone(),
-                    now,
-                ),
-            )
+            .query_unpaged(insert, insert_values)
             .await
             .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
 
@@ -506,33 +356,9 @@ impl BusinessMetricsService {
             "INSERT INTO business_metrics_monthly_by_month (bucket, month, revenue_gross, revenue_net, refunds, chargebacks, mrr, arr, churn_rate, active_subscriptions, new_subscriptions, canceled_subscriptions, reactivated_subscriptions, trials_started, trials_converted, tier_purchases, arpu, ltv, gross_margin, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         );
         index.set_consistency(METRICS_CONSISTENCY);
+        let index_values = build_metrics_values(&resolved, Some("all"), now);
         self.session
-            .query_unpaged(
-                index,
-                (
-                    "all",
-                    &resolved.month,
-                    resolved.revenue_gross,
-                    resolved.revenue_net,
-                    resolved.refunds,
-                    resolved.chargebacks,
-                    resolved.mrr,
-                    resolved.arr,
-                    resolved.churn_rate,
-                    resolved.active_subscriptions,
-                    resolved.new_subscriptions,
-                    resolved.canceled_subscriptions,
-                    resolved.reactivated_subscriptions,
-                    resolved.trials_started,
-                    resolved.trials_converted,
-                    resolved.tier_purchases.clone(),
-                    resolved.arpu,
-                    resolved.ltv,
-                    resolved.gross_margin,
-                    resolved.notes.clone(),
-                    now,
-                ),
-            )
+            .query_unpaged(index, index_values)
             .await
             .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
 
@@ -671,6 +497,220 @@ fn validate_month(month: &str) -> Result<(), BusinessMetricsError> {
         return Err(BusinessMetricsError::Validation("invalid month".into()));
     }
     Ok(())
+}
+
+fn row_to_metrics(row: Row) -> Result<BusinessMetricsMonth, BusinessMetricsError> {
+    let get_col = |idx: usize| {
+        row.columns
+            .get(idx)
+            .ok_or_else(|| BusinessMetricsError::Database(format!("Missing column index {idx}")))
+    };
+
+    let month = read_text(get_col(0)?, 0)?;
+    let revenue_gross = read_f64(get_col(1)?, 1)?;
+    let revenue_net = read_f64(get_col(2)?, 2)?;
+    let refunds = read_f64(get_col(3)?, 3)?;
+    let chargebacks = read_f64(get_col(4)?, 4)?;
+    let mrr = read_f64(get_col(5)?, 5)?;
+    let arr = read_f64(get_col(6)?, 6)?;
+    let churn_rate = read_f64(get_col(7)?, 7)?;
+    let active_subscriptions = read_i32(get_col(8)?, 8)?;
+    let new_subscriptions = read_i32(get_col(9)?, 9)?;
+    let canceled_subscriptions = read_i32(get_col(10)?, 10)?;
+    let reactivated_subscriptions = read_i32(get_col(11)?, 11)?;
+    let trials_started = read_i32(get_col(12)?, 12)?;
+    let trials_converted = read_i32(get_col(13)?, 13)?;
+    let tier_purchases = read_map_string_i32(get_col(14)?, 14)?;
+    let arpu = read_optional_f64(get_col(15)?, 15)?;
+    let ltv = read_optional_f64(get_col(16)?, 16)?;
+    let gross_margin = read_optional_f64(get_col(17)?, 17)?;
+    let notes = read_optional_text(get_col(18)?, 18)?;
+    let updated_at = read_optional_datetime(get_col(19)?, 19)?;
+
+    Ok(BusinessMetricsMonth {
+        month,
+        revenue_gross,
+        revenue_net,
+        refunds,
+        chargebacks,
+        mrr,
+        arr,
+        churn_rate,
+        active_subscriptions,
+        new_subscriptions,
+        canceled_subscriptions,
+        reactivated_subscriptions,
+        trials_started,
+        trials_converted,
+        tier_purchases,
+        arpu,
+        ltv,
+        gross_margin,
+        notes,
+        updated_at,
+    })
+}
+
+fn build_metrics_values(
+    resolved: &BusinessMetricsMonth,
+    bucket: Option<&str>,
+    updated_at: DateTime<Utc>,
+) -> Vec<Option<CqlValue>> {
+    let mut values = Vec::with_capacity(21);
+    if let Some(bucket) = bucket {
+        values.push(Some(CqlValue::Text(bucket.to_string())));
+    }
+    values.push(Some(CqlValue::Text(resolved.month.clone())));
+    values.push(Some(CqlValue::Double(resolved.revenue_gross)));
+    values.push(Some(CqlValue::Double(resolved.revenue_net)));
+    values.push(Some(CqlValue::Double(resolved.refunds)));
+    values.push(Some(CqlValue::Double(resolved.chargebacks)));
+    values.push(Some(CqlValue::Double(resolved.mrr)));
+    values.push(Some(CqlValue::Double(resolved.arr)));
+    values.push(Some(CqlValue::Double(resolved.churn_rate)));
+    values.push(Some(CqlValue::Int(resolved.active_subscriptions)));
+    values.push(Some(CqlValue::Int(resolved.new_subscriptions)));
+    values.push(Some(CqlValue::Int(resolved.canceled_subscriptions)));
+    values.push(Some(CqlValue::Int(resolved.reactivated_subscriptions)));
+    values.push(Some(CqlValue::Int(resolved.trials_started)));
+    values.push(Some(CqlValue::Int(resolved.trials_converted)));
+    values.push(Some(CqlValue::Map(
+        resolved
+            .tier_purchases
+            .iter()
+            .map(|(key, value)| {
+                (
+                    CqlValue::Text(key.clone()),
+                    CqlValue::Int(*value),
+                )
+            })
+            .collect(),
+    )));
+    values.push(resolved.arpu.map(CqlValue::Double));
+    values.push(resolved.ltv.map(CqlValue::Double));
+    values.push(resolved.gross_margin.map(CqlValue::Double));
+    values.push(resolved.notes.clone().map(CqlValue::Text));
+    values.push(Some(CqlValue::Timestamp(CqlTimestamp::from(updated_at))));
+    values
+}
+
+fn read_text(value: &Option<CqlValue>, idx: usize) -> Result<String, BusinessMetricsError> {
+    match value {
+        Some(CqlValue::Text(text)) => Ok(text.clone()),
+        Some(CqlValue::Ascii(text)) => Ok(text.clone()),
+        Some(other) => Err(BusinessMetricsError::Database(format!(
+            "Unexpected type for column {idx}: {other:?}"
+        ))),
+        None => Err(BusinessMetricsError::Database(format!(
+            "Missing required value for column {idx}"
+        ))),
+    }
+}
+
+fn read_optional_text(
+    value: &Option<CqlValue>,
+    idx: usize,
+) -> Result<Option<String>, BusinessMetricsError> {
+    match value {
+        Some(CqlValue::Text(text)) => Ok(Some(text.clone())),
+        Some(CqlValue::Ascii(text)) => Ok(Some(text.clone())),
+        Some(other) => Err(BusinessMetricsError::Database(format!(
+            "Unexpected type for column {idx}: {other:?}"
+        ))),
+        None => Ok(None),
+    }
+}
+
+fn read_f64(value: &Option<CqlValue>, idx: usize) -> Result<f64, BusinessMetricsError> {
+    match value {
+        Some(CqlValue::Double(value)) => Ok(*value),
+        Some(CqlValue::Float(value)) => Ok(f64::from(*value)),
+        Some(other) => Err(BusinessMetricsError::Database(format!(
+            "Unexpected type for column {idx}: {other:?}"
+        ))),
+        None => Err(BusinessMetricsError::Database(format!(
+            "Missing required value for column {idx}"
+        ))),
+    }
+}
+
+fn read_optional_f64(
+    value: &Option<CqlValue>,
+    idx: usize,
+) -> Result<Option<f64>, BusinessMetricsError> {
+    match value {
+        Some(CqlValue::Double(value)) => Ok(Some(*value)),
+        Some(CqlValue::Float(value)) => Ok(Some(f64::from(*value))),
+        Some(other) => Err(BusinessMetricsError::Database(format!(
+            "Unexpected type for column {idx}: {other:?}"
+        ))),
+        None => Ok(None),
+    }
+}
+
+fn read_i32(value: &Option<CqlValue>, idx: usize) -> Result<i32, BusinessMetricsError> {
+    match value {
+        Some(CqlValue::Int(value)) => Ok(*value),
+        Some(CqlValue::BigInt(value)) => Ok(*value as i32),
+        Some(other) => Err(BusinessMetricsError::Database(format!(
+            "Unexpected type for column {idx}: {other:?}"
+        ))),
+        None => Err(BusinessMetricsError::Database(format!(
+            "Missing required value for column {idx}"
+        ))),
+    }
+}
+
+fn read_map_string_i32(
+    value: &Option<CqlValue>,
+    idx: usize,
+) -> Result<HashMap<String, i32>, BusinessMetricsError> {
+    match value {
+        Some(CqlValue::Map(entries)) => {
+            let mut map = HashMap::new();
+            for (key, value) in entries {
+                let key = match key {
+                    CqlValue::Text(text) | CqlValue::Ascii(text) => text.clone(),
+                    other => {
+                        return Err(BusinessMetricsError::Database(format!(
+                            "Unexpected key type for column {idx}: {other:?}"
+                        )))
+                    }
+                };
+                let value = match value {
+                    CqlValue::Int(value) => *value,
+                    CqlValue::BigInt(value) => *value as i32,
+                    other => {
+                        return Err(BusinessMetricsError::Database(format!(
+                            "Unexpected value type for column {idx}: {other:?}"
+                        )))
+                    }
+                };
+                map.insert(key, value);
+            }
+            Ok(map)
+        }
+        Some(other) => Err(BusinessMetricsError::Database(format!(
+            "Unexpected type for column {idx}: {other:?}"
+        ))),
+        None => Ok(HashMap::new()),
+    }
+}
+
+fn read_optional_datetime(
+    value: &Option<CqlValue>,
+    idx: usize,
+) -> Result<Option<DateTime<Utc>>, BusinessMetricsError> {
+    match value {
+        Some(CqlValue::Timestamp(ts)) => (*ts)
+            .try_into()
+            .map(Some)
+            .map_err(|e| BusinessMetricsError::Database(format!("Invalid timestamp {idx}: {e:?}"))),
+        Some(other) => Err(BusinessMetricsError::Database(format!(
+            "Unexpected type for column {idx}: {other:?}"
+        ))),
+        None => Ok(None),
+    }
 }
 
 async fn build_session(

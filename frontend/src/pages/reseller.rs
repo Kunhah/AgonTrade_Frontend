@@ -213,7 +213,7 @@ pub fn ResellerPage(lang: Language) -> Element {
                             h3 { "Active link" }
                             if let Some(link) = link.clone() {
                                 span { "Uses: " strong { "{link.uses}/{link.max_uses}" } }
-                                p { "Price: " strong { "{format!(\"${:.2}\", link.price_cents as f64 / 100.0)}" } }
+                                p { "Price: " strong { {format!("${:.2}", link.price_cents as f64 / 100.0)} } }
                             } else {
                                 span { "No link" }
                             }
@@ -301,8 +301,8 @@ pub fn ResellerPage(lang: Language) -> Element {
                                         tr {
                                             td { "{sale.created_at}" }
                                             td { "{sale.sale_type}" }
-                                            td { "{format!(\"${:.2}\", sale.amount_cents as f64 / 100.0)}" }
-                                            td { "{format!(\"${:.2}\", sale.payout_cents as f64 / 100.0)}" }
+                                            td { {format!("${:.2}", sale.amount_cents as f64 / 100.0)} }
+                                            td { {format!("${:.2}", sale.payout_cents as f64 / 100.0)} }
                                         }
                                     }
                                 }
