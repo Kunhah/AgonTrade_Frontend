@@ -122,22 +122,36 @@ contract SwapNoFee is ReferralSystem {
     * @param receiver The recipient address for the output tokens.
     */
     function _SwapTokens(address tokenIn, address tokenOut, uint256 amountIn, address receiver, PayTypes.DEX dex, bytes calldata extraData) internal returns(bool success, uint256 result) {
+        uint256 minAmountOut = 1;
+        if (extraData.length >= 32 && dex != PayTypes.DEX.Curve) {
+            minAmountOut = abi.decode(extraData, (uint256));
+        }
 
         if (dex == PayTypes.DEX.UniswapV3) {
-            return SwapTokens.UniswapV3(tokenIn, tokenOut, amountIn, receiver);
+            return SwapTokens.UniswapV3(tokenIn, tokenOut, amountIn, receiver, minAmountOut);
         }
         else if (dex == PayTypes.DEX.UniswapV2) {
-            return SwapTokens.UniswapV2(tokenIn, tokenOut, amountIn, receiver);
+            return SwapTokens.UniswapV2(tokenIn, tokenOut, amountIn, receiver, minAmountOut);
         }
         else if (dex == PayTypes.DEX.Sushiswap) {
-            return SwapTokens.Sushiswap(tokenIn, tokenOut, amountIn, receiver);
+            return SwapTokens.Sushiswap(tokenIn, tokenOut, amountIn, receiver, minAmountOut);
         }
         else if (dex == PayTypes.DEX.QuickSwap) {
-            return SwapTokens.Quickswap(tokenIn, tokenOut, amountIn, receiver);
+            return SwapTokens.Quickswap(tokenIn, tokenOut, amountIn, receiver, minAmountOut);
+        }
+        else if (dex == PayTypes.DEX.Pancakeswap) {
+            return SwapTokens.Pancakeswap(tokenIn, tokenOut, amountIn, receiver, minAmountOut);
         }
         else if (dex == PayTypes.DEX.Curve) {
-            (int128 i, int128 j, address pool) = abi.decode(extraData, (int128, int128, address));
-            return SwapTokens.Curve(i, j, pool, tokenIn, tokenOut, amountIn, receiver);
+            int128 i;
+            int128 j;
+            address pool;
+            if (extraData.length >= 128) {
+                (minAmountOut, i, j, pool) = abi.decode(extraData, (uint256, int128, int128, address));
+            } else {
+                (i, j, pool) = abi.decode(extraData, (int128, int128, address));
+            }
+            return SwapTokens.Curve(i, j, pool, tokenIn, tokenOut, amountIn, receiver, minAmountOut);
         }
         else {
             revert PayTypes.UnsupportedDEX(dex);

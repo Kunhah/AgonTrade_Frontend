@@ -4,6 +4,15 @@ use serde_json::Value;
 use uuid::Uuid;
 use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
+use std::collections::HashMap;
+use tonic::Request as GrpcRequest;
+
+pub mod epochalquant_bot {
+    tonic::include_proto!("epochalquant.bot");
+}
+
+use epochalquant_bot::bot_service_client::BotServiceClient;
+use epochalquant_bot::ProxyRequest as BotProxyRequest;
 
 // Data structures matching the backend
 #[derive(Debug, Serialize, Deserialize)]
@@ -311,79 +320,81 @@ pub struct DCAStrategyResponse {
 pub struct ApiClient {
     client: Client,
     base_url: String,
+    grpc_base_url: String,
 }
 
 impl ApiClient {
     pub fn new(base_url: String) -> Self {
+        let grpc_base_url = std::env::var("EPOCHALQUANT_BACKEND_GRPC_URL")
+            .unwrap_or_else(|_| "http://127.0.0.1:5001".to_string());
         Self {
             client: Client::new(),
             base_url,
+            grpc_base_url,
         }
     }
 
-    async fn get_public(&self, path: &str) -> Result<reqwest::Response, String> {
-        self.client
-            .get(format!("{}{}", self.base_url, path))
-            .send()
+    async fn grpc_proxy(
+        &self,
+        method: &str,
+        path: &str,
+        body: Vec<u8>,
+        headers: HashMap<String, String>,
+    ) -> Result<(u16, Vec<u8>, String), String> {
+        let mut grpc_client = BotServiceClient::connect(self.grpc_base_url.clone())
             .await
-            .map_err(|e| e.to_string())
+            .map_err(|e| e.to_string())?;
+
+        let request = BotProxyRequest {
+            method: method.to_string(),
+            path: path.to_string(),
+            body,
+            headers,
+        };
+
+        let response = grpc_client
+            .proxy(GrpcRequest::new(request))
+            .await
+            .map_err(|e| e.to_string())?
+            .into_inner();
+
+        Ok((response.status as u16, response.body, response.content_type))
     }
 
-    async fn get_auth(&self, token: &str, path: &str) -> Result<reqwest::Response, String> {
-        self.client
-            .get(format!("{}{}", self.base_url, path))
-            .header("Authorization", format!("Bearer {}", token))
-            .send()
-            .await
-            .map_err(|e| e.to_string())
-    }
-
-    async fn delete_auth(&self, token: &str, path: &str) -> Result<reqwest::Response, String> {
-        self.client
-            .delete(format!("{}{}", self.base_url, path))
-            .header("Authorization", format!("Bearer {}", token))
-            .send()
-            .await
-            .map_err(|e| e.to_string())
-    }
-
-    async fn post_auth_json<T: Serialize + ?Sized>(&self, token: &str, path: &str, body: &T) -> Result<reqwest::Response, String> {
-        self.client
-            .post(format!("{}{}", self.base_url, path))
-            .header("Authorization", format!("Bearer {}", token))
-            .json(body)
-            .send()
-            .await
-            .map_err(|e| e.to_string())
-    }
-
-    async fn put_auth_json<T: Serialize + ?Sized>(&self, token: &str, path: &str, body: &T) -> Result<reqwest::Response, String> {
-        self.client
-            .put(format!("{}{}", self.base_url, path))
-            .header("Authorization", format!("Bearer {}", token))
-            .json(body)
-            .send()
-            .await
-            .map_err(|e| e.to_string())
-    }
-
-    pub async fn post_public_json<T: Serialize + ?Sized>(&self, path: &str, body: &T) -> Result<reqwest::Response, String> {
-        self.client
-            .post(format!("{}{}", self.base_url, path))
-            .json(body)
-            .send()
-            .await
-            .map_err(|e| e.to_string())
+    async fn grpc_json(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Vec<u8>>,
+        headers: HashMap<String, String>,
+    ) -> Result<Value, String> {
+        let (_, bytes, _) = self
+            .grpc_proxy(method, path, body.unwrap_or_default(), headers)
+            .await?;
+        serde_json::from_slice::<Value>(&bytes).map_err(|e| e.to_string())
     }
 
     pub async fn post_public_json_value<T: Serialize + ?Sized>(&self, path: &str, body: &T) -> Result<Value, String> {
-        let response = self.post_public_json(path, body).await?;
-        if response.status().is_success() {
-            response.json::<Value>().await.map_err(|e| e.to_string())
-        } else {
-            let _error_text = response.text().await.map_err(|e| e.to_string())?;
-            Err("Request failed".to_string())
-        }
+        let payload = serde_json::to_vec(body).map_err(|e| e.to_string())?;
+        self.grpc_json("POST", path, Some(payload), HashMap::new()).await
+    }
+
+    pub async fn get_json_with_api_key(&self, api_key: &str, path: &str) -> Result<Value, String> {
+        let mut headers = HashMap::new();
+        headers.insert("x-api-key".to_string(), api_key.to_string());
+        self.grpc_json("GET", path, None, headers).await
+    }
+
+    pub async fn post_json_with_api_key(&self, api_key: &str, path: &str, payload: &Value) -> Result<Value, String> {
+        let mut headers = HashMap::new();
+        headers.insert("x-api-key".to_string(), api_key.to_string());
+        self.grpc_json(
+            "POST",
+            path,
+            Some(serde_json::to_vec(payload).map_err(|e| e.to_string())?),
+            headers,
+        )
+        .await
     }
 
     // Authentication
@@ -392,35 +403,24 @@ impl ApiClient {
             username: username.to_string(),
             password: password.to_string(),
         };
-
-        let response = self
-            .client
-            .post(&format!("{}/api/auth/login", self.base_url))
-            .json(&login_request)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<LoginResponse>().await.map_err(|e| e.to_string())
-        } else {
-            Err("Authentication failed".to_string())
-        }
+        let raw = self
+            .grpc_json(
+                "POST",
+                "/api/auth/login",
+                Some(serde_json::to_vec(&login_request).map_err(|e| e.to_string())?),
+                HashMap::new(),
+            )
+            .await?;
+        serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
     // Trading Bots
     pub async fn get_bots(&self, token: &str) -> Result<Vec<TradingBotSummary>, String> {
-        let response = self
-            .client
-            .get(&format!("{}/api/bots", self.base_url))
-            .header("Authorization", format!("Bearer {}", token))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            let bots: Vec<TradingBot> = response.json().await.map_err(|e| e.to_string())?;
-            Ok(bots.into_iter().map(|bot| TradingBotSummary {
+        let raw = self.get_json(token, "/api/bots").await?;
+        let bots: Vec<TradingBot> = serde_json::from_value(raw).map_err(|e| e.to_string())?;
+        Ok(bots
+            .into_iter()
+            .map(|bot| TradingBotSummary {
                 id: bot.id,
                 name: bot.name,
                 symbol: bot.symbol,
@@ -435,331 +435,195 @@ impl ApiClient {
                     0.0
                 },
                 created_at: bot.created_at,
-            }).collect())
-        } else {
-            let _error_text = response.text().await.map_err(|e| e.to_string())?;
-            Err("Request failed".to_string())
-        }
+            })
+            .collect())
     }
 
     pub async fn get_bot(&self, token: &str, bot_id: Uuid) -> Result<TradingBot, String> {
-        let response = self
-            .client
-            .get(&format!("{}/api/bots/{}", self.base_url, bot_id))
-            .header("Authorization", format!("Bearer {}", token))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<TradingBot>().await.map_err(|e| e.to_string())
-        } else {
-            let _error_text = response.text().await.map_err(|e| e.to_string())?;
-            Err("Request failed".to_string())
-        }
+        let raw = self.get_json(token, &format!("/api/bots/{}", bot_id)).await?;
+        serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
     pub async fn list_indicators(&self) -> Result<Vec<IndicatorDescriptor>, String> {
-        let response = self
-            .get_public("/api/bots/indicators")
-            .await?;
-
-        if response.status().is_success() {
-            response.json::<Vec<IndicatorDescriptor>>().await.map_err(|e| e.to_string())
-        } else {
-            Err("Request failed".to_string())
-        }
+        let raw = self.get_public_json("/api/bots/indicators").await?;
+        serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
     pub async fn create_bot(&self, token: &str, bot_data: CreateTradingBot) -> Result<TradingBot, String> {
-        let response = self
-            .client
-            .post(&format!("{}/api/bots", self.base_url))
-            .header("Authorization", format!("Bearer {}", token))
-            .json(&bot_data)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<TradingBot>().await.map_err(|e| e.to_string())
-        } else {
-            let _error_text = response.text().await.map_err(|e| e.to_string())?;
-            Err("Request failed".to_string())
-        }
+        let payload = serde_json::to_value(bot_data).map_err(|e| e.to_string())?;
+        let raw = self.post_json(token, "/api/bots", &payload).await?;
+        serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
     pub async fn start_bot(&self, token: &str, bot_id: Uuid) -> Result<Value, String> {
-        let response = self
-            .client
-            .post(&format!("{}/api/bots/{}/start", self.base_url, bot_id))
-            .header("Authorization", format!("Bearer {}", token))
-            .send()
+        self.post_json(token, &format!("/api/bots/{}/start", bot_id), &Value::Null)
             .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<Value>().await.map_err(|e| e.to_string())
-        } else {
-            let _error_text = response.text().await.map_err(|e| e.to_string())?;
-            Err("Request failed".to_string())
-        }
     }
 
     pub async fn stop_bot(&self, token: &str, bot_id: Uuid) -> Result<Value, String> {
-        let response = self
-            .client
-            .post(&format!("{}/api/bots/{}/stop", self.base_url, bot_id))
-            .header("Authorization", format!("Bearer {}", token))
-            .send()
+        self.post_json(token, &format!("/api/bots/{}/stop", bot_id), &Value::Null)
             .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<Value>().await.map_err(|e| e.to_string())
-        } else {
-            let _error_text = response.text().await.map_err(|e| e.to_string())?;
-            Err("Request failed".to_string())
-        }
     }
 
     pub async fn get_bot_performance(&self, token: &str, bot_id: Uuid) -> Result<Value, String> {
-        let response = self
-            .client
-            .get(&format!("{}/api/bots/{}/performance", self.base_url, bot_id))
-            .header("Authorization", format!("Bearer {}", token))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<Value>().await.map_err(|e| e.to_string())
-        } else {
-            let _error_text = response.text().await.map_err(|e| e.to_string())?;
-            Err("Request failed".to_string())
-        }
+        self.get_json(token, &format!("/api/bots/{}/performance", bot_id)).await
     }
 
     // Trading data
     pub async fn get_trading_history(&self, token: &str, bot_id: Uuid) -> Result<Value, String> {
-        let response = self
-            .client
-            .get(&format!("{}/api/trading/history/{}", self.base_url, bot_id))
-            .header("Authorization", format!("Bearer {}", token))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<Value>().await.map_err(|e| e.to_string())
-        } else {
-            let _error_text = response.text().await.map_err(|e| e.to_string())?;
-            Err("Request failed".to_string())
-        }
+        self.get_json(token, &format!("/api/trading/history/{}", bot_id)).await
     }
 
     // Market data
     pub async fn get_market_data(&self, token: &str, symbol: &str) -> Result<MarketData, String> {
-        let response = self
-            .client
-            .get(&format!("{}/api/brokers/market-data", self.base_url))
-            .header("Authorization", format!("Bearer {}", token))
-            .query(&[("symbol", symbol)])
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<MarketData>().await.map_err(|e| e.to_string())
-        } else {
-            Err("Request failed".to_string())
-        }
+        let raw = self
+            .get_json(token, &format!("/api/brokers/market-data?symbol={}", symbol))
+            .await?;
+        serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
     // Generic public endpoints returning Value
     pub async fn get_public_json(&self, path: &str) -> Result<Value, String> {
-        let resp = self.get_public(path).await?;
-        resp.json::<Value>().await.map_err(|e| e.to_string())
+        self.grpc_json("GET", path, None, HashMap::new()).await
     }
 
     // Generic authed endpoints returning Value
     pub async fn get_json(&self, token: &str, path: &str) -> Result<Value, String> {
-        let resp = self.get_auth(token, path).await?;
-        resp.json::<Value>().await.map_err(|e| e.to_string())
+        let mut headers = HashMap::new();
+        if !token.is_empty() {
+            headers.insert("authorization".to_string(), format!("Bearer {}", token));
+        }
+        self.grpc_json("GET", path, None, headers).await
     }
 
     pub async fn post_json(&self, token: &str, path: &str, payload: &Value) -> Result<Value, String> {
-        let resp = self.post_auth_json(token, path, payload).await?;
-        resp.json::<Value>().await.map_err(|e| e.to_string())
+        let mut headers = HashMap::new();
+        if !token.is_empty() {
+            headers.insert("authorization".to_string(), format!("Bearer {}", token));
+        }
+        self.grpc_json(
+            "POST",
+            path,
+            Some(serde_json::to_vec(payload).map_err(|e| e.to_string())?),
+            headers,
+        )
+        .await
     }
 
     pub async fn put_json(&self, token: &str, path: &str, payload: &Value) -> Result<Value, String> {
-        let resp = self.put_auth_json(token, path, payload).await?;
-        resp.json::<Value>().await.map_err(|e| e.to_string())
+        let mut headers = HashMap::new();
+        if !token.is_empty() {
+            headers.insert("authorization".to_string(), format!("Bearer {}", token));
+        }
+        self.grpc_json(
+            "PUT",
+            path,
+            Some(serde_json::to_vec(payload).map_err(|e| e.to_string())?),
+            headers,
+        )
+        .await
     }
 
     pub async fn delete_json(&self, token: &str, path: &str) -> Result<Value, String> {
-        let resp = self.delete_auth(token, path).await?;
-        resp.json::<Value>().await.map_err(|e| e.to_string())
+        let mut headers = HashMap::new();
+        if !token.is_empty() {
+            headers.insert("authorization".to_string(), format!("Bearer {}", token));
+        }
+        self.grpc_json("DELETE", path, None, headers).await
     }
 
     pub async fn get_raw(&self, token: &str, path: &str) -> Result<reqwest::Response, String> {
-        self.get_auth(token, path).await
+        let mut headers = HashMap::new();
+        if !token.is_empty() {
+            headers.insert("authorization".to_string(), format!("Bearer {}", token));
+        }
+        let _ = self.grpc_proxy("GET", path, Vec::new(), headers).await?;
+        Err("get_raw is deprecated for gRPC transport; use get_raw_proxy".to_string())
+    }
+
+    pub async fn get_raw_proxy(&self, token: &str, path: &str) -> Result<(u16, Vec<u8>, String), String> {
+        let mut headers = HashMap::new();
+        if !token.is_empty() {
+            headers.insert("authorization".to_string(), format!("Bearer {}", token));
+        }
+        self.grpc_proxy("GET", path, Vec::new(), headers).await
     }
 
     // Limit orders
     pub async fn create_limit_order(&self, token: &str, payload: CreateLimitOrder) -> Result<LimitOrderResponse, String> {
-        let response = self.client
-            .post(&format!("{}/api/limit-orders", self.base_url))
-            .header("Authorization", format!("Bearer {}", token))
-            .json(&payload)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<LimitOrderResponse>().await.map_err(|e| e.to_string())
-        } else {
-            Err("Request failed".to_string())
-        }
+        let raw = self
+            .post_json(
+                token,
+                "/api/limit-orders",
+                &serde_json::to_value(payload).map_err(|e| e.to_string())?,
+            )
+            .await?;
+        serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
     pub async fn list_limit_orders(&self, token: &str) -> Result<Vec<LimitOrder>, String> {
-        let response = self.client
-            .get(&format!("{}/api/limit-orders", self.base_url))
-            .header("Authorization", format!("Bearer {}", token))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<Vec<LimitOrder>>().await.map_err(|e| e.to_string())
-        } else {
-            Err("Request failed".to_string())
-        }
+        let raw = self.get_json(token, "/api/limit-orders").await?;
+        serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
     pub async fn get_limit_order(&self, token: &str, order_id: Uuid) -> Result<LimitOrder, String> {
-        let response = self.client
-            .get(&format!("{}/api/limit-orders/{}", self.base_url, order_id))
-            .header("Authorization", format!("Bearer {}", token))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<LimitOrder>().await.map_err(|e| e.to_string())
-        } else {
-            Err("Request failed".to_string())
-        }
+        let raw = self.get_json(token, &format!("/api/limit-orders/{}", order_id)).await?;
+        serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
     pub async fn update_limit_order(&self, token: &str, order_id: Uuid, payload: UpdateLimitOrder) -> Result<LimitOrderResponse, String> {
-        let response = self.client
-            .put(&format!("{}/api/limit-orders/{}", self.base_url, order_id))
-            .header("Authorization", format!("Bearer {}", token))
-            .json(&payload)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<LimitOrderResponse>().await.map_err(|e| e.to_string())
-        } else {
-            Err("Request failed".to_string())
-        }
+        let raw = self
+            .put_json(
+                token,
+                &format!("/api/limit-orders/{}", order_id),
+                &serde_json::to_value(payload).map_err(|e| e.to_string())?,
+            )
+            .await?;
+        serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
     pub async fn delete_limit_order(&self, token: &str, order_id: Uuid) -> Result<LimitOrderResponse, String> {
-        let response = self.client
-            .delete(&format!("{}/api/limit-orders/{}", self.base_url, order_id))
-            .header("Authorization", format!("Bearer {}", token))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<LimitOrderResponse>().await.map_err(|e| e.to_string())
-        } else {
-            Err("Request failed".to_string())
-        }
+        let raw = self
+            .delete_json(token, &format!("/api/limit-orders/{}", order_id))
+            .await?;
+        serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
     // DCA strategies
     pub async fn create_dca_strategy(&self, token: &str, payload: CreateDCAStrategy) -> Result<DCAStrategyResponse, String> {
-        let response = self.client
-            .post(&format!("{}/api/dca", self.base_url))
-            .header("Authorization", format!("Bearer {}", token))
-            .json(&payload)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<DCAStrategyResponse>().await.map_err(|e| e.to_string())
-        } else {
-            Err("Request failed".to_string())
-        }
+        let raw = self
+            .post_json(
+                token,
+                "/api/dca",
+                &serde_json::to_value(payload).map_err(|e| e.to_string())?,
+            )
+            .await?;
+        serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
     pub async fn list_dca_strategies(&self, token: &str) -> Result<Vec<DCAStrategy>, String> {
-        let response = self.client
-            .get(&format!("{}/api/dca", self.base_url))
-            .header("Authorization", format!("Bearer {}", token))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<Vec<DCAStrategy>>().await.map_err(|e| e.to_string())
-        } else {
-            Err("Request failed".to_string())
-        }
+        let raw = self.get_json(token, "/api/dca").await?;
+        serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
     pub async fn get_dca_strategy(&self, token: &str, strategy_id: Uuid) -> Result<DCAStrategy, String> {
-        let response = self.client
-            .get(&format!("{}/api/dca/{}", self.base_url, strategy_id))
-            .header("Authorization", format!("Bearer {}", token))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<DCAStrategy>().await.map_err(|e| e.to_string())
-        } else {
-            Err("Request failed".to_string())
-        }
+        let raw = self.get_json(token, &format!("/api/dca/{}", strategy_id)).await?;
+        serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
     pub async fn update_dca_strategy(&self, token: &str, strategy_id: Uuid, payload: UpdateDCAStrategy) -> Result<DCAStrategyResponse, String> {
-        let response = self.client
-            .put(&format!("{}/api/dca/{}", self.base_url, strategy_id))
-            .header("Authorization", format!("Bearer {}", token))
-            .json(&payload)
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<DCAStrategyResponse>().await.map_err(|e| e.to_string())
-        } else {
-            Err("Request failed".to_string())
-        }
+        let raw = self
+            .put_json(
+                token,
+                &format!("/api/dca/{}", strategy_id),
+                &serde_json::to_value(payload).map_err(|e| e.to_string())?,
+            )
+            .await?;
+        serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
     pub async fn delete_dca_strategy(&self, token: &str, strategy_id: Uuid) -> Result<DCAStrategyResponse, String> {
-        let response = self.client
-            .delete(&format!("{}/api/dca/{}", self.base_url, strategy_id))
-            .header("Authorization", format!("Bearer {}", token))
-            .send()
-            .await
-            .map_err(|e| e.to_string())?;
-
-        if response.status().is_success() {
-            response.json::<DCAStrategyResponse>().await.map_err(|e| e.to_string())
-        } else {
-            Err("Request failed".to_string())
-        }
+        let raw = self.delete_json(token, &format!("/api/dca/{}", strategy_id)).await?;
+        serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 }

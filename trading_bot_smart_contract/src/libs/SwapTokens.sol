@@ -39,8 +39,8 @@ library SwapTokens {
         IUniswapV2Router02(0x1b02dA8Cb0d097eB8D57A175b88c7D8b47997506); // SushiSwap 
     IUniswapV2Router02 public constant quickswapRouter = 
         IUniswapV2Router02(0xa5E0829CaCEd8fFDD4De3c43696c57F7D7A678ff); // QuickSwap
-    // IUniswapV2Router02 public constant pancakeswapRouter =
-    //     IUniswapV2Router02(0xD99D1c33F9fC3444f8101754aBc46c52416550D1); // PancakeSwap Polygon
+    IUniswapV2Router02 public constant pancakeswapRouterBsc =
+        IUniswapV2Router02(0x10ED43C718714eb63d5aA57B78B54704E256024E); // PancakeSwap BSC mainnet
 
     uint256 private constant MAX_CURVE_COINS = 32; // safe upper bound; adjust if you know pools bigger
 
@@ -75,7 +75,8 @@ library SwapTokens {
         address tokenIn,
         address tokenOut,
         uint256 amountIn,
-        address receiver
+        address receiver,
+        uint256 minAmountOut
     ) internal returns (bool, uint256) {
 
         ensureApprove(tokenIn, address(uniswapV3Router), amountIn);
@@ -88,7 +89,7 @@ library SwapTokens {
                 recipient: address(this), // receive to this contract then forward to receiver
                 deadline: block.timestamp + 300,
                 amountIn: amountIn,
-                amountOutMinimum: 1,
+                amountOutMinimum: minAmountOut,
                 sqrtPriceLimitX96: 0
             });
 
@@ -109,7 +110,8 @@ library SwapTokens {
         address tokenIn,
         address tokenOut,
         uint256 amountIn,
-        address receiver
+        address receiver,
+        uint256 minAmountOut
     ) internal returns (bool, uint256) {
 
         address[] memory path = new address[](2);
@@ -120,7 +122,7 @@ library SwapTokens {
 
         uint256[] memory amounts = uniswapV2Router.swapExactTokensForTokens(
             amountIn,
-            1,
+            minAmountOut,
             path,
             address(this),
             block.timestamp + 300
@@ -141,7 +143,8 @@ library SwapTokens {
         address tokenIn,
         address tokenOut,
         uint256 amountIn,
-        address receiver
+        address receiver,
+        uint256 minAmountOut
     ) internal returns (bool, uint256) {
 
         address[] memory path = new address[](2);
@@ -152,7 +155,7 @@ library SwapTokens {
 
         uint256[] memory amounts = sushiswapRouter.swapExactTokensForTokens(
             amountIn,
-            1,
+            minAmountOut,
             path,
             address(this),
             block.timestamp + 300
@@ -173,7 +176,8 @@ library SwapTokens {
         address tokenIn,
         address tokenOut,
         uint256 amountIn,
-        address receiver
+        address receiver,
+        uint256 minAmountOut
     ) internal returns (bool, uint256) {
 
         address[] memory path = new address[](2);
@@ -184,7 +188,41 @@ library SwapTokens {
 
         uint256[] memory amounts = quickswapRouter.swapExactTokensForTokens(
             amountIn,
-            1,
+            minAmountOut,
+            path,
+            address(this),
+            block.timestamp + 300
+        );
+
+        uint256 amountOut = amounts[amounts.length - 1];
+        if (receiver != address(this)) {
+            IERC20(tokenOut).safeTransfer(receiver, amountOut);
+        }
+
+        return (true, amountOut);
+    }
+
+    /**
+     * @dev Swap tokens using PancakeSwap (BSC).
+     */
+    function Pancakeswap(
+        address tokenIn,
+        address tokenOut,
+        uint256 amountIn,
+        address receiver,
+        uint256 minAmountOut
+    ) internal returns (bool, uint256) {
+        require(block.chainid == 56, "PancakeSwap only supported on BSC");
+
+        address[] memory path = new address[](2);
+        path[0] = tokenIn;
+        path[1] = tokenOut;
+
+        ensureApprove(tokenIn, address(pancakeswapRouterBsc), amountIn);
+
+        uint256[] memory amounts = pancakeswapRouterBsc.swapExactTokensForTokens(
+            amountIn,
+            minAmountOut,
             path,
             address(this),
             block.timestamp + 300
@@ -211,7 +249,8 @@ library SwapTokens {
         address tokenIn,
         address tokenOut,
         uint256 amountIn,
-        address receiver
+        address receiver,
+        uint256 minAmountOut
     ) internal returns (bool, uint256) {
 
         if (i == int128(-1) || j == int128(-1)) {
@@ -233,7 +272,7 @@ library SwapTokens {
         }
 
         // perform exchange: the pool will send the output tokens to this contract
-        uint256 amountOut = ICurveFi(curvePool).exchange(i, j, amountIn, 1);
+        uint256 amountOut = ICurveFi(curvePool).exchange(i, j, amountIn, minAmountOut);
 
         // forward output token to receiver
         address outTokenAddr = ICurveFi(curvePool).coins(uint256(uint128(j)));

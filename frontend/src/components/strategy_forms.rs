@@ -72,6 +72,7 @@ pub struct SniperForm {
 pub struct PortfolioSourceForm {
     pub source_type: String,
     pub source_id: String,
+    pub chain: String,
     pub wallet_address: String,
     pub exchange_name: String,
     pub protocol_name: String,
@@ -262,6 +263,7 @@ pub fn PortfolioFormCard() -> Element {
     let status = use_signal(|| None::<String>);
     let summary = use_signal(|| None::<String>);
     let holdings = use_signal(|| None::<String>);
+    let onchain_positions = use_signal(|| None::<String>);
     let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
 
     let add_source = move |_| {
@@ -317,15 +319,29 @@ pub fn PortfolioFormCard() -> Element {
         }
     };
 
+    let load_onchain = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut onchain_positions = onchain_positions.clone();
+            spawn_local(async move {
+                match fetch_onchain_investments().await {
+                    Ok(value) => onchain_positions.set(Some(value)),
+                    Err(err) => onchain_positions.set(Some(err)),
+                }
+            });
+        }
+    };
+
     rsx! {
         div { class: "card", style: "margin-top: 1rem;",
             h3 { style: "color: var(--accent-green); margin-bottom: 0.5rem;", "Portfolio Sources" }
             div { class: "form-grid",
                 {field_portfolio("Source Type", form, |f, v| f.source_type = v)}
                 {field_portfolio("Source ID", form, |f, v| f.source_id = v)}
+                {field_portfolio_chain(form)}
                 {field_portfolio("Wallet Address", form, |f, v| f.wallet_address = v)}
                 {field_portfolio("Exchange Name", form, |f, v| f.exchange_name = v)}
-                {field_portfolio("Protocol Name", form, |f, v| f.protocol_name = v)}
+                {field_portfolio_protocol(form)}
                 {field_portfolio("API Key", form, |f, v| f.api_key = v)}
                 {field_portfolio("API Secret", form, |f, v| f.api_secret = v)}
             }
@@ -334,6 +350,7 @@ pub fn PortfolioFormCard() -> Element {
                 button { class: "btn btn-secondary", onclick: sync, "Sync Portfolio" }
                 button { class: "btn btn-secondary", onclick: load_summary, "Load Summary" }
                 button { class: "btn btn-secondary", onclick: load_holdings, "Load Holdings" }
+                button { class: "btn btn-secondary", onclick: load_onchain, "Load On-chain Investments" }
             }
             if let Some(message) = &status.read().clone() {
                 div { class: "indicator-label", style: "margin-top: 0.5rem; color: var(--text-muted);", "{message}" }
@@ -344,6 +361,11 @@ pub fn PortfolioFormCard() -> Element {
                 }
             }
             if let Some(value) = &holdings.read().clone() {
+                pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
+                    "{value}"
+                }
+            }
+            if let Some(value) = &onchain_positions.read().clone() {
                 pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
                     "{value}"
                 }
@@ -511,12 +533,57 @@ fn value_for_portfolio(label: &str, form: &PortfolioSourceForm) -> String {
     match label {
         "Source Type" => form.source_type.clone(),
         "Source ID" => form.source_id.clone(),
+        "Chain" => form.chain.clone(),
         "Wallet Address" => form.wallet_address.clone(),
         "Exchange Name" => form.exchange_name.clone(),
         "Protocol Name" => form.protocol_name.clone(),
         "API Key" => form.api_key.clone(),
         "API Secret" => form.api_secret.clone(),
         _ => String::new(),
+    }
+}
+
+fn field_portfolio_chain(mut form: Signal<PortfolioSourceForm>) -> Element {
+    rsx! {
+        div { class: "form-group",
+            label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Chain" }
+            select {
+                style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
+                value: "{form.read().chain}",
+                onchange: move |evt| form.with_mut(|f| f.chain = evt.value()),
+                option { value: "", "Auto Detect" }
+                option { value: "ethereum", "Ethereum" }
+                option { value: "polygon", "Polygon" }
+                option { value: "arbitrum", "Arbitrum" }
+                option { value: "optimism", "Optimism" }
+                option { value: "base", "Base" }
+                option { value: "bsc", "BNB Chain" }
+            }
+        }
+    }
+}
+
+fn field_portfolio_protocol(mut form: Signal<PortfolioSourceForm>) -> Element {
+    rsx! {
+        div { class: "form-group",
+            label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Protocol Name" }
+            select {
+                style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
+                value: "{form.read().protocol_name}",
+                onchange: move |evt| form.with_mut(|f| f.protocol_name = evt.value()),
+                option { value: "", "Auto / from source" }
+                option { value: "all", "All Supported" }
+                option { value: "aave", "Aave" }
+                option { value: "spark", "Spark" }
+                option { value: "compound", "Compound" }
+                option { value: "venus", "Venus" }
+                option { value: "uniswap", "Uniswap V3" }
+                option { value: "sushi", "SushiSwap LP (V2 pair)" }
+                option { value: "pancake", "PancakeSwap LP (V2 pair)" }
+                option { value: "quickswap", "QuickSwap LP (V2 pair)" }
+                option { value: "radiant", "Radiant (requires env address)" }
+            }
+        }
     }
 }
 
@@ -626,6 +693,7 @@ async fn add_portfolio_source(form: &PortfolioSourceForm) -> Result<String, Stri
     let body = serde_json::json!({
         "source_type": form.source_type,
         "source_id": form.source_id,
+        "chain": optional_string(&form.chain),
         "wallet_address": optional_string(&form.wallet_address),
         "exchange_name": optional_string(&form.exchange_name),
         "protocol_name": optional_string(&form.protocol_name),
@@ -648,4 +716,9 @@ async fn fetch_portfolio_summary() -> Result<String, String> {
 #[cfg(target_arch = "wasm32")]
 async fn fetch_portfolio_holdings() -> Result<String, String> {
     fetch_authed_json("/api/portfolio/holdings").await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_onchain_investments() -> Result<String, String> {
+    fetch_authed_json("/api/portfolio/onchain/investments").await
 }

@@ -476,6 +476,10 @@ async fn main() {
         .route("/api/monte-carlo", post(proxy_monte_carlo_create))
         .route("/api/monte-carlo/{id}", get(proxy_monte_carlo_get))
         .route("/api/monte-carlo/bot/{bot_id}", get(proxy_monte_carlo_list_bot))
+        // Backtests
+        .route("/api/backtests", post(proxy_backtest_create))
+        .route("/api/backtests/{id}", get(proxy_backtest_get))
+        .route("/api/backtests/bot/{bot_id}", get(proxy_backtest_list_bot))
         // Broker data
         .route("/api/brokers", get(proxy_brokers))
         .route("/api/brokers/symbols", get(proxy_broker_symbols))
@@ -544,6 +548,21 @@ async fn main() {
         .route("/api/tiers", get(proxy_public_tiers))
         .route("/api/tiers/free", get(proxy_public_tiers_free))
         .route("/api/tier/usage", get(proxy_tier_usage))
+        // Productized APIs (catalog + sales controls + dual auth runtime routes)
+        .route("/api/products/catalog", get(proxy_products_catalog))
+        .route("/api/products/keys", post(proxy_products_create_key))
+        .route("/api/products/credits", get(proxy_products_get_credits))
+        .route("/api/products/credits/purchase", post(proxy_products_purchase_credits))
+        .route("/api/products/dex/evm/quote", post(proxy_products_dex_evm_quote))
+        .route("/api/products/dex/solana/quote", post(proxy_products_dex_solana_quote))
+        .route("/api/products/portfolio/summary", get(proxy_products_portfolio_summary))
+        .route("/api/products/portfolio/sync", post(proxy_products_portfolio_sync))
+        .route("/api/products/research/monte-carlo", post(proxy_products_research_monte_carlo))
+        .route("/api/products/research/monte-carlo/{id}", get(proxy_products_research_monte_carlo_get))
+        .route("/api/products/research/monte-carlo/bot/{bot_id}", get(proxy_products_research_monte_carlo_list_bot))
+        .route("/api/products/research/backtests", post(proxy_products_research_backtests))
+        .route("/api/products/research/backtests/{id}", get(proxy_products_research_backtests_get))
+        .route("/api/products/research/backtests/bot/{bot_id}", get(proxy_products_research_backtests_list_bot))
         .route("/api/payment/create", post(stripe_payment::create_payment))
         .route("/api/payment/create-checkout", post(stripe_payment::create_checkout_session))
         .route("/api/payment/create-crypto", post(stripe_payment::create_crypto_invoice))
@@ -1451,6 +1470,34 @@ async fn proxy_monte_carlo_list_bot(
     api_client.get_json(&token, &format!("/api/monte-carlo/bot/{}", bot_id)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
+// Backtests
+async fn proxy_backtest_create(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client.post_json(&token, "/api/backtests", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_backtest_get(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client.get_json(&token, &format!("/api/backtests/{}", id)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_backtest_list_bot(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(bot_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client.get_json(&token, &format!("/api/backtests/bot/{}", bot_id)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
 // Brokers
 async fn proxy_brokers(
     Extension(api_client): Extension<Arc<ApiClient>>,
@@ -1638,22 +1685,13 @@ async fn proxy_report_trades_csv(
     }
     let qs = build_query(&params);
     let path = format!("/api/reports/trades.csv?{}", qs);
-    let upstream = api_client
-        .get_raw(&token, &path)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let status = upstream.status();
-    let headers = upstream.headers().clone();
-    let bytes = upstream
-        .bytes()
+    let (status, bytes, content_type) = api_client
+        .get_raw_proxy(&token, &path)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let mut builder = Response::builder().status(status);
-    if let Some(value) = headers.get(header::CONTENT_TYPE) {
-        builder = builder.header(header::CONTENT_TYPE, value);
-    }
-    if let Some(value) = headers.get(header::CONTENT_DISPOSITION) {
-        builder = builder.header(header::CONTENT_DISPOSITION, value);
+    if !content_type.is_empty() {
+        builder = builder.header(header::CONTENT_TYPE, content_type);
     }
     builder.body(Body::from(bytes)).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
@@ -1849,12 +1887,10 @@ async fn proxy_public_gas(Extension(api_client): Extension<Arc<ApiClient>>) -> R
     api_client.get_public_json("/api/public/gas").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 async fn proxy_public_quote(Extension(api_client): Extension<Arc<ApiClient>>, Json(payload): Json<Value>) -> Result<Json<Value>, StatusCode> {
-    let resp = api_client.post_public_json("/api/public/quote", &payload).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    resp.json::<Value>().await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client.post_public_json_value("/api/public/quote", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 async fn proxy_public_estimate(Extension(api_client): Extension<Arc<ApiClient>>, Json(payload): Json<Value>) -> Result<Json<Value>, StatusCode> {
-    let resp = api_client.post_public_json("/api/public/estimate", &payload).await.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    resp.json::<Value>().await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client.post_public_json_value("/api/public/estimate", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Solana public
@@ -1918,6 +1954,195 @@ async fn proxy_tier_usage(Extension(api_client): Extension<Arc<ApiClient>>, head
     api_client.get_json(&token, "/api/tier/usage").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
+// Productized APIs
+async fn proxy_products_catalog(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .get_public_json("/api/products/catalog")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_products_create_key(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(&token, "/api/products/keys", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_products_get_credits(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, "/api/products/credits")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_products_purchase_credits(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(&token, "/api/products/credits/purchase", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_products_dex_evm_quote(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    proxy_product_post_dual_auth(api_client, headers, "/api/products/dex/evm/quote", payload).await
+}
+
+async fn proxy_products_dex_solana_quote(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    proxy_product_post_dual_auth(api_client, headers, "/api/products/dex/solana/quote", payload).await
+}
+
+async fn proxy_products_portfolio_summary(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    proxy_product_get_dual_auth(api_client, headers, "/api/products/portfolio/summary").await
+}
+
+async fn proxy_products_portfolio_sync(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    proxy_product_post_dual_auth(api_client, headers, "/api/products/portfolio/sync", payload).await
+}
+
+async fn proxy_products_research_monte_carlo(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    proxy_product_post_dual_auth(api_client, headers, "/api/products/research/monte-carlo", payload).await
+}
+
+async fn proxy_products_research_monte_carlo_get(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    proxy_product_get_dual_auth(
+        api_client,
+        headers,
+        &format!("/api/products/research/monte-carlo/{}", id),
+    )
+    .await
+}
+
+async fn proxy_products_research_monte_carlo_list_bot(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(bot_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    proxy_product_get_dual_auth(
+        api_client,
+        headers,
+        &format!("/api/products/research/monte-carlo/bot/{}", bot_id),
+    )
+    .await
+}
+
+async fn proxy_products_research_backtests(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    proxy_product_post_dual_auth(api_client, headers, "/api/products/research/backtests", payload).await
+}
+
+async fn proxy_products_research_backtests_get(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    proxy_product_get_dual_auth(
+        api_client,
+        headers,
+        &format!("/api/products/research/backtests/{}", id),
+    )
+    .await
+}
+
+async fn proxy_products_research_backtests_list_bot(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(bot_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    proxy_product_get_dual_auth(
+        api_client,
+        headers,
+        &format!("/api/products/research/backtests/bot/{}", bot_id),
+    )
+    .await
+}
+
+async fn proxy_product_get_dual_auth(
+    api_client: Arc<ApiClient>,
+    headers: HeaderMap,
+    path: &str,
+) -> Result<Json<Value>, StatusCode> {
+    if let Some(api_key) = extract_api_key(&headers) {
+        return api_client
+            .get_json_with_api_key(&api_key, path)
+            .await
+            .map(Json)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, path)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_product_post_dual_auth(
+    api_client: Arc<ApiClient>,
+    headers: HeaderMap,
+    path: &str,
+    payload: Value,
+) -> Result<Json<Value>, StatusCode> {
+    if let Some(api_key) = extract_api_key(&headers) {
+        return api_client
+            .post_json_with_api_key(&api_key, path, &payload)
+            .await
+            .map(Json)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(&token, path, &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
 // ------------------------------
 // Helpers
 // ------------------------------
@@ -1937,6 +2162,29 @@ fn extract_auth_token(headers: &HeaderMap) -> Result<String, StatusCode> {
     }
 
     Err(StatusCode::UNAUTHORIZED)
+}
+
+fn extract_api_key(headers: &HeaderMap) -> Option<String> {
+    if let Some(value) = headers.get("x-api-key").and_then(|v| v.to_str().ok()) {
+        let key = value.trim();
+        if !key.is_empty() {
+            return Some(key.to_string());
+        }
+    }
+
+    if let Some(auth_header) = headers
+        .get("authorization")
+        .and_then(|header| header.to_str().ok())
+    {
+        if let Some(key) = auth_header.strip_prefix("ApiKey ") {
+            let key = key.trim();
+            if !key.is_empty() {
+                return Some(key.to_string());
+            }
+        }
+    }
+
+    None
 }
 
 fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
