@@ -5,6 +5,8 @@ use serde_json::Value;
 #[cfg(target_arch = "wasm32")]
 use serde::Deserialize;
 #[cfg(target_arch = "wasm32")]
+use sha2::{Digest, Sha256};
+#[cfg(target_arch = "wasm32")]
 use web_sys::window;
 
 use crate::i18n::{t, Language};
@@ -26,6 +28,7 @@ const OAUTH_ERROR_PARAM: &str = "error";
 struct LoginState {
     identifier_input: String,
     password_input: String,
+    otp_input: String,
     loading: bool,
     error: Option<String>,
 }
@@ -117,7 +120,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                     async move {
                         log_auth("login:start");
                         send_frontend_log("login", "info", "start", None).await;
-                        match perform_login(&form.identifier_input, &form.password_input).await {
+                        match perform_login(&form.identifier_input, &form.password_input, &form.otp_input).await {
                             Ok(user) => {
                                 log_auth(&format!("login:success user={}", user));
                                 send_frontend_log(
@@ -185,6 +188,18 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                         required: true,
                         value: "{login.read().password_input}",
                         oninput: move |e| login.write().password_input = e.value(),
+                    }
+                }
+                div { class: "form-group",
+                    label { class: "form-label", r#for: "otp", "2FA Code (if required)" }
+                    input {
+                        r#type: "text",
+                        id: "otp",
+                        name: "otp",
+                        class: "form-input",
+                        placeholder: "6-digit code",
+                        value: "{login.read().otp_input}",
+                        oninput: move |e| login.write().otp_input = e.value(),
                     }
                 }
                 div { class: "form-group",
@@ -322,12 +337,35 @@ fn friendly_login_error(message: &str) -> String {
     if lower.contains("unauthorized") {
         return "Login failed. Please check your credentials.".to_string();
     }
+    if lower.contains("two-factor authentication required") {
+        return "2FA required: check your email for the code, then enter it and login again.".to_string();
+    }
+    if lower.contains("invalid two-factor authentication code") {
+        return "Invalid 2FA code. Please try again.".to_string();
+    }
+    if lower.contains("another admin must approve this login") {
+        return "Admin login blocked: another admin must approve this new device/IP login.".to_string();
+    }
     format!("Login failed: {normalized}")
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn perform_login(identifier: &str, password: &str) -> Result<String, String> {
-    let body = serde_json::json!({ "username": identifier, "password": password });
+async fn perform_login(identifier: &str, password: &str, otp_code: &str) -> Result<String, String> {
+    let machine_fingerprint = machine_fingerprint();
+    let otp_value = {
+        let trimmed = otp_code.trim();
+        if trimmed.is_empty() {
+            Value::Null
+        } else {
+            Value::String(trimmed.to_string())
+        }
+    };
+    let body = serde_json::json!({
+        "username": identifier,
+        "password": password,
+        "otp_code": otp_value,
+        "machine_fingerprint": machine_fingerprint,
+    });
     let response = match grpc_text("POST", "/api/auth/login", Some(body.to_string())).await {
         Ok(value) => value,
         Err(err) => {
@@ -359,6 +397,49 @@ async fn perform_login(identifier: &str, password: &str) -> Result<String, Strin
     }
     let current = fetch_current_user().await?;
     Ok(current.username)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn machine_fingerprint() -> String {
+    let mut parts = Vec::new();
+    if let Some(win) = window() {
+        let nav = win.navigator();
+        parts.push(nav.user_agent().unwrap_or_default());
+        parts.push(nav.language());
+        parts.push(format!("hw:{}", nav.hardware_concurrency()));
+        parts.push(format!("touch:{}", nav.max_touch_points()));
+        parts.push(format!("cookie:{}", nav.cookie_enabled()));
+        if let Some(platform) = js_sys::Reflect::get(&nav, &"platform".into())
+            .ok()
+            .and_then(|v| v.as_string())
+        {
+            parts.push(platform);
+        }
+        if let Ok(screen) = win.screen() {
+            parts.push(format!(
+                "{}x{}x{}",
+                screen.width().unwrap_or_default(),
+                screen.height().unwrap_or_default(),
+                screen.color_depth().unwrap_or_default()
+            ));
+        }
+        parts.push(format!("dpr:{:.2}", win.device_pixel_ratio()));
+        let tz = js_sys::Intl::DateTimeFormat::new(&js_sys::Array::new(), &js_sys::Object::new())
+            .resolved_options()
+            .time_zone();
+        parts.push(tz);
+        let offset_min = js_sys::Date::new_0().get_timezone_offset();
+        parts.push(format!("tz_offset:{offset_min}"));
+    }
+    if parts.is_empty() {
+        "unknown-device".to_string()
+    } else {
+        let raw = parts.join("|");
+        let mut hasher = Sha256::new();
+        hasher.update(raw.as_bytes());
+        let digest = hasher.finalize();
+        format!("v2:{}", hex::encode(digest))
+    }
 }
 
 #[cfg(target_arch = "wasm32")]

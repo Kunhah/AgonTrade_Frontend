@@ -12,6 +12,7 @@ use scylla::value::{CqlValue, Row};
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use uuid::Uuid;
+use rand::Rng;
 
 use crate::email_service::{EmailService, TrialEmailDay};
 
@@ -24,6 +25,8 @@ const ROLE_ADMIN_ALIASES: &[&str] = &["warden-7f9c42"];
 pub struct LoginRequest {
     pub username: String,
     pub password: String,
+    pub otp_code: Option<String>,
+    pub machine_fingerprint: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -197,17 +200,21 @@ fn normalize_roles(roles: Option<Vec<String>>) -> Vec<String> {
 }
 
 fn is_admin_user(user: &UserRecord) -> bool {
+    is_admin_identity(&user.username, &user.email, &user.roles)
+}
+
+fn is_admin_identity(username: &str, email: &str, roles: &[String]) -> bool {
     let admin_code = admin_role_code();
-    if user.roles.iter().any(|role| role == &admin_code) {
+    if roles.iter().any(|role| role == &admin_code) {
         return true;
     }
     let allowlist = admin_allowlist();
     if allowlist.is_empty() {
         return false;
     }
-    let username = user.username.trim().to_lowercase();
-    let email = user.email.trim().to_lowercase();
-    allowlist.contains(&username) || allowlist.contains(&email)
+    let normalized_username = username.trim().to_lowercase();
+    let normalized_email = email.trim().to_lowercase();
+    allowlist.contains(&normalized_username) || allowlist.contains(&normalized_email)
 }
 
 #[derive(Debug, Error)]
@@ -228,6 +235,27 @@ pub enum AuthError {
     NotFound,
     #[error("configuration error: {0}")]
     Configuration(String),
+    #[error("two-factor authentication required")]
+    TwoFactorRequired,
+    #[error("invalid two-factor authentication code")]
+    TwoFactorInvalid,
+    #[error("admin login blocked pending approval by another admin")]
+    AdminApprovalRequired,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AdminLoginApproval {
+    pub request_id: Uuid,
+    pub target_admin_id: Uuid,
+    pub target_username: String,
+    pub target_email: String,
+    pub ip: Option<String>,
+    pub machine_fingerprint: Option<String>,
+    pub status: String,
+    pub created_at: DateTime<Utc>,
+    pub expires_at: DateTime<Utc>,
+    pub approved_by: Option<Uuid>,
+    pub approved_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Debug, Clone)]
@@ -240,6 +268,24 @@ struct UserRecord {
     roles: Vec<String>,
     confirmed: bool,
     confirmation_token: Option<String>,
+    two_factor_enabled: bool,
+    last_login_ip: Option<String>,
+    last_machine_fingerprint: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct AdminLoginApprovalRecord {
+    request_id: Uuid,
+    target_admin_id: Uuid,
+    target_username: String,
+    target_email: String,
+    ip: Option<String>,
+    machine_fingerprint: Option<String>,
+    status: String,
+    created_at: DateTime<Utc>,
+    expires_at: DateTime<Utc>,
+    approved_by: Option<Uuid>,
+    approved_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Clone)]
@@ -384,32 +430,111 @@ impl AuthService {
         })
     }
 
-pub async fn authenticate(
-    &self,
-    login: LoginRequest,
-) -> Result<LoginResponse, AuthError> {
-    let password = login.password.clone();
-    let login_id = login.username.trim();
-    let user = if is_email(login_id) {
-        self.fetch_user_by_email(login_id).await?
-    } else {
-        self.fetch_user(login_id).await?
-    }
-    .or_else(|| {
-        let _ = verify(&password, DUMMY_PASSWORD_HASH);
-        None
-    })
-    .ok_or(AuthError::InvalidCredentials)?;
+    pub async fn authenticate(
+        &self,
+        login: LoginRequest,
+        client_ip: Option<String>,
+    ) -> Result<LoginResponse, AuthError> {
+        let password = login.password.clone();
+        let login_id = login.username.trim();
+        let user = if is_email(login_id) {
+            self.fetch_user_by_email(login_id).await?
+        } else {
+            self.fetch_user(login_id).await?
+        }
+        .or_else(|| {
+            let _ = verify(&password, DUMMY_PASSWORD_HASH);
+            None
+        })
+        .ok_or(AuthError::InvalidCredentials)?;
 
-    if !verify(&password, &user.password_hash)
-        .map_err(|e| AuthError::Validation(e.to_string()))?
-    {
-        return Err(AuthError::InvalidCredentials);
-    }
+        if !verify(&password, &user.password_hash)
+            .map_err(|e| AuthError::Validation(e.to_string()))?
+        {
+            return Err(AuthError::InvalidCredentials);
+        }
 
-    if !user.confirmed {
-        return Err(AuthError::Unconfirmed);
-    }
+        if !user.confirmed {
+            return Err(AuthError::Unconfirmed);
+        }
+
+        let normalized_ip = normalize_ip(client_ip);
+        let normalized_fp = normalize_fingerprint(login.machine_fingerprint.clone());
+        let ip_changed = user
+            .last_login_ip
+            .as_ref()
+            .zip(normalized_ip.as_ref())
+            .map(|(old, new)| old != new)
+            .unwrap_or(false);
+        let fp_changed = user
+            .last_machine_fingerprint
+            .as_ref()
+            .zip(normalized_fp.as_ref())
+            .map(|(old, new)| old != new)
+            .unwrap_or(false);
+        let admin_user = is_admin_user(&user);
+        let mut approved_admin_request_id: Option<Uuid> = None;
+        if admin_user && ip_changed && fp_changed {
+            approved_admin_request_id = self
+                .enforce_admin_login_approval(
+                    &user,
+                    normalized_ip.as_deref(),
+                    normalized_fp.as_deref(),
+                )
+                .await?;
+        }
+        let requires_2fa = admin_user || user.two_factor_enabled || (ip_changed && fp_changed);
+        let two_factor_verified = if requires_2fa {
+            match login.otp_code.as_deref() {
+                Some(code) => {
+                    self.verify_two_factor_code(
+                        user.id,
+                        code,
+                        normalized_ip.as_deref(),
+                        normalized_fp.as_deref(),
+                    )
+                    .await?
+                }
+                None => false,
+            }
+        } else {
+            false
+        };
+
+        if requires_2fa && !two_factor_verified {
+            self.issue_two_factor_code(
+                &user,
+                normalized_ip.as_deref(),
+                normalized_fp.as_deref(),
+                if admin_user {
+                    "admin_login"
+                } else if ip_changed && fp_changed {
+                    "device_change"
+                } else {
+                    "two_factor_enabled"
+                },
+            )
+            .await?;
+            return Err(AuthError::TwoFactorRequired);
+        }
+
+        let now = Utc::now();
+        self.session
+            .query_unpaged(
+                "UPDATE users SET last_login_at = ?, last_login_ip = ?, last_machine_fingerprint = ?, updated_at = ? WHERE user_id = ?",
+                (
+                    now,
+                    normalized_ip.clone(),
+                    normalized_fp.clone(),
+                    now,
+                    user.id,
+                ),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        if let Some(request_id) = approved_admin_request_id {
+            self.consume_admin_login_approval_request(request_id).await?;
+        }
 
         let (access_token, refresh_token, expires_in) =
             generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
@@ -516,6 +641,9 @@ pub async fn authenticate(
                     roles,
                     confirmed: true,
                     confirmation_token: None,
+                    two_factor_enabled: false,
+                    last_login_ip: None,
+                    last_machine_fingerprint: None,
                 });
             }
         }
@@ -719,12 +847,12 @@ pub async fn authenticate(
         token: &str,
     ) -> Result<UserIdentity, AuthError> {
         let claims = validate_jwt_token(token)?;
-    let username = claims.username;
-    let user = self
-        .fetch_user(&username)
-        .await?
-        .ok_or(AuthError::InvalidCredentials)?;
-    let is_admin = is_admin_user(&user);
+        let username = claims.username;
+        let user = self
+            .fetch_user(&username)
+            .await?
+            .ok_or(AuthError::InvalidCredentials)?;
+        let is_admin = is_admin_user(&user);
         Ok(UserIdentity {
             user_id: user.id,
             username: user.username,
@@ -732,6 +860,18 @@ pub async fn authenticate(
             tier: user.tier.as_i32(),
             is_admin,
         })
+    }
+
+    pub async fn user_has_active_subscription_by_email(
+        &self,
+        email: &str,
+    ) -> Result<bool, AuthError> {
+        let normalized = email.trim().to_lowercase();
+        if normalized.is_empty() {
+            return Ok(false);
+        }
+        let user = self.fetch_user_by_email(&normalized).await?;
+        Ok(user.map(|record| record.tier.as_i32() > 0).unwrap_or(false))
     }
 
     pub async fn refresh_session(
@@ -763,6 +903,146 @@ pub async fn authenticate(
         })
     }
 
+    pub async fn clear_login_device_records(&self, user_id: Uuid) -> Result<(), AuthError> {
+        let now = Utc::now();
+        self.session
+            .query_unpaged(
+                "UPDATE users SET last_login_ip = ?, last_machine_fingerprint = ?, updated_at = ? WHERE user_id = ?",
+                (Option::<String>::None, Option::<String>::None, now, user_id),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub async fn list_pending_admin_login_approvals(
+        &self,
+    ) -> Result<Vec<AdminLoginApproval>, AuthError> {
+        let now = Utc::now();
+        let result = self
+            .session
+            .query_unpaged(
+                "SELECT request_id, target_admin_id, target_username, target_email, ip, machine_fingerprint, status, created_at, expires_at, approved_by, approved_at FROM admin_login_approval_requests",
+                &[],
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let mut rows = rows_result
+            .rows::<(
+                Uuid,
+                Uuid,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                Option<DateTime<Utc>>,
+                Option<DateTime<Utc>>,
+                Option<Uuid>,
+                Option<DateTime<Utc>>,
+            )>()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        let mut approvals = Vec::new();
+        while let Some(row) = rows.next() {
+            let (
+                request_id,
+                target_admin_id,
+                target_username,
+                target_email,
+                ip,
+                machine_fingerprint,
+                status,
+                created_at,
+                expires_at,
+                approved_by,
+                approved_at,
+            ) = row.map_err(|e| AuthError::Database(e.to_string()))?;
+            let created_at = match created_at {
+                Some(value) => value,
+                None => continue,
+            };
+            let expires_at = match expires_at {
+                Some(value) => value,
+                None => continue,
+            };
+            if status.as_deref().unwrap_or("pending") != "pending" {
+                continue;
+            }
+            if expires_at <= now {
+                continue;
+            }
+            approvals.push(AdminLoginApproval {
+                request_id,
+                target_admin_id,
+                target_username: target_username.unwrap_or_default(),
+                target_email: target_email.unwrap_or_default(),
+                ip,
+                machine_fingerprint,
+                status: "pending".to_string(),
+                created_at,
+                expires_at,
+                approved_by,
+                approved_at,
+            });
+        }
+        approvals.sort_by(|a, b| b.created_at.cmp(&a.created_at));
+        Ok(approvals)
+    }
+
+    pub async fn approve_admin_login_request(
+        &self,
+        request_id: Uuid,
+        approver_admin_id: Uuid,
+    ) -> Result<(), AuthError> {
+        let request = self
+            .fetch_admin_login_approval_request(request_id)
+            .await?
+            .ok_or(AuthError::NotFound)?;
+        if request.target_admin_id == approver_admin_id {
+            return Err(AuthError::Validation(
+                "Only another admin can approve this login.".to_string(),
+            ));
+        }
+        if request.status.as_str() != "pending" {
+            return Err(AuthError::Validation(
+                "Approval request is not pending.".to_string(),
+            ));
+        }
+        if request.expires_at <= Utc::now() {
+            return Err(AuthError::Validation(
+                "Approval request has expired.".to_string(),
+            ));
+        }
+        let approved_at = Utc::now();
+        let status = "approved".to_string();
+        self.session
+            .query_unpaged(
+                "UPDATE admin_login_approval_requests SET status = ?, approved_by = ?, approved_at = ? WHERE request_id = ?",
+                (status.clone(), approver_admin_id, approved_at, request_id),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        self.session
+            .query_unpaged(
+                "UPDATE admin_login_approval_by_target SET status = ?, approved_by = ?, approved_at = ? WHERE target_admin_id = ? AND created_at = ? AND request_id = ?",
+                (
+                    status,
+                    approver_admin_id,
+                    approved_at,
+                    request.target_admin_id,
+                    request.created_at,
+                    request_id,
+                ),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(())
+    }
+
     async fn fetch_user(
         &self,
         username: &str,
@@ -792,7 +1072,7 @@ pub async fn authenticate(
         let result = self
             .session
             .query_unpaged(
-                "SELECT username, user_id, email, password_hash, tier, roles, email_verified, confirmation_token FROM users WHERE user_id = ?",
+                "SELECT username, user_id, email, password_hash, tier, roles, email_verified, confirmation_token, two_factor_enabled, last_login_ip, last_machine_fingerprint FROM users WHERE user_id = ?",
                 (user_id,),
             )
             .await
@@ -802,11 +1082,11 @@ pub async fn authenticate(
             .into_rows_result()
             .map_err(|e| AuthError::Database(e.to_string()))?;
         let mut rows = rows_result
-            .rows::<(String, Uuid, Option<String>, String, Option<String>, Option<Vec<String>>, Option<bool>, Option<String>)>()
+            .rows::<(String, Uuid, Option<String>, String, Option<String>, Option<Vec<String>>, Option<bool>, Option<String>, Option<bool>, Option<String>, Option<String>)>()
             .map_err(|e| AuthError::Database(e.to_string()))?;
 
         if let Some(row) = rows.next() {
-            let (username, id, email, password_hash, tier, roles, confirmed, confirmation_token) =
+            let (username, id, email, password_hash, tier, roles, confirmed, confirmation_token, two_factor_enabled, last_login_ip, last_machine_fingerprint) =
                 row.map_err(|e| AuthError::Database(e.to_string()))?;
             return Ok(Some(UserRecord {
                 username,
@@ -817,6 +1097,9 @@ pub async fn authenticate(
                 roles: normalize_roles(roles),
                 confirmed: confirmed.unwrap_or(false),
                 confirmation_token,
+                two_factor_enabled: two_factor_enabled.unwrap_or(false),
+                last_login_ip,
+                last_machine_fingerprint,
             }));
         }
 
@@ -849,7 +1132,7 @@ pub async fn authenticate(
             let result = self
                 .session
                 .query_unpaged(
-                "SELECT username, user_id, email, password_hash, tier, roles, email_verified, confirmation_token FROM users WHERE user_id = ?",
+                "SELECT username, user_id, email, password_hash, tier, roles, email_verified, confirmation_token, two_factor_enabled, last_login_ip, last_machine_fingerprint FROM users WHERE user_id = ?",
                 (user_id,),
             )
                 .await
@@ -859,11 +1142,11 @@ pub async fn authenticate(
                 .into_rows_result()
                 .map_err(|e| AuthError::Database(e.to_string()))?;
             let mut rows = rows_result
-            .rows::<(String, Uuid, Option<String>, String, Option<String>, Option<Vec<String>>, Option<bool>, Option<String>)>()
+            .rows::<(String, Uuid, Option<String>, String, Option<String>, Option<Vec<String>>, Option<bool>, Option<String>, Option<bool>, Option<String>, Option<String>)>()
             .map_err(|e| AuthError::Database(e.to_string()))?;
 
         if let Some(row) = rows.next() {
-            let (username, id, email, password_hash, tier, roles, confirmed, confirmation_token) =
+            let (username, id, email, password_hash, tier, roles, confirmed, confirmation_token, two_factor_enabled, last_login_ip, last_machine_fingerprint) =
                 row.map_err(|e| AuthError::Database(e.to_string()))?;
             return Ok(Some(UserRecord {
                 username,
@@ -874,6 +1157,9 @@ pub async fn authenticate(
                 roles: normalize_roles(roles),
                 confirmed: confirmed.unwrap_or(false),
                 confirmation_token,
+                two_factor_enabled: two_factor_enabled.unwrap_or(false),
+                last_login_ip,
+                last_machine_fingerprint,
             }));
         }
         }
@@ -917,6 +1203,374 @@ pub async fn authenticate(
             .maybe_first_row::<Row>()
             .map_err(|e| AuthError::Database(e.to_string()))?
             .is_some())
+    }
+
+    async fn issue_two_factor_code(
+        &self,
+        user: &UserRecord,
+        client_ip: Option<&str>,
+        machine_fingerprint: Option<&str>,
+        reason: &str,
+    ) -> Result<(), AuthError> {
+        let challenge_id = Uuid::new_v4();
+        let code = format!("{:06}", rand::thread_rng().gen_range(0..1_000_000));
+        let code_hash = hash(code.clone(), DEFAULT_COST)
+            .map_err(|e| AuthError::Validation(e.to_string()))?;
+        let now = Utc::now();
+        let expires_at = now + Duration::minutes(10);
+
+        self.session
+            .query_unpaged(
+                "INSERT INTO user_2fa_challenges (user_id, challenge_id, code_hash, expires_at, consumed, ip, machine_fingerprint, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    user.id,
+                    challenge_id,
+                    code_hash,
+                    expires_at,
+                    false,
+                    client_ip.map(|v| v.to_string()),
+                    machine_fingerprint.map(|v| v.to_string()),
+                    reason.to_string(),
+                    now,
+                ),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        self.email_service
+            .send_two_factor_code_email(&user.email, &user.username, &code, reason)
+            .await
+            .map_err(|e| AuthError::Email(e.to_string()))?;
+
+        Ok(())
+    }
+
+    async fn verify_two_factor_code(
+        &self,
+        user_id: Uuid,
+        otp_code: &str,
+        client_ip: Option<&str>,
+        machine_fingerprint: Option<&str>,
+    ) -> Result<bool, AuthError> {
+        let now = Utc::now();
+        let result = self
+            .session
+            .query_unpaged(
+                "SELECT challenge_id, code_hash, expires_at, consumed, ip, machine_fingerprint FROM user_2fa_challenges WHERE user_id = ?",
+                (user_id,),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let mut rows = rows_result
+            .rows::<(Uuid, String, Option<DateTime<Utc>>, Option<bool>, Option<String>, Option<String>)>()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        while let Some(row) = rows.next() {
+            let (challenge_id, code_hash, expires_at, consumed, stored_ip, stored_fp) =
+                row.map_err(|e| AuthError::Database(e.to_string()))?;
+            if consumed.unwrap_or(false) {
+                continue;
+            }
+            if expires_at.map(|ts| ts < now).unwrap_or(true) {
+                continue;
+            }
+            if let Some(ip) = client_ip {
+                if let Some(stored) = stored_ip.as_deref() {
+                    if stored != ip {
+                        continue;
+                    }
+                }
+            }
+            if let Some(fp) = machine_fingerprint {
+                if let Some(stored) = stored_fp.as_deref() {
+                    if stored != fp {
+                        continue;
+                    }
+                }
+            }
+            if verify(otp_code, &code_hash)
+                .map_err(|e| AuthError::Validation(e.to_string()))?
+            {
+                self.session
+                    .query_unpaged(
+                        "UPDATE user_2fa_challenges SET consumed = ? WHERE user_id = ? AND challenge_id = ?",
+                        (true, user_id, challenge_id),
+                    )
+                    .await
+                    .map_err(|e| AuthError::Database(e.to_string()))?;
+                return Ok(true);
+            }
+        }
+        Err(AuthError::TwoFactorInvalid)
+    }
+
+    async fn enforce_admin_login_approval(
+        &self,
+        user: &UserRecord,
+        client_ip: Option<&str>,
+        machine_fingerprint: Option<&str>,
+    ) -> Result<Option<Uuid>, AuthError> {
+        let now = Utc::now();
+        let result = self
+            .session
+            .query_unpaged(
+                "SELECT created_at, request_id, ip, machine_fingerprint, status, expires_at FROM admin_login_approval_by_target WHERE target_admin_id = ?",
+                (user.id,),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let mut rows = rows_result
+            .rows::<(
+                Option<DateTime<Utc>>,
+                Uuid,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                Option<DateTime<Utc>>,
+            )>()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        let ip = client_ip.map(|value| value.to_string());
+        let fp = machine_fingerprint.map(|value| value.to_string());
+        let mut has_pending = false;
+
+        while let Some(row) = rows.next() {
+            let (_, request_id, stored_ip, stored_fp, status, expires_at) =
+                row.map_err(|e| AuthError::Database(e.to_string()))?;
+            if stored_ip != ip || stored_fp != fp {
+                continue;
+            }
+            if expires_at.map(|ts| ts <= now).unwrap_or(true) {
+                continue;
+            }
+            match status.as_deref().unwrap_or("pending") {
+                "approved" => return Ok(Some(request_id)),
+                "pending" => has_pending = true,
+                _ => {}
+            }
+        }
+
+        if !has_pending {
+            let request = self
+                .create_admin_login_approval_request(user, client_ip, machine_fingerprint)
+                .await?;
+            let recipients = self.collect_other_admin_emails(user.id).await?;
+            if !recipients.is_empty() {
+                self.email_service
+                    .send_admin_login_approval_alert(
+                        &recipients,
+                        &request.target_username,
+                        &request.target_email,
+                        request.request_id,
+                        request.ip.as_deref(),
+                        request.machine_fingerprint.as_deref(),
+                    )
+                    .await
+                    .map_err(|e| AuthError::Email(e.to_string()))?;
+            }
+        }
+
+        Err(AuthError::AdminApprovalRequired)
+    }
+
+    async fn create_admin_login_approval_request(
+        &self,
+        user: &UserRecord,
+        client_ip: Option<&str>,
+        machine_fingerprint: Option<&str>,
+    ) -> Result<AdminLoginApprovalRecord, AuthError> {
+        let request_id = Uuid::new_v4();
+        let now = Utc::now();
+        let expires_at = now + Duration::hours(24);
+        let ip = client_ip.map(|value| value.to_string());
+        let machine_fingerprint = machine_fingerprint.map(|value| value.to_string());
+        let status = "pending".to_string();
+
+        self.session
+            .query_unpaged(
+                "INSERT INTO admin_login_approval_requests (request_id, target_admin_id, target_username, target_email, ip, machine_fingerprint, status, created_at, expires_at, approved_by, approved_at, notified_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    request_id,
+                    user.id,
+                    user.username.clone(),
+                    user.email.clone(),
+                    ip.clone(),
+                    machine_fingerprint.clone(),
+                    status.clone(),
+                    now,
+                    expires_at,
+                    Option::<Uuid>::None,
+                    Option::<DateTime<Utc>>::None,
+                    now,
+                ),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        self.session
+            .query_unpaged(
+                "INSERT INTO admin_login_approval_by_target (target_admin_id, created_at, request_id, ip, machine_fingerprint, status, expires_at, approved_by, approved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    user.id,
+                    now,
+                    request_id,
+                    ip.clone(),
+                    machine_fingerprint.clone(),
+                    status.clone(),
+                    expires_at,
+                    Option::<Uuid>::None,
+                    Option::<DateTime<Utc>>::None,
+                ),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        Ok(AdminLoginApprovalRecord {
+            request_id,
+            target_admin_id: user.id,
+            target_username: user.username.clone(),
+            target_email: user.email.clone(),
+            ip,
+            machine_fingerprint,
+            status,
+            created_at: now,
+            expires_at,
+            approved_by: None,
+            approved_at: None,
+        })
+    }
+
+    async fn collect_other_admin_emails(
+        &self,
+        blocked_admin_id: Uuid,
+    ) -> Result<Vec<String>, AuthError> {
+        let result = self
+            .session
+            .query_unpaged(
+                "SELECT user_id, username, email, roles FROM users",
+                &[],
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let mut rows = rows_result
+            .rows::<(Uuid, Option<String>, Option<String>, Option<Vec<String>>)>()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let mut emails = Vec::new();
+        while let Some(row) = rows.next() {
+            let (user_id, username, email, roles) =
+                row.map_err(|e| AuthError::Database(e.to_string()))?;
+            if user_id == blocked_admin_id {
+                continue;
+            }
+            let username = username.unwrap_or_default();
+            let email = email.unwrap_or_default();
+            let roles = normalize_roles(roles);
+            if !is_admin_identity(&username, &email, &roles) {
+                continue;
+            }
+            let normalized_email = email.trim().to_lowercase();
+            if !normalized_email.is_empty() {
+                emails.push(normalized_email);
+            }
+        }
+        emails.sort();
+        emails.dedup();
+        Ok(emails)
+    }
+
+    async fn fetch_admin_login_approval_request(
+        &self,
+        request_id: Uuid,
+    ) -> Result<Option<AdminLoginApprovalRecord>, AuthError> {
+        let result = self
+            .session
+            .query_unpaged(
+                "SELECT target_admin_id, target_username, target_email, ip, machine_fingerprint, status, created_at, expires_at, approved_by, approved_at FROM admin_login_approval_requests WHERE request_id = ?",
+                (request_id,),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let mut rows = rows_result
+            .rows::<(
+                Uuid,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                Option<String>,
+                Option<DateTime<Utc>>,
+                Option<DateTime<Utc>>,
+                Option<Uuid>,
+                Option<DateTime<Utc>>,
+            )>()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        if let Some(row) = rows.next() {
+            let (
+                target_admin_id,
+                target_username,
+                target_email,
+                ip,
+                machine_fingerprint,
+                status,
+                created_at,
+                expires_at,
+                approved_by,
+                approved_at,
+            ) = row.map_err(|e| AuthError::Database(e.to_string()))?;
+            let created_at = created_at.unwrap_or_else(Utc::now);
+            let expires_at = expires_at.unwrap_or(created_at);
+            return Ok(Some(AdminLoginApprovalRecord {
+                request_id,
+                target_admin_id,
+                target_username: target_username.unwrap_or_default(),
+                target_email: target_email.unwrap_or_default(),
+                ip,
+                machine_fingerprint,
+                status: status.unwrap_or_else(|| "pending".to_string()),
+                created_at,
+                expires_at,
+                approved_by,
+                approved_at,
+            }));
+        }
+        Ok(None)
+    }
+
+    async fn consume_admin_login_approval_request(
+        &self,
+        request_id: Uuid,
+    ) -> Result<(), AuthError> {
+        let request = self
+            .fetch_admin_login_approval_request(request_id)
+            .await?
+            .ok_or(AuthError::NotFound)?;
+        let status = "consumed".to_string();
+        self.session
+            .query_unpaged(
+                "UPDATE admin_login_approval_requests SET status = ? WHERE request_id = ?",
+                (status.clone(), request_id),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        self.session
+            .query_unpaged(
+                "UPDATE admin_login_approval_by_target SET status = ? WHERE target_admin_id = ? AND created_at = ? AND request_id = ?",
+                (status, request.target_admin_id, request.created_at, request_id),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(())
     }
 
     async fn send_confirmation_email(
@@ -1154,6 +1808,18 @@ async fn build_session(
         .await;
     let _ = session
         .query_unpaged(
+            "ALTER TABLE users ADD last_login_ip text",
+            &[],
+        )
+        .await;
+    let _ = session
+        .query_unpaged(
+            "ALTER TABLE users ADD last_machine_fingerprint text",
+            &[],
+        )
+        .await;
+    let _ = session
+        .query_unpaged(
             "CREATE TABLE IF NOT EXISTS users_by_email (email text PRIMARY KEY, user_id uuid)",
             &[],
         )
@@ -1190,6 +1856,24 @@ async fn build_session(
         .await;
     let _ = session
         .query_unpaged("ALTER TABLE user_trials ADD converted_at timestamp", &[])
+        .await;
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS user_2fa_challenges (user_id uuid, challenge_id uuid, code_hash text, expires_at timestamp, consumed boolean, ip text, machine_fingerprint text, reason text, created_at timestamp, PRIMARY KEY (user_id, challenge_id)) WITH CLUSTERING ORDER BY (challenge_id DESC)",
+            &[],
+        )
+        .await;
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS admin_login_approval_requests (request_id uuid PRIMARY KEY, target_admin_id uuid, target_username text, target_email text, ip text, machine_fingerprint text, status text, created_at timestamp, expires_at timestamp, approved_by uuid, approved_at timestamp, notified_at timestamp)",
+            &[],
+        )
+        .await;
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS admin_login_approval_by_target (target_admin_id uuid, created_at timestamp, request_id uuid, ip text, machine_fingerprint text, status text, expires_at timestamp, approved_by uuid, approved_at timestamp, PRIMARY KEY (target_admin_id, created_at, request_id)) WITH CLUSTERING ORDER BY (created_at DESC, request_id DESC)",
+            &[],
+        )
         .await;
 
     Ok(session)
@@ -1236,6 +1920,30 @@ fn validate_keyspace(keyspace: &str) -> Result<(), String> {
 fn is_email(value: &str) -> bool {
     let value = value.trim();
     !value.is_empty() && value.contains('@')
+}
+
+fn normalize_ip(value: Option<String>) -> Option<String> {
+    value
+        .and_then(|v| {
+            let trimmed = v.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        })
+}
+
+fn normalize_fingerprint(value: Option<String>) -> Option<String> {
+    value
+        .and_then(|v| {
+            let trimmed = v.trim();
+            if trimmed.is_empty() {
+                None
+            } else {
+                Some(trimmed.chars().take(255).collect())
+            }
+        })
 }
 
 fn trial_tier_from_env() -> String {

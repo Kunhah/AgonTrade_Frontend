@@ -22,20 +22,33 @@ pub fn ResellerPage(lang: Language) -> Element {
     let reseller_credits = use_signal(|| Option::<ResellerCredits>::None);
     let reseller_link = use_signal(|| Option::<ResellerLink>::None);
     let reseller_sales = use_signal(|| Vec::<ResellerSale>::new());
+    let reseller_stats = use_signal(|| Option::<ResellerStats>::None);
 
-    let reseller_code = use_signal(String::new);
-    let price_input = use_signal(|| "79".to_string());
-    let tier_input = use_signal(|| "pro".to_string());
-    let billing_input = use_signal(|| "monthly".to_string());
-    let expires_input = use_signal(String::new);
+    let mut reseller_code = use_signal(String::new);
+    let mut price_input = use_signal(|| "79".to_string());
+    let mut tier_input = use_signal(|| "pro".to_string());
+    let mut billing_input = use_signal(|| "monthly".to_string());
+    let mut expires_input = use_signal(String::new);
+    let mut purchase_quantity_input = use_signal(|| "10".to_string());
+    let purchase_quote = use_signal(|| Option::<ResellerPurchaseQuote>::None);
     let status_message = use_signal(|| Option::<String>::None);
     let error_message = use_signal(|| Option::<String>::None);
     let loading = use_signal(|| false);
+    let purchase_loading = use_signal(|| false);
 
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![username, email, reseller_account, reseller_credits, reseller_link, reseller_sales, reseller_code];
+            to_owned![
+                username,
+                email,
+                reseller_account,
+                reseller_credits,
+                reseller_link,
+                reseller_sales,
+                reseller_stats,
+                reseller_code
+            ];
             move || {
                 spawn_local(async move {
                     if let Ok(current) = fetch_current_user().await {
@@ -50,6 +63,7 @@ pub fn ResellerPage(lang: Language) -> Element {
                         reseller_account.set(me.account.clone());
                         reseller_credits.set(me.credits.clone());
                         reseller_link.set(me.link.clone());
+                        reseller_stats.set(me.stats.clone());
                     }
 
                     if let Ok(sales) = fetch_reseller_sales().await {
@@ -134,10 +148,90 @@ pub fn ResellerPage(lang: Language) -> Element {
         }
     };
 
+    let quote_bulk_purchase = {
+        to_owned![purchase_quantity_input, purchase_quote, error_message, status_message, purchase_loading];
+        move |_| {
+            status_message.set(None);
+            error_message.set(None);
+            #[cfg(target_arch = "wasm32")]
+            {
+                let quantity = match purchase_quantity_input.read().trim().parse::<i32>() {
+                    Ok(quantity) if quantity > 0 => quantity,
+                    _ => {
+                        error_message.set(Some("Enter a valid quantity greater than zero.".to_string()));
+                        return;
+                    }
+                };
+                purchase_loading.set(true);
+                spawn_local(async move {
+                    match fetch_purchase_quote(quantity).await {
+                        Ok(quote) => {
+                            purchase_quote.set(Some(quote));
+                            status_message.set(Some("Bulk quote updated.".to_string()));
+                        }
+                        Err(err) => error_message.set(Some(err)),
+                    }
+                    purchase_loading.set(false);
+                });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                error_message.set(Some("Bulk quote is only supported in the web build.".to_string()));
+            }
+        }
+    };
+
+    let buy_bulk_licenses = {
+        to_owned![
+            purchase_quantity_input,
+            purchase_quote,
+            reseller_credits,
+            reseller_stats,
+            status_message,
+            error_message,
+            purchase_loading
+        ];
+        move |_| {
+            status_message.set(None);
+            error_message.set(None);
+            #[cfg(target_arch = "wasm32")]
+            {
+                let quantity = match purchase_quantity_input.read().trim().parse::<i32>() {
+                    Ok(quantity) if quantity > 0 => quantity,
+                    _ => {
+                        error_message.set(Some("Enter a valid quantity greater than zero.".to_string()));
+                        return;
+                    }
+                };
+                purchase_loading.set(true);
+                spawn_local(async move {
+                    match purchase_reseller_licenses(quantity).await {
+                        Ok(checkout) => {
+                            status_message.set(Some("Redirecting to secure checkout...".to_string()));
+                            if let Some(window) = web_sys::window() {
+                                let _ = window.location().set_href(&checkout.url);
+                            }
+                            if let Ok(quote) = fetch_purchase_quote(quantity).await {
+                                purchase_quote.set(Some(quote));
+                            }
+                        }
+                        Err(err) => error_message.set(Some(err)),
+                    }
+                    purchase_loading.set(false);
+                });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                error_message.set(Some("Bulk purchases are only supported in the web build.".to_string()));
+            }
+        }
+    };
+
     let account = reseller_account.read().clone();
     let credits = reseller_credits.read().clone();
     let link = reseller_link.read().clone();
     let sales = reseller_sales.read().clone();
+    let stats = reseller_stats.read().clone();
 
     rsx! {
         div { class: "affiliate-page gradient-bg",
@@ -216,6 +310,65 @@ pub fn ResellerPage(lang: Language) -> Element {
                                 p { "Price: " strong { {format!("${:.2}", link.price_cents as f64 / 100.0)} } }
                             } else {
                                 span { "No link" }
+                            }
+                        }
+                        div { class: "affiliate-commission-card glass-card",
+                            h3 { "Performance" }
+                            if let Some(stats) = stats.clone() {
+                                span { "Conversions: " strong { "{stats.total_conversions}" } }
+                                p { "Sold: " strong { {format!("${:.2}", stats.total_sold_cents as f64 / 100.0)} } }
+                            } else {
+                                span { "No data yet" }
+                            }
+                        }
+                    }
+                }
+            }
+
+            section { class: "affiliate-section affiliate-section-alt",
+                div { class: "container",
+                    div { class: "affiliate-section-title",
+                        h2 { "Buy licenses in bulk" }
+                        p { "Higher quantities automatically apply better discounts." }
+                    }
+                    div { class: "glass-card", style: "padding: 1.5rem; border-radius: 16px;",
+                        div { class: "form-grid",
+                            div { class: "form-group",
+                                label { class: "form-label", "Quantity" }
+                                input {
+                                    class: "form-input",
+                                    value: "{purchase_quantity_input.read()}",
+                                    oninput: move |evt| purchase_quantity_input.set(evt.value()),
+                                    placeholder: "10",
+                                }
+                            }
+                        }
+                        div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem;",
+                            button {
+                                class: "btn btn-secondary",
+                                onclick: quote_bulk_purchase,
+                                disabled: *purchase_loading.read(),
+                                { if *purchase_loading.read() { "Loading..." } else { "Get quote" } }
+                            }
+                            button {
+                                class: "btn btn-primary-custom",
+                                onclick: buy_bulk_licenses,
+                                disabled: *purchase_loading.read(),
+                                { if *purchase_loading.read() { "Processing..." } else { "Buy licenses" } }
+                            }
+                        }
+                        if let Some(quote) = purchase_quote.read().clone() {
+                            div { class: "affiliate-link-preview",
+                                span { "Bulk quote" }
+                                code {
+                                    {format!(
+                                        "{} licenses | unit ${} | discount {}% | total ${}",
+                                        quote.quantity,
+                                        format_money_cents(quote.unit_price_cents),
+                                        quote.discount_percent,
+                                        format_money_cents(quote.total_cents)
+                                    )}
+                                }
                             }
                         }
                     }
@@ -372,6 +525,36 @@ struct ResellerMeResponse {
     account: Option<ResellerAccount>,
     credits: Option<ResellerCredits>,
     link: Option<ResellerLink>,
+    stats: Option<ResellerStats>,
+}
+
+#[cfg_attr(target_arch = "wasm32", derive(Deserialize))]
+#[derive(Debug, Clone)]
+struct ResellerStats {
+    total_sales_count: i64,
+    initial_sales_count: i64,
+    renewal_sales_count: i64,
+    total_conversions: i64,
+    total_sold_cents: i64,
+    total_payout_cents: i64,
+    total_licenses_purchased: i32,
+    total_license_purchase_cents: i64,
+}
+
+#[cfg_attr(target_arch = "wasm32", derive(Deserialize))]
+#[derive(Debug, Clone)]
+struct ResellerPurchaseQuote {
+    quantity: i32,
+    unit_price_cents: i64,
+    discount_percent: i32,
+    total_cents: i64,
+}
+
+#[cfg_attr(target_arch = "wasm32", derive(Deserialize))]
+#[derive(Debug, Clone)]
+struct ResellerPurchase {
+    session_id: String,
+    url: String,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -386,6 +569,22 @@ async fn fetch_reseller_sales() -> Result<Vec<ResellerSale>, String> {
     grpc_json("GET", "/api/reseller/sales", None)
         .await
         .map_err(|_| "Failed to load reseller sales".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_purchase_quote(quantity: i32) -> Result<ResellerPurchaseQuote, String> {
+    let payload = serde_json::json!({ "quantity": quantity });
+    grpc_json("POST", "/api/reseller/purchase/quote", Some(payload.to_string()))
+        .await
+        .map_err(|_| "Failed to generate bulk quote".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn purchase_reseller_licenses(quantity: i32) -> Result<ResellerPurchase, String> {
+    let payload = serde_json::json!({ "quantity": quantity });
+    grpc_json("POST", "/api/reseller/purchase/checkout", Some(payload.to_string()))
+        .await
+        .map_err(|_| "Failed to complete reseller purchase".to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -437,4 +636,8 @@ fn parse_price_cents(raw: &str) -> Result<i64, String> {
         return Err("Price must be greater than zero".to_string());
     }
     Ok((value * 100.0).round() as i64)
+}
+
+fn format_money_cents(value: i64) -> String {
+    format!("{:.2}", value as f64 / 100.0)
 }

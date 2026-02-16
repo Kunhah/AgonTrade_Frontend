@@ -36,6 +36,7 @@ tonic = { version = "0.12.3", features = ["transport"] }
 tonic-web = "0.12.3"
 prost = "0.13.5"
 bytes = "1.10.1"
+rand = "0.8.5"
 
 [build-dependencies]
 tonic-build = "0.12.3"

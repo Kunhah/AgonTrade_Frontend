@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use uuid::Uuid;
 
+const RESELLER_PRICING_CONFIG_ID: &str = "default";
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ResellerAccount {
     pub reseller_id: String,
@@ -59,6 +61,75 @@ pub struct ResellerSale {
     pub created_at: DateTime<Utc>,
 }
 
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ResellerStats {
+    pub reseller_id: String,
+    pub username: String,
+    pub conversion_score: i32,
+    pub total_sales_count: i64,
+    pub initial_sales_count: i64,
+    pub renewal_sales_count: i64,
+    pub total_conversions: i64,
+    pub total_sold_cents: i64,
+    pub total_payout_cents: i64,
+    pub total_licenses_purchased: i32,
+    pub total_license_purchase_cents: i64,
+    pub updated_at: DateTime<Utc>,
+    pub last_sale_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ResellerPurchase {
+    pub id: Uuid,
+    pub reseller_id: String,
+    pub quantity: i32,
+    pub unit_price_cents: i64,
+    pub discount_percent: i32,
+    pub subtotal_cents: i64,
+    pub discount_cents: i64,
+    pub total_cents: i64,
+    pub created_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ResellerPurchaseQuote {
+    pub quantity: i32,
+    pub unit_price_cents: i64,
+    pub discount_percent: i32,
+    pub subtotal_cents: i64,
+    pub discount_cents: i64,
+    pub total_cents: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ResellerDiscountTier {
+    pub min_quantity: i32,
+    pub discount_percent: i32,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ResellerPricingConfig {
+    pub base_license_price_cents: i64,
+    pub discount_tiers: Vec<ResellerDiscountTier>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ResellerPerformanceEntry {
+    pub reseller_id: String,
+    pub username: String,
+    pub email: String,
+    pub approved: bool,
+    pub conversion_score: i32,
+    pub total_sales_count: i64,
+    pub total_conversions: i64,
+    pub total_sold_cents: i64,
+    pub total_payout_cents: i64,
+    pub total_licenses_purchased: i32,
+    pub total_license_purchase_cents: i64,
+    pub updated_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 pub struct ResellerRegisterRequest {
     pub reseller_id: String,
@@ -73,6 +144,17 @@ pub struct ResellerLinkRequest {
     pub billing_period: String,
     pub max_uses: Option<i32>,
     pub expires_days: Option<i64>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ResellerPurchaseRequest {
+    pub quantity: i32,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ResellerPricingConfigUpdateRequest {
+    pub base_license_price_cents: i64,
+    pub discount_tiers: Vec<ResellerDiscountTier>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -173,6 +255,25 @@ impl ResellerService {
             let _ = self
                 .session
                 .query_unpaged(credits_query, (&reseller_id, now))
+                .await;
+
+            let mut stats_query = Statement::new(
+                "INSERT INTO reseller_stats \
+                 (reseller_id, username, conversion_score, total_sales_count, initial_sales_count, renewal_sales_count, total_conversions, total_sold_cents, total_payout_cents, total_licenses_purchased, total_license_purchase_cents, updated_at, last_sale_at) \
+                 VALUES (?, ?, 0, 0, 0, 0, 0, 0, 0, 0, 0, ?, ?) IF NOT EXISTS",
+            );
+            stats_query.set_consistency(Consistency::Quorum);
+            let _ = self
+                .session
+                .query_unpaged(
+                    stats_query,
+                    (
+                        &reseller_id,
+                        &username,
+                        now,
+                        Option::<DateTime<Utc>>::None,
+                    ),
+                )
                 .await;
 
             return Ok(ResellerAccount {
@@ -293,6 +394,487 @@ impl ResellerService {
             .await
             .map_err(|e| format!("Failed to update reseller credits: {e}"))?;
         Ok(())
+    }
+
+    pub async fn get_pricing_config(&self) -> ResellerPricingConfig {
+        let mut query = Statement::new(
+            "SELECT base_license_price_cents, discount_tiers_json, updated_at \
+             FROM reseller_pricing_config WHERE config_id = ?",
+        );
+        query.set_consistency(Consistency::Quorum);
+        if let Ok(result) = self
+            .session
+            .query_unpaged(query, (RESELLER_PRICING_CONFIG_ID,))
+            .await
+        {
+            if let Ok(rows_result) = result.into_rows_result() {
+                if let Ok(mut rows) = rows_result
+                    .rows::<(Option<i64>, Option<String>, Option<DateTime<Utc>>)>() {
+                    if let Some(Ok((base, tiers_json, updated_at))) = rows.next() {
+                        let tiers = tiers_json
+                            .as_deref()
+                            .and_then(parse_discount_tiers_json)
+                            .unwrap_or_else(default_discount_tiers);
+                        return ResellerPricingConfig {
+                            base_license_price_cents: base.unwrap_or_else(default_base_license_price_cents),
+                            discount_tiers: tiers,
+                            updated_at: updated_at.unwrap_or_else(Utc::now),
+                        };
+                    }
+                }
+            }
+        }
+
+        ResellerPricingConfig {
+            base_license_price_cents: default_base_license_price_cents(),
+            discount_tiers: default_discount_tiers(),
+            updated_at: Utc::now(),
+        }
+    }
+
+    pub async fn update_pricing_config(
+        &self,
+        request: ResellerPricingConfigUpdateRequest,
+    ) -> Result<ResellerPricingConfig, String> {
+        if request.base_license_price_cents <= 0 {
+            return Err("base_license_price_cents must be greater than zero".to_string());
+        }
+        validate_discount_tiers(&request.discount_tiers)?;
+        let now = Utc::now();
+        let tiers_json = serde_json::to_string(&request.discount_tiers)
+            .map_err(|e| format!("Failed to encode discount tiers: {e}"))?;
+
+        let mut query = Statement::new(
+            "INSERT INTO reseller_pricing_config (config_id, base_license_price_cents, discount_tiers_json, updated_at) \
+             VALUES (?, ?, ?, ?)",
+        );
+        query.set_consistency(Consistency::Quorum);
+        self.session
+            .query_unpaged(
+                query,
+                (
+                    RESELLER_PRICING_CONFIG_ID,
+                    request.base_license_price_cents,
+                    tiers_json,
+                    now,
+                ),
+            )
+            .await
+            .map_err(|e| format!("Failed to update reseller pricing config: {e}"))?;
+
+        Ok(ResellerPricingConfig {
+            base_license_price_cents: request.base_license_price_cents,
+            discount_tiers: request.discount_tiers,
+            updated_at: now,
+        })
+    }
+
+    pub async fn quote_purchase(&self, quantity: i32) -> Result<ResellerPurchaseQuote, String> {
+        if quantity <= 0 {
+            return Err("Quantity must be greater than zero".to_string());
+        }
+        let config = self.get_pricing_config().await;
+        let unit_price_cents = config.base_license_price_cents;
+        let subtotal_cents = unit_price_cents.saturating_mul(quantity as i64);
+        let discount_percent = discount_percent_for_quantity(quantity, &config.discount_tiers);
+        let discount_cents = subtotal_cents.saturating_mul(discount_percent as i64) / 100;
+        let total_cents = subtotal_cents.saturating_sub(discount_cents);
+
+        Ok(ResellerPurchaseQuote {
+            quantity,
+            unit_price_cents,
+            discount_percent,
+            subtotal_cents,
+            discount_cents,
+            total_cents,
+        })
+    }
+
+    pub async fn purchase_licenses(
+        &self,
+        reseller_id: &str,
+        quantity: i32,
+    ) -> Result<ResellerPurchase, String> {
+        let quote = self.quote_purchase(quantity).await?;
+        self.apply_paid_purchase(
+            reseller_id,
+            quantity,
+            quote.unit_price_cents,
+            quote.discount_percent,
+            quote.subtotal_cents,
+            quote.discount_cents,
+            quote.total_cents,
+        )
+        .await
+    }
+
+    pub async fn get_stats(&self, reseller_id: &str) -> Option<ResellerStats> {
+        let mut query = Statement::new(
+            "SELECT reseller_id, username, conversion_score, total_sales_count, initial_sales_count, renewal_sales_count, total_conversions, total_sold_cents, total_payout_cents, total_licenses_purchased, total_license_purchase_cents, updated_at, last_sale_at \
+             FROM reseller_stats WHERE reseller_id = ?",
+        );
+        query.set_consistency(Consistency::Quorum);
+        let result = self
+            .session
+            .query_unpaged(query, (reseller_id,))
+            .await
+            .ok()?;
+        let rows_result = result.into_rows_result().ok()?;
+        let mut rows = rows_result.rows::<(
+            String,
+            Option<String>,
+            Option<i32>,
+            Option<i64>,
+            Option<i64>,
+            Option<i64>,
+            Option<i64>,
+            Option<i64>,
+            Option<i64>,
+            Option<i32>,
+            Option<i64>,
+            Option<DateTime<Utc>>,
+            Option<DateTime<Utc>>,
+        )>().ok()?;
+        let (
+            reseller_id,
+            username,
+            conversion_score,
+            total_sales_count,
+            initial_sales_count,
+            renewal_sales_count,
+            total_conversions,
+            total_sold_cents,
+            total_payout_cents,
+            total_licenses_purchased,
+            total_license_purchase_cents,
+            updated_at,
+            last_sale_at,
+        ) = rows.next().transpose().ok()??;
+
+        Some(ResellerStats {
+            reseller_id,
+            username: username.unwrap_or_default(),
+            conversion_score: conversion_score.unwrap_or(0),
+            total_sales_count: total_sales_count.unwrap_or(0),
+            initial_sales_count: initial_sales_count.unwrap_or(0),
+            renewal_sales_count: renewal_sales_count.unwrap_or(0),
+            total_conversions: total_conversions.unwrap_or(0),
+            total_sold_cents: total_sold_cents.unwrap_or(0),
+            total_payout_cents: total_payout_cents.unwrap_or(0),
+            total_licenses_purchased: total_licenses_purchased.unwrap_or(0),
+            total_license_purchase_cents: total_license_purchase_cents.unwrap_or(0),
+            updated_at: updated_at.unwrap_or_else(Utc::now),
+            last_sale_at,
+        })
+    }
+
+    pub async fn list_reseller_performance(
+        &self,
+        sort_by: &str,
+        sort_order: &str,
+        limit: usize,
+    ) -> Vec<ResellerPerformanceEntry> {
+        let mut query = Statement::new(
+            "SELECT reseller_id, username, conversion_score, total_sales_count, initial_sales_count, renewal_sales_count, total_conversions, total_sold_cents, total_payout_cents, total_licenses_purchased, total_license_purchase_cents, updated_at, last_sale_at FROM reseller_stats",
+        );
+        query.set_consistency(Consistency::Quorum);
+        let result = match self.session.query_unpaged(query, ()).await {
+            Ok(result) => result,
+            Err(_) => return Vec::new(),
+        };
+        let rows_result = match result.into_rows_result() {
+            Ok(rows_result) => rows_result,
+            Err(_) => return Vec::new(),
+        };
+        let mut rows = match rows_result.rows::<(
+            String,
+            Option<String>,
+            Option<i32>,
+            Option<i64>,
+            Option<i64>,
+            Option<i64>,
+            Option<i64>,
+            Option<i64>,
+            Option<i64>,
+            Option<i32>,
+            Option<i64>,
+            Option<DateTime<Utc>>,
+            Option<DateTime<Utc>>,
+        )>() {
+            Ok(rows) => rows,
+            Err(_) => return Vec::new(),
+        };
+
+        let mut rows_out = Vec::new();
+        while let Some(row) = rows.next().transpose().ok().flatten() {
+            let (
+                reseller_id,
+                username,
+                conversion_score,
+                total_sales_count,
+                initial_sales_count,
+                renewal_sales_count,
+                total_conversions,
+                total_sold_cents,
+                total_payout_cents,
+                total_licenses_purchased,
+                total_license_purchase_cents,
+                updated_at,
+                _last_sale_at,
+            ) = row;
+            let account = self.get_reseller_by_id(&reseller_id).await;
+            rows_out.push(ResellerPerformanceEntry {
+                reseller_id,
+                username: username.unwrap_or_default(),
+                email: account.as_ref().map(|a| a.email.clone()).unwrap_or_default(),
+                approved: account.as_ref().map(|a| a.approved).unwrap_or(false),
+                conversion_score: conversion_score.unwrap_or(0),
+                total_sales_count: total_sales_count.unwrap_or(0),
+                total_conversions: total_conversions.unwrap_or(0),
+                total_sold_cents: total_sold_cents.unwrap_or(0),
+                total_payout_cents: total_payout_cents.unwrap_or(0),
+                total_licenses_purchased: total_licenses_purchased.unwrap_or(0),
+                total_license_purchase_cents: total_license_purchase_cents.unwrap_or(0),
+                updated_at: updated_at.unwrap_or_else(Utc::now),
+            });
+            let _ = initial_sales_count;
+            let _ = renewal_sales_count;
+        }
+
+        rows_out.sort_by(|a, b| {
+            let ord = match sort_by {
+                "sold" => a.total_sold_cents.cmp(&b.total_sold_cents),
+                "conversions" => a.total_conversions.cmp(&b.total_conversions),
+                "sales" => a.total_sales_count.cmp(&b.total_sales_count),
+                "payout" => a.total_payout_cents.cmp(&b.total_payout_cents),
+                "licenses" => a.total_licenses_purchased.cmp(&b.total_licenses_purchased),
+                _ => a.conversion_score.cmp(&b.conversion_score),
+            };
+            if sort_order.eq_ignore_ascii_case("asc") {
+                ord
+            } else {
+                ord.reverse()
+            }
+            .then_with(|| b.total_sold_cents.cmp(&a.total_sold_cents))
+            .then_with(|| b.total_conversions.cmp(&a.total_conversions))
+        });
+        if rows_out.len() > limit {
+            rows_out.truncate(limit);
+        }
+        rows_out
+    }
+
+    pub async fn create_pending_purchase_session(
+        &self,
+        session_id: &str,
+        reseller_id: &str,
+        quote: &ResellerPurchaseQuote,
+    ) -> Result<(), String> {
+        let now = Utc::now();
+        let mut query = Statement::new(
+            "INSERT INTO reseller_purchase_sessions \
+             (session_id, reseller_id, quantity, unit_price_cents, discount_percent, subtotal_cents, discount_cents, total_cents, status, created_at, updated_at) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
+        );
+        query.set_consistency(Consistency::Quorum);
+        self.session
+            .query_unpaged(
+                query,
+                (
+                    session_id,
+                    reseller_id,
+                    quote.quantity,
+                    quote.unit_price_cents,
+                    quote.discount_percent,
+                    quote.subtotal_cents,
+                    quote.discount_cents,
+                    quote.total_cents,
+                    now,
+                    now,
+                ),
+            )
+            .await
+            .map_err(|e| format!("Failed to create reseller purchase session: {e}"))?;
+        Ok(())
+    }
+
+    pub async fn finalize_purchase_session(
+        &self,
+        session_id: &str,
+        amount_paid_cents: i64,
+    ) -> Result<Option<ResellerPurchase>, String> {
+        let mut load_query = Statement::new(
+            "SELECT reseller_id, quantity, unit_price_cents, discount_percent, subtotal_cents, discount_cents, total_cents, status \
+             FROM reseller_purchase_sessions WHERE session_id = ?",
+        );
+        load_query.set_consistency(Consistency::Quorum);
+        let result = self
+            .session
+            .query_unpaged(load_query, (session_id,))
+            .await
+            .map_err(|e| format!("Failed to load reseller purchase session: {e}"))?;
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| format!("Failed to decode reseller purchase session: {e}"))?;
+        let mut rows = rows_result
+            .rows::<(String, i32, i64, i32, i64, i64, i64, Option<String>)>()
+            .map_err(|e| format!("Failed to parse reseller purchase session row: {e}"))?;
+        let Some(Ok((reseller_id, quantity, unit_price_cents, discount_percent, subtotal_cents, discount_cents, total_cents, status))) = rows.next() else {
+            return Err("Reseller purchase session not found".to_string());
+        };
+        if status.as_deref() == Some("completed") {
+            return Ok(None);
+        }
+        if amount_paid_cents > 0 && amount_paid_cents != total_cents {
+            return Err("Reseller purchase amount mismatch".to_string());
+        }
+
+        let mut marker_query = Statement::new(
+            "INSERT INTO reseller_processed_checkout_sessions (session_id, processed_at) VALUES (?, ?) IF NOT EXISTS",
+        );
+        marker_query.set_consistency(Consistency::Quorum);
+        let marker = self
+            .session
+            .query_unpaged(marker_query, (session_id, Utc::now()))
+            .await
+            .map_err(|e| format!("Failed to mark purchase session processed: {e}"))?;
+        if !lwt_was_applied(marker)? {
+            return Ok(None);
+        }
+
+        let purchase = self
+            .apply_paid_purchase(
+                &reseller_id,
+                quantity,
+                unit_price_cents,
+                discount_percent,
+                subtotal_cents,
+                discount_cents,
+                total_cents,
+            )
+            .await?;
+
+        let now = Utc::now();
+        let mut update_query = Statement::new(
+            "UPDATE reseller_purchase_sessions SET status = 'completed', updated_at = ? WHERE session_id = ?",
+        );
+        update_query.set_consistency(Consistency::Quorum);
+        let _ = self
+            .session
+            .query_unpaged(update_query, (now, session_id))
+            .await;
+
+        Ok(Some(purchase))
+    }
+
+    async fn apply_paid_purchase(
+        &self,
+        reseller_id: &str,
+        quantity: i32,
+        unit_price_cents: i64,
+        discount_percent: i32,
+        subtotal_cents: i64,
+        discount_cents: i64,
+        total_cents: i64,
+    ) -> Result<ResellerPurchase, String> {
+        let account = self
+            .get_reseller_by_id(reseller_id)
+            .await
+            .ok_or_else(|| "Reseller not found".to_string())?;
+        if !account.approved {
+            return Err("Reseller not approved".to_string());
+        }
+        if quantity <= 0 {
+            return Err("Quantity must be greater than zero".to_string());
+        }
+        let credits = self
+            .get_credits(reseller_id)
+            .await
+            .ok_or_else(|| "Reseller credits missing".to_string())?;
+
+        let now = Utc::now();
+        let new_available = credits.available_licenses.saturating_add(quantity);
+        let mut credit_query = Statement::new(
+            "UPDATE reseller_credits SET available_licenses = ?, updated_at = ? WHERE reseller_id = ?",
+        );
+        credit_query.set_consistency(Consistency::Quorum);
+        self.session
+            .query_unpaged(credit_query, (new_available, now, reseller_id))
+            .await
+            .map_err(|e| format!("Failed to update reseller credits: {e}"))?;
+
+        let purchase_id = Uuid::new_v4();
+        let mut purchase_query = Statement::new(
+            "INSERT INTO reseller_purchases \
+             (reseller_id, created_at, id, quantity, unit_price_cents, discount_percent, subtotal_cents, discount_cents, total_cents) \
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        );
+        purchase_query.set_consistency(Consistency::Quorum);
+        self.session
+            .query_unpaged(
+                purchase_query,
+                (
+                    reseller_id,
+                    now,
+                    purchase_id,
+                    quantity,
+                    unit_price_cents,
+                    discount_percent,
+                    subtotal_cents,
+                    discount_cents,
+                    total_cents,
+                ),
+            )
+            .await
+            .map_err(|e| format!("Failed to record reseller purchase: {e}"))?;
+
+        let current_stats = self.get_stats(reseller_id).await.unwrap_or(ResellerStats {
+            reseller_id: reseller_id.to_string(),
+            username: account.username.clone(),
+            conversion_score: 0,
+            total_sales_count: 0,
+            initial_sales_count: 0,
+            renewal_sales_count: 0,
+            total_conversions: 0,
+            total_sold_cents: 0,
+            total_payout_cents: 0,
+            total_licenses_purchased: 0,
+            total_license_purchase_cents: 0,
+            updated_at: now,
+            last_sale_at: None,
+        });
+
+        let mut stats_query = Statement::new(
+            "UPDATE reseller_stats SET username = ?, total_licenses_purchased = ?, total_license_purchase_cents = ?, updated_at = ? WHERE reseller_id = ?",
+        );
+        stats_query.set_consistency(Consistency::Quorum);
+        self.session
+            .query_unpaged(
+                stats_query,
+                (
+                    account.username,
+                    current_stats.total_licenses_purchased.saturating_add(quantity),
+                    current_stats
+                        .total_license_purchase_cents
+                        .saturating_add(total_cents),
+                    now,
+                    reseller_id,
+                ),
+            )
+            .await
+            .map_err(|e| format!("Failed to update reseller stats: {e}"))?;
+
+        Ok(ResellerPurchase {
+            id: purchase_id,
+            reseller_id: reseller_id.to_string(),
+            quantity,
+            unit_price_cents,
+            discount_percent,
+            subtotal_cents,
+            discount_cents,
+            total_cents,
+            created_at: now,
+        })
     }
 
     pub async fn get_link(&self, reseller_id: &str) -> Option<ResellerLink> {
@@ -502,6 +1084,47 @@ impl ResellerService {
         sales
     }
 
+    pub async fn list_all_sales(&self, limit: usize) -> Vec<ResellerSale> {
+        let mut query = Statement::new(
+            "SELECT id, reseller_id, link_id, user_email, amount_cents, currency, sale_type, payout_percent, payout_cents, subscription_id, created_at \
+             FROM reseller_sales_by_created WHERE bucket = ?",
+        );
+        query.set_consistency(Consistency::Quorum);
+        let result = match self.session.query_unpaged(query, ("all",)).await {
+            Ok(result) => result,
+            Err(_) => return Vec::new(),
+        };
+        let rows_result = match result.into_rows_result() {
+            Ok(rows_result) => rows_result,
+            Err(_) => return Vec::new(),
+        };
+        let mut rows = match rows_result.rows::<(Uuid, String, Option<Uuid>, Option<String>, i64, String, String, i32, i64, Option<String>, DateTime<Utc>)>() {
+            Ok(rows) => rows,
+            Err(_) => return Vec::new(),
+        };
+        let mut sales = Vec::new();
+        while let Some(row) = rows.next().transpose().ok().flatten() {
+            let (id, reseller_id, link_id, user_email, amount_cents, currency, sale_type, payout_percent, payout_cents, subscription_id, created_at) = row;
+            sales.push(ResellerSale {
+                id,
+                reseller_id,
+                link_id,
+                user_email,
+                amount_cents,
+                currency,
+                sale_type,
+                payout_percent,
+                payout_cents,
+                subscription_id,
+                created_at,
+            });
+            if sales.len() >= limit {
+                break;
+            }
+        }
+        sales
+    }
+
     pub async fn record_subscription_payment(
         &self,
         reseller_id: &str,
@@ -530,7 +1153,6 @@ impl ResellerService {
             .await?;
         } else {
             let percent = renewal_percent();
-            let payout = amount_cents.saturating_mul(percent as i64) / 100;
             self.record_sale(
                 reseller_id,
                 link_id,
@@ -601,6 +1223,30 @@ impl ResellerService {
                     now,
                     id,
                     link_id,
+                    user_email.clone(),
+                    amount_cents,
+                    sale_type,
+                    payout_percent,
+                    payout_cents,
+                    subscription_id.clone(),
+                ),
+            )
+            .await
+            .map_err(|e| format!("Failed to record reseller sale: {e}"))?;
+        let mut query_all = Statement::new(
+            "INSERT INTO reseller_sales_by_created \
+             (bucket, created_at, id, reseller_id, link_id, user_email, amount_cents, currency, sale_type, payout_percent, payout_cents, subscription_id) \
+             VALUES ('all', ?, ?, ?, ?, ?, ?, 'usd', ?, ?, ?, ?)",
+        );
+        query_all.set_consistency(Consistency::Quorum);
+        self.session
+            .query_unpaged(
+                query_all,
+                (
+                    now,
+                    id,
+                    reseller_id,
+                    link_id,
                     user_email,
                     amount_cents,
                     sale_type,
@@ -610,7 +1256,16 @@ impl ResellerService {
                 ),
             )
             .await
-            .map_err(|e| format!("Failed to record reseller sale: {e}"))?;
+            .map_err(|e| format!("Failed to record global reseller sale: {e}"))?;
+        self
+            .update_stats_after_sale(
+                reseller_id,
+                amount_cents,
+                payout_cents,
+                sale_type,
+                now,
+            )
+            .await?;
         Ok(())
     }
 
@@ -635,7 +1290,7 @@ impl ResellerService {
             .await
             .map_err(|e| format!("Failed to update reseller credits: {e}"))?;
 
-        if let Some(link_id) = link_id {
+        if let Some(_link_id) = link_id {
             let link = self
                 .get_link(reseller_id)
                 .await
@@ -673,6 +1328,81 @@ impl ResellerService {
             .await
             .map_err(|e| format!("Failed to record reseller subscription: {e}"))?;
         lwt_was_applied(result)
+    }
+
+    async fn update_stats_after_sale(
+        &self,
+        reseller_id: &str,
+        amount_cents: i64,
+        payout_cents: i64,
+        sale_type: &str,
+        sale_time: DateTime<Utc>,
+    ) -> Result<(), String> {
+        let account = self
+            .get_reseller_by_id(reseller_id)
+            .await
+            .ok_or_else(|| "Reseller not found".to_string())?;
+        let current = self.get_stats(reseller_id).await.unwrap_or(ResellerStats {
+            reseller_id: reseller_id.to_string(),
+            username: account.username.clone(),
+            conversion_score: 0,
+            total_sales_count: 0,
+            initial_sales_count: 0,
+            renewal_sales_count: 0,
+            total_conversions: 0,
+            total_sold_cents: 0,
+            total_payout_cents: 0,
+            total_licenses_purchased: 0,
+            total_license_purchase_cents: 0,
+            updated_at: sale_time,
+            last_sale_at: None,
+        });
+
+        let is_initial = sale_type == "initial";
+        let new_total_sales = current.total_sales_count.saturating_add(1);
+        let new_initial_sales = current
+            .initial_sales_count
+            .saturating_add(if is_initial { 1 } else { 0 });
+        let new_renewal_sales = current
+            .renewal_sales_count
+            .saturating_add(if is_initial { 0 } else { 1 });
+        let new_total_conversions = current
+            .total_conversions
+            .saturating_add(if is_initial { 1 } else { 0 });
+        let new_total_sold = current.total_sold_cents.saturating_add(amount_cents);
+        let new_total_payout = current.total_payout_cents.saturating_add(payout_cents);
+        let new_score = calculate_conversion_score(
+            new_total_conversions,
+            new_renewal_sales,
+            new_total_sold,
+        );
+
+        let mut query = Statement::new(
+            "UPDATE reseller_stats \
+             SET username = ?, conversion_score = ?, total_sales_count = ?, initial_sales_count = ?, renewal_sales_count = ?, total_conversions = ?, total_sold_cents = ?, total_payout_cents = ?, updated_at = ?, last_sale_at = ? \
+             WHERE reseller_id = ?",
+        );
+        query.set_consistency(Consistency::Quorum);
+        self.session
+            .query_unpaged(
+                query,
+                (
+                    account.username,
+                    new_score,
+                    new_total_sales,
+                    new_initial_sales,
+                    new_renewal_sales,
+                    new_total_conversions,
+                    new_total_sold,
+                    new_total_payout,
+                    sale_time,
+                    Some(sale_time),
+                    reseller_id,
+                ),
+            )
+            .await
+            .map_err(|e| format!("Failed to update reseller stats: {e}"))?;
+        Ok(())
     }
 }
 
@@ -718,6 +1448,108 @@ fn renewal_percent() -> i32 {
         .and_then(|v| v.parse::<i32>().ok())
         .filter(|v| *v > 0 && *v <= 100)
         .unwrap_or(60)
+}
+
+fn default_base_license_price_cents() -> i64 {
+    std::env::var("RESELLER_LICENSE_PRICE_CENTS")
+        .ok()
+        .and_then(|v| v.parse::<i64>().ok())
+        .filter(|v| *v > 0)
+        .unwrap_or(7900)
+}
+
+fn default_discount_tiers() -> Vec<ResellerDiscountTier> {
+    let tiers = std::env::var("RESELLER_BULK_DISCOUNT_TIERS")
+        .unwrap_or_else(|_| "5:5,10:10,25:15,50:20".to_string());
+
+    let mut parsed = Vec::new();
+    for entry in tiers.split(',') {
+        let mut parts = entry.trim().split(':');
+        let threshold = parts.next().and_then(|v| v.trim().parse::<i32>().ok());
+        let discount = parts.next().and_then(|v| v.trim().parse::<i32>().ok());
+        if let (Some(threshold), Some(discount)) = (threshold, discount) {
+            if threshold > 0 && (0..=100).contains(&discount) {
+                parsed.push(ResellerDiscountTier {
+                    min_quantity: threshold,
+                    discount_percent: discount,
+                });
+            }
+        }
+    }
+    if parsed.is_empty() {
+        vec![
+            ResellerDiscountTier {
+                min_quantity: 5,
+                discount_percent: 5,
+            },
+            ResellerDiscountTier {
+                min_quantity: 10,
+                discount_percent: 10,
+            },
+            ResellerDiscountTier {
+                min_quantity: 25,
+                discount_percent: 15,
+            },
+            ResellerDiscountTier {
+                min_quantity: 50,
+                discount_percent: 20,
+            },
+        ]
+    } else {
+        parsed.sort_by_key(|tier| tier.min_quantity);
+        parsed
+    }
+}
+
+fn parse_discount_tiers_json(raw: &str) -> Option<Vec<ResellerDiscountTier>> {
+    let tiers: Vec<ResellerDiscountTier> = serde_json::from_str(raw).ok()?;
+    validate_discount_tiers(&tiers).ok()?;
+    Some(tiers)
+}
+
+fn validate_discount_tiers(tiers: &[ResellerDiscountTier]) -> Result<(), String> {
+    if tiers.is_empty() {
+        return Err("discount_tiers cannot be empty".to_string());
+    }
+    for tier in tiers {
+        if tier.min_quantity <= 0 {
+            return Err("discount tier min_quantity must be greater than zero".to_string());
+        }
+        if !(0..=100).contains(&tier.discount_percent) {
+            return Err("discount tier discount_percent must be between 0 and 100".to_string());
+        }
+    }
+    Ok(())
+}
+
+fn discount_percent_for_quantity(quantity: i32, tiers: &[ResellerDiscountTier]) -> i32 {
+    let mut best = 0;
+    for tier in tiers {
+        if quantity >= tier.min_quantity {
+            best = best.max(tier.discount_percent);
+        }
+    }
+    best
+}
+
+fn calculate_conversion_score(
+    total_conversions: i64,
+    renewal_sales_count: i64,
+    total_sold_cents: i64,
+) -> i32 {
+    let conversions_component = total_conversions.saturating_mul(100);
+    let renewals_component = renewal_sales_count.saturating_mul(30);
+    let volume_component = total_sold_cents / 1_000;
+    let raw = conversions_component
+        .saturating_add(renewals_component)
+        .saturating_add(volume_component);
+    if raw > i32::MAX as i64 {
+        i32::MAX
+    } else if raw < i32::MIN as i64 {
+        i32::MIN
+    } else {
+        raw as i32
+    }
 }
 
 fn lwt_was_applied(result: QueryResult) -> Result<bool, String> {
@@ -782,6 +1614,86 @@ async fn build_session(
             "#,
             (),
         )
+        .await;
+
+    let _ = session
+        .query_unpaged(
+            r#"
+            CREATE TABLE IF NOT EXISTS reseller_purchases (
+                reseller_id text,
+                created_at timestamp,
+                id uuid,
+                quantity int,
+                unit_price_cents bigint,
+                discount_percent int,
+                subtotal_cents bigint,
+                discount_cents bigint,
+                total_cents bigint,
+                PRIMARY KEY (reseller_id, created_at, id)
+            ) WITH CLUSTERING ORDER BY (created_at DESC, id ASC)
+            "#,
+            (),
+        )
+        .await;
+
+    let _ = session
+        .query_unpaged(
+            r#"
+            CREATE TABLE IF NOT EXISTS reseller_stats (
+                reseller_id text PRIMARY KEY,
+                username text,
+                conversion_score int,
+                total_sales_count bigint,
+                initial_sales_count bigint,
+                renewal_sales_count bigint,
+                total_conversions bigint,
+                total_sold_cents bigint,
+                total_payout_cents bigint,
+                total_licenses_purchased int,
+                total_license_purchase_cents bigint,
+                updated_at timestamp,
+                last_sale_at timestamp
+            )
+            "#,
+            (),
+        )
+        .await;
+
+    let _ = session
+        .query_unpaged("ALTER TABLE reseller_stats ADD username text", ())
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE reseller_stats ADD conversion_score int", ())
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE reseller_stats ADD total_sales_count bigint", ())
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE reseller_stats ADD initial_sales_count bigint", ())
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE reseller_stats ADD renewal_sales_count bigint", ())
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE reseller_stats ADD total_conversions bigint", ())
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE reseller_stats ADD total_sold_cents bigint", ())
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE reseller_stats ADD total_payout_cents bigint", ())
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE reseller_stats ADD total_licenses_purchased int", ())
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE reseller_stats ADD total_license_purchase_cents bigint", ())
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE reseller_stats ADD updated_at timestamp", ())
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE reseller_stats ADD last_sale_at timestamp", ())
         .await;
 
     let _ = session
@@ -859,6 +1771,28 @@ async fn build_session(
             (),
         )
         .await;
+    let _ = session
+        .query_unpaged(
+            r#"
+            CREATE TABLE IF NOT EXISTS reseller_sales_by_created (
+                bucket text,
+                created_at timestamp,
+                id uuid,
+                reseller_id text,
+                link_id uuid,
+                user_email text,
+                amount_cents bigint,
+                currency text,
+                sale_type text,
+                payout_percent int,
+                payout_cents bigint,
+                subscription_id text,
+                PRIMARY KEY (bucket, created_at, id)
+            ) WITH CLUSTERING ORDER BY (created_at DESC, id ASC)
+            "#,
+            (),
+        )
+        .await;
 
     let _ = session
         .query_unpaged(
@@ -867,6 +1801,53 @@ async fn build_session(
                 subscription_id text PRIMARY KEY,
                 reseller_id text,
                 created_at timestamp
+            )
+            "#,
+            (),
+        )
+        .await;
+
+    let _ = session
+        .query_unpaged(
+            r#"
+            CREATE TABLE IF NOT EXISTS reseller_pricing_config (
+                config_id text PRIMARY KEY,
+                base_license_price_cents bigint,
+                discount_tiers_json text,
+                updated_at timestamp
+            )
+            "#,
+            (),
+        )
+        .await;
+
+    let _ = session
+        .query_unpaged(
+            r#"
+            CREATE TABLE IF NOT EXISTS reseller_purchase_sessions (
+                session_id text PRIMARY KEY,
+                reseller_id text,
+                quantity int,
+                unit_price_cents bigint,
+                discount_percent int,
+                subtotal_cents bigint,
+                discount_cents bigint,
+                total_cents bigint,
+                status text,
+                created_at timestamp,
+                updated_at timestamp
+            )
+            "#,
+            (),
+        )
+        .await;
+
+    let _ = session
+        .query_unpaged(
+            r#"
+            CREATE TABLE IF NOT EXISTS reseller_processed_checkout_sessions (
+                session_id text PRIMARY KEY,
+                processed_at timestamp
             )
             "#,
             (),

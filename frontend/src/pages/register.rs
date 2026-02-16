@@ -35,7 +35,7 @@ pub fn RegisterPage(lang: Language) -> Element {
     let mut username = use_signal(String::new);
     let mut email = use_signal(String::new);
     let mut password = use_signal(String::new);
-    let accept_risk = use_signal(|| false);
+    let mut accept_risk = use_signal(|| false);
     let affiliate = use_signal(affiliate_from_query);
     let contract_address = use_signal(|| Option::<String>::None);
     let status_message = use_signal(|| Option::<String>::None);
@@ -198,7 +198,10 @@ pub fn RegisterPage(lang: Language) -> Element {
                                     input {
                                         r#type: "checkbox",
                                         checked: *accept_risk.read(),
-                                        oninput: move |_| accept_risk.set(!*accept_risk.read()),
+                                        oninput: move |_| {
+                                            let current = *accept_risk.read();
+                                            accept_risk.set(!current);
+                                        },
                                     }
                                     span { style: "color: var(--text-muted); font-size: 0.95rem;", { t(language, "register.disclaimer") } }
                                 }

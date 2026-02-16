@@ -2,7 +2,7 @@
 // EpochalQuant Backend Server with API proxy, WebSocket forwarding, and Dioxus frontend serving
 use axum::{
     body::Body,
-    extract::{Json, Path, Query},
+    extract::{ConnectInfo, Json, Path, Query},
     http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
     middleware,
     response::{IntoResponse, Response},
@@ -66,6 +66,8 @@ use affiliate::{AffiliateLinkRequest, AffiliateRegisterRequest, AffiliateService
 use reseller::{
     ResellerService, ResellerRegisterRequest, ResellerLinkRequest, ResellerLinkResponse,
     ResellerAccount, ResellerCredits, ResellerLink, ResellerSale,
+    ResellerPurchaseRequest, ResellerPurchaseQuote, ResellerPricingConfig,
+    ResellerPricingConfigUpdateRequest, ResellerPerformanceEntry,
 };
 use crypto_payment::CryptoPaymentService;
 use business_metrics::{BusinessMetricsService, MetricsDelta};
@@ -104,6 +106,22 @@ struct RiskQuery {
     scope_type: String,
     scope_id: String,
     org_id: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AdminUsersQuery {
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AdminHotLeadsQuery {
+    bucket: Option<String>,
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct ResellerSalesQuery {
+    limit: Option<usize>,
 }
 
 fn build_query(params: &[(&str, String)]) -> String {
@@ -355,6 +373,14 @@ async fn main() {
             .finish()
             .expect("Failed to create affiliate rate limit config"),
     );
+    // Broad user API rate limiting for authenticated and payment operations.
+    let user_api_rate_limit = Arc::new(
+        GovernorConfigBuilder::default()
+            .per_second(10)
+            .burst_size(60)
+            .finish()
+            .expect("Failed to create user API rate limit config"),
+    );
     // Rate limiting for reseller endpoints
     let reseller_rate_limit = Arc::new(
         GovernorConfigBuilder::default()
@@ -398,13 +424,14 @@ async fn main() {
     // Affiliate routes with rate limiting
     let affiliate_routes = Router::new()
         .route("/register", post(affiliate_register_handler))
-        .route("/link", post(affiliate_link_handler))
         .layer(GovernorLayer::new(affiliate_rate_limit));
 
     // Reseller routes with rate limiting
     let reseller_routes = Router::new()
         .route("/register", post(reseller_register_handler))
         .route("/me", get(reseller_me_handler))
+        .route("/purchase/quote", post(reseller_purchase_quote_handler))
+        .route("/purchase/checkout", post(reseller_purchase_checkout_handler))
         .route("/link", post(reseller_link_handler))
         .route("/sales", get(reseller_sales_handler))
         .route("/decode", get(reseller_decode_handler))
@@ -436,8 +463,29 @@ async fn main() {
         .route("/business-metrics", post(business_metrics::upsert_business_metric))
         .route("/business-metrics/{month}", get(business_metrics::get_business_metric))
         .route("/business-metrics/{month}", delete(business_metrics::delete_business_metric))
+        .route("/users", get(admin_list_users_handler))
+        .route("/users/{id}", get(admin_get_user_handler))
+        .route("/users/{id}", put(admin_update_user_handler))
+        .route("/users/{id}/bots", get(admin_list_user_bots_handler))
+        .route("/users/{id}/bots", post(admin_create_user_bot_handler))
+        .route("/users/{user_id}/bots/{bot_id}", delete(admin_delete_user_bot_handler))
+        .route(
+            "/security/self/reset-login-device",
+            post(admin_reset_own_login_device_handler),
+        )
+        .route("/security/admin-login-approvals", get(admin_list_login_approvals_handler))
+        .route(
+            "/security/admin-login-approvals/{request_id}/approve",
+            post(admin_approve_login_approval_handler),
+        )
+        .route("/leads/hot", get(admin_hot_leads_handler))
         .route("/resellers/approve", post(reseller_admin_approve_handler))
         .route("/resellers/credits", post(reseller_admin_credits_handler))
+        .route("/resellers/performance", get(reseller_admin_performance_handler))
+        .route("/resellers/sales", get(reseller_admin_sales_handler))
+        .route("/resellers/pricing-config", get(reseller_admin_pricing_get_handler))
+        .route("/resellers/pricing-config", put(reseller_admin_pricing_put_handler))
+        .route("/affiliate/link", post(affiliate_link_handler))
         .layer(GovernorLayer::new(admin_rate_limit))
         .layer(middleware::from_fn(admin_auth_middleware));
 
@@ -590,6 +638,7 @@ async fn main() {
         .route("/api/config/referral", get(referral_config_handler))
         // WebSocket proxy
         .route("/ws/{bot_id}", get(websocket_handler))
+        .layer(GovernorLayer::new(user_api_rate_limit))
         // Static assets
         .merge(frontend_assets)
         .nest_service("/images", ServeDir::new(&images_dir))
@@ -650,13 +699,22 @@ async fn main() {
 
 async fn login_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(login_req): Json<AuthLoginRequest>,
 ) -> Result<Response, (StatusCode, String)> {
     println!(
         "[auth][login] attempt identifier={}",
         login_req.username.trim()
     );
-    match auth_service.authenticate(login_req).await {
+    let forwarded_ip = headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .map(|value| value.trim().to_string());
+    let client_ip = forwarded_ip.or_else(|| Some(addr.ip().to_string()));
+
+    match auth_service.authenticate(login_req, client_ip).await {
         Ok(resp) => {
             println!("[auth][login] success");
             let mut headers = HeaderMap::new();
@@ -816,6 +874,7 @@ async fn frontend_log_handler(Json(payload): Json<FrontendLog>) -> Result<Status
 
 async fn affiliate_register_handler(
     Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
     Json(payload): Json<AffiliateRegisterRequest>,
 ) -> Result<Json<affiliate::AffiliateAttribution>, (StatusCode, String)> {
     // Validate affiliate address (non-empty, reasonable length)
@@ -834,6 +893,13 @@ async fn affiliate_register_handler(
     let email = payload.email.trim();
     if email.is_empty() || email.len() > 256 || !is_valid_email(email) {
         return Err((StatusCode::BAD_REQUEST, "Invalid email format".to_string()));
+    }
+    if auth_service
+        .user_has_active_subscription_by_email(email)
+        .await
+        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Unable to verify subscription status".to_string()))?
+    {
+        return Err((StatusCode::CONFLICT, "User already has an active subscription".to_string()));
     }
     
     let record = affiliate_service.record_attribution(payload)
@@ -888,6 +954,32 @@ struct ResellerMeResponse {
     account: Option<ResellerAccount>,
     credits: Option<ResellerCredits>,
     link: Option<ResellerLink>,
+    stats: Option<ResellerPublicStats>,
+}
+
+#[derive(Serialize)]
+struct ResellerPurchaseCheckoutResponse {
+    session_id: String,
+    url: String,
+}
+
+#[derive(Serialize)]
+struct ResellerPublicStats {
+    total_sales_count: i64,
+    initial_sales_count: i64,
+    renewal_sales_count: i64,
+    total_conversions: i64,
+    total_sold_cents: i64,
+    total_payout_cents: i64,
+    total_licenses_purchased: i32,
+    total_license_purchase_cents: i64,
+}
+
+#[derive(Deserialize)]
+struct ResellerLeaderboardQuery {
+    sort_by: Option<String>,
+    sort_order: Option<String>,
+    limit: Option<usize>,
 }
 
 async fn reseller_register_handler(
@@ -938,11 +1030,85 @@ async fn reseller_me_handler(
     } else {
         (None, None)
     };
+    let stats = if let Some(ref account) = account {
+        reseller_service.get_stats(&account.reseller_id).await.map(|stats| ResellerPublicStats {
+            total_sales_count: stats.total_sales_count,
+            initial_sales_count: stats.initial_sales_count,
+            renewal_sales_count: stats.renewal_sales_count,
+            total_conversions: stats.total_conversions,
+            total_sold_cents: stats.total_sold_cents,
+            total_payout_cents: stats.total_payout_cents,
+            total_licenses_purchased: stats.total_licenses_purchased,
+            total_license_purchase_cents: stats.total_license_purchase_cents,
+        })
+    } else {
+        None
+    };
     Ok(Json(ResellerMeResponse {
         account,
         credits,
         link,
+        stats,
     }))
+}
+
+async fn reseller_purchase_quote_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    headers: HeaderMap,
+    Json(payload): Json<ResellerPurchaseRequest>,
+) -> Result<Json<ResellerPurchaseQuote>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, "".into()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+    let _account = reseller_service
+        .get_reseller_by_email(&identity.email)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))?;
+    let quote = reseller_service
+        .quote_purchase(payload.quantity)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(quote))
+}
+
+async fn reseller_purchase_checkout_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
+    headers: HeaderMap,
+    Json(payload): Json<ResellerPurchaseRequest>,
+) -> Result<Json<ResellerPurchaseCheckoutResponse>, (StatusCode, String)> {
+    let stripe_service = stripe_service
+        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "Stripe not configured".to_string()))?;
+    let token = extract_auth_token(&headers).map_err(|code| (code, "".into()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+    let account = reseller_service
+        .get_reseller_by_email(&identity.email)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))?;
+    let purchase = reseller_service
+        .quote_purchase(payload.quantity)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let (session_id, url) = stripe_payment::create_reseller_bulk_checkout_session(
+        stripe_service.as_ref(),
+        &account.reseller_id,
+        &purchase,
+    )
+    .await
+    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Failed to create checkout session".to_string()))?;
+    reseller_service
+        .create_pending_purchase_session(&session_id, &account.reseller_id, &purchase)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+
+    Ok(Json(ResellerPurchaseCheckoutResponse { session_id, url }))
 }
 
 async fn reseller_link_handler(
@@ -995,6 +1161,47 @@ async fn reseller_sales_handler(
         .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))?;
     let sales = reseller_service.list_sales(&account.reseller_id).await;
     Ok(Json(sales))
+}
+
+async fn reseller_admin_performance_handler(
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Query(query): Query<ResellerLeaderboardQuery>,
+) -> Result<Json<Vec<ResellerPerformanceEntry>>, (StatusCode, String)> {
+    let limit = query.limit.unwrap_or(10).clamp(1, 100);
+    let sort_by = query.sort_by.as_deref().unwrap_or("score");
+    let sort_order = query.sort_order.as_deref().unwrap_or("desc");
+    let performance = reseller_service
+        .list_reseller_performance(sort_by, sort_order, limit)
+        .await
+        ;
+    Ok(Json(performance))
+}
+
+async fn reseller_admin_sales_handler(
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Query(query): Query<ResellerSalesQuery>,
+) -> Result<Json<Vec<ResellerSale>>, (StatusCode, String)> {
+    let limit = query.limit.unwrap_or(200).clamp(1, 1000);
+    let sales = reseller_service.list_all_sales(limit).await;
+    Ok(Json(sales))
+}
+
+async fn reseller_admin_pricing_get_handler(
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+) -> Result<Json<ResellerPricingConfig>, (StatusCode, String)> {
+    let config = reseller_service.get_pricing_config().await;
+    Ok(Json(config))
+}
+
+async fn reseller_admin_pricing_put_handler(
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Json(payload): Json<ResellerPricingConfigUpdateRequest>,
+) -> Result<Json<ResellerPricingConfig>, (StatusCode, String)> {
+    let updated = reseller_service
+        .update_pricing_config(payload)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(updated))
 }
 
 #[derive(Deserialize)]
@@ -1167,12 +1374,36 @@ fn map_auth_error(err: auth::AuthError) -> (StatusCode, String) {
         auth::AuthError::Configuration(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg),
         auth::AuthError::NotFound => (StatusCode::NOT_FOUND, "Not found".into()),
         auth::AuthError::Database(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg),
+        auth::AuthError::TwoFactorRequired => (
+            StatusCode::UNAUTHORIZED,
+            "Two-factor authentication required. Check your email for the verification code.".into(),
+        ),
+        auth::AuthError::TwoFactorInvalid => (
+            StatusCode::UNAUTHORIZED,
+            "Invalid two-factor authentication code.".into(),
+        ),
+        auth::AuthError::AdminApprovalRequired => (
+            StatusCode::FORBIDDEN,
+            "Admin login blocked: both IP and machine fingerprint changed. Another admin must approve this login.".into(),
+        ),
     }
 }
 
 fn map_auth_error_public(err: auth::AuthError) -> (StatusCode, String) {
     match err {
         auth::AuthError::Validation(msg) => (StatusCode::BAD_REQUEST, msg),
+        auth::AuthError::TwoFactorRequired => (
+            StatusCode::UNAUTHORIZED,
+            "Two-factor authentication required. Check your email for the verification code.".into(),
+        ),
+        auth::AuthError::TwoFactorInvalid => (
+            StatusCode::UNAUTHORIZED,
+            "Invalid two-factor authentication code.".into(),
+        ),
+        auth::AuthError::AdminApprovalRequired => (
+            StatusCode::FORBIDDEN,
+            "Admin login blocked: both IP and machine fingerprint changed. Another admin must approve this login.".into(),
+        ),
         auth::AuthError::Email(_) | auth::AuthError::Configuration(_) | auth::AuthError::Database(_) => {
             (StatusCode::INTERNAL_SERVER_ERROR, "Authentication failed".into())
         }
@@ -1206,6 +1437,182 @@ async fn admin_auth_middleware(
 
 async fn admin_status() -> Result<StatusCode, StatusCode> {
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn admin_list_users_handler(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Query(query): Query<AdminUsersQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let path = if let Some(limit) = query.limit {
+        format!("/api/admin/users?limit={}", limit.clamp(1, 500))
+    } else {
+        "/api/admin/users".to_string()
+    };
+    api_client
+        .get_json(&token, &path)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn admin_get_user_handler(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/admin/users/{}", id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn admin_update_user_handler(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let sanitized = sanitize_admin_user_update_payload(payload)?;
+    api_client
+        .put_json(&token, &format!("/api/admin/users/{}", id), &sanitized)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+fn sanitize_admin_user_update_payload(payload: Value) -> Result<Value, StatusCode> {
+    let object = payload.as_object().ok_or(StatusCode::BAD_REQUEST)?;
+    let mut sanitized = serde_json::Map::new();
+    for key in ["tier", "is_active", "email_verified", "two_factor_enabled"] {
+        if let Some(value) = object.get(key) {
+            sanitized.insert(key.to_string(), value.clone());
+        }
+    }
+    if sanitized.is_empty() {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    Ok(Value::Object(sanitized))
+}
+
+async fn admin_list_user_bots_handler(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/bots?user_id={}", id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn admin_create_user_bot_handler(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(mut payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    if let Some(obj) = payload.as_object_mut() {
+        obj.insert("target_user_id".to_string(), Value::String(id.to_string()));
+    } else {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    api_client
+        .post_json(&token, "/api/bots", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn admin_delete_user_bot_handler(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((_user_id, bot_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .delete_json(&token, &format!("/api/bots/{}", bot_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn admin_hot_leads_handler(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Query(query): Query<AdminHotLeadsQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let bucket = query.bucket.unwrap_or_else(|| "hot".to_string());
+    let limit = query.limit.unwrap_or(100).clamp(1, 200);
+    let path = format!(
+        "/api/leads/top?bucket={}&limit={}&include_email_only=false",
+        bucket, limit
+    );
+    api_client
+        .get_json(&token, &path)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn admin_list_login_approvals_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+) -> Result<Json<Value>, StatusCode> {
+    match auth_service.list_pending_admin_login_approvals().await {
+        Ok(requests) => Ok(Json(serde_json::json!({ "requests": requests }))),
+        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+async fn admin_approve_login_approval_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Path(request_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    match auth_service
+        .approve_admin_login_request(request_id, identity.user_id)
+        .await
+    {
+        Ok(()) => Ok(Json(serde_json::json!({
+            "success": true,
+            "request_id": request_id
+        }))),
+        Err(auth::AuthError::NotFound) => Err(StatusCode::NOT_FOUND),
+        Err(auth::AuthError::Validation(_)) => Err(StatusCode::BAD_REQUEST),
+        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+async fn admin_reset_own_login_device_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    auth_service
+        .clear_login_device_records(identity.user_id)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::json!({
+        "success": true,
+        "message": "Login device records cleared."
+    })))
 }
 
 async fn proxy_get_bots(
@@ -2272,7 +2679,7 @@ fn clear_cookie(name: &str, http_only: bool) -> HeaderValue {
 fn cookie_secure() -> bool {
     matches!(
         std::env::var("COOKIE_SECURE")
-            .unwrap_or_else(|_| "false".to_string())
+            .unwrap_or_else(|_| "true".to_string())
             .to_lowercase()
             .as_str(),
         "1" | "true" | "yes"

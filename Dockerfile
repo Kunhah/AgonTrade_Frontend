@@ -41,8 +41,9 @@ RUN cargo fetch
 # Copy full project
 COPY . .
 
-# Build backend binary
-RUN cargo build --release -p epochalquant_backend
+# Build backend binaries
+RUN cargo build --release -p epochalquant_backend \
+ && cargo build --release -p epochalquant_backend --bin admin_user_upsert
 
 # Build frontend web bundle (wasm) using wasm-pack
 WORKDIR /usr/src/app/frontend
@@ -76,6 +77,7 @@ RUN apt-get update \
 
 # Copy the compiled binaries from builder
 COPY --from=builder /usr/src/app/target/release/epochalquant_backend /usr/local/bin/backend
+COPY --from=builder /usr/src/app/target/release/admin_user_upsert /usr/local/bin/admin_user_upsert
 # Copy backend config (crypto gateway, etc.)
 COPY --from=builder /usr/src/app/backend/config /app/config
 # Copy frontend assets to web-dist (matches backend's expected WEB_DIST_DIR path)

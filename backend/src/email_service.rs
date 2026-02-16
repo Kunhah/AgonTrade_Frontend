@@ -157,6 +157,87 @@ impl EmailService {
         .await
     }
 
+    pub async fn send_two_factor_code_email(
+        &self,
+        email: &str,
+        username: &str,
+        code: &str,
+        reason: &str,
+    ) -> Result<(), EmailError> {
+        let reason_text = match reason {
+            "admin_login" => "Admin login requires mandatory two-factor verification.",
+            "device_change" => "We detected a login from a new IP and machine fingerprint.",
+            _ => "Two-factor verification is required for this login.",
+        };
+        let html = format!(
+            r#"<!doctype html>
+<html>
+<body style="font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; padding: 24px;">
+  <div style="max-width: 640px; margin: 0 auto; background: #0f1a2f; padding: 24px; border-radius: 12px;">
+    <h2 style="margin-top: 0;">EpochalQuant security code</h2>
+    <p>Hi {username},</p>
+    <p>{reason_text}</p>
+    <p style="font-size: 24px; font-weight: bold; letter-spacing: 4px; margin: 18px 0;">{code}</p>
+    <p>This code expires in 10 minutes.</p>
+    <p style="color: #9fb3c8; font-size: 12px;">If you did not request this login, reset your password immediately.</p>
+  </div>
+</body>
+</html>"#,
+            username = username,
+            reason_text = reason_text,
+            code = code
+        );
+        self.send_email(
+            &[email.to_string()],
+            "Your EpochalQuant 2FA code",
+            &html,
+        )
+        .await
+    }
+
+    pub async fn send_admin_login_approval_alert(
+        &self,
+        recipients: &[String],
+        target_username: &str,
+        target_email: &str,
+        request_id: Uuid,
+        ip: Option<&str>,
+        machine_fingerprint: Option<&str>,
+    ) -> Result<(), EmailError> {
+        if recipients.is_empty() {
+            return Ok(());
+        }
+        let ip_value = ip.unwrap_or("unknown");
+        let fp_value = machine_fingerprint.unwrap_or("unknown");
+        let html = format!(
+            r#"<!doctype html>
+<html>
+<body style="font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; padding: 24px;">
+  <div style="max-width: 680px; margin: 0 auto; background: #0f1a2f; padding: 24px; border-radius: 12px;">
+    <h2 style="margin-top: 0;">Admin login blocked pending approval</h2>
+    <p>An admin login attempt was blocked because both IP and machine fingerprint changed.</p>
+    <p><strong>Admin:</strong> {target_username} ({target_email})</p>
+    <p><strong>IP:</strong> {ip_value}</p>
+    <p><strong>Machine fingerprint:</strong> {fp_value}</p>
+    <p><strong>Request ID:</strong> {request_id}</p>
+    <p>Approve this request from the admin security endpoint to allow login.</p>
+  </div>
+</body>
+</html>"#,
+            target_username = target_username,
+            target_email = target_email,
+            ip_value = ip_value,
+            fp_value = fp_value,
+            request_id = request_id
+        );
+        self.send_email(
+            recipients,
+            "EpochalQuant admin login approval required",
+            &html,
+        )
+        .await
+    }
+
     pub async fn send_welcome_email(
         &self,
         email: &str,

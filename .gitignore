@@ -10,5 +10,9 @@ dist
 *.log
 /.vscode
 .env
+.env.*
+**/.env
+**/.env.*
+!.env.example
+!**/.env.example
 Cargo.lock
-

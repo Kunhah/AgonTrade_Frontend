@@ -221,6 +221,62 @@ struct BotSession {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+struct VaultManagedUser {
+    user_id: String,
+    username: Option<String>,
+    email: Option<String>,
+    tier: Option<String>,
+    is_active: Option<bool>,
+    email_verified: Option<bool>,
+    two_factor_enabled: Option<bool>,
+    created_at: Option<i64>,
+    updated_at: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+struct VaultManagedBot {
+    id: String,
+    user_id: String,
+    name: String,
+    broker: String,
+    symbol: String,
+    is_active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct VaultUpdateUserPayload {
+    tier: Option<String>,
+    is_active: Option<bool>,
+    email_verified: Option<bool>,
+    two_factor_enabled: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct VaultCreateBotPayload {
+    name: String,
+    broker: String,
+    symbol: String,
+    quantity: f64,
+    simulation_mode: Option<bool>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+struct VaultHotLeadUser {
+    user_id: String,
+    email: Option<String>,
+    tier: String,
+    lead_score: i32,
+    lead_bucket: String,
+    last_activity_at: Option<i64>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+struct VaultHotLeadsResponse {
+    bucket: String,
+    users: Vec<VaultHotLeadUser>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 struct Coupon {
     code: String,
     discount_percent: i32,
@@ -409,6 +465,53 @@ struct BusinessMetricsUpsertPayload {
     notes: Option<String>,
 }
 
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct ResellerPerformanceRow {
+    reseller_id: String,
+    username: String,
+    email: String,
+    approved: bool,
+    conversion_score: i32,
+    total_sales_count: i64,
+    total_conversions: i64,
+    total_sold_cents: i64,
+    total_payout_cents: i64,
+    total_licenses_purchased: i32,
+    total_license_purchase_cents: i64,
+    updated_at: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct ResellerSaleRow {
+    id: String,
+    reseller_id: String,
+    user_email: Option<String>,
+    amount_cents: i64,
+    sale_type: String,
+    payout_percent: i32,
+    payout_cents: i64,
+    created_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+struct ResellerDiscountTier {
+    min_quantity: i32,
+    discount_percent: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+struct ResellerPricingConfig {
+    base_license_price_cents: i64,
+    discount_tiers: Vec<ResellerDiscountTier>,
+    updated_at: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct ResellerPricingConfigUpdatePayload {
+    base_license_price_cents: i64,
+    discount_tiers: Vec<ResellerDiscountTier>,
+}
+
 #[component]
 pub fn VaultPage(lang: Language) -> Element {
     let language = lang;
@@ -426,6 +529,19 @@ pub fn VaultPage(lang: Language) -> Element {
     let coupons = use_signal(|| Vec::<Coupon>::new());
     let coupon_error = use_signal(|| Option::<String>::None);
     let coupon_loading = use_signal(|| false);
+    let reseller_performance = use_signal(|| Vec::<ResellerPerformanceRow>::new());
+    let reseller_performance_error = use_signal(|| Option::<String>::None);
+    let reseller_performance_loading = use_signal(|| false);
+    let reseller_sales = use_signal(|| Vec::<ResellerSaleRow>::new());
+    let reseller_sales_error = use_signal(|| Option::<String>::None);
+    let reseller_sales_loading = use_signal(|| false);
+    let mut reseller_sort_by = use_signal(|| "score".to_string());
+    let mut reseller_sort_order = use_signal(|| "desc".to_string());
+    let reseller_pricing = use_signal(|| Option::<ResellerPricingConfig>::None);
+    let reseller_pricing_error = use_signal(|| Option::<String>::None);
+    let reseller_pricing_status = use_signal(|| Option::<String>::None);
+    let mut reseller_base_price = use_signal(|| "7900".to_string());
+    let mut reseller_discount_tiers = use_signal(|| "5:5,10:10,25:15,50:20".to_string());
     let mut new_coupon_code = use_signal(String::new);
     let mut new_coupon_discount = use_signal(|| 10_i32);
     let mut new_coupon_active = use_signal(|| true);
@@ -498,6 +614,22 @@ pub fn VaultPage(lang: Language) -> Element {
     let report_json = use_signal(|| Option::<String>::None);
     let report_status = use_signal(|| Option::<String>::None);
     let mut auth_checked = use_signal(|| false);
+    let managed_users = use_signal(|| Vec::<VaultManagedUser>::new());
+    let managed_users_status = use_signal(|| Option::<String>::None);
+    let managed_security_status = use_signal(|| Option::<String>::None);
+    let mut managed_selected_user_id = use_signal(String::new);
+    let managed_user_bots = use_signal(|| Vec::<VaultManagedBot>::new());
+    let managed_user_bots_status = use_signal(|| Option::<String>::None);
+    let mut managed_tier_edit = use_signal(|| "free".to_string());
+    let mut managed_active_edit = use_signal(|| true);
+    let mut managed_email_verified_edit = use_signal(|| false);
+    let mut managed_two_factor_edit = use_signal(|| false);
+    let mut managed_new_bot_name = use_signal(String::new);
+    let mut managed_new_bot_broker = use_signal(|| "binance".to_string());
+    let mut managed_new_bot_symbol = use_signal(|| "BTCUSDT".to_string());
+    let mut managed_new_bot_quantity = use_signal(|| "0.001".to_string());
+    let hot_leads = use_signal(|| Vec::<VaultHotLeadUser>::new());
+    let hot_leads_status = use_signal(|| Option::<String>::None);
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -1209,14 +1341,16 @@ pub fn VaultPage(lang: Language) -> Element {
 
     let delete_business_metrics_action = {
         to_owned![business_metrics, business_metrics_error];
-        move |month: String| {
+        move |_month: String| {
             #[cfg(target_arch = "wasm32")]
             {
+                let month = _month.clone();
+                let month_for_retain = month.clone();
                 spawn_local(async move {
                     match delete_business_metrics(&month).await {
                         Ok(()) => {
                             let mut list = business_metrics.write();
-                            list.retain(|m| m.month != month);
+                            list.retain(|m| m.month != month_for_retain);
                         }
                         Err(err) => business_metrics_error.set(Some(err)),
                     }
@@ -1382,6 +1516,337 @@ pub fn VaultPage(lang: Language) -> Element {
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
+            to_owned![
+                managed_users,
+                managed_users_status,
+                managed_selected_user_id,
+                managed_tier_edit,
+                managed_active_edit,
+                managed_email_verified_edit,
+                managed_two_factor_edit
+            ];
+            move || {
+                spawn_local(async move {
+                    match fetch_managed_users().await {
+                        Ok(list) => {
+                            managed_users.set(list.clone());
+                            if let Some(first) = list.first() {
+                                managed_selected_user_id.set(first.user_id.clone());
+                                managed_tier_edit.set(first.tier.clone().unwrap_or_else(|| "free".to_string()).to_lowercase());
+                                managed_active_edit.set(first.is_active.unwrap_or(true));
+                                managed_email_verified_edit.set(first.email_verified.unwrap_or(false));
+                                managed_two_factor_edit.set(first.two_factor_enabled.unwrap_or(false));
+                            }
+                        }
+                        Err(err) => managed_users_status.set(Some(err)),
+                    }
+                });
+            }
+        });
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
+            to_owned![hot_leads, hot_leads_status];
+            move || {
+                spawn_local(async move {
+                    match fetch_hot_leads().await {
+                        Ok(response) => hot_leads.set(response.users),
+                        Err(err) => hot_leads_status.set(Some(err)),
+                    }
+                });
+            }
+        });
+    }
+
+    let refresh_reseller_performance = {
+        to_owned![reseller_performance, reseller_performance_error, reseller_performance_loading, reseller_sort_by, reseller_sort_order];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let sort_by = reseller_sort_by.read().clone();
+                let sort_order = reseller_sort_order.read().clone();
+                spawn_local(async move {
+                    reseller_performance_loading.set(true);
+                    reseller_performance_error.set(None);
+                    match fetch_reseller_performance(&sort_by, &sort_order, 100).await {
+                        Ok(rows) => reseller_performance.set(rows),
+                        Err(err) => reseller_performance_error.set(Some(err)),
+                    }
+                    reseller_performance_loading.set(false);
+                });
+            }
+        }
+    };
+
+    let refresh_reseller_sales = {
+        to_owned![reseller_sales, reseller_sales_error, reseller_sales_loading];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                spawn_local(async move {
+                    reseller_sales_loading.set(true);
+                    reseller_sales_error.set(None);
+                    match fetch_reseller_sales(200).await {
+                        Ok(rows) => reseller_sales.set(rows),
+                        Err(err) => reseller_sales_error.set(Some(err)),
+                    }
+                    reseller_sales_loading.set(false);
+                });
+            }
+        }
+    };
+
+    let save_reseller_pricing = {
+        to_owned![
+            reseller_base_price,
+            reseller_discount_tiers,
+            reseller_pricing,
+            reseller_pricing_error,
+            reseller_pricing_status
+        ];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                reseller_pricing_error.set(None);
+                reseller_pricing_status.set(None);
+                let base_price = match reseller_base_price.read().trim().parse::<i64>() {
+                    Ok(value) if value > 0 => value,
+                    _ => {
+                        reseller_pricing_error.set(Some("Base license price must be a positive integer (cents).".to_string()));
+                        return;
+                    }
+                };
+                let tiers = match parse_discount_tiers_input(&reseller_discount_tiers.read()) {
+                    Ok(tiers) => tiers,
+                    Err(err) => {
+                        reseller_pricing_error.set(Some(err));
+                        return;
+                    }
+                };
+
+                spawn_local(async move {
+                    match update_reseller_pricing_config(ResellerPricingConfigUpdatePayload {
+                        base_license_price_cents: base_price,
+                        discount_tiers: tiers,
+                    }).await {
+                        Ok(updated) => {
+                            reseller_pricing.set(Some(updated));
+                            reseller_pricing_status.set(Some("Reseller pricing updated.".to_string()));
+                        }
+                        Err(err) => reseller_pricing_error.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let refresh_managed_users_action = {
+        to_owned![
+            managed_users,
+            managed_users_status,
+            managed_selected_user_id,
+            managed_tier_edit,
+            managed_active_edit,
+            managed_email_verified_edit,
+            managed_two_factor_edit
+        ];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                managed_users_status.set(Some("Loading users...".to_string()));
+                spawn_local(async move {
+                    match fetch_managed_users().await {
+                        Ok(list) => {
+                            managed_users.set(list.clone());
+                            if let Some(first) = list.first() {
+                                let user_id = first.user_id.clone();
+                                managed_selected_user_id.set(user_id.clone());
+                                managed_tier_edit.set(first.tier.clone().unwrap_or_else(|| "free".to_string()).to_lowercase());
+                                managed_active_edit.set(first.is_active.unwrap_or(true));
+                                managed_email_verified_edit.set(first.email_verified.unwrap_or(false));
+                                managed_two_factor_edit.set(first.two_factor_enabled.unwrap_or(false));
+                            }
+                            managed_users_status.set(Some("Users loaded.".to_string()));
+                        }
+                        Err(err) => managed_users_status.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let load_managed_user_bots_action = {
+        to_owned![
+            managed_selected_user_id,
+            managed_user_bots,
+            managed_user_bots_status
+        ];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let user_id = managed_selected_user_id.read().trim().to_string();
+                if user_id.is_empty() {
+                    managed_user_bots_status.set(Some("Select a user first.".to_string()));
+                    return;
+                }
+                managed_user_bots_status.set(Some("Loading bots...".to_string()));
+                spawn_local(async move {
+                    match fetch_managed_user_bots(&user_id).await {
+                        Ok(bots) => {
+                            managed_user_bots.set(bots);
+                            managed_user_bots_status.set(Some("Bots loaded.".to_string()));
+                        }
+                        Err(err) => managed_user_bots_status.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let save_managed_user_action = {
+        to_owned![
+            managed_selected_user_id,
+            managed_tier_edit,
+            managed_active_edit,
+            managed_email_verified_edit,
+            managed_two_factor_edit,
+            managed_users_status
+        ];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let user_id = managed_selected_user_id.read().trim().to_string();
+                if user_id.is_empty() {
+                    managed_users_status.set(Some("Select a user first.".to_string()));
+                    return;
+                }
+                let payload = VaultUpdateUserPayload {
+                    tier: Some(managed_tier_edit.read().trim().to_string()),
+                    is_active: Some(*managed_active_edit.read()),
+                    email_verified: Some(*managed_email_verified_edit.read()),
+                    two_factor_enabled: Some(*managed_two_factor_edit.read()),
+                };
+                managed_users_status.set(Some("Saving user changes...".to_string()));
+                spawn_local(async move {
+                    match update_managed_user(&user_id, payload).await {
+                        Ok(_) => managed_users_status.set(Some("User updated.".to_string())),
+                        Err(err) => managed_users_status.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let reset_own_login_device_action = {
+        to_owned![managed_security_status];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                managed_security_status.set(Some("Clearing your saved device/IP records...".to_string()));
+                spawn_local(async move {
+                    match reset_own_admin_device_records().await {
+                        Ok(_) => managed_security_status.set(Some(
+                            "Cleared. Your next login from a new machine/IP starts from empty baseline.".to_string(),
+                        )),
+                        Err(err) => managed_security_status.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let create_managed_user_bot_action = {
+        to_owned![
+            managed_selected_user_id,
+            managed_new_bot_name,
+            managed_new_bot_broker,
+            managed_new_bot_symbol,
+            managed_new_bot_quantity,
+            managed_user_bots_status
+        ];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let user_id = managed_selected_user_id.read().trim().to_string();
+                if user_id.is_empty() {
+                    managed_user_bots_status.set(Some("Select a user first.".to_string()));
+                    return;
+                }
+                let quantity = match managed_new_bot_quantity.read().trim().parse::<f64>() {
+                    Ok(value) if value > 0.0 => value,
+                    _ => {
+                        managed_user_bots_status.set(Some("Quantity must be a positive number.".to_string()));
+                        return;
+                    }
+                };
+                let payload = VaultCreateBotPayload {
+                    name: managed_new_bot_name.read().trim().to_string(),
+                    broker: managed_new_bot_broker.read().trim().to_string(),
+                    symbol: managed_new_bot_symbol.read().trim().to_string(),
+                    quantity,
+                    simulation_mode: Some(true),
+                };
+                if payload.name.is_empty() || payload.broker.is_empty() || payload.symbol.is_empty() {
+                    managed_user_bots_status.set(Some("Name, broker, and symbol are required.".to_string()));
+                    return;
+                }
+                managed_user_bots_status.set(Some("Creating bot...".to_string()));
+                spawn_local(async move {
+                    match create_managed_user_bot(&user_id, payload).await {
+                        Ok(_) => managed_user_bots_status.set(Some("Bot created.".to_string())),
+                        Err(err) => managed_user_bots_status.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let delete_managed_user_bot_action = {
+        to_owned![managed_selected_user_id, managed_user_bots_status];
+        move |_bot_id: String| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let bot_id = _bot_id;
+                let user_id = managed_selected_user_id.read().trim().to_string();
+                if user_id.is_empty() {
+                    managed_user_bots_status.set(Some("Select a user first.".to_string()));
+                    return;
+                }
+                managed_user_bots_status.set(Some("Deleting bot...".to_string()));
+                spawn_local(async move {
+                    match delete_managed_user_bot(&user_id, &bot_id).await {
+                        Ok(_) => managed_user_bots_status.set(Some("Bot deleted.".to_string())),
+                        Err(err) => managed_user_bots_status.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let refresh_hot_leads_action = {
+        to_owned![hot_leads, hot_leads_status];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                hot_leads_status.set(Some("Loading hot leads...".to_string()));
+                spawn_local(async move {
+                    match fetch_hot_leads().await {
+                        Ok(response) => {
+                            hot_leads.set(response.users);
+                            hot_leads_status.set(Some("Hot leads loaded.".to_string()));
+                        }
+                        Err(err) => hot_leads_status.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
             to_owned![blog_posts, blog_error, blog_loading];
             move || {
                 spawn_local(async move {
@@ -1391,6 +1856,56 @@ pub fn VaultPage(lang: Language) -> Element {
                         Err(err) => blog_error.set(Some(err)),
                     }
                     blog_loading.set(false);
+                });
+            }
+        });
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
+            to_owned![
+                reseller_performance,
+                reseller_performance_error,
+                reseller_performance_loading,
+                reseller_sales,
+                reseller_sales_error,
+                reseller_sales_loading,
+                reseller_sort_by,
+                reseller_sort_order,
+                reseller_pricing,
+                reseller_pricing_error,
+                reseller_base_price,
+                reseller_discount_tiers
+            ];
+            move || {
+                spawn_local(async move {
+                    reseller_performance_loading.set(true);
+                    reseller_performance_error.set(None);
+                    let sort_by = reseller_sort_by.read().clone();
+                    let sort_order = reseller_sort_order.read().clone();
+                    match fetch_reseller_performance(&sort_by, &sort_order, 100).await {
+                        Ok(rows) => reseller_performance.set(rows),
+                        Err(err) => reseller_performance_error.set(Some(err)),
+                    }
+                    reseller_performance_loading.set(false);
+
+                    reseller_sales_loading.set(true);
+                    reseller_sales_error.set(None);
+                    match fetch_reseller_sales(200).await {
+                        Ok(rows) => reseller_sales.set(rows),
+                        Err(err) => reseller_sales_error.set(Some(err)),
+                    }
+                    reseller_sales_loading.set(false);
+
+                    match fetch_reseller_pricing_config().await {
+                        Ok(config) => {
+                            reseller_base_price.set(config.base_license_price_cents.to_string());
+                            reseller_discount_tiers.set(format_discount_tiers_input(&config.discount_tiers));
+                            reseller_pricing.set(Some(config));
+                        }
+                        Err(err) => reseller_pricing_error.set(Some(err)),
+                    }
                 });
             }
         });
@@ -1591,6 +2106,186 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
             }
 
+            div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color); margin-bottom: 1rem;",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "User Admin (Real Data)" }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Owner-or-admin enforcement: edit user tier/status and create/delete bots per user." }
+                if let Some(status) = managed_users_status.read().clone() {
+                    div { class: "alert alert-secondary", style: "margin-bottom: 0.75rem;", "{status}" }
+                }
+                if let Some(status) = managed_security_status.read().clone() {
+                    div { class: "alert alert-secondary", style: "margin-bottom: 0.75rem;", "{status}" }
+                }
+                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; align-items: end;",
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "User" }
+                        select {
+                            class: "form-control",
+                            value: "{managed_selected_user_id.read()}",
+                            onchange: move |evt| {
+                                let next_id = evt.value();
+                                managed_selected_user_id.set(next_id.clone());
+                                if let Some(user) = managed_users.read().iter().find(|u| u.user_id == next_id) {
+                                    managed_tier_edit.set(user.tier.clone().unwrap_or_else(|| "free".to_string()).to_lowercase());
+                                    managed_active_edit.set(user.is_active.unwrap_or(true));
+                                    managed_email_verified_edit.set(user.email_verified.unwrap_or(false));
+                                    managed_two_factor_edit.set(user.two_factor_enabled.unwrap_or(false));
+                                }
+                            },
+                            option { value: "", "Select user..." }
+                            for user in managed_users.read().iter() {
+                                option {
+                                    value: "{user.user_id}",
+                                    "{user.username.clone().unwrap_or_else(|| \"(no username)\".to_string())} • {user.user_id}"
+                                }
+                            }
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Tier" }
+                        select {
+                            class: "form-control",
+                            value: "{managed_tier_edit.read()}",
+                            onchange: move |evt| managed_tier_edit.set(evt.value()),
+                            option { value: "free", "free" }
+                            option { value: "basic", "basic" }
+                            option { value: "pro", "pro" }
+                            option { value: "advanced", "advanced" }
+                            option { value: "vip", "vip" }
+                            option { value: "enterprise", "enterprise" }
+                        }
+                    }
+                    div { style: "display: flex; align-items: center; gap: 0.5rem; padding-top: 1.5rem;",
+                        input {
+                            r#type: "checkbox",
+                            checked: *managed_active_edit.read(),
+                            onclick: move |_| {
+                                let current = *managed_active_edit.read();
+                                managed_active_edit.set(!current);
+                            },
+                        }
+                        span { style: "color: var(--text-muted);", "Active" }
+                    }
+                    div { style: "display: flex; align-items: center; gap: 0.5rem; padding-top: 1.5rem;",
+                        input {
+                            r#type: "checkbox",
+                            checked: *managed_email_verified_edit.read(),
+                            onclick: move |_| {
+                                let current = *managed_email_verified_edit.read();
+                                managed_email_verified_edit.set(!current);
+                            },
+                        }
+                        span { style: "color: var(--text-muted);", "Email verified" }
+                    }
+                    div { style: "display: flex; align-items: center; gap: 0.5rem; padding-top: 1.5rem;",
+                        input {
+                            r#type: "checkbox",
+                            checked: *managed_two_factor_edit.read(),
+                            onclick: move |_| {
+                                let current = *managed_two_factor_edit.read();
+                                managed_two_factor_edit.set(!current);
+                            },
+                        }
+                        span { style: "color: var(--text-muted);", "2FA enabled" }
+                    }
+                }
+                div { style: "display: flex; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap;",
+                    button { class: "btn btn-outline-custom", onclick: refresh_managed_users_action, "Refresh users" }
+                    button { class: "btn btn-primary-custom", onclick: save_managed_user_action, "Save user" }
+                    button { class: "btn btn-outline-custom", onclick: load_managed_user_bots_action, "Load user bots" }
+                    button {
+                        class: "btn btn-outline-custom",
+                        onclick: reset_own_login_device_action,
+                        "Reset my device/IP lock"
+                    }
+                }
+
+                if let Some(status) = managed_user_bots_status.read().clone() {
+                    div { class: "alert alert-secondary", style: "margin: 0.75rem 0 0.75rem;", "{status}" }
+                }
+                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; align-items: end; margin-top: 0.5rem;",
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Bot name" }
+                        input {
+                            class: "form-control",
+                            value: "{managed_new_bot_name.read()}",
+                            oninput: move |evt| managed_new_bot_name.set(evt.value()),
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Broker" }
+                        input {
+                            class: "form-control",
+                            value: "{managed_new_bot_broker.read()}",
+                            oninput: move |evt| managed_new_bot_broker.set(evt.value()),
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Symbol" }
+                        input {
+                            class: "form-control",
+                            value: "{managed_new_bot_symbol.read()}",
+                            oninput: move |evt| managed_new_bot_symbol.set(evt.value()),
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Quantity" }
+                        input {
+                            class: "form-control",
+                            value: "{managed_new_bot_quantity.read()}",
+                            oninput: move |evt| managed_new_bot_quantity.set(evt.value()),
+                        }
+                    }
+                    div {
+                        button { class: "btn btn-outline-success", onclick: create_managed_user_bot_action, "Create bot" }
+                    }
+                }
+                if managed_user_bots.read().is_empty() {
+                    p { style: "color: var(--text-muted); margin: 0.75rem 0 0;", "No bots loaded for selected user." }
+                } else {
+                    div { style: "display: grid; gap: 0.5rem; margin-top: 0.75rem;",
+                        for bot in managed_user_bots.read().iter() {
+                            div { style: "display: flex; justify-content: space-between; align-items: center; border: 1px solid var(--border-color); border-radius: 8px; padding: 0.6rem;",
+                                div {
+                                    div { style: "color: var(--text-light); font-weight: 600;", "{bot.name} ({bot.symbol})" }
+                                    div { style: "color: var(--text-muted); font-size: 0.85rem;", "{bot.id} • {bot.broker} • active={bot.is_active}" }
+                                }
+                                button {
+                                    class: "btn btn-outline-danger btn-sm",
+                                    onclick: {
+                                        let bot_id = bot.id.clone();
+                                        to_owned![delete_managed_user_bot_action];
+                                        move |_| delete_managed_user_bot_action(bot_id.clone())
+                                    },
+                                    "Delete"
+                                }
+                            }
+                        }
+                    }
+                }
+
+                div { style: "margin-top: 1rem; border-top: 1px solid var(--border-color); padding-top: 0.75rem;",
+                    div { style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;",
+                        h5 { style: "color: var(--text-light); margin: 0;", "Lead Hotness" }
+                        button { class: "btn btn-outline-custom btn-sm", onclick: refresh_hot_leads_action, "Refresh hot leads" }
+                    }
+                    if let Some(status) = hot_leads_status.read().clone() {
+                        div { class: "alert alert-secondary", style: "margin-bottom: 0.75rem;", "{status}" }
+                    }
+                    if hot_leads.read().is_empty() {
+                        p { style: "color: var(--text-muted); margin: 0;", "No hot lead data loaded." }
+                    } else {
+                        div { style: "display: grid; gap: 0.4rem;",
+                            for lead in hot_leads.read().iter().take(25) {
+                                div { style: "display: flex; justify-content: space-between; gap: 0.75rem; border: 1px solid var(--border-color); border-radius: 8px; padding: 0.5rem;",
+                                    div { style: "color: var(--text-light); font-size: 0.9rem;", "{lead.user_id}" }
+                                    div { style: "color: var(--text-muted); font-size: 0.9rem;", "{lead.tier} • {lead.lead_bucket} • score={lead.lead_score}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "console.section.coupons") } }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Create, activate, and adjust coupon discounts." }
@@ -1698,6 +2393,174 @@ pub fn VaultPage(lang: Language) -> Element {
                                 }
                             }
                         })}
+                    }
+                }
+            }
+
+            div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Reseller Pricing" }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Set base price and bulk discount tiers used for reseller license purchases." }
+                if let Some(err) = reseller_pricing_error.read().clone() {
+                    div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
+                }
+                if let Some(status) = reseller_pricing_status.read().clone() {
+                    div { class: "alert alert-success", style: "margin-bottom: 0.75rem;", "{status}" }
+                }
+                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; align-items: end;",
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Base license price (cents)" }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            min: "1",
+                            value: "{reseller_base_price.read()}",
+                            oninput: move |evt| reseller_base_price.set(evt.value()),
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Discount tiers (min:discount, comma-separated)" }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "5:5,10:10,25:15,50:20",
+                            value: "{reseller_discount_tiers.read()}",
+                            oninput: move |evt| reseller_discount_tiers.set(evt.value()),
+                        }
+                    }
+                    div { style: "display: flex; gap: 0.5rem; padding-top: 1.5rem;",
+                        button {
+                            class: "btn btn-primary-custom",
+                            onclick: save_reseller_pricing,
+                            "Save pricing"
+                        }
+                    }
+                }
+                if let Some(config) = reseller_pricing.read().clone() {
+                    p { style: "color: var(--text-muted); margin: 0.75rem 0 0;", "Last updated: {config.updated_at.clone().unwrap_or_else(|| \"-\".to_string())}" }
+                }
+            }
+
+            div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Reseller Performance" }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Review reseller performance and sort by top performers." }
+                if let Some(err) = reseller_performance_error.read().clone() {
+                    div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
+                }
+                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; align-items: end; margin-bottom: 0.75rem;",
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Sort by" }
+                        select {
+                            class: "form-control",
+                            value: "{reseller_sort_by.read()}",
+                            onchange: move |evt| reseller_sort_by.set(evt.value()),
+                            option { value: "score", "Performance score" }
+                            option { value: "sold", "Total sold" }
+                            option { value: "conversions", "Conversions" }
+                            option { value: "sales", "Sales count" }
+                            option { value: "licenses", "Licenses purchased" }
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Order" }
+                        select {
+                            class: "form-control",
+                            value: "{reseller_sort_order.read()}",
+                            onchange: move |evt| reseller_sort_order.set(evt.value()),
+                            option { value: "desc", "Descending" }
+                            option { value: "asc", "Ascending" }
+                        }
+                    }
+                    div { style: "display: flex; gap: 0.5rem; padding-top: 1.5rem;",
+                        button {
+                            class: "btn btn-outline-custom",
+                            onclick: refresh_reseller_performance,
+                            "Refresh"
+                        }
+                    }
+                }
+                if *reseller_performance_loading.read() {
+                    p { style: "color: var(--text-muted); margin: 0;", "Loading reseller performance..." }
+                } else if reseller_performance.read().is_empty() {
+                    p { style: "color: var(--text-muted); margin: 0;", "No reseller data yet." }
+                } else {
+                    div { style: "overflow-x: auto;",
+                        table { class: "table table-dark table-striped", style: "margin: 0;",
+                            thead {
+                                tr {
+                                    th { "Reseller" }
+                                    th { "Email" }
+                                    th { "Approved" }
+                                    th { "Score" }
+                                    th { "Conversions" }
+                                    th { "Sold" }
+                                    th { "Sales" }
+                                    th { "Licenses" }
+                                }
+                            }
+                            tbody {
+                                for row in reseller_performance.read().iter().take(100) {
+                                    tr {
+                                        td { "{row.username}" }
+                                        td { "{row.email}" }
+                                        td { if row.approved { "Yes" } else { "No" } }
+                                        td { "{row.conversion_score}" }
+                                        td { "{row.total_conversions}" }
+                                        td { "${format_cents(row.total_sold_cents)}" }
+                                        td { "{row.total_sales_count}" }
+                                        td { "{row.total_licenses_purchased}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Reseller Sales Ledger" }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Business-wide reseller sales records (initial and renewal payments)." }
+                if let Some(err) = reseller_sales_error.read().clone() {
+                    div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
+                }
+                div { style: "display: flex; gap: 0.5rem; margin-bottom: 0.75rem;",
+                    button {
+                        class: "btn btn-outline-custom",
+                        onclick: refresh_reseller_sales,
+                        "Refresh sales ledger"
+                    }
+                }
+                if *reseller_sales_loading.read() {
+                    p { style: "color: var(--text-muted); margin: 0;", "Loading reseller sales..." }
+                } else if reseller_sales.read().is_empty() {
+                    p { style: "color: var(--text-muted); margin: 0;", "No reseller sales found." }
+                } else {
+                    div { style: "overflow-x: auto;",
+                        table { class: "table table-dark table-striped", style: "margin: 0;",
+                            thead {
+                                tr {
+                                    th { "Created" }
+                                    th { "Reseller" }
+                                    th { "Buyer email" }
+                                    th { "Type" }
+                                    th { "Amount" }
+                                    th { "Payout %" }
+                                    th { "Payout" }
+                                }
+                            }
+                            tbody {
+                                for row in reseller_sales.read().iter().take(200) {
+                                    tr {
+                                        td { "{row.created_at}" }
+                                        td { "{row.reseller_id}" }
+                                        td { "{row.user_email.clone().unwrap_or_else(|| \"-\".to_string())}" }
+                                        td { "{row.sale_type}" }
+                                        td { "${format_cents(row.amount_cents)}" }
+                                        td { "{row.payout_percent}" }
+                                        td { "${format_cents(row.payout_cents)}" }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -2984,6 +3847,255 @@ async fn delete_business_metrics(month: &str) -> Result<(), String> {
 #[cfg(not(target_arch = "wasm32"))]
 async fn delete_business_metrics(_month: &str) -> Result<(), String> {
     Err("Business metrics delete only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_managed_users() -> Result<Vec<VaultManagedUser>, String> {
+    let url = vault_api("users?limit=200");
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("GET", &url, None).await,
+        ApiTransport::Rest => rest_json("GET", &url, None).await,
+        ApiTransport::Graphql => Err("Managed users not available via GraphQL.".into()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_managed_users() -> Result<Vec<VaultManagedUser>, String> {
+    Err("Managed users only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn update_managed_user(user_id: &str, payload: VaultUpdateUserPayload) -> Result<(), String> {
+    let url = vault_api(&format!("users/{user_id}"));
+    let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
+    match preferred_transport() {
+        ApiTransport::Grpc => {
+            let _: serde_json::Value = grpc_json("PUT", &url, Some(body)).await?;
+            Ok(())
+        }
+        ApiTransport::Rest => {
+            let _: serde_json::Value = rest_json("PUT", &url, Some(body)).await?;
+            Ok(())
+        }
+        ApiTransport::Graphql => Err("Managed user update not available via GraphQL.".into()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn update_managed_user(_user_id: &str, _payload: VaultUpdateUserPayload) -> Result<(), String> {
+    Err("Managed user update only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn reset_own_admin_device_records() -> Result<(), String> {
+    let url = vault_api("security/self/reset-login-device");
+    match preferred_transport() {
+        ApiTransport::Grpc => {
+            let _ = grpc_text("POST", &url, Some("{}".to_string())).await?;
+            Ok(())
+        }
+        ApiTransport::Rest => {
+            let _ = rest_text("POST", &url, Some("{}".to_string())).await?;
+            Ok(())
+        }
+        ApiTransport::Graphql => Err("Security reset not available via GraphQL.".into()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn reset_own_admin_device_records() -> Result<(), String> {
+    Err("Security reset only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_managed_user_bots(user_id: &str) -> Result<Vec<VaultManagedBot>, String> {
+    let url = vault_api(&format!("users/{user_id}/bots"));
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("GET", &url, None).await,
+        ApiTransport::Rest => rest_json("GET", &url, None).await,
+        ApiTransport::Graphql => Err("Managed bots not available via GraphQL.".into()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_managed_user_bots(_user_id: &str) -> Result<Vec<VaultManagedBot>, String> {
+    Err("Managed user bots only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_managed_user_bot(user_id: &str, payload: VaultCreateBotPayload) -> Result<(), String> {
+    let url = vault_api(&format!("users/{user_id}/bots"));
+    let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
+    match preferred_transport() {
+        ApiTransport::Grpc => {
+            let _: serde_json::Value = grpc_json("POST", &url, Some(body)).await?;
+            Ok(())
+        }
+        ApiTransport::Rest => {
+            let _: serde_json::Value = rest_json("POST", &url, Some(body)).await?;
+            Ok(())
+        }
+        ApiTransport::Graphql => Err("Managed bot create not available via GraphQL.".into()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn create_managed_user_bot(_user_id: &str, _payload: VaultCreateBotPayload) -> Result<(), String> {
+    Err("Managed bot create only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn delete_managed_user_bot(user_id: &str, bot_id: &str) -> Result<(), String> {
+    let url = vault_api(&format!("users/{user_id}/bots/{bot_id}"));
+    match preferred_transport() {
+        ApiTransport::Grpc => {
+            let _: serde_json::Value = grpc_json("DELETE", &url, None).await?;
+            Ok(())
+        }
+        ApiTransport::Rest => {
+            let _: serde_json::Value = rest_json("DELETE", &url, None).await?;
+            Ok(())
+        }
+        ApiTransport::Graphql => Err("Managed bot delete not available via GraphQL.".into()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn delete_managed_user_bot(_user_id: &str, _bot_id: &str) -> Result<(), String> {
+    Err("Managed bot delete only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_hot_leads() -> Result<VaultHotLeadsResponse, String> {
+    let url = vault_api("leads/hot?bucket=hot&limit=100");
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("GET", &url, None).await,
+        ApiTransport::Rest => rest_json("GET", &url, None).await,
+        ApiTransport::Graphql => Err("Hot leads not available via GraphQL.".into()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_hot_leads() -> Result<VaultHotLeadsResponse, String> {
+    Err("Hot leads only supported in web build.".into())
+}
+
+fn format_cents(value: i64) -> String {
+    format!("{:.2}", value as f64 / 100.0)
+}
+
+fn format_discount_tiers_input(tiers: &[ResellerDiscountTier]) -> String {
+    tiers
+        .iter()
+        .map(|tier| format!("{}:{}", tier.min_quantity, tier.discount_percent))
+        .collect::<Vec<_>>()
+        .join(",")
+}
+
+fn parse_discount_tiers_input(raw: &str) -> Result<Vec<ResellerDiscountTier>, String> {
+    let mut tiers = Vec::new();
+    for entry in raw.split(',').map(|part| part.trim()).filter(|part| !part.is_empty()) {
+        let mut fields = entry.split(':');
+        let min_quantity = fields
+            .next()
+            .and_then(|v| v.trim().parse::<i32>().ok())
+            .ok_or_else(|| format!("Invalid tier '{entry}'. Expected min:discount"))?;
+        let discount_percent = fields
+            .next()
+            .and_then(|v| v.trim().parse::<i32>().ok())
+            .ok_or_else(|| format!("Invalid tier '{entry}'. Expected min:discount"))?;
+        if min_quantity <= 0 {
+            return Err("Tier min quantity must be greater than zero.".to_string());
+        }
+        if !(0..=100).contains(&discount_percent) {
+            return Err("Tier discount must be between 0 and 100.".to_string());
+        }
+        tiers.push(ResellerDiscountTier {
+            min_quantity,
+            discount_percent,
+        });
+    }
+    if tiers.is_empty() {
+        return Err("At least one discount tier is required.".to_string());
+    }
+    tiers.sort_by_key(|tier| tier.min_quantity);
+    Ok(tiers)
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_reseller_performance(
+    sort_by: &str,
+    sort_order: &str,
+    limit: usize,
+) -> Result<Vec<ResellerPerformanceRow>, String> {
+    let url = vault_api(&format!(
+        "resellers/performance?sort_by={}&sort_order={}&limit={}",
+        sort_by, sort_order, limit
+    ));
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("GET", &url, None).await,
+        ApiTransport::Rest => rest_json("GET", &url, None).await,
+        ApiTransport::Graphql => Err("Reseller performance not available via GraphQL.".into()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_reseller_performance(
+    _sort_by: &str,
+    _sort_order: &str,
+    _limit: usize,
+) -> Result<Vec<ResellerPerformanceRow>, String> {
+    Err("Reseller performance only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_reseller_sales(limit: usize) -> Result<Vec<ResellerSaleRow>, String> {
+    let url = vault_api(&format!("resellers/sales?limit={limit}"));
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("GET", &url, None).await,
+        ApiTransport::Rest => rest_json("GET", &url, None).await,
+        ApiTransport::Graphql => Err("Reseller sales not available via GraphQL.".into()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_reseller_sales(_limit: usize) -> Result<Vec<ResellerSaleRow>, String> {
+    Err("Reseller sales only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_reseller_pricing_config() -> Result<ResellerPricingConfig, String> {
+    let url = vault_api("resellers/pricing-config");
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("GET", &url, None).await,
+        ApiTransport::Rest => rest_json("GET", &url, None).await,
+        ApiTransport::Graphql => Err("Reseller pricing not available via GraphQL.".into()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_reseller_pricing_config() -> Result<ResellerPricingConfig, String> {
+    Err("Reseller pricing only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn update_reseller_pricing_config(
+    payload: ResellerPricingConfigUpdatePayload,
+) -> Result<ResellerPricingConfig, String> {
+    let url = vault_api("resellers/pricing-config");
+    let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("PUT", &url, Some(body)).await,
+        ApiTransport::Rest => rest_json("PUT", &url, Some(body)).await,
+        ApiTransport::Graphql => Err("Reseller pricing not available via GraphQL.".into()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn update_reseller_pricing_config(
+    _payload: ResellerPricingConfigUpdatePayload,
+) -> Result<ResellerPricingConfig, String> {
+    Err("Reseller pricing update only supported in web build.".into())
 }
 
 fn parse_tags(value: &str) -> Vec<String> {

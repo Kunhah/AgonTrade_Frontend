@@ -29,12 +29,13 @@ pub struct BotFormState {
 #[component]
 pub fn BotForm(on_created: EventHandler<String>) -> Element {
     let mut form = use_signal(BotFormState::default);
-    let status = use_signal(|| Option::<String>::None);
+    let mut status = use_signal(|| Option::<String>::None);
     let is_submitting = use_signal(|| false);
     let form_state = form.read();
     let as_json = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
     let indicator_valid = || {
-        let raw = form.read().indicator_config.trim();
+        let binding = form.read();
+        let raw = binding.indicator_config.trim();
         raw.is_empty() || serde_json::from_str::<serde_json::Value>(raw).is_ok()
     };
     let mut validation_errors = Vec::new();
@@ -67,7 +68,7 @@ pub fn BotForm(on_created: EventHandler<String>) -> Element {
         validation_errors.push(msg.clone());
         field_errors.insert("Indicator Config (JSON)", msg);
     }
-    let validate_non_negative = |label: &str, raw: &str, errors: &mut Vec<String>| {
+    let mut validate_non_negative = |label: &'static str, raw: &str, errors: &mut Vec<String>| {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             return;
@@ -86,7 +87,7 @@ pub fn BotForm(on_created: EventHandler<String>) -> Element {
     validate_non_negative("Sensitivity Buy", &form_state.sensitivity_buy, &mut validation_errors);
     validate_non_negative("Sensitivity Sell", &form_state.sensitivity_sell, &mut validation_errors);
     validate_non_negative("Threshold", &form_state.threshold, &mut validation_errors);
-    let validate_min = |label: &str, raw: &str, min_value: f64, errors: &mut Vec<String>| {
+    let mut validate_min = |label: &'static str, raw: &str, min_value: f64, errors: &mut Vec<String>| {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
             return;

@@ -329,7 +329,7 @@ fn cookie_secure(base: &str) -> bool {
     }
     matches!(
         env::var("COOKIE_SECURE")
-            .unwrap_or_else(|_| "false".to_string())
+            .unwrap_or_else(|_| "true".to_string())
             .to_lowercase()
             .as_str(),
         "1" | "true" | "yes"
