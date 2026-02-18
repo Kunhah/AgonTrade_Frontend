@@ -43,6 +43,25 @@
         window.initial_dioxus_hydration_debug_types = window.initial_dioxus_hydration_debug_types || [];
         window.initial_dioxus_hydration_debug_locations = window.initial_dioxus_hydration_debug_locations || [];
     </script>
+    <script>
+        // Root-path language redirect before hydration.
+        (function () {
+            if (window.location.pathname !== "/") return;
+            var langs = [];
+            if (Array.isArray(navigator.languages)) langs = navigator.languages.slice();
+            if (navigator.language) langs.push(navigator.language);
+            var target = "/en-us";
+            for (var i = 0; i < langs.length; i++) {
+                var l = String(langs[i] || "").toLowerCase();
+                if (l === "pt-br" || l === "pt" || l === "pt_pt") { target = "/pt-br"; break; }
+                if (l === "es" || l === "es-es" || l === "es_mx") { target = "/es"; break; }
+                if (l === "en-us" || l === "en" || l === "en_gb" || l === "en-au") { target = "/en-us"; break; }
+            }
+            if (window.location.pathname !== target) {
+                window.location.replace(target);
+            }
+        })();
+    </script>
     <script type="module">
         // Load the Dioxus web bundle; absolute path keeps it working under language-prefixed routes.
         import init from "/epochalquant_frontend.js";

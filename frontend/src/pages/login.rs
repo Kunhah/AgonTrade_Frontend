@@ -1,6 +1,7 @@
 use dioxus::prelude::*;
 use dioxus_router::use_navigator;
 
+use crate::components::allowance_approval::AllowanceApprovalCard;
 use crate::components::auth_panel::{AuthPanel, AuthSession};
 use crate::i18n::Language;
 use crate::seo::{apply_seo, login_seo};
@@ -14,6 +15,8 @@ pub fn LoginPage(lang: Language) -> Element {
     let language = lang;
     let navigator = use_navigator();
     let registered_message = use_signal(|| Option::<String>::None);
+    let show_allowance_prompt = use_signal(|| false);
+    let allowance_referrer = use_signal(|| Option::<String>::None);
     let seo_content = login_seo(language);
     use_effect(move || {
         apply_seo(&seo_content);
@@ -22,13 +25,15 @@ pub fn LoginPage(lang: Language) -> Element {
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![registered_message];
+            to_owned![registered_message, show_allowance_prompt, allowance_referrer];
             move || {
                 if let Some(val) = get_query_param("registered") {
                     if !val.is_empty() && val != "0" {
                         registered_message.set(Some(
                             "Registration successful. Check your email to confirm, then log in.".to_string(),
                         ));
+                        show_allowance_prompt.set(true);
+                        allowance_referrer.set(get_query_param("ref"));
                     }
                 }
             }
@@ -46,6 +51,12 @@ pub fn LoginPage(lang: Language) -> Element {
                 div { class: "container",
                     if let Some(msg) = registered_message.read().clone() {
                         div { class: "alert alert-success", style: "margin-bottom: 1rem;", "{msg}" }
+                    }
+                    if *show_allowance_prompt.read() {
+                        AllowanceApprovalCard {
+                            lang: language,
+                            referrer: allowance_referrer.read().clone(),
+                        }
                     }
                     AuthPanel {
                         lang: language,

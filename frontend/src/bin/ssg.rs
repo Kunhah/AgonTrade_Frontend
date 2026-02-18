@@ -333,6 +333,29 @@ fn render_document(
             }
         }
     );
+    let _ = writeln!(
+        &mut doc,
+        r#"    <script>
+        // Root-path language redirect before hydration.
+        // This keeps locale routing working even if hydration is delayed in production.
+        (function () {{
+            if (window.location.pathname !== "/") return;
+            var langs = [];
+            if (Array.isArray(navigator.languages)) langs = navigator.languages.slice();
+            if (navigator.language) langs.push(navigator.language);
+            var target = "/en-us";
+            for (var i = 0; i < langs.length; i++) {{
+                var l = String(langs[i] || "").toLowerCase();
+                if (l === "pt-br" || l === "pt" || l === "pt_pt") {{ target = "/pt-br"; break; }}
+                if (l === "es" || l === "es-es" || l === "es_mx") {{ target = "/es"; break; }}
+                if (l === "en-us" || l === "en" || l === "en_gb" || l === "en-au") {{ target = "/en-us"; break; }}
+            }}
+            if (window.location.pathname !== target) {{
+                window.location.replace(target);
+            }}
+        }})();
+    </script>"#
+    );
     let _ = writeln!(&mut doc, "</head>");
     let _ = writeln!(&mut doc, "<body>");
     let _ = writeln!(&mut doc, "    <noscript>This application requires JavaScript to run.</noscript>");

@@ -32,15 +32,15 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
     let expired = use_signal(|| false);
 
     use_effect({
-        let _invoice_id = invoice_id.clone();
+        let invoice_id_effect = invoice_id.clone();
         to_owned![invoice, status, status_note, confirmed, failed, expired];
         move || {
             #[cfg(target_arch = "wasm32")]
             {
-                if let Some(stored) = get_invoice_from_storage(&invoice_id) {
+                if let Some(stored) = get_invoice_from_storage(&invoice_id_effect) {
                     invoice.set(Some(stored));
                 }
-                let invoice_id = invoice_id.clone();
+                let invoice_id = invoice_id_effect.clone();
                 spawn_local(async move {
                     loop {
                         if confirmed() {
@@ -159,7 +159,7 @@ fn copy_to_clipboard(text: &str) -> Result<(), String> {
     use wasm_bindgen::JsValue;
     let window = web_sys::window().ok_or("No window")?;
     let navigator = window.navigator();
-    let clipboard = navigator.clipboard().ok_or("No clipboard")?;
+    let clipboard = navigator.clipboard();
     let promise = clipboard.write_text(text);
     wasm_bindgen_futures::spawn_local(async move {
         let _ = wasm_bindgen_futures::JsFuture::from(promise).await;

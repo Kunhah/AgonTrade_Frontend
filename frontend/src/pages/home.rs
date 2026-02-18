@@ -15,6 +15,7 @@ use serde_json::Value;
 use serde::Deserialize;
 
 use crate::{
+    components::billing_cycle_selector::{BillingCycle, BillingCycleSelector},
     components::candle_graph::Candle,
     components::live_candle_graph::{DataSource, LiveCandleGraph},
     i18n::{t, Language},
@@ -68,7 +69,7 @@ pub fn HomePage(lang: Language) -> Element {
         ("fas fa-cog", t(language, "home.feature.strategy_title"), t(language, "home.feature.strategy_desc")),
     ];
 
-    let mut billing_period = use_signal(|| BillingPeriod::Monthly);
+    let mut billing_period = use_signal(|| BillingCycle::Monthly);
     let mut selected_payment = use_signal(|| "card".to_string());
     let selected_plan = use_signal(|| None::<SelectedPlan>);
     let mut coupon_code = use_signal(String::new);
@@ -103,7 +104,7 @@ pub fn HomePage(lang: Language) -> Element {
         },
     ];
 
-    let plans = vec![
+    let plans: Vec<PricingPlan> = vec![
         PricingPlan {
             id: "free",
             tier: t(language, "home.pricing.free.tier"),
@@ -218,7 +219,12 @@ pub fn HomePage(lang: Language) -> Element {
             featured: false,
             contact: true,
         },
-    ];
+    ]
+    .into_iter()
+    .filter(|plan| {
+        plan.id != "api_license" && !plan.tier.to_ascii_lowercase().contains("api license")
+    })
+    .collect();
 
     let testimonials = vec![
         Testimonial {
@@ -248,8 +254,8 @@ pub fn HomePage(lang: Language) -> Element {
         plans.iter().find(|p| p.id == selection.id).map(|plan| {
             let (amount, suffix) = display_amount(plan, current_billing);
             let detail_text = match current_billing {
-                BillingPeriod::Annual => plan.yearly_hint.unwrap_or(plan.period),
-                BillingPeriod::Monthly => plan.period,
+                BillingCycle::Annual => plan.yearly_hint.unwrap_or(plan.period),
+                BillingCycle::Monthly => plan.period,
             };
             (
                 selection.clone(),
@@ -267,13 +273,14 @@ pub fn HomePage(lang: Language) -> Element {
             let plans = plans.clone();
             move || {
                 if let Some(token) = reseller_token.read().clone() {
+                    let plans = plans.clone();
                     spawn_local(async move {
                         match fetch_reseller_offer(&token).await {
                             Ok(offer) => {
                                 if offer.billing_period == "annual" {
-                                    billing_period.set(BillingPeriod::Annual);
+                                    billing_period.set(BillingCycle::Annual);
                                 } else {
-                                    billing_period.set(BillingPeriod::Monthly);
+                                    billing_period.set(BillingCycle::Monthly);
                                 }
                                 if let Some(plan) = plans.iter().find(|p| p.id == offer.tier.as_str()) {
                                     selected_plan.set(Some(SelectedPlan {
@@ -442,27 +449,19 @@ pub fn HomePage(lang: Language) -> Element {
                         div { class: "alert alert-warning", style: "margin-top: 1rem;", "{err}" }
                     }
                     div {
-                        class: "d-flex flex-wrap align-items-start justify-content-between",
-                        style: "gap: 1rem; margin-top: 1.5rem;",
+                        class: "d-flex justify-content-center",
+                        style: "margin-top: 1.5rem;",
                         div {
                             class: "glass-card",
-                            style: "padding: 1rem 1.25rem; min-width: 260px; flex: 1;",
-                            p { class: "mb-2 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Billing cycle" }
-                            div { class: "d-flex", style: "gap: 0.5rem;",
-                                button {
-                                    class: format!("btn {}", if matches!(current_billing, BillingPeriod::Monthly) { "btn-primary-custom" } else { "btn-outline-custom" }),
-                                    style: "flex: 1; padding: 0.65rem 0.75rem; border-radius: 12px;",
-                                    onclick: move |_| billing_period.set(BillingPeriod::Monthly),
-                                    "Monthly"
-                                }
-                                button {
-                                    class: format!("btn {}", if matches!(current_billing, BillingPeriod::Annual) { "btn-primary-custom" } else { "btn-outline-custom" }),
-                                    style: "flex: 1; padding: 0.65rem 0.75rem; border-radius: 12px;",
-                                    onclick: move |_| billing_period.set(BillingPeriod::Annual),
-                                    "Annual"
-                                }
+                            style: "padding: 1rem 1.25rem; width: 100%; max-width: 520px;",
+                            BillingCycleSelector {
+                                selected: current_billing,
+                                on_change: move |value| billing_period.set(value),
+                                title: "Billing cycle",
+                                monthly_label: "Monthly",
+                                annual_label: "Annual",
+                                helper_text: Some("Annual billing charges 10 months for 12 months of service (about 16.7% savings)."),
                             }
-                            p { class: "mt-2", style: "color: rgba(255,255,255,0.65); font-size: 0.9rem;", "Annual subscriptions bill recurringly and include 15% savings." }
                         }
                     }
                     div { class: "mt-5",
@@ -522,8 +521,8 @@ pub fn HomePage(lang: Language) -> Element {
                                     #[cfg(target_arch = "wasm32")]
                                     {
                                         let billing_value = match current_billing {
-                                            BillingPeriod::Annual => "annual",
-                                            BillingPeriod::Monthly => "monthly",
+                                            BillingCycle::Annual => "annual",
+                                            BillingCycle::Monthly => "monthly",
                                         };
                                         let payment_pref = current_payment.clone();
                                         let plan_id = selection.id.clone();
@@ -681,12 +680,6 @@ fn success_card(percentage: &'static str, label: &'static str, quote: &'static s
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
-enum BillingPeriod {
-    Monthly,
-    Annual,
-}
-
 #[derive(Clone)]
 struct PricingPlan {
     id: &'static str,
@@ -724,14 +717,14 @@ struct SelectedPlan {
     tier: String,
 }
 
-const ANNUAL_DISCOUNT: f64 = 0.15;
+const ANNUAL_MONTHS_CHARGED: f64 = 10.0;
 
-fn display_amount(plan: &PricingPlan, billing_period: BillingPeriod) -> (String, &'static str) {
+fn display_amount(plan: &PricingPlan, billing_period: BillingCycle) -> (String, &'static str) {
     match billing_period {
-        BillingPeriod::Monthly => (plan.monthly_amount.to_string(), "/mo"),
-        BillingPeriod::Annual => {
+        BillingCycle::Monthly => (plan.monthly_amount.to_string(), "/mo"),
+        BillingCycle::Annual => {
             if let Some(base) = plan.monthly_value {
-                let annual_total = base * 12.0 * (1.0 - ANNUAL_DISCOUNT);
+                let annual_total = base * ANNUAL_MONTHS_CHARGED;
                 (format!("${:.2}", annual_total), "/yr")
             } else {
                 (plan.annual_amount.to_string(), "/yr")
@@ -740,15 +733,29 @@ fn display_amount(plan: &PricingPlan, billing_period: BillingPeriod) -> (String,
     }
 }
 
-fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingPeriod, mut selected_plan: Signal<Option<SelectedPlan>>) -> Element {
+fn annual_savings(plan: &PricingPlan) -> Option<(f64, f64, f64)> {
+    plan.monthly_value.map(|monthly| {
+        let regular_total = monthly * 12.0;
+        let annual_total = monthly * ANNUAL_MONTHS_CHARGED;
+        let savings = regular_total - annual_total;
+        let savings_pct = if regular_total > 0.0 {
+            (savings / regular_total) * 100.0
+        } else {
+            0.0
+        };
+        (regular_total, savings, savings_pct)
+    })
+}
+
+fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingCycle, mut selected_plan: Signal<Option<SelectedPlan>>) -> Element {
     let bg_class = if plan.featured { "glass-card pricing-card featured" } else { "glass-card pricing-card" };
     let button_class = if plan.primary { "btn btn-primary-custom w-100" } else { "btn btn-outline-custom w-100" };
     let plan_id = plan.id;
     let is_contact = plan.contact;
     let (display_amount, display_suffix) = display_amount(&plan, billing_period);
     let detail_text = match billing_period {
-        BillingPeriod::Annual => plan.yearly_hint.unwrap_or(plan.period),
-        BillingPeriod::Monthly => plan.period,
+        BillingCycle::Annual => plan.yearly_hint.unwrap_or(plan.period),
+        BillingCycle::Monthly => plan.period,
     };
     let is_selected = selected_plan
         .read()
@@ -765,6 +772,18 @@ fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingPer
                 p { class: "pricing-tier", "{plan.tier}" }
                 h3 { class: "pricing-amount", "{display_amount}", span { style: "font-size: 1.5rem;", "{display_suffix}" } }
                 p { class: "pricing-period", "{detail_text}" }
+                if matches!(billing_period, BillingCycle::Annual) {
+                    if let Some((regular_total, savings, savings_pct)) = annual_savings(&plan) {
+                        p { style: "margin-top: -0.3rem; margin-bottom: 0.7rem; color: rgba(0,182,133,0.95); font-size: 0.88rem; font-weight: 600;",
+                            "Save "
+                            {format!("${savings:.2}")}
+                            " ("
+                            {format!("{savings_pct:.1}%")}
+                            ") vs "
+                            span { style: "text-decoration: line-through; opacity: 0.85;", {format!("${regular_total:.2}/yr")} }
+                        }
+                    }
+                }
                 ul { class: "pricing-features",
                     for feat in plan.features {
                         li { i { class: "fas fa-check" } " {feat}" }

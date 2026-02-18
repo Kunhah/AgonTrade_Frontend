@@ -1,5 +1,7 @@
 #[cfg(target_arch = "wasm32")]
-use web_sys::{Document, RequestCredentials, RequestInit};
+use wasm_bindgen::JsCast;
+#[cfg(target_arch = "wasm32")]
+use web_sys::{HtmlDocument, RequestCredentials, RequestInit};
 
 #[cfg(target_arch = "wasm32")]
 pub fn set_credentials(opts: &mut RequestInit) {
@@ -16,7 +18,7 @@ pub fn set_csrf_header(headers: &web_sys::Headers) {
 #[cfg(target_arch = "wasm32")]
 pub fn get_cookie(name: &str) -> Option<String> {
     let window = web_sys::window()?;
-    let document: Document = window.document()?;
+    let document: HtmlDocument = window.document()?.dyn_into().ok()?;
     let cookies = document.cookie().ok()?;
     for part in cookies.split(';') {
         let trimmed = part.trim();

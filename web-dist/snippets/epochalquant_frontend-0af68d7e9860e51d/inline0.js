@@ -1,0 +1,1 @@
+export function ensure_hydrate_queue(){ if(!window.hydrate_queue){ window.hydrate_queue = []; } }

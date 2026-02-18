@@ -1,4 +1,7 @@
 #[cfg(target_arch = "wasm32")]
+use serde_json::Value;
+
+#[cfg(target_arch = "wasm32")]
 pub fn decode_public_jwt_username(token: &str) -> Option<String> {
     let secret = option_env!("JWT_PUBLIC_SECRET")?.as_bytes();
     let parts: Vec<&str> = token.split('.').collect();

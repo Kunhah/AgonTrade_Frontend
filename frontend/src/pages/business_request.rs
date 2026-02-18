@@ -63,9 +63,9 @@ pub fn BusinessRequestPage(lang: Language) -> Element {
                     volume_estimate: volume.read().trim().to_string(),
                     notes: notes.read().trim().to_string(),
                 };
-                let status = status.clone();
-                let error = error.clone();
-                let sending = sending.clone();
+                let mut status = status.clone();
+                let mut error = error.clone();
+                let mut sending = sending.clone();
                 spawn_local(async move {
                     match send_business_request(payload).await {
                         Ok(message) => {

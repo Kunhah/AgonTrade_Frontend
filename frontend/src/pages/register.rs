@@ -1,7 +1,8 @@
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
-use dioxus_router::{Link, use_navigator};
-use tiny_keccak::Hasher;
+use dioxus_router::Link;
+#[cfg(target_arch = "wasm32")]
+use dioxus_router::use_navigator;
 
 #[cfg(target_arch = "wasm32")]
 use serde_json::Value;
@@ -13,20 +14,15 @@ use crate::{
 };
 
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen::JsCast;
+use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen::JsValue;
-#[cfg(target_arch = "wasm32")]
-use wasm_bindgen_futures::{spawn_local, JsFuture};
-#[cfg(target_arch = "wasm32")]
-use js_sys::Array;
-#[cfg(target_arch = "wasm32")]
-use crate::utils::grpc_proxy::{grpc_json, grpc_text};
+use crate::utils::grpc_proxy::grpc_text;
 
 #[component]
 pub fn RegisterPage(lang: Language) -> Element {
     let language = lang;
-    let _navigator = use_navigator();
+    #[cfg(target_arch = "wasm32")]
+    let navigator = use_navigator();
     let seo_content = register_seo(language);
     use_effect(move || {
         apply_seo(&seo_content);
@@ -35,41 +31,25 @@ pub fn RegisterPage(lang: Language) -> Element {
     let mut username = use_signal(String::new);
     let mut email = use_signal(String::new);
     let mut password = use_signal(String::new);
+    let mut confirm_password = use_signal(String::new);
     let mut accept_risk = use_signal(|| false);
     let affiliate = use_signal(affiliate_from_query);
-    let contract_address = use_signal(|| Option::<String>::None);
     let status_message = use_signal(|| Option::<String>::None);
     let trial_message = use_signal(|| Option::<String>::None);
-    let tx_status = use_signal(|| Option::<String>::None);
     let error_message = use_signal(|| Option::<String>::None);
     let loading = use_signal(|| false);
-
-    #[cfg(target_arch = "wasm32")]
-    {
-        use_effect({
-            to_owned![contract_address];
-            move || {
-                spawn_local(async move {
-                    if let Ok(addr) = fetch_referral_contract().await {
-                        contract_address.set(Some(addr));
-                    }
-                });
-            }
-        });
-    }
 
     let on_submit = {
         to_owned![
             username,
             email,
             password,
+            confirm_password,
             affiliate,
             status_message,
             trial_message,
             error_message,
-            tx_status,
             loading,
-            contract_address,
             accept_risk,
             language
         ];
@@ -81,19 +61,27 @@ pub fn RegisterPage(lang: Language) -> Element {
                 let username_val = username.read().clone();
                 let email_val = email.read().clone();
                 let password_val = password.read().clone();
+                let confirm_password_val = confirm_password.read().clone();
                 if !*accept_risk.read() {
                     error_message.set(Some(t(language, "register.disclaimer.error").to_string()));
                     return;
                 }
                 let affiliate_val = affiliate.read().clone();
-                if username_val.trim().is_empty() || email_val.trim().is_empty() || password_val.trim().is_empty() {
+                if username_val.trim().is_empty()
+                    || email_val.trim().is_empty()
+                    || password_val.trim().is_empty()
+                    || confirm_password_val.trim().is_empty()
+                {
                     error_message.set(Some("All fields are required.".into()));
+                    return;
+                }
+                if password_val != confirm_password_val {
+                    error_message.set(Some("Passwords do not match.".to_string()));
                     return;
                 }
                 loading.set(true);
                 error_message.set(None);
                 status_message.set(None);
-                tx_status.set(None);
 
                 spawn_local(async move {
                     log_register("register:start");
@@ -109,7 +97,12 @@ pub fn RegisterPage(lang: Language) -> Element {
                             )
                             .await;
                             status_message.set(Some(msg));
-                            navigator.replace(format!("/{}/login?registered=1", language.as_path()));
+                            let redirect = if let Some(ref_addr) = affiliate_val.clone() {
+                                format!("/{}/login?registered=1&ref={}", language.as_path(), ref_addr)
+                            } else {
+                                format!("/{}/login?registered=1", language.as_path())
+                            };
+                            navigator.replace(redirect);
                         }
                         Err(err) => {
                             log_register(&format!("register:error {}", err));
@@ -128,21 +121,6 @@ pub fn RegisterPage(lang: Language) -> Element {
 
                     if let Ok(msg) = activate_trial(&email_val).await {
                         trial_message.set(Some(msg));
-                    }
-
-                    if let Some(ref_addr) = affiliate_val {
-                        let _ = register_affiliate_offchain(&username_val, &email_val, &ref_addr).await.map(|_| {
-                            status_message.set(Some(t(language, "register.offchain.logged").to_string()));
-                        });
-
-                        if let Some(contract) = contract_address.read().clone() {
-                            match register_referral_onchain(&contract, &ref_addr).await {
-                                Ok(hash) => tx_status.set(Some(format!("{}: {hash}", t(language, "register.onchain.success")))),
-                                Err(err) => tx_status.set(Some(format!("{}: {err}", t(language, "register.onchain.error")))),
-                            }
-                        } else {
-                            tx_status.set(Some(t(language, "register.contract.missing").to_string()));
-                        }
                     }
 
                     loading.set(false);
@@ -194,6 +172,16 @@ pub fn RegisterPage(lang: Language) -> Element {
                                 }
                             }
                             div { class: "form-group",
+                                label { class: "form-label", "Confirm password" }
+                                input {
+                                    class: "form-input",
+                                    r#type: "password",
+                                    value: "{confirm_password.read()}",
+                                    oninput: move |evt| confirm_password.set(evt.value().clone()),
+                                    placeholder: "••••••••",
+                                }
+                            }
+                            div { class: "form-group",
                                 label { class: "form-label", style: "display: flex; align-items: center; gap: 0.6rem;" ,
                                     input {
                                         r#type: "checkbox",
@@ -217,9 +205,6 @@ pub fn RegisterPage(lang: Language) -> Element {
 
                         if let Some(msg) = status_message.read().clone() {
                             div { class: "alert alert-success", style: "margin-top: 1rem;", "{msg}" }
-                        }
-                        if let Some(msg) = tx_status.read().clone() {
-                            div { class: "alert alert-info", style: "margin-top: 0.5rem;", "{msg}" }
                         }
                         if let Some(err) = error_message.read().clone() {
                             div { class: "alert alert-danger", style: "margin-top: 0.5rem;", "{err}" }
@@ -289,6 +274,13 @@ fn friendly_register_error(message: &str) -> String {
     }
     if lower.contains("username") && lower.contains("exists") {
         return "Registration failed: username already exists.".to_string();
+    }
+    if lower.contains("failed to fetch")
+        || lower.contains("network/cors error")
+        || lower.contains("network error")
+        || lower.contains("cors")
+    {
+        return "Registration failed: cannot reach backend (check backend is running on port 5000 and ALLOWED_ORIGINS includes http://localhost:8080 and http://72.62.107.127:8080).".to_string();
     }
     format!("Registration failed: {normalized}")
 }
@@ -376,31 +368,6 @@ fn perform_register_with_affiliate(
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn register_affiliate_offchain(
-    username: &str,
-    email: &str,
-    affiliate_address: &str,
-) -> Result<(), String> {
-    let body = serde_json::json!({
-        "username": username,
-        "email": email,
-        "affiliate_address": affiliate_address,
-        "source": "cex_monthly_subscription",
-    });
-    let _ = grpc_text("POST", "/api/affiliate/register", Some(body.to_string())).await?;
-    Ok(())
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn register_affiliate_offchain(
-    _username: &str,
-    _email: &str,
-    _affiliate_address: &str,
-) -> Result<(), String> {
-    Err("Off-chain affiliate logging is only supported in the web build.".into())
-}
-
-#[cfg(target_arch = "wasm32")]
 async fn activate_trial(email: &str) -> Result<String, String> {
     let body = serde_json::json!({
         "email": email,
@@ -412,90 +379,4 @@ async fn activate_trial(email: &str) -> Result<String, String> {
 #[cfg(not(target_arch = "wasm32"))]
 async fn activate_trial(_email: &str) -> Result<String, String> {
     Err("Trial activation is only supported in the web build.".into())
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn fetch_referral_contract() -> Result<String, String> {
-    let value: Value = grpc_json("GET", "/api/config/referral", None).await?;
-    value
-        .get("contract_address")
-        .and_then(|v| v.as_str())
-        .map(|s| s.to_string())
-        .ok_or_else(|| "Missing contract address in config".to_string())
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn fetch_referral_contract() -> Result<String, String> {
-    Err("Config fetch only supported in web build.".into())
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn register_referral_onchain(contract_address: &str, referrer: &str) -> Result<String, String> {
-    if contract_address.trim().is_empty() || contract_address.trim() == "0x0000000000000000000000000000000000000000" {
-        return Err("Missing contract address".into());
-    }
-    let accounts_value = ethereum_request(serde_json::json!({ "method": "eth_requestAccounts" }))
-        .await?;
-    let from_account = if let Some(array) = accounts_value.dyn_ref::<Array>() {
-        array.get(0).as_string()
-    } else {
-        accounts_value.as_string()
-    }
-    .ok_or("No wallet connected")?;
-
-    let data = encode_register_referral(referrer)?;
-    let payload = serde_json::json!({
-        "method": "eth_sendTransaction",
-        "params": [{
-            "from": from_account,
-            "to": contract_address,
-            "data": data,
-        }]
-    });
-
-    let tx = ethereum_request(payload).await?;
-    tx.as_string().ok_or_else(|| "Transaction submitted".into())
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn register_referral_onchain(_contract_address: &str, _referrer: &str) -> Result<String, String> {
-    Err("On-chain referral is only supported in the web build.".into())
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn ethereum_request(payload: serde_json::Value) -> Result<JsValue, String> {
-    let window = web_sys::window().ok_or("No window")?;
-    let ethereum = js_sys::Reflect::get(&window, &JsValue::from_str("ethereum"))
-        .map_err(|_| "No injected provider found")?;
-    let request_fn = js_sys::Reflect::get(&ethereum, &JsValue::from_str("request"))
-        .map_err(|_| "Missing ethereum.request")?
-        .dyn_into::<js_sys::Function>()
-        .map_err(|_| "ethereum.request is not a function")?;
-    let arg = JsValue::from_serde(&payload).map_err(|e| format!("{e:?}"))?;
-    let promise = request_fn
-        .call1(&ethereum, &arg)
-        .map_err(|e| format!("{e:?}"))?;
-    JsFuture::from(js_sys::Promise::from(promise))
-        .await
-        .map_err(|e| format!("{e:?}"))
-}
-
-fn encode_register_referral(referrer: &str) -> Result<String, String> {
-    let clean = referrer.trim_start_matches("0x");
-    let decoded = hex::decode(clean).map_err(|_| "Invalid affiliate address hex")?;
-    if decoded.len() != 20 {
-        return Err("Affiliate address must be 20 bytes".into());
-    }
-    let mut hash = [0u8; 32];
-    let mut keccak = tiny_keccak::Keccak::v256();
-    keccak.update(b"registerReferral(address)");
-    keccak.finalize(&mut hash);
-    let selector = &hash[..4];
-
-    let mut data = Vec::with_capacity(4 + 32);
-    data.extend_from_slice(selector);
-    let mut padded = [0u8; 32];
-    padded[12..].copy_from_slice(&decoded);
-    data.extend_from_slice(&padded);
-    Ok(format!("0x{}", hex::encode(data)))
 }

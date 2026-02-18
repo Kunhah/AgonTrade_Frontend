@@ -6,13 +6,13 @@ use serde::Deserialize;
 use serde_json::Value;
 
 #[cfg(target_arch = "wasm32")]
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::{Cell, RefCell}, rc::Rc};
 
 #[cfg(target_arch = "wasm32")]
 use {
     wasm_bindgen::prelude::*,
     wasm_bindgen::JsCast,
-    wasm_bindgen_futures::spawn_local,
+    wasm_bindgen_futures::{spawn_local, JsFuture},
     gloo_timers::future::TimeoutFuture,
     web_sys::{MessageEvent, WebSocket},
 };
@@ -22,7 +22,8 @@ use crate::utils::grpc_proxy::grpc_text;
 use super::candle_graph::{Candle, CandleGraph};
 
 const MAX_CANDLES: usize = 20;
-const BINANCE_WS_BASE: &str = "wss://stream.binance.com:9443/ws";
+// Prefer standard TLS port 443 so production proxies/firewalls are less likely to block it.
+const BINANCE_WS_BASE: &str = "wss://stream.binance.com:443/ws";
 const BINANCE_REST_BASE: &str = "https://api.binance.com/api/v3/klines";
 const KRAKEN_WS_BASE: &str = "wss://ws.kraken.com/v2";
 const STATUS_CONNECTED: &str = "Connected";
@@ -133,10 +134,9 @@ pub fn LiveCandleGraph(
 ) -> Element {
     let mut candles = use_signal(Vec::<Candle>::new);
     let mut connection_status = use_signal(|| "Connecting...");
-    let display_pair = use_signal(|| "BTC/USDT".to_string());
-    let display_timeframe = use_signal(|| "1m".to_string());
+    let mut display_pair = use_signal(|| "BTC/USDT".to_string());
+    let mut display_timeframe = use_signal(|| "1m".to_string());
     let _attempted_source = use_signal(|| Option::<String>::None);
-    let fallback_attempted = use_signal(|| false);
 
     #[cfg(target_arch = "wasm32")]
     let ws_handle: Signal<Option<Rc<RefCell<Option<WsHandle>>>>> = use_signal(|| None);
@@ -146,10 +146,10 @@ pub fn LiveCandleGraph(
         let source_clone = source.clone();
         #[cfg(target_arch = "wasm32")]
         let mut ws_handle = ws_handle.clone();
-        let attempted_source = _attempted_source.clone();
-        let fallback_attempted = fallback_attempted.clone();
-        
+        let mut attempted_source = _attempted_source.clone();
+
         use_effect(move || {
+            let fallback_attempted = Rc::new(Cell::new(false));
             let source_key = data_source_key(&source_clone);
             if attempted_source.read().as_deref() == Some(source_key.as_str()) {
                 return;
@@ -164,8 +164,6 @@ pub fn LiveCandleGraph(
             
             candles.set(Vec::new());
             
-            fallback_attempted.set(false);
-
             match &source_clone {
                 DataSource::Binance { symbol, interval } => {
                     display_pair.set(format_pair(symbol));
@@ -215,8 +213,8 @@ pub fn LiveCandleGraph(
                         let mut status = connection_status.clone();
                         let mut candles = candles.clone();
                         let mut ws_handle = ws_handle.clone();
-                        Rc::new(move || {
-                            if *fallback_attempted.read() {
+                        Rc::new(RefCell::new(move || {
+                            if fallback_attempted.get() {
                                 return;
                             }
                             fallback_attempted.set(true);
@@ -236,7 +234,7 @@ pub fn LiveCandleGraph(
                             } else {
                                 status.set("Error");
                             }
-                        }) as Rc<dyn Fn()>
+                        })) as Rc<RefCell<dyn FnMut()>>
                     };
                     if let Some(handle) = create_binance_ws(
                         symbol.clone(),
@@ -248,7 +246,7 @@ pub fn LiveCandleGraph(
                         ws_handle.set(Some(Rc::new(RefCell::new(Some(handle)))));
                     } else {
                         connection_status.set("Error");
-                        fallback();
+                        (*fallback.borrow_mut())();
                     }
                 }
                 DataSource::TradingBot { bot_id: _, ws_url } => {
@@ -458,7 +456,7 @@ fn create_binance_ws(
     interval: String,
     mut candles: Signal<Vec<Candle>>,
     mut status: Signal<&'static str>,
-    fallback: Option<Rc<dyn Fn()>>,
+    fallback: Option<Rc<RefCell<dyn FnMut()>>>,
 ) -> Option<WsHandle> {
     let stream = format!("{}@kline_{}", symbol.to_lowercase(), interval);
     let url = format!("{}/{}", BINANCE_WS_BASE, stream);
@@ -514,7 +512,7 @@ fn create_binance_ws(
         status.set("Error");
         spawn_local(send_frontend_log("binance", "error", "ws_error", None));
         if let Some(fallback) = fallback_on_error.as_ref() {
-            fallback();
+            (*fallback.borrow_mut())();
         }
     }) as Box<dyn FnMut()>);
     ws.set_onerror(Some(on_error.as_ref().unchecked_ref()));
@@ -524,7 +522,7 @@ fn create_binance_ws(
         status.set("Disconnected");
         spawn_local(send_frontend_log("binance", "warn", "ws_close", None));
         if let Some(fallback) = fallback_on_close.as_ref() {
-            fallback();
+            (*fallback.borrow_mut())();
         }
     }) as Box<dyn FnMut()>);
     ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
@@ -728,10 +726,7 @@ fn format_rfc3339_time(ts: &str) -> String {
     let date = js_sys::Date::new(&JsValue::from_str(ts));
     let hours = date.get_utc_hours();
     let mins = date.get_utc_minutes();
-    if !hours.is_finite() || !mins.is_finite() {
-        return "00:00".to_string();
-    }
-    format!("{:02}:{:02}", hours as i32, mins as i32)
+    format!("{:02}:{:02}", hours, mins)
 }
 
 #[cfg(target_arch = "wasm32")]

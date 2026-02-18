@@ -329,16 +329,17 @@ pub fn BotForm(on_created: EventHandler<String>) -> Element {
                     }
                     #[cfg(target_arch = "wasm32")]
                     {
-                        let form = form.read().clone();
+                        let payload = form.read().clone();
+                        let mut form = form.clone();
                         let mut status = status.clone();
                         let mut is_submitting = is_submitting.clone();
                         let on_created = on_created.clone();
                         is_submitting.set(true);
                         status.set(None);
                         spawn_local(async move {
-                            match create_bot(&form).await {
+                            match create_bot(&payload).await {
                                 Ok(message) => {
-                                    status.set(Some(message));
+                                    status.set(Some(message.clone()));
                                     form.set(BotFormState::default());
                                     on_created.call(message);
                                 }

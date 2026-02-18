@@ -49,8 +49,8 @@ pub fn OrgPanel() -> Element {
         use_effect(move || {
             #[cfg(target_arch = "wasm32")]
             {
-                let orgs = orgs.clone();
-                let status = status.clone();
+                let mut orgs = orgs.clone();
+                let mut status = status.clone();
                 spawn_local(async move {
                     match fetch_orgs().await {
                         Ok(list) => {

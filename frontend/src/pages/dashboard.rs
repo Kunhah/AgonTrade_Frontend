@@ -15,6 +15,9 @@ use wasm_bindgen_futures::spawn_local;
 use futures::future::{AbortHandle, Abortable};
 
 use crate::i18n::{t, Language};
+use crate::components::allowance_approval::AllowanceApprovalCard;
+#[cfg(target_arch = "wasm32")]
+use crate::components::allowance_approval::looks_like_allowance_error;
 use crate::components::candle_graph::{CandleGraph, Candle};
 use crate::components::auth_panel::{AuthPanel, AuthSession, clear_auth_storage};
 use crate::components::bot_form::BotForm;
@@ -98,6 +101,7 @@ pub fn DashboardPage(lang: Language) -> Element {
     let ws_failed = use_signal(HashSet::<String>::new);
     let show_create_bot = use_signal(|| false);
     let create_bot_notice = use_signal(|| Option::<String>::None);
+    let show_allowance_prompt = use_signal(|| false);
 
 #[cfg(target_arch = "wasm32")]
 let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
@@ -341,13 +345,13 @@ let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
                                                                 if bot.is_active {
                                                                     button {
                                                                         class: "btn btn-danger",
-                                                                        onclick: move |_| start_bot_action(false, bot.id.clone(), bots_loading, bots, stats, indicators, market_data, recent_trades),
+                                                                        onclick: move |_| start_bot_action(false, bot.id.clone(), bots_loading, bots, stats, indicators, market_data, recent_trades, show_allowance_prompt),
                                                                         { t(language, "bot.stop") }
                                                                     }
                                                                 } else {
                                                                     button {
                                                                         class: "btn btn-success",
-                                                                        onclick: move |_| start_bot_action(true, bot.id.clone(), bots_loading, bots, stats, indicators, market_data, recent_trades),
+                                                                        onclick: move |_| start_bot_action(true, bot.id.clone(), bots_loading, bots, stats, indicators, market_data, recent_trades, show_allowance_prompt),
                                                                         { t(language, "bot.start") }
                                                                     }
                                                                 }
@@ -358,6 +362,13 @@ let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
                                                 }
                                             }
                                         }
+                                    }
+                                }
+
+                                if *show_allowance_prompt.read() {
+                                    AllowanceApprovalCard {
+                                        lang: language,
+                                        referrer: None,
                                     }
                                 }
 
@@ -740,11 +751,11 @@ fn synchronize_streams(
         }
     });
 
+    let existing: HashSet<String> = map.keys().cloned().collect();
+    drop(map);
+
     for bot_id in active_bot_ids {
-        if failed.read().contains(&bot_id) {
-            continue;
-        }
-        if map.contains_key(&bot_id) {
+        if failed.read().contains(&bot_id) || existing.contains(&bot_id) {
             continue;
         }
         if let Some(handle) = connect_bot_stream(
@@ -756,7 +767,7 @@ fn synchronize_streams(
             handles.clone(),
             failed.clone(),
         ) {
-            map.insert(bot_id, handle);
+            handles.write().insert(bot_id, handle);
         } else {
             failed.write().insert(bot_id);
         }
@@ -770,7 +781,7 @@ fn connect_bot_stream(
     mut market_data: Signal<MarketDataState>,
     mut recent_trades: Signal<Vec<String>>,
     mut candle_series: Signal<HashMap<String, Vec<Candle>>>,
-    handles: Signal<HashMap<String, StreamHandle>>,
+    mut handles: Signal<HashMap<String, StreamHandle>>,
     mut failed: Signal<HashSet<String>>,
 ) -> Option<StreamHandle> {
     let bot_id_owned = bot_id.to_string();
@@ -901,6 +912,7 @@ fn start_bot_action(
     _indicators: Signal<Indicators>,
     _market_data: Signal<MarketDataState>,
     _recent_trades: Signal<Vec<String>>,
+    _show_allowance_prompt: Signal<bool>,
 ) {
     #[cfg(target_arch = "wasm32")]
     {
@@ -912,9 +924,14 @@ fn start_bot_action(
         let mut indicators = _indicators;
         let mut market_data = _market_data;
         let mut recent_trades = _recent_trades;
+        let mut show_allowance_prompt = _show_allowance_prompt;
         bots_loading.set(true);
         spawn_local(async move {
-            let _ = start_stop_bot(&bot_id, start).await;
+            if let Err(err) = start_stop_bot(&bot_id, start).await {
+                if start && looks_like_allowance_error(&err) {
+                    show_allowance_prompt.set(true);
+                }
+            }
             match fetch_bots().await {
                 Ok(list) => {
                     stats.set(compute_stats(&list));

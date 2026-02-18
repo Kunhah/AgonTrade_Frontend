@@ -779,7 +779,7 @@ pub fn VaultPage(lang: Language) -> Element {
 
     let update_coupon_action = {
         to_owned![coupons, coupon_error];
-        move |_code: String| {
+        move |code: String| {
             #[cfg(target_arch = "wasm32")]
             {
                 let (discount_percent, active) = {
@@ -810,7 +810,7 @@ pub fn VaultPage(lang: Language) -> Element {
 
     let delete_coupon_action = {
         to_owned![coupons, coupon_error];
-        move |_code: String| {
+        move |code: String| {
             #[cfg(target_arch = "wasm32")]
             {
                 spawn_local(async move {
@@ -951,9 +951,10 @@ pub fn VaultPage(lang: Language) -> Element {
 
     let revoke_credential_action = {
         to_owned![credential_status];
-        move |_credential_id: String| {
+        move |credential_id: String| {
             #[cfg(target_arch = "wasm32")]
             {
+                let mut credential_status = credential_status.clone();
                 credential_status.set(Some("Revoking credential...".to_string()));
                 spawn_local(async move {
                     match revoke_credential(&credential_id).await {
@@ -1196,7 +1197,7 @@ pub fn VaultPage(lang: Language) -> Element {
 
     let update_blog_post_action = {
         to_owned![blog_posts, blog_error];
-        move |_slug: String| {
+        move |slug: String| {
             #[cfg(target_arch = "wasm32")]
             {
                 let current = {
@@ -1231,7 +1232,7 @@ pub fn VaultPage(lang: Language) -> Element {
 
     let delete_blog_post_action = {
         to_owned![blog_posts, blog_error];
-        move |_slug: String| {
+        move |slug: String| {
             #[cfg(target_arch = "wasm32")]
             {
                 spawn_local(async move {

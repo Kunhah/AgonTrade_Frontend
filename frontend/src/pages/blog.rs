@@ -308,6 +308,7 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
         use_effect({
             to_owned![post, slug];
             move || {
+                let slug = slug.clone();
                 spawn_local(async move {
                     if let Ok(posts) = fetch_blog_posts().await {
                         post.set(find_post_by_slug(&posts, &slug));

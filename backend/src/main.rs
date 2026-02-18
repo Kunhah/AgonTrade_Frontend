@@ -28,6 +28,11 @@ use uuid::Uuid;
 use serde::Serialize;
 use serde::Deserialize;
 use url::form_urlencoded;
+use ethers::middleware::SignerMiddleware;
+use ethers::providers::{Http, Middleware, Provider};
+use ethers::signers::{LocalWallet, Signer};
+use ethers::types::{Address, Bytes, TransactionRequest};
+use ethers::utils::id as keccak_id;
 
 mod api_client;
 mod auth;
@@ -167,7 +172,9 @@ fn available_indicators() -> Vec<IndicatorDescriptor> {
 
 fn build_cors_layer() -> CorsLayer {
     let allowed_origins_env = std::env::var("ALLOWED_ORIGINS")
-        .unwrap_or_else(|_| "http://localhost:3000,http://127.0.0.1:3000".to_string());
+        .unwrap_or_else(|_| {
+            "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080,http://127.0.0.1:8080,http://localhost:5000,http://127.0.0.1:5000,http://72.62.107.127:8080,http://72.62.107.127:5000".to_string()
+        });
 
     let origin_strs: Vec<&str> = allowed_origins_env
         .split(',')
@@ -208,7 +215,9 @@ fn build_cors_layer() -> CorsLayer {
 
 fn build_grpc_cors_layer() -> CorsLayer {
     let allowed_origins_env = std::env::var("ALLOWED_ORIGINS")
-        .unwrap_or_else(|_| "http://localhost:3000,http://127.0.0.1:3000".to_string());
+        .unwrap_or_else(|_| {
+            "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080,http://127.0.0.1:8080,http://localhost:5000,http://127.0.0.1:5000,http://72.62.107.127:8080,http://72.62.107.127:5000".to_string()
+        });
 
     let origin_strs: Vec<&str> = allowed_origins_env
         .split(',')
@@ -424,6 +433,7 @@ async fn main() {
     // Affiliate routes with rate limiting
     let affiliate_routes = Router::new()
         .route("/register", post(affiliate_register_handler))
+        .route("/register-onchain", post(affiliate_register_onchain_handler))
         .layer(GovernorLayer::new(affiliate_rate_limit));
 
     // Reseller routes with rate limiting
@@ -915,6 +925,64 @@ async fn affiliate_register_handler(
     Ok(Json(record))
 }
 
+#[derive(Deserialize)]
+struct AffiliateOnchainRegisterRequest {
+    wallet_address: String,
+}
+
+#[derive(Serialize)]
+struct AffiliateOnchainRegisterResponse {
+    submitted: bool,
+    tx_hash: Option<String>,
+    skipped_reason: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct ReferralOwnerConfig {
+    contract_address: Address,
+    rpc_http: String,
+    chain_id: Option<u64>,
+    owner_private_key: String,
+}
+
+async fn affiliate_register_onchain_handler(
+    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Json(payload): Json<AffiliateOnchainRegisterRequest>,
+) -> Result<Json<AffiliateOnchainRegisterResponse>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, "".into()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+
+    let referral_address = parse_eth_address(payload.wallet_address.trim(), "wallet_address")?;
+
+    let attribution = affiliate_service.find_affiliate_for_email(&identity.email).await;
+    let Some(attribution) = attribution else {
+        return Ok(Json(AffiliateOnchainRegisterResponse {
+            submitted: false,
+            tx_hash: None,
+            skipped_reason: Some("no_registered_affiliate".to_string()),
+        }));
+    };
+
+    let referrer_address =
+        parse_eth_address(attribution.affiliate_address.trim(), "affiliate_address")?;
+    let cfg = load_referral_owner_config().map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+
+    let tx_hash = submit_register_referral_owner_tx(&cfg, referral_address, referrer_address)
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+
+    Ok(Json(AffiliateOnchainRegisterResponse {
+        submitted: true,
+        tx_hash: Some(tx_hash),
+        skipped_reason: None,
+    }))
+}
+
 async fn affiliate_link_handler(
     Extension(affiliate_service): Extension<Arc<AffiliateService>>,
     Json(payload): Json<AffiliateLinkRequest>,
@@ -1276,12 +1344,225 @@ async fn referral_config_handler() -> impl IntoResponse {
     #[derive(Serialize)]
     struct ReferralConfigResponse {
         contract_address: String,
+        allowance_spender_address: Option<String>,
+        allowance_token_address: Option<String>,
     }
 
-    let contract_address = std::env::var("REFERRAL_CONTRACT_ADDRESS")
-        .unwrap_or_else(|_| "0x0000000000000000000000000000000000000000".to_string());
+    let (yaml_contract, yaml_spender, yaml_token) = load_referral_config_from_yaml();
 
-    Json(ReferralConfigResponse { contract_address })
+    let contract_address = yaml_contract.unwrap_or_else(|| {
+        std::env::var("REFERRAL_CONTRACT_ADDRESS")
+            .unwrap_or_else(|_| "0x0000000000000000000000000000000000000000".to_string())
+    });
+    let allowance_spender_address = yaml_spender.or_else(|| std::env::var("ALLOWANCE_SPENDER_ADDRESS")
+        .ok()
+        .or_else(|| std::env::var("TRADING_CONTRACT_ADDRESS").ok())
+        .and_then(|value| {
+            let trimmed = value.trim();
+            if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("0x0000000000000000000000000000000000000000")
+            {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        }));
+    let allowance_token_address = yaml_token.or_else(|| std::env::var("ALLOWANCE_TOKEN_ADDRESS")
+        .ok()
+        .and_then(|value| {
+            let trimmed = value.trim();
+            if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("0x0000000000000000000000000000000000000000")
+            {
+                None
+            } else {
+                Some(trimmed.to_string())
+            }
+        }));
+
+    Json(ReferralConfigResponse {
+        contract_address,
+        allowance_spender_address,
+        allowance_token_address,
+    })
+}
+
+fn load_referral_config_from_yaml() -> (Option<String>, Option<String>, Option<String>) {
+    let path = std::env::var("CRYPTO_GATEWAY_CONFIG_PATH")
+        .unwrap_or_else(|_| format!("{}/config/crypto_gateway.yml", env!("CARGO_MANIFEST_DIR")));
+    let raw = match std::fs::read_to_string(path) {
+        Ok(content) => content,
+        Err(_) => return (None, None, None),
+    };
+    let yaml: serde_yaml::Value = match serde_yaml::from_str(&raw) {
+        Ok(v) => v,
+        Err(_) => return (None, None, None),
+    };
+
+    // Expected structure:
+    // referral:
+    //   contract_address: "0x..."
+    //   allowance_spender_address: "0x..."
+    //   allowance_token_address: "0x..."
+    let root = match yaml.get("referral") {
+        Some(v) => v,
+        None => return (None, None, None),
+    };
+
+    let contract = yaml_text(root, "contract_address");
+    let spender = yaml_text(root, "allowance_spender_address");
+    let token = yaml_text(root, "allowance_token_address");
+    (contract, spender, token)
+}
+
+fn load_referral_owner_config() -> Result<ReferralOwnerConfig, String> {
+    let path = std::env::var("CRYPTO_GATEWAY_CONFIG_PATH")
+        .unwrap_or_else(|_| format!("{}/config/crypto_gateway.yml", env!("CARGO_MANIFEST_DIR")));
+    let raw = std::fs::read_to_string(path).unwrap_or_default();
+    let yaml: serde_yaml::Value = serde_yaml::from_str(&raw).unwrap_or(serde_yaml::Value::Null);
+
+    let root = yaml.get("referral");
+    let configured_chain = root
+        .and_then(|v| yaml_text(v, "chain"))
+        .or_else(|| std::env::var("REFERRAL_CHAIN").ok());
+
+    let contract_address = root
+        .and_then(|v| yaml_text(v, "contract_address"))
+        .or_else(|| std::env::var("REFERRAL_CONTRACT_ADDRESS").ok())
+        .ok_or_else(|| "Missing referral contract address".to_string())?;
+    let contract_address = contract_address
+        .parse::<Address>()
+        .map_err(|_| "Invalid referral contract address".to_string())?;
+
+    let rpc_http = root
+        .and_then(|v| yaml_text(v, "rpc_http"))
+        .or_else(|| std::env::var("REFERRAL_RPC_HTTP").ok())
+        .or_else(|| {
+            configured_chain
+                .as_deref()
+                .and_then(|chain| yaml_chain_http_rpc(&yaml, chain))
+        })
+        .ok_or_else(|| "Missing referral RPC HTTP endpoint".to_string())?;
+
+    let chain_id = root
+        .and_then(|v| yaml_u64(v, "chain_id"))
+        .or_else(|| {
+            std::env::var("REFERRAL_CHAIN_ID")
+                .ok()
+                .and_then(|v| v.trim().parse::<u64>().ok())
+        })
+        .or_else(|| {
+            configured_chain
+                .as_deref()
+                .and_then(|chain| yaml_chain_id(&yaml, chain))
+        });
+
+    let owner_private_key = root
+        .and_then(|v| yaml_text(v, "owner_private_key"))
+        .or_else(|| std::env::var("REFERRAL_OWNER_PRIVATE_KEY").ok())
+        .ok_or_else(|| "Missing referral owner private key".to_string())?;
+
+    Ok(ReferralOwnerConfig {
+        contract_address,
+        rpc_http,
+        chain_id,
+        owner_private_key,
+    })
+}
+
+fn yaml_u64(root: &serde_yaml::Value, key: &str) -> Option<u64> {
+    root.get(key)
+        .and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse::<u64>().ok()))
+}
+
+fn yaml_chain_http_rpc(yaml: &serde_yaml::Value, chain: &str) -> Option<String> {
+    yaml.get("chains")?
+        .get(chain)?
+        .get("rpc")?
+        .get("http")?
+        .as_sequence()?
+        .iter()
+        .find_map(|v| {
+            let value = v.as_str()?.trim();
+            if value.is_empty() {
+                None
+            } else {
+                Some(value.to_string())
+            }
+        })
+}
+
+fn yaml_chain_id(yaml: &serde_yaml::Value, chain: &str) -> Option<u64> {
+    yaml.get("chains")
+        .and_then(|v| v.get(chain))
+        .and_then(|v| yaml_u64(v, "chain_id"))
+}
+
+fn parse_eth_address(raw: &str, field_name: &str) -> Result<Address, (StatusCode, String)> {
+    raw.parse::<Address>()
+        .map_err(|_| (StatusCode::BAD_REQUEST, format!("Invalid {field_name}")))
+}
+
+async fn submit_register_referral_owner_tx(
+    cfg: &ReferralOwnerConfig,
+    referral: Address,
+    referrer: Address,
+) -> Result<String, String> {
+    let provider = Provider::<Http>::try_from(cfg.rpc_http.as_str())
+        .map_err(|e| format!("Invalid referral RPC HTTP endpoint: {e}"))?;
+    let chain_id = match cfg.chain_id {
+        Some(id) => id,
+        None => provider
+            .get_chainid()
+            .await
+            .map_err(|e| format!("Failed to fetch chain id: {e}"))?
+            .as_u64(),
+    };
+
+    let wallet = cfg
+        .owner_private_key
+        .parse::<LocalWallet>()
+        .map_err(|e| format!("Invalid referral owner private key: {e}"))?
+        .with_chain_id(chain_id);
+    let client = SignerMiddleware::new(provider, wallet);
+
+    let data = encode_register_referral_calldata(referral, referrer);
+    let tx = TransactionRequest::new()
+        .to(cfg.contract_address)
+        .data(Bytes::from(data));
+
+    let pending = client
+        .send_transaction(tx, None)
+        .await
+        .map_err(|e| format!("Failed to submit referral transaction: {e}"))?;
+    let receipt = pending
+        .await
+        .map_err(|e| format!("Failed waiting for referral receipt: {e}"))?
+        .ok_or_else(|| "Referral transaction dropped before confirmation".to_string())?;
+
+    Ok(format!("{:#x}", receipt.transaction_hash))
+}
+
+fn encode_register_referral_calldata(referral: Address, referrer: Address) -> Vec<u8> {
+    let selector = &keccak_id("registerReferral(address,address)")[..4];
+    let mut data = Vec::with_capacity(4 + 32 + 32);
+    data.extend_from_slice(selector);
+
+    let mut referral_padded = [0u8; 32];
+    referral_padded[12..].copy_from_slice(referral.as_bytes());
+    data.extend_from_slice(&referral_padded);
+
+    let mut referrer_padded = [0u8; 32];
+    referrer_padded[12..].copy_from_slice(referrer.as_bytes());
+    data.extend_from_slice(&referrer_padded);
+
+    data
+}
+
+fn yaml_text(root: &serde_yaml::Value, key: &str) -> Option<String> {
+    let value = root.get(key)?.as_str()?.trim();
+    if value.is_empty() || value.eq_ignore_ascii_case("0x0000000000000000000000000000000000000000") {
+        return None;
+    }
+    Some(value.to_string())
 }
 
 fn is_valid_email(email: &str) -> bool {

@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use dioxus_router::Link;
 
 use crate::app::Route;
+use crate::components::billing_cycle_selector::{BillingCycle, BillingCycleSelector};
 use crate::i18n::Language;
 
 #[cfg(target_arch = "wasm32")]
@@ -27,7 +28,7 @@ pub fn ResellerPage(lang: Language) -> Element {
     let mut reseller_code = use_signal(String::new);
     let mut price_input = use_signal(|| "79".to_string());
     let mut tier_input = use_signal(|| "pro".to_string());
-    let mut billing_input = use_signal(|| "monthly".to_string());
+    let mut billing_input = use_signal(|| BillingCycle::Monthly);
     let mut expires_input = use_signal(String::new);
     let mut purchase_quantity_input = use_signal(|| "10".to_string());
     let purchase_quote = use_signal(|| Option::<ResellerPurchaseQuote>::None);
@@ -119,7 +120,10 @@ pub fn ResellerPage(lang: Language) -> Element {
             {
                 let price_raw = price_input.read().trim().to_string();
                 let tier = tier_input.read().trim().to_string();
-                let billing = billing_input.read().trim().to_string();
+                let billing = match *billing_input.read() {
+                    BillingCycle::Monthly => "monthly".to_string(),
+                    BillingCycle::Annual => "annual".to_string(),
+                };
                 let expires_raw = expires_input.read().trim().to_string();
                 let price_cents = match parse_price_cents(&price_raw) {
                     Ok(value) => value,
@@ -402,13 +406,12 @@ pub fn ResellerPage(lang: Language) -> Element {
                                 }
                             }
                             div { class: "form-group",
-                                label { class: "form-label", "Billing" }
-                                select {
-                                    class: "form-input",
-                                    value: "{billing_input.read()}",
-                                    onchange: move |evt| billing_input.set(evt.value()),
-                                    option { value: "monthly", "Monthly" }
-                                    option { value: "annual", "Annual" }
+                                BillingCycleSelector {
+                                    selected: *billing_input.read(),
+                                    on_change: move |value| billing_input.set(value),
+                                    title: "Billing",
+                                    monthly_label: "Monthly",
+                                    annual_label: "Annual",
                                 }
                             }
                             div { class: "form-group",

@@ -23,6 +23,28 @@ abstract contract ReferralSystem is Ownable {
 
     constructor() Ownable(msg.sender) {}
 
+    function registerReferral(address _referral, address _referrer) external onlyOwner {
+        require(approvedSeller[_referrer], NotAnApprovedSeller(_referrer));
+        require(!approvedSeller[_referral], SellerCanNotSetReferrer(_referral));
+
+        referrals[_referral] = _referrer;
+        address current = _referral;
+        
+        address[] memory path;
+        uint256 pathLength = 0;
+
+        while (current != address(0) && pathLength < 4) {
+            for (uint256 i = 0; i < pathLength; i++) {    
+                require(path[i] != current, CircularReferral(path));
+            }
+            path[pathLength] = current;
+            pathLength++;
+            current = referrals[current];
+        }
+
+        emit ReferralRegistered(_referral, _referrer);
+    }
+
     function registerReferral(address _referrer) external {
         require(approvedSeller[_referrer], NotAnApprovedSeller(_referrer));
         require(!approvedSeller[msg.sender], SellerCanNotSetReferrer(msg.sender));

@@ -7,6 +7,13 @@ pub mod epochalquant_frontend {
 }
 
 #[cfg(target_arch = "wasm32")]
+use wasm_bindgen::JsCast;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::JsValue;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::JsFuture;
+
+#[cfg(target_arch = "wasm32")]
 fn grpc_base_url() -> Result<String, String> {
     let window = web_sys::window().ok_or("No window")?;
     let location = window.location();
@@ -150,22 +157,124 @@ pub async fn proxy_request(
     body: Option<Vec<u8>>,
     headers: Vec<(String, String)>,
 ) -> Result<epochalquant_frontend::ProxyResponse, String> {
-    let mut client = frontend_grpc_client().await?;
-    let mut header_map = std::collections::HashMap::new();
-    for (key, value) in headers {
-        if !key.trim().is_empty() {
-            header_map.insert(key, value);
+    let window = web_sys::window().ok_or("No window")?;
+    let mut last_error = String::new();
+    let urls = candidate_proxy_urls(path);
+
+    for (index, url) in urls.iter().enumerate() {
+        let mut init = web_sys::RequestInit::new();
+        init.set_method(method);
+        init.set_credentials(web_sys::RequestCredentials::Include);
+
+        if let Some(body_bytes) = body.as_ref() {
+            if !body_bytes.is_empty() {
+                let array = js_sys::Uint8Array::from(body_bytes.as_slice());
+                init.set_body(&array.into());
+            }
+        }
+
+        let request = match web_sys::Request::new_with_str_and_init(url, &init) {
+            Ok(req) => req,
+            Err(e) => {
+                last_error = format!("request build error: {e:?}");
+                continue;
+            }
+        };
+        let request_headers = request.headers();
+        for (key, value) in headers.iter() {
+            if !key.trim().is_empty() {
+                let _ = request_headers.set(key, value);
+            }
+        }
+
+        let response_value = match JsFuture::from(window.fetch_with_request(&request)).await {
+            Ok(value) => value,
+            Err(e) => {
+                let raw = format!("{e:?}");
+                if raw.to_lowercase().contains("failed to fetch") {
+                    last_error = "fetch failed: network/CORS error reaching backend".to_string();
+                } else {
+                    last_error = format!("fetch failed: {raw}");
+                }
+                continue;
+            }
+        };
+        let response: web_sys::Response = match response_value.dyn_into() {
+            Ok(resp) => resp,
+            Err(_) => {
+                last_error = "Failed to cast response".to_string();
+                continue;
+            }
+        };
+        let status = response.status();
+        let content_type = response
+            .headers()
+            .get("content-type")
+            .ok()
+            .flatten()
+            .unwrap_or_default();
+
+        let buffer = JsFuture::from(
+            response
+                .array_buffer()
+                .map_err(|e| format!("array_buffer failed: {e:?}"))?,
+        )
+            .await
+            .map_err(|e| format!("array_buffer await failed: {e:?}"))?;
+        let bytes = js_sys::Uint8Array::new(&buffer).to_vec();
+
+        let should_retry_next =
+            index + 1 < urls.len() && matches!(status, 404 | 405 | 501);
+        if should_retry_next {
+            continue;
+        }
+
+        return Ok(epochalquant_frontend::ProxyResponse {
+            status: status.into(),
+            body: bytes,
+            content_type,
+        });
+    }
+
+    Err(if last_error.is_empty() {
+        "All request targets failed".to_string()
+    } else {
+        last_error
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn candidate_proxy_urls(path: &str) -> Vec<String> {
+    let normalized = if path.starts_with('/') {
+        path.to_string()
+    } else {
+        format!("/{path}")
+    };
+    let mut urls = vec![normalized.clone()];
+
+    if let Some(window) = web_sys::window() {
+        if let Ok(value) = js_sys::Reflect::get(&window, &JsValue::from_str("EPOCHALQUANT_API_BASE"))
+        {
+            if let Some(base) = value.as_string() {
+                let candidate = format!("{}{}", base.trim_end_matches('/'), normalized);
+                if !urls.contains(&candidate) {
+                    urls.push(candidate);
+                }
+            }
+        }
+
+        let location = window.location();
+        if let (Ok(protocol), Ok(hostname), Ok(port)) =
+            (location.protocol(), location.hostname(), location.port())
+        {
+            if port != "5000" {
+                let candidate = format!("{protocol}//{hostname}:5000{normalized}");
+                if !urls.contains(&candidate) {
+                    urls.push(candidate);
+                }
+            }
         }
     }
-    let request = epochalquant_frontend::ProxyRequest {
-        method: method.to_string(),
-        path: path.to_string(),
-        body: body.unwrap_or_default(),
-        headers: header_map,
-    };
-    let response = client
-        .proxy(tonic::Request::new(request))
-        .await
-        .map_err(|e| format!("gRPC proxy failed: {e}"))?;
-    Ok(response.into_inner())
+
+    urls
 }

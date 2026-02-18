@@ -7,6 +7,8 @@ use serde::Deserialize;
 #[cfg(target_arch = "wasm32")]
 use sha2::{Digest, Sha256};
 #[cfg(target_arch = "wasm32")]
+use wasm_bindgen::JsCast;
+#[cfg(target_arch = "wasm32")]
 use web_sys::window;
 
 use crate::i18n::{t, Language};
@@ -262,6 +264,10 @@ pub fn clear_auth_storage() {
 fn clear_cookie(name: &str) {
     if let Some(window) = window() {
         if let Some(document) = window.document() {
+            let document: web_sys::HtmlDocument = match document.dyn_into() {
+                Ok(doc) => doc,
+                Err(_) => return,
+            };
             let value = format!("{name}=; Path=/; Max-Age=0; SameSite=Lax");
             let _ = document.set_cookie(&value);
         }
@@ -405,10 +411,14 @@ fn machine_fingerprint() -> String {
     if let Some(win) = window() {
         let nav = win.navigator();
         parts.push(nav.user_agent().unwrap_or_default());
-        parts.push(nav.language());
+        parts.push(nav.language().unwrap_or_default());
         parts.push(format!("hw:{}", nav.hardware_concurrency()));
         parts.push(format!("touch:{}", nav.max_touch_points()));
-        parts.push(format!("cookie:{}", nav.cookie_enabled()));
+        let cookie_enabled = js_sys::Reflect::get(&nav, &"cookieEnabled".into())
+            .ok()
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        parts.push(format!("cookie:{cookie_enabled}"));
         if let Some(platform) = js_sys::Reflect::get(&nav, &"platform".into())
             .ok()
             .and_then(|v| v.as_string())
@@ -424,9 +434,12 @@ fn machine_fingerprint() -> String {
             ));
         }
         parts.push(format!("dpr:{:.2}", win.device_pixel_ratio()));
-        let tz = js_sys::Intl::DateTimeFormat::new(&js_sys::Array::new(), &js_sys::Object::new())
-            .resolved_options()
-            .time_zone();
+        let resolved = js_sys::Intl::DateTimeFormat::new(&js_sys::Array::new(), &js_sys::Object::new())
+            .resolved_options();
+        let tz = js_sys::Reflect::get(&resolved, &"timeZone".into())
+            .ok()
+            .and_then(|v| v.as_string())
+            .unwrap_or_else(|| "unknown".to_string());
         parts.push(tz);
         let offset_min = js_sys::Date::new_0().get_timezone_offset();
         parts.push(format!("tz_offset:{offset_min}"));

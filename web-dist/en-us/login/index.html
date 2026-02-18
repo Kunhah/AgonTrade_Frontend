@@ -13105,12 +13105,569 @@ body {
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* --- Business landing page --- */
+.biz-landing {
+  --biz-ink: #0b1014;
+  --biz-ink-soft: #121a21;
+  --biz-sand: #f4f1ea;
+  --biz-mint: #9ef8c7;
+  --biz-teal: #29b384;
+  --biz-coral: #f28b5b;
+  --biz-gold: #f1c16b;
+  --biz-line: rgba(255, 255, 255, 0.08);
+  --biz-glow: rgba(46, 168, 120, 0.35);
+  background: radial-gradient(1200px 600px at 10% -10%, rgba(46, 168, 120, 0.15), transparent 60%),
+    radial-gradient(900px 500px at 85% 10%, rgba(242, 139, 91, 0.18), transparent 55%),
+    var(--biz-ink);
+  color: var(--biz-sand);
+  font-family: "Space Grotesk", "IBM Plex Sans", "Helvetica Neue", sans-serif;
+}
+
+.biz-hero {
+  position: relative;
+  padding: 7rem 0 5rem;
+  overflow: hidden;
+}
+
+.biz-hero-bg {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(700px 400px at 25% 20%, rgba(158, 248, 199, 0.18), transparent 60%),
+    radial-gradient(600px 400px at 80% 30%, rgba(241, 193, 107, 0.15), transparent 60%),
+    linear-gradient(135deg, rgba(18, 26, 33, 0.9), rgba(11, 16, 20, 0.95));
+  opacity: 0.95;
+  z-index: 0;
+}
+
+.biz-hero-orbit {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(0);
+  opacity: 0.65;
+  animation: biz-float 10s ease-in-out infinite;
+  z-index: 1;
+}
+
+.biz-hero-orbit.orb-1 {
+  width: 220px;
+  height: 220px;
+  left: -40px;
+  top: 120px;
+  background: radial-gradient(circle, rgba(41, 179, 132, 0.35), rgba(41, 179, 132, 0.05) 70%);
+}
+
+.biz-hero-orbit.orb-2 {
+  width: 160px;
+  height: 160px;
+  right: 60px;
+  top: 80px;
+  animation-delay: -2s;
+  background: radial-gradient(circle, rgba(242, 139, 91, 0.4), rgba(242, 139, 91, 0.05) 70%);
+}
+
+.biz-hero-orbit.orb-3 {
+  width: 120px;
+  height: 120px;
+  right: 30%;
+  bottom: 20px;
+  animation-delay: -4s;
+  background: radial-gradient(circle, rgba(241, 193, 107, 0.35), rgba(241, 193, 107, 0.05) 70%);
+}
+
+.biz-hero-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3rem;
+  align-items: center;
+}
+
+.biz-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  background: rgba(41, 179, 132, 0.15);
+  color: var(--biz-mint);
+  border: 1px solid rgba(41, 179, 132, 0.4);
+}
+
+.biz-hero-copy h1 {
+  margin: 1rem 0 1rem;
+  font-size: clamp(2.6rem, 4vw, 4.2rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.biz-lede {
+  font-size: 1.15rem;
+  color: rgba(244, 241, 234, 0.78);
+  max-width: 560px;
+}
+
+.biz-hero-actions {
+  display: flex;
+  gap: 1rem;
+  margin: 1.75rem 0 2rem;
+  flex-wrap: wrap;
+}
+
+.biz-hero-meta {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.biz-meta-card {
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  background: rgba(18, 26, 33, 0.7);
+  border: 1px solid var(--biz-line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.biz-meta-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(244, 241, 234, 0.6);
+}
+
+.biz-meta-value {
+  font-size: 1rem;
+  color: var(--biz-sand);
+}
+
+.biz-hero-panel {
+  background: rgba(18, 26, 33, 0.85);
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 1.6rem;
+  box-shadow: 0 20px 60px rgba(6, 12, 16, 0.5);
+}
+
+.biz-panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.95rem;
+  margin-bottom: 1.2rem;
+}
+
+.biz-pill {
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(241, 193, 107, 0.2);
+  color: var(--biz-gold);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.biz-panel-body {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.biz-panel-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.6rem 0.75rem;
+  border-radius: 12px;
+  background: rgba(11, 16, 20, 0.6);
+  border: 1px solid var(--biz-line);
+}
+
+.biz-panel-value {
+  font-weight: 600;
+  color: var(--biz-mint);
+}
+
+.biz-panel-footer {
+  margin-top: 1rem;
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 1rem;
+  align-items: center;
+  color: rgba(244, 241, 234, 0.7);
+  font-size: 0.9rem;
+}
+
+.biz-mini-chart {
+  height: 70px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(41, 179, 132, 0.3), rgba(242, 139, 91, 0.3));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  position: relative;
+  overflow: hidden;
+}
+
+.biz-mini-chart::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+  animation: biz-shimmer 4s linear infinite;
+}
+
+.biz-section {
+  padding: 4rem 0;
+}
+
+.biz-section-title {
+  font-size: clamp(2rem, 3vw, 3rem);
+  margin-bottom: 0.75rem;
+}
+
+.biz-section-lede {
+  color: rgba(244, 241, 234, 0.7);
+  max-width: 720px;
+}
+
+.biz-grid {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 2rem;
+}
+
+.biz-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.biz-card {
+  background: rgba(18, 26, 33, 0.8);
+  border-radius: 18px;
+  padding: 1.6rem;
+  border: 1px solid var(--biz-line);
+  box-shadow: 0 12px 40px rgba(5, 10, 13, 0.5);
+}
+
+.biz-card h3 {
+  margin-bottom: 0.6rem;
+  font-size: 1.2rem;
+}
+
+.biz-card p {
+  color: rgba(244, 241, 234, 0.7);
+  font-size: 0.95rem;
+}
+
+.biz-stack {
+  background: linear-gradient(180deg, rgba(18, 26, 33, 0.9), rgba(11, 16, 20, 0.95));
+  border-top: 1px solid var(--biz-line);
+  border-bottom: 1px solid var(--biz-line);
+}
+
+.biz-stack-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 2.5rem;
+  align-items: start;
+}
+
+.biz-list {
+  margin-top: 1.5rem;
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.biz-list li {
+  padding-left: 1.6rem;
+  position: relative;
+  color: rgba(244, 241, 234, 0.75);
+}
+
+.biz-list li::before {
+  content: "●";
+  position: absolute;
+  left: 0;
+  color: var(--biz-coral);
+}
+
+.biz-stack-cards {
+  display: grid;
+  gap: 1rem;
+}
+
+.biz-tile {
+  border-radius: 16px;
+  padding: 1.2rem;
+  background: rgba(11, 16, 20, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.biz-tile-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(244, 241, 234, 0.55);
+}
+
+.biz-integrations {
+  background: radial-gradient(700px 300px at 30% 20%, rgba(46, 168, 120, 0.2), transparent 60%);
+}
+
+.biz-integrations-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2rem;
+  align-items: center;
+}
+
+.biz-code {
+  margin-top: 1.5rem;
+  padding: 1.2rem;
+  border-radius: 14px;
+  background: rgba(11, 16, 20, 0.85);
+  border: 1px solid var(--biz-line);
+  color: var(--biz-mint);
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.9rem;
+  white-space: pre-line;
+}
+
+.biz-sdk-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.biz-sdk-card {
+  padding: 1.1rem 1.4rem;
+  border-radius: 16px;
+  background: rgba(18, 26, 33, 0.85);
+  border: 1px solid var(--biz-line);
+}
+
+.biz-sdk-card span {
+  font-size: 0.75rem;
+  color: rgba(244, 241, 234, 0.6);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.biz-deploy-grid {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.biz-deploy-card {
+  padding: 1.5rem;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(18, 26, 33, 0.9), rgba(11, 16, 20, 0.9));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.biz-price-card {
+  position: relative;
+  min-height: 260px;
+}
+
+.biz-price-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(244, 241, 234, 0.6);
+}
+
+.biz-highlight {
+  border: 1px solid rgba(158, 248, 199, 0.6);
+  box-shadow: 0 20px 50px rgba(46, 168, 120, 0.25);
+}
+
+.biz-price-card .btn {
+  margin-top: 1rem;
+}
+
+.biz-request .biz-hero {
+  padding-bottom: 6rem;
+}
+
+.biz-request-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2.5rem;
+  align-items: start;
+}
+
+.biz-request-form {
+  background: rgba(18, 26, 33, 0.9);
+  padding: 2rem;
+  border-radius: 20px;
+  border: 1px solid var(--biz-line);
+  box-shadow: 0 20px 50px rgba(6, 10, 13, 0.55);
+}
+
+.biz-form-grid {
+  display: grid;
+  gap: 0.85rem;
+  margin: 1rem 0;
+}
+
+.biz-form-grid input,
+.biz-form-grid select,
+.biz-form-textarea {
+  width: 100%;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(11, 16, 20, 0.9);
+  color: var(--biz-sand);
+}
+
+.biz-form-textarea {
+  min-height: 140px;
+  margin-bottom: 1rem;
+}
+
+.biz-form-status {
+  color: var(--biz-mint);
+  margin-bottom: 0.75rem;
+}
+
+.biz-form-error {
+  color: var(--biz-coral);
+  margin-bottom: 0.75rem;
+}
+
+.biz-request-points {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+.biz-cta {
+  padding: 4rem 0 5rem;
+}
+
+.biz-cta-inner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 2rem;
+  padding: 2.4rem;
+  border-radius: 24px;
+  background: linear-gradient(135deg, rgba(41, 179, 132, 0.2), rgba(242, 139, 91, 0.2));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.biz-cta-actions {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.biz-reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  animation: biz-fade-up 0.9s ease forwards;
+}
+
+@keyframes biz-fade-up {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes biz-float {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-18px);
+  }
+}
+
+@keyframes biz-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(200%); }
+}
+
+@media (max-width: 1080px) {
+  .biz-hero-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .biz-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .biz-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .biz-integrations-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .biz-stack-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .biz-cta-inner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .biz-request-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .biz-hero {
+    padding: 5rem 0 4rem;
+  }
+
+  .biz-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .biz-grid-4 {
+    grid-template-columns: 1fr;
+  }
+
+  .biz-deploy-grid {
+    grid-template-columns: 1fr;
+  }
+}
 </style>
     <script>
         window.hydrate_queue = window.hydrate_queue || [];
         window.initial_dioxus_hydration_data = "gA==";
         
         
+    </script>
+    <script>
+        // Root-path language redirect before hydration.
+        // This keeps locale routing working even if hydration is delayed in production.
+        (function () {
+            if (window.location.pathname !== "/") return;
+            var langs = [];
+            if (Array.isArray(navigator.languages)) langs = navigator.languages.slice();
+            if (navigator.language) langs.push(navigator.language);
+            var target = "/en-us";
+            for (var i = 0; i < langs.length; i++) {
+                var l = String(langs[i] || "").toLowerCase();
+                if (l === "pt-br" || l === "pt" || l === "pt_pt") { target = "/pt-br"; break; }
+                if (l === "es" || l === "es-es" || l === "es_mx") { target = "/es"; break; }
+                if (l === "en-us" || l === "en" || l === "en_gb" || l === "en-au") { target = "/en-us"; break; }
+            }
+            if (window.location.pathname !== target) {
+                window.location.replace(target);
+            }
+        })();
     </script>
 </head>
 <body>
@@ -26183,7 +26740,544 @@ body {
     grid-template-columns: repeat(2, 1fr);
   }
 }
-<!--#--></style><div class="app-root" data-node-hydration="10"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="11,click:1"><i class="fas fa-chart-line" data-node-hydration="12"></i><span style="margin-left: 0.5rem;" data-node-hydration="13"><!--node-id14-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="15,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="16"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="17"><a href="/en-us" class="nav-link" data-node-hydration="18,click:1"><!--node-id19-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="20,click:1"><!--node-id21-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="22,click:1"><!--node-id23-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id24-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="25,click:1"><!--node-id26-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="27,click:1"><!--node-id28-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="29,click:1"><!--node-id30-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="31,click:1"><!--node-id32-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="33,click:1"><!--node-id34-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="35,click:1"><!--node-id36-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="37,click:1"><!--node-id38-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id39-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="40,change:1"><option value="en-us" selected=true data-node-hydration="41"><!--node-id42-->English<!--#--></option><option value="pt-br" data-node-hydration="43"><!--node-id44-->Português (BR)<!--#--></option><option value="es" data-node-hydration="45"><!--node-id46-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="47"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="48,click:1"><i class="fas fa-chart-line" data-node-hydration="49"></i><span style="margin-left: 0.5rem;" data-node-hydration="50"><!--node-id51-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="52,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="53"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="54"><a href="/en-us" class="nav-link" data-node-hydration="55,click:1"><!--node-id56-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="57,click:1"><!--node-id58-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="59,click:1"><!--node-id60-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id61-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="62,click:1"><!--node-id63-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="64,click:1"><!--node-id65-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="66,click:1"><!--node-id67-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="68,click:1"><!--node-id69-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="70,click:1"><!--node-id71-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="72,click:1"><!--node-id73-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="74,click:1"><!--node-id75-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id76-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="77,change:1"><option value="en-us" selected=true data-node-hydration="78"><!--node-id79-->English<!--#--></option><option value="pt-br" data-node-hydration="80"><!--node-id81-->Português (BR)<!--#--></option><option value="es" data-node-hydration="82"><!--node-id83-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="84"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="85,click:1"><i class="fas fa-chart-line" data-node-hydration="86"></i><span style="margin-left: 0.5rem;" data-node-hydration="87"><!--node-id88-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="89,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="90"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="91"><a href="/en-us" class="nav-link" data-node-hydration="92,click:1"><!--node-id93-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="94,click:1"><!--node-id95-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="96,click:1"><!--node-id97-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id98-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="99,click:1"><!--node-id100-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="101,click:1"><!--node-id102-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="103,click:1"><!--node-id104-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="105,click:1"><!--node-id106-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="107,click:1"><!--node-id108-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="109,click:1"><!--node-id110-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="111,click:1"><!--node-id112-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id113-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="114,change:1"><option value="en-us" selected=true data-node-hydration="115"><!--node-id116-->English<!--#--></option><option value="pt-br" data-node-hydration="117"><!--node-id118-->Português (BR)<!--#--></option><option value="es" data-node-hydration="119"><!--node-id120-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="121"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="122,click:1"><i class="fas fa-chart-line" data-node-hydration="123"></i><span style="margin-left: 0.5rem;" data-node-hydration="124"><!--node-id125-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="126,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="127"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="128"><a href="/en-us" class="nav-link" data-node-hydration="129,click:1"><!--node-id130-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="131,click:1"><!--node-id132-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="133,click:1"><!--node-id134-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id135-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="136,click:1"><!--node-id137-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="138,click:1"><!--node-id139-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="140,click:1"><!--node-id141-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="142,click:1"><!--node-id143-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="144,click:1"><!--node-id145-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="146,click:1"><!--node-id147-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="148,click:1"><!--node-id149-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id150-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="151,change:1"><option value="en-us" selected=true data-node-hydration="152"><!--node-id153-->English<!--#--></option><option value="pt-br" data-node-hydration="154"><!--node-id155-->Português (BR)<!--#--></option><option value="es" data-node-hydration="156"><!--node-id157-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="158"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="159,click:1"><i class="fas fa-chart-line" data-node-hydration="160"></i><span style="margin-left: 0.5rem;" data-node-hydration="161"><!--node-id162-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="163,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="164"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="165"><a href="/en-us" class="nav-link" data-node-hydration="166,click:1"><!--node-id167-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="168,click:1"><!--node-id169-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="170,click:1"><!--node-id171-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id172-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="173,click:1"><!--node-id174-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="175,click:1"><!--node-id176-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="177,click:1"><!--node-id178-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="179,click:1"><!--node-id180-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="181,click:1"><!--node-id182-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="183,click:1"><!--node-id184-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="185,click:1"><!--node-id186-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id187-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="188,change:1"><option value="en-us" selected=true data-node-hydration="189"><!--node-id190-->English<!--#--></option><option value="pt-br" data-node-hydration="191"><!--node-id192-->Português (BR)<!--#--></option><option value="es" data-node-hydration="193"><!--node-id194-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="195"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="196,click:1"><i class="fas fa-chart-line" data-node-hydration="197"></i><span style="margin-left: 0.5rem;" data-node-hydration="198"><!--node-id199-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="200,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="201"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="202"><a href="/en-us" class="nav-link" data-node-hydration="203,click:1"><!--node-id204-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="205,click:1"><!--node-id206-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="207,click:1"><!--node-id208-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id209-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="210,click:1"><!--node-id211-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="212,click:1"><!--node-id213-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="214,click:1"><!--node-id215-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="216,click:1"><!--node-id217-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="218,click:1"><!--node-id219-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="220,click:1"><!--node-id221-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="222,click:1"><!--node-id223-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id224-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="225,change:1"><option value="en-us" selected=true data-node-hydration="226"><!--node-id227-->English<!--#--></option><option value="pt-br" data-node-hydration="228"><!--node-id229-->Português (BR)<!--#--></option><option value="es" data-node-hydration="230"><!--node-id231-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="232"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="233,click:1"><i class="fas fa-chart-line" data-node-hydration="234"></i><span style="margin-left: 0.5rem;" data-node-hydration="235"><!--node-id236-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="237,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="238"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="239"><a href="/en-us" class="nav-link" data-node-hydration="240,click:1"><!--node-id241-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="242,click:1"><!--node-id243-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="244,click:1"><!--node-id245-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id246-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="247,click:1"><!--node-id248-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="249,click:1"><!--node-id250-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="251,click:1"><!--node-id252-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="253,click:1"><!--node-id254-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="255,click:1"><!--node-id256-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="257,click:1"><!--node-id258-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="259,click:1"><!--node-id260-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id261-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="262,change:1"><option value="en-us" selected=true data-node-hydration="263"><!--node-id264-->English<!--#--></option><option value="pt-br" data-node-hydration="265"><!--node-id266-->Português (BR)<!--#--></option><option value="es" data-node-hydration="267"><!--node-id268-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="269"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="270,click:1"><i class="fas fa-chart-line" data-node-hydration="271"></i><span style="margin-left: 0.5rem;" data-node-hydration="272"><!--node-id273-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="274,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="275"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="276"><a href="/en-us" class="nav-link" data-node-hydration="277,click:1"><!--node-id278-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="279,click:1"><!--node-id280-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="281,click:1"><!--node-id282-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id283-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="284,click:1"><!--node-id285-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="286,click:1"><!--node-id287-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="288,click:1"><!--node-id289-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="290,click:1"><!--node-id291-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="292,click:1"><!--node-id293-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="294,click:1"><!--node-id295-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="296,click:1"><!--node-id297-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id298-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="299,change:1"><option value="en-us" selected=true data-node-hydration="300"><!--node-id301-->English<!--#--></option><option value="pt-br" data-node-hydration="302"><!--node-id303-->Português (BR)<!--#--></option><option value="es" data-node-hydration="304"><!--node-id305-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="306"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="307,click:1"><i class="fas fa-chart-line" data-node-hydration="308"></i><span style="margin-left: 0.5rem;" data-node-hydration="309"><!--node-id310-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="311,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="312"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="313"><a href="/en-us" class="nav-link" data-node-hydration="314,click:1"><!--node-id315-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="316,click:1"><!--node-id317-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="318,click:1"><!--node-id319-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id320-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="321,click:1"><!--node-id322-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="323,click:1"><!--node-id324-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="325,click:1"><!--node-id326-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="327,click:1"><!--node-id328-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="329,click:1"><!--node-id330-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="331,click:1"><!--node-id332-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="333,click:1"><!--node-id334-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id335-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="336,change:1"><option value="en-us" selected=true data-node-hydration="337"><!--node-id338-->English<!--#--></option><option value="pt-br" data-node-hydration="339"><!--node-id340-->Português (BR)<!--#--></option><option value="es" data-node-hydration="341"><!--node-id342-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="343"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="344,click:1"><i class="fas fa-chart-line" data-node-hydration="345"></i><span style="margin-left: 0.5rem;" data-node-hydration="346"><!--node-id347-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="348,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="349"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="350"><a href="/en-us" class="nav-link" data-node-hydration="351,click:1"><!--node-id352-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="353,click:1"><!--node-id354-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="355,click:1"><!--node-id356-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id357-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="358,click:1"><!--node-id359-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="360,click:1"><!--node-id361-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="362,click:1"><!--node-id363-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="364,click:1"><!--node-id365-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="366,click:1"><!--node-id367-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="368,click:1"><!--node-id369-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="370,click:1"><!--node-id371-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id372-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="373,change:1"><option value="en-us" selected=true data-node-hydration="374"><!--node-id375-->English<!--#--></option><option value="pt-br" data-node-hydration="376"><!--node-id377-->Português (BR)<!--#--></option><option value="es" data-node-hydration="378"><!--node-id379-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="380"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="381,click:1"><i class="fas fa-chart-line" data-node-hydration="382"></i><span style="margin-left: 0.5rem;" data-node-hydration="383"><!--node-id384-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="385,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="386"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="387"><a href="/en-us" class="nav-link" data-node-hydration="388,click:1"><!--node-id389-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="390,click:1"><!--node-id391-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="392,click:1"><!--node-id393-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id394-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="395,click:1"><!--node-id396-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="397,click:1"><!--node-id398-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="399,click:1"><!--node-id400-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="401,click:1"><!--node-id402-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="403,click:1"><!--node-id404-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="405,click:1"><!--node-id406-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="407,click:1"><!--node-id408-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id409-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="410,change:1"><option value="en-us" selected=true data-node-hydration="411"><!--node-id412-->English<!--#--></option><option value="pt-br" data-node-hydration="413"><!--node-id414-->Português (BR)<!--#--></option><option value="es" data-node-hydration="415"><!--node-id416-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="417"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="418,click:1"><i class="fas fa-chart-line" data-node-hydration="419"></i><span style="margin-left: 0.5rem;" data-node-hydration="420"><!--node-id421-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="422,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="423"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="424"><a href="/en-us" class="nav-link" data-node-hydration="425,click:1"><!--node-id426-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="427,click:1"><!--node-id428-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="429,click:1"><!--node-id430-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id431-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="432,click:1"><!--node-id433-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="434,click:1"><!--node-id435-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="436,click:1"><!--node-id437-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="438,click:1"><!--node-id439-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="440,click:1"><!--node-id441-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="442,click:1"><!--node-id443-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="444,click:1"><!--node-id445-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id446-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="447,change:1"><option value="en-us" selected=true data-node-hydration="448"><!--node-id449-->English<!--#--></option><option value="pt-br" data-node-hydration="450"><!--node-id451-->Português (BR)<!--#--></option><option value="es" data-node-hydration="452"><!--node-id453-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="454"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="455,click:1"><i class="fas fa-chart-line" data-node-hydration="456"></i><span style="margin-left: 0.5rem;" data-node-hydration="457"><!--node-id458-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="459,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="460"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="461"><a href="/en-us" class="nav-link" data-node-hydration="462,click:1"><!--node-id463-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="464,click:1"><!--node-id465-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="466,click:1"><!--node-id467-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id468-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="469,click:1"><!--node-id470-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="471,click:1"><!--node-id472-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="473,click:1"><!--node-id474-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="475,click:1"><!--node-id476-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="477,click:1"><!--node-id478-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="479,click:1"><!--node-id480-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="481,click:1"><!--node-id482-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id483-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="484,change:1"><option value="en-us" selected=true data-node-hydration="485"><!--node-id486-->English<!--#--></option><option value="pt-br" data-node-hydration="487"><!--node-id488-->Português (BR)<!--#--></option><option value="es" data-node-hydration="489"><!--node-id490-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="491"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="492,click:1"><i class="fas fa-chart-line" data-node-hydration="493"></i><span style="margin-left: 0.5rem;" data-node-hydration="494"><!--node-id495-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="496,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="497"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="498"><a href="/en-us" class="nav-link" data-node-hydration="499,click:1"><!--node-id500-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="501,click:1"><!--node-id502-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="503,click:1"><!--node-id504-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id505-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="506,click:1"><!--node-id507-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="508,click:1"><!--node-id509-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="510,click:1"><!--node-id511-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="512,click:1"><!--node-id513-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="514,click:1"><!--node-id515-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="516,click:1"><!--node-id517-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="518,click:1"><!--node-id519-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id520-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="521,change:1"><option value="en-us" selected=true data-node-hydration="522"><!--node-id523-->English<!--#--></option><option value="pt-br" data-node-hydration="524"><!--node-id525-->Português (BR)<!--#--></option><option value="es" data-node-hydration="526"><!--node-id527-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="528"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="529,click:1"><i class="fas fa-chart-line" data-node-hydration="530"></i><span style="margin-left: 0.5rem;" data-node-hydration="531"><!--node-id532-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="533,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="534"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="535"><a href="/en-us" class="nav-link" data-node-hydration="536,click:1"><!--node-id537-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="538,click:1"><!--node-id539-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="540,click:1"><!--node-id541-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id542-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="543,click:1"><!--node-id544-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="545,click:1"><!--node-id546-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="547,click:1"><!--node-id548-->Affiliates<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="549,click:1"><!--node-id550-->Profile<!--#--></a><a href="/en-us/admin" class="nav-link" data-node-hydration="551,click:1"><!--node-id552-->Admin<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="553,click:1"><!--node-id554-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="555,click:1"><!--node-id556-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id557-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="558,change:1"><option value="en-us" selected=true data-node-hydration="559"><!--node-id560-->English<!--#--></option><option value="pt-br" data-node-hydration="561"><!--node-id562-->Português (BR)<!--#--></option><option value="es" data-node-hydration="563"><!--node-id564-->Español<!--#--></option></select></div></div></div></div></nav><div class="dashboard-page" data-node-hydration="565"><main class="main-content" style="padding-top: 5.5rem;"><div class="container"><!--placeholder566--><div class="auth-form" data-node-hydration="567"><h2 style="color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;"><!--node-id568-->Login to Dashboard<!--#--></h2><form id="login-form" data-node-hydration="569,submit:1"><div class="form-group"><label class="form-label" for="identifier"><!--node-id570-->Email or username<!--#--></label><input type="text" id="identifier" name="identifier" class="form-input" required=true placeholder="email@domain.com or username" value="" data-node-hydration="571,input:1"/></div><div class="form-group"><label class="form-label" for="password"><!--node-id572-->Password<!--#--></label><input type="password" id="password" name="password" class="form-input" required=true value="" data-node-hydration="573,input:1"/></div><div class="form-group"><button type="submit" class="btn btn-primary" style="width: 100%;" data-node-hydration="574"><!--node-id575-->Login<!--#--></button></div><div class="form-group" style="text-align: center; margin-top: 0.5rem;" data-node-hydration="576"><a class="btn btn-secondary" style="width: 100%;" href="/en-us/register" data-node-hydration="577"><!--node-id578-->Register<!--#--></a></div><div id="auth-error" class="error-message hidden" data-node-hydration="579"></div></form><div style="text-align: center; margin: 1rem 0 0.75rem; color: var(--text-muted); font-size: 0.9rem;"><!--node-id580-->Or continue with<!--#--></div><div style="display: grid; gap: 0.6rem;"><a class="btn btn-secondary" href="/api/auth/google"><!--node-id581-->Continue with Google<!--#--></a><a class="btn btn-secondary" href="/api/auth/x"><!--node-id582-->Continue with X<!--#--></a></div></div></div></main></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>
+
+/* --- Business landing page --- */
+.biz-landing {
+  --biz-ink: #0b1014;
+  --biz-ink-soft: #121a21;
+  --biz-sand: #f4f1ea;
+  --biz-mint: #9ef8c7;
+  --biz-teal: #29b384;
+  --biz-coral: #f28b5b;
+  --biz-gold: #f1c16b;
+  --biz-line: rgba(255, 255, 255, 0.08);
+  --biz-glow: rgba(46, 168, 120, 0.35);
+  background: radial-gradient(1200px 600px at 10% -10%, rgba(46, 168, 120, 0.15), transparent 60%),
+    radial-gradient(900px 500px at 85% 10%, rgba(242, 139, 91, 0.18), transparent 55%),
+    var(--biz-ink);
+  color: var(--biz-sand);
+  font-family: "Space Grotesk", "IBM Plex Sans", "Helvetica Neue", sans-serif;
+}
+
+.biz-hero {
+  position: relative;
+  padding: 7rem 0 5rem;
+  overflow: hidden;
+}
+
+.biz-hero-bg {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(700px 400px at 25% 20%, rgba(158, 248, 199, 0.18), transparent 60%),
+    radial-gradient(600px 400px at 80% 30%, rgba(241, 193, 107, 0.15), transparent 60%),
+    linear-gradient(135deg, rgba(18, 26, 33, 0.9), rgba(11, 16, 20, 0.95));
+  opacity: 0.95;
+  z-index: 0;
+}
+
+.biz-hero-orbit {
+  position: absolute;
+  border-radius: 999px;
+  filter: blur(0);
+  opacity: 0.65;
+  animation: biz-float 10s ease-in-out infinite;
+  z-index: 1;
+}
+
+.biz-hero-orbit.orb-1 {
+  width: 220px;
+  height: 220px;
+  left: -40px;
+  top: 120px;
+  background: radial-gradient(circle, rgba(41, 179, 132, 0.35), rgba(41, 179, 132, 0.05) 70%);
+}
+
+.biz-hero-orbit.orb-2 {
+  width: 160px;
+  height: 160px;
+  right: 60px;
+  top: 80px;
+  animation-delay: -2s;
+  background: radial-gradient(circle, rgba(242, 139, 91, 0.4), rgba(242, 139, 91, 0.05) 70%);
+}
+
+.biz-hero-orbit.orb-3 {
+  width: 120px;
+  height: 120px;
+  right: 30%;
+  bottom: 20px;
+  animation-delay: -4s;
+  background: radial-gradient(circle, rgba(241, 193, 107, 0.35), rgba(241, 193, 107, 0.05) 70%);
+}
+
+.biz-hero-grid {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3rem;
+  align-items: center;
+}
+
+.biz-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.35rem 0.85rem;
+  border-radius: 999px;
+  font-size: 0.85rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  background: rgba(41, 179, 132, 0.15);
+  color: var(--biz-mint);
+  border: 1px solid rgba(41, 179, 132, 0.4);
+}
+
+.biz-hero-copy h1 {
+  margin: 1rem 0 1rem;
+  font-size: clamp(2.6rem, 4vw, 4.2rem);
+  line-height: 1.05;
+  letter-spacing: -0.02em;
+}
+
+.biz-lede {
+  font-size: 1.15rem;
+  color: rgba(244, 241, 234, 0.78);
+  max-width: 560px;
+}
+
+.biz-hero-actions {
+  display: flex;
+  gap: 1rem;
+  margin: 1.75rem 0 2rem;
+  flex-wrap: wrap;
+}
+
+.biz-hero-meta {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.biz-meta-card {
+  padding: 0.75rem 1rem;
+  border-radius: 12px;
+  background: rgba(18, 26, 33, 0.7);
+  border: 1px solid var(--biz-line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.biz-meta-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(244, 241, 234, 0.6);
+}
+
+.biz-meta-value {
+  font-size: 1rem;
+  color: var(--biz-sand);
+}
+
+.biz-hero-panel {
+  background: rgba(18, 26, 33, 0.85);
+  border-radius: 20px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  padding: 1.6rem;
+  box-shadow: 0 20px 60px rgba(6, 12, 16, 0.5);
+}
+
+.biz-panel-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 0.95rem;
+  margin-bottom: 1.2rem;
+}
+
+.biz-pill {
+  padding: 0.3rem 0.65rem;
+  border-radius: 999px;
+  background: rgba(241, 193, 107, 0.2);
+  color: var(--biz-gold);
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.biz-panel-body {
+  display: grid;
+  gap: 0.6rem;
+}
+
+.biz-panel-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 0.6rem 0.75rem;
+  border-radius: 12px;
+  background: rgba(11, 16, 20, 0.6);
+  border: 1px solid var(--biz-line);
+}
+
+.biz-panel-value {
+  font-weight: 600;
+  color: var(--biz-mint);
+}
+
+.biz-panel-footer {
+  margin-top: 1rem;
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 1rem;
+  align-items: center;
+  color: rgba(244, 241, 234, 0.7);
+  font-size: 0.9rem;
+}
+
+.biz-mini-chart {
+  height: 70px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, rgba(41, 179, 132, 0.3), rgba(242, 139, 91, 0.3));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  position: relative;
+  overflow: hidden;
+}
+
+.biz-mini-chart::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.2), transparent);
+  animation: biz-shimmer 4s linear infinite;
+}
+
+.biz-section {
+  padding: 4rem 0;
+}
+
+.biz-section-title {
+  font-size: clamp(2rem, 3vw, 3rem);
+  margin-bottom: 0.75rem;
+}
+
+.biz-section-lede {
+  color: rgba(244, 241, 234, 0.7);
+  max-width: 720px;
+}
+
+.biz-grid {
+  display: grid;
+  gap: 1.5rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin-top: 2rem;
+}
+
+.biz-grid-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.biz-card {
+  background: rgba(18, 26, 33, 0.8);
+  border-radius: 18px;
+  padding: 1.6rem;
+  border: 1px solid var(--biz-line);
+  box-shadow: 0 12px 40px rgba(5, 10, 13, 0.5);
+}
+
+.biz-card h3 {
+  margin-bottom: 0.6rem;
+  font-size: 1.2rem;
+}
+
+.biz-card p {
+  color: rgba(244, 241, 234, 0.7);
+  font-size: 0.95rem;
+}
+
+.biz-stack {
+  background: linear-gradient(180deg, rgba(18, 26, 33, 0.9), rgba(11, 16, 20, 0.95));
+  border-top: 1px solid var(--biz-line);
+  border-bottom: 1px solid var(--biz-line);
+}
+
+.biz-stack-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 2.5rem;
+  align-items: start;
+}
+
+.biz-list {
+  margin-top: 1.5rem;
+  list-style: none;
+  padding: 0;
+  display: grid;
+  gap: 0.6rem;
+}
+
+.biz-list li {
+  padding-left: 1.6rem;
+  position: relative;
+  color: rgba(244, 241, 234, 0.75);
+}
+
+.biz-list li::before {
+  content: "●";
+  position: absolute;
+  left: 0;
+  color: var(--biz-coral);
+}
+
+.biz-stack-cards {
+  display: grid;
+  gap: 1rem;
+}
+
+.biz-tile {
+  border-radius: 16px;
+  padding: 1.2rem;
+  background: rgba(11, 16, 20, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.biz-tile-label {
+  font-size: 0.7rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(244, 241, 234, 0.55);
+}
+
+.biz-integrations {
+  background: radial-gradient(700px 300px at 30% 20%, rgba(46, 168, 120, 0.2), transparent 60%);
+}
+
+.biz-integrations-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 2rem;
+  align-items: center;
+}
+
+.biz-code {
+  margin-top: 1.5rem;
+  padding: 1.2rem;
+  border-radius: 14px;
+  background: rgba(11, 16, 20, 0.85);
+  border: 1px solid var(--biz-line);
+  color: var(--biz-mint);
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+  font-size: 0.9rem;
+  white-space: pre-line;
+}
+
+.biz-sdk-list {
+  display: grid;
+  gap: 1rem;
+}
+
+.biz-sdk-card {
+  padding: 1.1rem 1.4rem;
+  border-radius: 16px;
+  background: rgba(18, 26, 33, 0.85);
+  border: 1px solid var(--biz-line);
+}
+
+.biz-sdk-card span {
+  font-size: 0.75rem;
+  color: rgba(244, 241, 234, 0.6);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.biz-deploy-grid {
+  display: grid;
+  gap: 1.25rem;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.biz-deploy-card {
+  padding: 1.5rem;
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(18, 26, 33, 0.9), rgba(11, 16, 20, 0.9));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.biz-price-card {
+  position: relative;
+  min-height: 260px;
+}
+
+.biz-price-label {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: rgba(244, 241, 234, 0.6);
+}
+
+.biz-highlight {
+  border: 1px solid rgba(158, 248, 199, 0.6);
+  box-shadow: 0 20px 50px rgba(46, 168, 120, 0.25);
+}
+
+.biz-price-card .btn {
+  margin-top: 1rem;
+}
+
+.biz-request .biz-hero {
+  padding-bottom: 6rem;
+}
+
+.biz-request-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 2.5rem;
+  align-items: start;
+}
+
+.biz-request-form {
+  background: rgba(18, 26, 33, 0.9);
+  padding: 2rem;
+  border-radius: 20px;
+  border: 1px solid var(--biz-line);
+  box-shadow: 0 20px 50px rgba(6, 10, 13, 0.55);
+}
+
+.biz-form-grid {
+  display: grid;
+  gap: 0.85rem;
+  margin: 1rem 0;
+}
+
+.biz-form-grid input,
+.biz-form-grid select,
+.biz-form-textarea {
+  width: 100%;
+  padding: 0.85rem 1rem;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(11, 16, 20, 0.9);
+  color: var(--biz-sand);
+}
+
+.biz-form-textarea {
+  min-height: 140px;
+  margin-bottom: 1rem;
+}
+
+.biz-form-status {
+  color: var(--biz-mint);
+  margin-bottom: 0.75rem;
+}
+
+.biz-form-error {
+  color: var(--biz-coral);
+  margin-bottom: 0.75rem;
+}
+
+.biz-request-points {
+  display: grid;
+  gap: 0.75rem;
+  margin-top: 2rem;
+}
+
+.biz-cta {
+  padding: 4rem 0 5rem;
+}
+
+.biz-cta-inner {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 2rem;
+  padding: 2.4rem;
+  border-radius: 24px;
+  background: linear-gradient(135deg, rgba(41, 179, 132, 0.2), rgba(242, 139, 91, 0.2));
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.biz-cta-actions {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+}
+
+.biz-reveal {
+  opacity: 0;
+  transform: translateY(18px);
+  animation: biz-fade-up 0.9s ease forwards;
+}
+
+@keyframes biz-fade-up {
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes biz-float {
+  0%, 100% {
+    transform: translateY(0);
+  }
+  50% {
+    transform: translateY(-18px);
+  }
+}
+
+@keyframes biz-shimmer {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(200%); }
+}
+
+@media (max-width: 1080px) {
+  .biz-hero-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .biz-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .biz-grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .biz-integrations-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .biz-stack-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .biz-cta-inner {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .biz-request-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 720px) {
+  .biz-hero {
+    padding: 5rem 0 4rem;
+  }
+
+  .biz-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .biz-grid-4 {
+    grid-template-columns: 1fr;
+  }
+
+  .biz-deploy-grid {
+    grid-template-columns: 1fr;
+  }
+}
+<!--#--></style><div class="app-root" data-node-hydration="10"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="11,click:1"><i class="fas fa-chart-line" data-node-hydration="12"></i><span style="margin-left: 0.5rem;" data-node-hydration="13"><!--node-id14-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="15,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="16"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="17"><a href="/en-us" class="nav-link" data-node-hydration="18,click:1"><!--node-id19-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="20,click:1"><!--node-id21-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="22,click:1"><!--node-id23-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id24-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="25,click:1"><!--node-id26-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="27,click:1"><!--node-id28-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="29,click:1"><!--node-id30-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="31,click:1"><!--node-id32-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="33,click:1"><!--node-id34-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="35,click:1"><!--node-id36-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="37,click:1"><!--node-id38-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="39,click:1"><!--node-id40-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="41,click:1"><!--node-id42-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id43-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="44,change:1"><option value="en-us" selected=true data-node-hydration="45"><!--node-id46-->English<!--#--></option><option value="pt-br" data-node-hydration="47"><!--node-id48-->Português (BR)<!--#--></option><option value="es" data-node-hydration="49"><!--node-id50-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="51"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="52,click:1"><i class="fas fa-chart-line" data-node-hydration="53"></i><span style="margin-left: 0.5rem;" data-node-hydration="54"><!--node-id55-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="56,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="57"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="58"><a href="/en-us" class="nav-link" data-node-hydration="59,click:1"><!--node-id60-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="61,click:1"><!--node-id62-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="63,click:1"><!--node-id64-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id65-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="66,click:1"><!--node-id67-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="68,click:1"><!--node-id69-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="70,click:1"><!--node-id71-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="72,click:1"><!--node-id73-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="74,click:1"><!--node-id75-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="76,click:1"><!--node-id77-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="78,click:1"><!--node-id79-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="80,click:1"><!--node-id81-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="82,click:1"><!--node-id83-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id84-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="85,change:1"><option value="en-us" selected=true data-node-hydration="86"><!--node-id87-->English<!--#--></option><option value="pt-br" data-node-hydration="88"><!--node-id89-->Português (BR)<!--#--></option><option value="es" data-node-hydration="90"><!--node-id91-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="92"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="93,click:1"><i class="fas fa-chart-line" data-node-hydration="94"></i><span style="margin-left: 0.5rem;" data-node-hydration="95"><!--node-id96-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="97,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="98"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="99"><a href="/en-us" class="nav-link" data-node-hydration="100,click:1"><!--node-id101-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="102,click:1"><!--node-id103-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="104,click:1"><!--node-id105-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id106-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="107,click:1"><!--node-id108-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="109,click:1"><!--node-id110-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="111,click:1"><!--node-id112-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="113,click:1"><!--node-id114-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="115,click:1"><!--node-id116-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="117,click:1"><!--node-id118-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="119,click:1"><!--node-id120-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="121,click:1"><!--node-id122-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="123,click:1"><!--node-id124-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id125-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="126,change:1"><option value="en-us" selected=true data-node-hydration="127"><!--node-id128-->English<!--#--></option><option value="pt-br" data-node-hydration="129"><!--node-id130-->Português (BR)<!--#--></option><option value="es" data-node-hydration="131"><!--node-id132-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="133"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="134,click:1"><i class="fas fa-chart-line" data-node-hydration="135"></i><span style="margin-left: 0.5rem;" data-node-hydration="136"><!--node-id137-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="138,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="139"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="140"><a href="/en-us" class="nav-link" data-node-hydration="141,click:1"><!--node-id142-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="143,click:1"><!--node-id144-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="145,click:1"><!--node-id146-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id147-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="148,click:1"><!--node-id149-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="150,click:1"><!--node-id151-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="152,click:1"><!--node-id153-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="154,click:1"><!--node-id155-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="156,click:1"><!--node-id157-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="158,click:1"><!--node-id159-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="160,click:1"><!--node-id161-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="162,click:1"><!--node-id163-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="164,click:1"><!--node-id165-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id166-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="167,change:1"><option value="en-us" selected=true data-node-hydration="168"><!--node-id169-->English<!--#--></option><option value="pt-br" data-node-hydration="170"><!--node-id171-->Português (BR)<!--#--></option><option value="es" data-node-hydration="172"><!--node-id173-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="174"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="175,click:1"><i class="fas fa-chart-line" data-node-hydration="176"></i><span style="margin-left: 0.5rem;" data-node-hydration="177"><!--node-id178-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="179,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="180"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="181"><a href="/en-us" class="nav-link" data-node-hydration="182,click:1"><!--node-id183-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="184,click:1"><!--node-id185-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="186,click:1"><!--node-id187-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id188-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="189,click:1"><!--node-id190-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="191,click:1"><!--node-id192-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="193,click:1"><!--node-id194-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="195,click:1"><!--node-id196-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="197,click:1"><!--node-id198-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="199,click:1"><!--node-id200-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="201,click:1"><!--node-id202-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="203,click:1"><!--node-id204-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="205,click:1"><!--node-id206-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id207-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="208,change:1"><option value="en-us" selected=true data-node-hydration="209"><!--node-id210-->English<!--#--></option><option value="pt-br" data-node-hydration="211"><!--node-id212-->Português (BR)<!--#--></option><option value="es" data-node-hydration="213"><!--node-id214-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="215"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="216,click:1"><i class="fas fa-chart-line" data-node-hydration="217"></i><span style="margin-left: 0.5rem;" data-node-hydration="218"><!--node-id219-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="220,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="221"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="222"><a href="/en-us" class="nav-link" data-node-hydration="223,click:1"><!--node-id224-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="225,click:1"><!--node-id226-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="227,click:1"><!--node-id228-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id229-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="230,click:1"><!--node-id231-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="232,click:1"><!--node-id233-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="234,click:1"><!--node-id235-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="236,click:1"><!--node-id237-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="238,click:1"><!--node-id239-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="240,click:1"><!--node-id241-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="242,click:1"><!--node-id243-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="244,click:1"><!--node-id245-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="246,click:1"><!--node-id247-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id248-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="249,change:1"><option value="en-us" selected=true data-node-hydration="250"><!--node-id251-->English<!--#--></option><option value="pt-br" data-node-hydration="252"><!--node-id253-->Português (BR)<!--#--></option><option value="es" data-node-hydration="254"><!--node-id255-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="256"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="257,click:1"><i class="fas fa-chart-line" data-node-hydration="258"></i><span style="margin-left: 0.5rem;" data-node-hydration="259"><!--node-id260-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="261,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="262"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="263"><a href="/en-us" class="nav-link" data-node-hydration="264,click:1"><!--node-id265-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="266,click:1"><!--node-id267-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="268,click:1"><!--node-id269-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id270-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="271,click:1"><!--node-id272-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="273,click:1"><!--node-id274-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="275,click:1"><!--node-id276-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="277,click:1"><!--node-id278-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="279,click:1"><!--node-id280-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="281,click:1"><!--node-id282-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="283,click:1"><!--node-id284-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="285,click:1"><!--node-id286-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="287,click:1"><!--node-id288-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id289-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="290,change:1"><option value="en-us" selected=true data-node-hydration="291"><!--node-id292-->English<!--#--></option><option value="pt-br" data-node-hydration="293"><!--node-id294-->Português (BR)<!--#--></option><option value="es" data-node-hydration="295"><!--node-id296-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="297"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="298,click:1"><i class="fas fa-chart-line" data-node-hydration="299"></i><span style="margin-left: 0.5rem;" data-node-hydration="300"><!--node-id301-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="302,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="303"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="304"><a href="/en-us" class="nav-link" data-node-hydration="305,click:1"><!--node-id306-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="307,click:1"><!--node-id308-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="309,click:1"><!--node-id310-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id311-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="312,click:1"><!--node-id313-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="314,click:1"><!--node-id315-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="316,click:1"><!--node-id317-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="318,click:1"><!--node-id319-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="320,click:1"><!--node-id321-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="322,click:1"><!--node-id323-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="324,click:1"><!--node-id325-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="326,click:1"><!--node-id327-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="328,click:1"><!--node-id329-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id330-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="331,change:1"><option value="en-us" selected=true data-node-hydration="332"><!--node-id333-->English<!--#--></option><option value="pt-br" data-node-hydration="334"><!--node-id335-->Português (BR)<!--#--></option><option value="es" data-node-hydration="336"><!--node-id337-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="338"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="339,click:1"><i class="fas fa-chart-line" data-node-hydration="340"></i><span style="margin-left: 0.5rem;" data-node-hydration="341"><!--node-id342-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="343,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="344"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="345"><a href="/en-us" class="nav-link" data-node-hydration="346,click:1"><!--node-id347-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="348,click:1"><!--node-id349-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="350,click:1"><!--node-id351-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id352-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="353,click:1"><!--node-id354-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="355,click:1"><!--node-id356-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="357,click:1"><!--node-id358-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="359,click:1"><!--node-id360-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="361,click:1"><!--node-id362-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="363,click:1"><!--node-id364-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="365,click:1"><!--node-id366-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="367,click:1"><!--node-id368-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="369,click:1"><!--node-id370-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id371-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="372,change:1"><option value="en-us" selected=true data-node-hydration="373"><!--node-id374-->English<!--#--></option><option value="pt-br" data-node-hydration="375"><!--node-id376-->Português (BR)<!--#--></option><option value="es" data-node-hydration="377"><!--node-id378-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="379"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="380,click:1"><i class="fas fa-chart-line" data-node-hydration="381"></i><span style="margin-left: 0.5rem;" data-node-hydration="382"><!--node-id383-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="384,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="385"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="386"><a href="/en-us" class="nav-link" data-node-hydration="387,click:1"><!--node-id388-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="389,click:1"><!--node-id390-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="391,click:1"><!--node-id392-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id393-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="394,click:1"><!--node-id395-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="396,click:1"><!--node-id397-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="398,click:1"><!--node-id399-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="400,click:1"><!--node-id401-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="402,click:1"><!--node-id403-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="404,click:1"><!--node-id405-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="406,click:1"><!--node-id407-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="408,click:1"><!--node-id409-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="410,click:1"><!--node-id411-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id412-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="413,change:1"><option value="en-us" selected=true data-node-hydration="414"><!--node-id415-->English<!--#--></option><option value="pt-br" data-node-hydration="416"><!--node-id417-->Português (BR)<!--#--></option><option value="es" data-node-hydration="418"><!--node-id419-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="420"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="421,click:1"><i class="fas fa-chart-line" data-node-hydration="422"></i><span style="margin-left: 0.5rem;" data-node-hydration="423"><!--node-id424-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="425,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="426"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="427"><a href="/en-us" class="nav-link" data-node-hydration="428,click:1"><!--node-id429-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="430,click:1"><!--node-id431-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="432,click:1"><!--node-id433-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id434-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="435,click:1"><!--node-id436-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="437,click:1"><!--node-id438-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="439,click:1"><!--node-id440-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="441,click:1"><!--node-id442-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="443,click:1"><!--node-id444-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="445,click:1"><!--node-id446-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="447,click:1"><!--node-id448-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="449,click:1"><!--node-id450-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="451,click:1"><!--node-id452-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id453-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="454,change:1"><option value="en-us" selected=true data-node-hydration="455"><!--node-id456-->English<!--#--></option><option value="pt-br" data-node-hydration="457"><!--node-id458-->Português (BR)<!--#--></option><option value="es" data-node-hydration="459"><!--node-id460-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="461"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="462,click:1"><i class="fas fa-chart-line" data-node-hydration="463"></i><span style="margin-left: 0.5rem;" data-node-hydration="464"><!--node-id465-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="466,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="467"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="468"><a href="/en-us" class="nav-link" data-node-hydration="469,click:1"><!--node-id470-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="471,click:1"><!--node-id472-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="473,click:1"><!--node-id474-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id475-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="476,click:1"><!--node-id477-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="478,click:1"><!--node-id479-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="480,click:1"><!--node-id481-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="482,click:1"><!--node-id483-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="484,click:1"><!--node-id485-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="486,click:1"><!--node-id487-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="488,click:1"><!--node-id489-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="490,click:1"><!--node-id491-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="492,click:1"><!--node-id493-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id494-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="495,change:1"><option value="en-us" selected=true data-node-hydration="496"><!--node-id497-->English<!--#--></option><option value="pt-br" data-node-hydration="498"><!--node-id499-->Português (BR)<!--#--></option><option value="es" data-node-hydration="500"><!--node-id501-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="502"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="503,click:1"><i class="fas fa-chart-line" data-node-hydration="504"></i><span style="margin-left: 0.5rem;" data-node-hydration="505"><!--node-id506-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="507,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="508"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="509"><a href="/en-us" class="nav-link" data-node-hydration="510,click:1"><!--node-id511-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="512,click:1"><!--node-id513-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="514,click:1"><!--node-id515-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id516-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="517,click:1"><!--node-id518-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="519,click:1"><!--node-id520-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="521,click:1"><!--node-id522-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="523,click:1"><!--node-id524-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="525,click:1"><!--node-id526-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="527,click:1"><!--node-id528-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="529,click:1"><!--node-id530-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="531,click:1"><!--node-id532-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="533,click:1"><!--node-id534-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id535-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="536,change:1"><option value="en-us" selected=true data-node-hydration="537"><!--node-id538-->English<!--#--></option><option value="pt-br" data-node-hydration="539"><!--node-id540-->Português (BR)<!--#--></option><option value="es" data-node-hydration="541"><!--node-id542-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="543"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="544,click:1"><i class="fas fa-chart-line" data-node-hydration="545"></i><span style="margin-left: 0.5rem;" data-node-hydration="546"><!--node-id547-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="548,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="549"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="550"><a href="/en-us" class="nav-link" data-node-hydration="551,click:1"><!--node-id552-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="553,click:1"><!--node-id554-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="555,click:1"><!--node-id556-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id557-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="558,click:1"><!--node-id559-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="560,click:1"><!--node-id561-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="562,click:1"><!--node-id563-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="564,click:1"><!--node-id565-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="566,click:1"><!--node-id567-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="568,click:1"><!--node-id569-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="570,click:1"><!--node-id571-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="572,click:1"><!--node-id573-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="574,click:1"><!--node-id575-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id576-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="577,change:1"><option value="en-us" selected=true data-node-hydration="578"><!--node-id579-->English<!--#--></option><option value="pt-br" data-node-hydration="580"><!--node-id581-->Português (BR)<!--#--></option><option value="es" data-node-hydration="582"><!--node-id583-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="584"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="585,click:1"><i class="fas fa-chart-line" data-node-hydration="586"></i><span style="margin-left: 0.5rem;" data-node-hydration="587"><!--node-id588-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="589,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="590"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="591"><a href="/en-us" class="nav-link" data-node-hydration="592,click:1"><!--node-id593-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="594,click:1"><!--node-id595-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="596,click:1"><!--node-id597-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id598-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="599,click:1"><!--node-id600-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="601,click:1"><!--node-id602-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="603,click:1"><!--node-id604-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="605,click:1"><!--node-id606-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="607,click:1"><!--node-id608-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="609,click:1"><!--node-id610-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="611,click:1"><!--node-id612-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="613,click:1"><!--node-id614-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="615,click:1"><!--node-id616-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id617-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="618,change:1"><option value="en-us" selected=true data-node-hydration="619"><!--node-id620-->English<!--#--></option><option value="pt-br" data-node-hydration="621"><!--node-id622-->Português (BR)<!--#--></option><option value="es" data-node-hydration="623"><!--node-id624-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="625"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="626,click:1"><i class="fas fa-chart-line" data-node-hydration="627"></i><span style="margin-left: 0.5rem;" data-node-hydration="628"><!--node-id629-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="630,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="631"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="632"><a href="/en-us" class="nav-link" data-node-hydration="633,click:1"><!--node-id634-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="635,click:1"><!--node-id636-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="637,click:1"><!--node-id638-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id639-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="640,click:1"><!--node-id641-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="642,click:1"><!--node-id643-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="644,click:1"><!--node-id645-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="646,click:1"><!--node-id647-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="648,click:1"><!--node-id649-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="650,click:1"><!--node-id651-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="652,click:1"><!--node-id653-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="654,click:1"><!--node-id655-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="656,click:1"><!--node-id657-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id658-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="659,change:1"><option value="en-us" selected=true data-node-hydration="660"><!--node-id661-->English<!--#--></option><option value="pt-br" data-node-hydration="662"><!--node-id663-->Português (BR)<!--#--></option><option value="es" data-node-hydration="664"><!--node-id665-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="666"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="667,click:1"><i class="fas fa-chart-line" data-node-hydration="668"></i><span style="margin-left: 0.5rem;" data-node-hydration="669"><!--node-id670-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="671,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="672"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="673"><a href="/en-us" class="nav-link" data-node-hydration="674,click:1"><!--node-id675-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="676,click:1"><!--node-id677-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="678,click:1"><!--node-id679-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id680-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="681,click:1"><!--node-id682-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="683,click:1"><!--node-id684-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="685,click:1"><!--node-id686-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="687,click:1"><!--node-id688-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="689,click:1"><!--node-id690-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="691,click:1"><!--node-id692-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="693,click:1"><!--node-id694-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="695,click:1"><!--node-id696-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="697,click:1"><!--node-id698-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id699-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="700,change:1"><option value="en-us" selected=true data-node-hydration="701"><!--node-id702-->English<!--#--></option><option value="pt-br" data-node-hydration="703"><!--node-id704-->Português (BR)<!--#--></option><option value="es" data-node-hydration="705"><!--node-id706-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="707"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="708,click:1"><i class="fas fa-chart-line" data-node-hydration="709"></i><span style="margin-left: 0.5rem;" data-node-hydration="710"><!--node-id711-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="712,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="713"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="714"><a href="/en-us" class="nav-link" data-node-hydration="715,click:1"><!--node-id716-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="717,click:1"><!--node-id718-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="719,click:1"><!--node-id720-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id721-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="722,click:1"><!--node-id723-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="724,click:1"><!--node-id725-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="726,click:1"><!--node-id727-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="728,click:1"><!--node-id729-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="730,click:1"><!--node-id731-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="732,click:1"><!--node-id733-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="734,click:1"><!--node-id735-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="736,click:1"><!--node-id737-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="738,click:1"><!--node-id739-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id740-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="741,change:1"><option value="en-us" selected=true data-node-hydration="742"><!--node-id743-->English<!--#--></option><option value="pt-br" data-node-hydration="744"><!--node-id745-->Português (BR)<!--#--></option><option value="es" data-node-hydration="746"><!--node-id747-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="748"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="749,click:1"><i class="fas fa-chart-line" data-node-hydration="750"></i><span style="margin-left: 0.5rem;" data-node-hydration="751"><!--node-id752-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="753,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="754"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="755"><a href="/en-us" class="nav-link" data-node-hydration="756,click:1"><!--node-id757-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="758,click:1"><!--node-id759-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="760,click:1"><!--node-id761-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id762-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="763,click:1"><!--node-id764-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="765,click:1"><!--node-id766-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="767,click:1"><!--node-id768-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="769,click:1"><!--node-id770-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="771,click:1"><!--node-id772-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="773,click:1"><!--node-id774-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="775,click:1"><!--node-id776-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="777,click:1"><!--node-id778-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="779,click:1"><!--node-id780-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id781-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="782,change:1"><option value="en-us" selected=true data-node-hydration="783"><!--node-id784-->English<!--#--></option><option value="pt-br" data-node-hydration="785"><!--node-id786-->Português (BR)<!--#--></option><option value="es" data-node-hydration="787"><!--node-id788-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="789"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="790,click:1"><i class="fas fa-chart-line" data-node-hydration="791"></i><span style="margin-left: 0.5rem;" data-node-hydration="792"><!--node-id793-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="794,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="795"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="796"><a href="/en-us" class="nav-link" data-node-hydration="797,click:1"><!--node-id798-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="799,click:1"><!--node-id800-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="801,click:1"><!--node-id802-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id803-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="804,click:1"><!--node-id805-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="806,click:1"><!--node-id807-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="808,click:1"><!--node-id809-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="810,click:1"><!--node-id811-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="812,click:1"><!--node-id813-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="814,click:1"><!--node-id815-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="816,click:1"><!--node-id817-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="818,click:1"><!--node-id819-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="820,click:1"><!--node-id821-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id822-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="823,change:1"><option value="en-us" selected=true data-node-hydration="824"><!--node-id825-->English<!--#--></option><option value="pt-br" data-node-hydration="826"><!--node-id827-->Português (BR)<!--#--></option><option value="es" data-node-hydration="828"><!--node-id829-->Español<!--#--></option></select></div></div></div></div></nav><div class="app-root" data-node-hydration="830"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="831,click:1"><i class="fas fa-chart-line" data-node-hydration="832"></i><span style="margin-left: 0.5rem;" data-node-hydration="833"><!--node-id834-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="835,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="836"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="837"><a href="/en-us" class="nav-link" data-node-hydration="838,click:1"><!--node-id839-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="840,click:1"><!--node-id841-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="842,click:1"><!--node-id843-->Trading Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id844-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="845,click:1"><!--node-id846-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="847,click:1"><!--node-id848-->Free E-Books<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="849,click:1"><!--node-id850-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="851,click:1"><!--node-id852-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="853,click:1"><!--node-id854-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="855,click:1"><!--node-id856-->Profile<!--#--></a><a href="/en-us/vault-9f3c7b" class="nav-link" data-node-hydration="857,click:1"><!--node-id858-->Console<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" aria-current="page" data-node-hydration="859,click:1"><!--node-id860-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="861,click:1"><!--node-id862-->Get Started<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id863-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="864,change:1"><option value="en-us" selected=true data-node-hydration="865"><!--node-id866-->English<!--#--></option><option value="pt-br" data-node-hydration="867"><!--node-id868-->Português (BR)<!--#--></option><option value="es" data-node-hydration="869"><!--node-id870-->Español<!--#--></option></select></div></div></div></div></nav><div class="dashboard-page" data-node-hydration="871"><main class="main-content" style="padding-top: 5.5rem;"><div class="container"><!--placeholder872--><!--placeholder873--><div class="auth-form" data-node-hydration="874"><h2 style="color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;"><!--node-id875-->Login to Dashboard<!--#--></h2><form id="login-form" data-node-hydration="876,submit:1"><div class="form-group"><label class="form-label" for="identifier"><!--node-id877-->Email or username<!--#--></label><input type="text" id="identifier" name="identifier" class="form-input" required=true placeholder="email@domain.com or username" value="" data-node-hydration="878,input:1"/></div><div class="form-group"><label class="form-label" for="password"><!--node-id879-->Password<!--#--></label><input type="password" id="password" name="password" class="form-input" required=true value="" data-node-hydration="880,input:1"/></div><div class="form-group"><label class="form-label" for="otp">2FA Code (if required)</label><input type="text" id="otp" name="otp" class="form-input" placeholder="6-digit code" value="" data-node-hydration="881,input:1"/></div><div class="form-group"><button type="submit" class="btn btn-primary" style="width: 100%;" data-node-hydration="882"><!--node-id883-->Login<!--#--></button></div><div class="form-group" style="text-align: center; margin-top: 0.5rem;" data-node-hydration="884"><a class="btn btn-secondary" style="width: 100%;" href="/en-us/register" data-node-hydration="885"><!--node-id886-->Register<!--#--></a></div><div id="auth-error" class="error-message hidden" data-node-hydration="887"></div></form><div style="text-align: center; margin: 1rem 0 0.75rem; color: var(--text-muted); font-size: 0.9rem;"><!--node-id888-->Or continue with<!--#--></div><div style="display: grid; gap: 0.6rem;"><a class="btn btn-secondary" href="/api/auth/google"><!--node-id889-->Continue with Google<!--#--></a><a class="btn btn-secondary" href="/api/auth/x"><!--node-id890-->Continue with X<!--#--></a></div></div></div></main></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div></div>
     <script type="module">
         import init from "/epochalquant_frontend.js";
         init();

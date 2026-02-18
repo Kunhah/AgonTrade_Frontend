@@ -11,6 +11,34 @@ defaults:
   auto_detect_interval_seconds: 5
 
 chains:
+  anvil:
+    enabled: false
+    type: evm
+    chain_id: 31337
+
+    rpc:
+      http:
+        - http://127.0.0.1:8545
+      ws:
+        - ws://127.0.0.1:8545
+
+    native_token:
+      symbol: ETH
+      decimals: 18
+      usd_price: 0.0
+
+    confirmations: 1
+
+    recipient: "CHANGE_ME"
+
+    tokens:
+      WETH:
+        type: erc20
+        symbol: WETH
+        decimals: 18
+        usd_price: 0.0
+        address: CHANGE_ME
+
   ethereum:
     enabled: false
     type: evm

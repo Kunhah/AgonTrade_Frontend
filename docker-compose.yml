@@ -10,6 +10,7 @@ services:
       - EPOCHALQUANT_BACKEND_WS_URL=${EPOCHALQUANT_BACKEND_WS_URL:-ws://localhost:8080}
       - RUST_LOG=${RUST_LOG:-info}
       - APP_BASE_URL=${APP_BASE_URL:-http://localhost:5000}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-http://localhost:8080,http://127.0.0.1:8080,http://72.62.107.127:8080,http://localhost:5000,http://127.0.0.1:5000,http://72.62.107.127:5000}
       - RESEND_API_KEY=${RESEND_API_KEY}
       - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
       - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
