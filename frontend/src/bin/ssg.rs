@@ -13,7 +13,6 @@ use epochalquant_frontend::{
         register_seo, SeoContent,
     },
 };
-use dioxus_fullstack_core::serialize_context;
 use serde_json::json;
 
 const SITE_NAME: &str = "EpochalQuant Trading";
@@ -97,10 +96,9 @@ fn render_home(lang: Language, relative_path: &str, out_dir: &Path) -> Result<()
     };
     let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
-    let body = render_prerendered(&mut dom);
+    let body = render_ssg(&mut dom);
     let seo = home_seo(lang);
-    let hydration = hydration_payload(&dom);
-    let doc = render_document(lang, &seo, &body, Some(organization_schema(lang)), &hydration);
+    let doc = render_document(lang, &seo, &body, Some(organization_schema(lang)));
     write_page(out_dir, relative_path, &doc)
 }
 
@@ -108,11 +106,10 @@ fn render_blog(lang: Language, relative_path: &str, out_dir: &Path) -> Result<()
     let path = format!("/{}", format!("{}/blog", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
-    let body = render_prerendered(&mut dom);
+    let body = render_ssg(&mut dom);
     let seo = blog_seo(lang);
     let schema = blog_schema(lang);
-    let hydration = hydration_payload(&dom);
-    let doc = render_document(lang, &seo, &body, Some(schema), &hydration);
+    let doc = render_document(lang, &seo, &body, Some(schema));
     write_page(out_dir, relative_path, &doc)
 }
 
@@ -128,10 +125,9 @@ fn render_blog_post(
         epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
-    let body = render_prerendered(&mut dom);
+    let body = render_ssg(&mut dom);
     let seo = blog_seo(lang);
-    let hydration = hydration_payload(&dom);
-    let doc = render_document(lang, &seo, &body, None, &hydration);
+    let doc = render_document(lang, &seo, &body, None);
     write_page(out_dir, relative_path, &doc)
 }
 
@@ -139,10 +135,9 @@ fn render_dashboard(lang: Language, relative_path: &str, out_dir: &Path) -> Resu
     let path = format!("/{}", format!("{}/dashboard", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
-    let body = render_prerendered(&mut dom);
+    let body = render_ssg(&mut dom);
     let seo = dashboard_seo(lang);
-    let hydration = hydration_payload(&dom);
-    let doc = render_document(lang, &seo, &body, None, &hydration);
+    let doc = render_document(lang, &seo, &body, None);
     write_page(out_dir, relative_path, &doc)
 }
 
@@ -150,10 +145,9 @@ fn render_analytics(lang: Language, relative_path: &str, out_dir: &Path) -> Resu
     let path = format!("/{}", format!("{}/analytics", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
-    let body = render_prerendered(&mut dom);
+    let body = render_ssg(&mut dom);
     let seo = analytics_seo(lang);
-    let hydration = hydration_payload(&dom);
-    let doc = render_document(lang, &seo, &body, None, &hydration);
+    let doc = render_document(lang, &seo, &body, None);
     write_page(out_dir, relative_path, &doc)
 }
 
@@ -161,10 +155,9 @@ fn render_login(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(
     let path = format!("/{}", format!("{}/login", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
-    let body = render_prerendered(&mut dom);
+    let body = render_ssg(&mut dom);
     let seo = login_seo(lang);
-    let hydration = hydration_payload(&dom);
-    let doc = render_document(lang, &seo, &body, None, &hydration);
+    let doc = render_document(lang, &seo, &body, None);
     write_page(out_dir, relative_path, &doc)
 }
 
@@ -172,10 +165,9 @@ fn render_register(lang: Language, relative_path: &str, out_dir: &Path) -> Resul
     let path = format!("/{}", format!("{}/register", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
-    let body = render_prerendered(&mut dom);
+    let body = render_ssg(&mut dom);
     let seo = register_seo(lang);
-    let hydration = hydration_payload(&dom);
-    let doc = render_document(lang, &seo, &body, None, &hydration);
+    let doc = render_document(lang, &seo, &body, None);
     write_page(out_dir, relative_path, &doc)
 }
 
@@ -183,10 +175,9 @@ fn render_affiliate(lang: Language, relative_path: &str, out_dir: &Path) -> Resu
     let path = format!("/{}", format!("{}/affiliate", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
-    let body = render_prerendered(&mut dom);
+    let body = render_ssg(&mut dom);
     let seo = affiliate_seo(lang);
-    let hydration = hydration_payload(&dom);
-    let doc = render_document(lang, &seo, &body, None, &hydration);
+    let doc = render_document(lang, &seo, &body, None);
     write_page(out_dir, relative_path, &doc)
 }
 
@@ -194,36 +185,15 @@ fn render_profile(lang: Language, relative_path: &str, out_dir: &Path) -> Result
     let path = format!("/{}", format!("{}/profile", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
-    let body = render_prerendered(&mut dom);
+    let body = render_ssg(&mut dom);
     let seo = profile_seo(lang);
-    let hydration = hydration_payload(&dom);
-    let doc = render_document(lang, &seo, &body, None, &hydration);
+    let doc = render_document(lang, &seo, &body, None);
     write_page(out_dir, relative_path, &doc)
 }
 
-fn render_prerendered(dom: &mut VirtualDom) -> String {
-    let mut renderer = dioxus_ssr::Renderer::new();
-    renderer.pre_render = true;
+fn render_ssg(dom: &mut VirtualDom) -> String {
+    let renderer = dioxus_ssr::Renderer::new();
     renderer.render(dom)
-}
-
-struct HydrationPayload {
-    data: String,
-    #[cfg(debug_assertions)]
-    debug_types: String,
-    #[cfg(debug_assertions)]
-    debug_locations: String,
-}
-
-fn hydration_payload(dom: &VirtualDom) -> HydrationPayload {
-    let serialized = dom.in_scope(ScopeId::ROOT, || serialize_context().serialized());
-    HydrationPayload {
-        data: serialized.data,
-        #[cfg(debug_assertions)]
-        debug_types: serialized.debug_types,
-        #[cfg(debug_assertions)]
-        debug_locations: serialized.debug_locations,
-    }
 }
 
 fn render_document(
@@ -231,7 +201,6 @@ fn render_document(
     seo: &SeoContent,
     body: &str,
     schema: Option<String>,
-    hydration: &HydrationPayload,
 ) -> String {
     let site_root = site_url();
     let image = seo.image.clone().unwrap_or_else(|| OG_IMAGE.to_string());
@@ -297,42 +266,6 @@ fn render_document(
     let _ = writeln!(&mut doc, "    <style>{}</style>", style_css);
     let _ = writeln!(&mut doc, "    <style>{}</style>", responsive_css);
     let _ = writeln!(&mut doc, "    <style>{}</style>", landing_css);
-    let _ = writeln!(
-        &mut doc,
-        r#"    <script>
-        window.hydrate_queue = window.hydrate_queue || [];
-        window.initial_dioxus_hydration_data = "{data}";
-        {debug_types}
-        {debug_locations}
-    </script>"#,
-        data = hydration.data,
-        debug_types = {
-            #[cfg(debug_assertions)]
-            {
-                format!(
-                    r#"window.initial_dioxus_hydration_debug_types = {}; "#,
-                    hydration.debug_types
-                )
-            }
-            #[cfg(not(debug_assertions))]
-            {
-                String::new()
-            }
-        },
-        debug_locations = {
-            #[cfg(debug_assertions)]
-            {
-                format!(
-                    r#"window.initial_dioxus_hydration_debug_locations = {}; "#,
-                    hydration.debug_locations
-                )
-            }
-            #[cfg(not(debug_assertions))]
-            {
-                String::new()
-            }
-        }
-    );
     let _ = writeln!(
         &mut doc,
         r#"    <script>

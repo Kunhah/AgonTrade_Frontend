@@ -10,8 +10,8 @@ crate-type = ["cdylib", "rlib"]
 default = ["desktop"]
 desktop = ["dioxus-desktop"]
 mobile = ["dioxus-mobile"]
-web = ["dioxus-web", "dioxus-web/hydrate"]
-ssg = ["dioxus-ssr", "dioxus-history", "dioxus-fullstack-core"]
+web = ["dioxus-web"]
+ssg = ["dioxus-ssr", "dioxus-history"]
 
 [dependencies]
 dioxus = { version = "0.7.1", features = ["router"] }
@@ -19,7 +19,6 @@ dioxus-web = { version = "0.7.1", optional = true }
 dioxus-router = "0.7.1"
 dioxus-ssr = { version = "0.7.1", optional = true }
 dioxus-history = { version = "0.7.1", optional = true }
-dioxus-fullstack-core = { version = "0.7.1", optional = true }
 # Optional utilities
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
