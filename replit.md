@@ -1,5 +1,27 @@
 # Recent Changes
 
+## February 19, 2026 - CSS Polish & Visual Refinements
+
+Comprehensive CSS modernization pass across all pages (CSS-only, no Rust changes):
+- **Global polish**: Custom dark scrollbar, antialiased font rendering, green text selection, accessibility (prefers-reduced-motion)
+- **CSS custom properties**: Added consistent transition timing (--transition-fast, --transition-smooth), shadow tokens, border-radius tokens
+- **Glass cards**: Subtler hover with inner glow, refined shadow depth, smoother translateY
+- **Button micro-interactions**: ::before overlay on primary buttons, active scale(0.98), outline button glow on hover
+- **Dashboard stat cards**: Gradient overlay on hover, smoother transitions, subtle depth shadow
+- **Auth forms**: Gradient accent line at top, deeper glass background, enhanced focus states
+- **Loading states**: Animated green spinner for dashboard loading indicators
+- **Active bot status**: Pulsing green glow animation on status indicators
+- **Bot items**: Subtle translateX on hover for list feel
+- **Testimonials**: Large decorative quote mark, avatar shadow
+- **Pricing cards**: Hover translateY, featured card gradient background and enhanced glow
+- **Pricing features list**: Subtle row separators, hover highlight
+- **Footer**: Gradient background, decorative green accent line at top
+- **Social links**: Icon backgrounds with border on hover
+- **CTA card**: Decorative gradient border overlay
+- **Alerts**: Styled alert-success/alert-danger with animations
+- **Blog content**: Styled code, blockquote, links within blog posts
+- **Affiliate page**: Pill hover states, commission card hover animations, card accent lines
+
 ## January 7, 2026 - Modern UI Styling Update
 
 Comprehensive CSS overhaul with modern dark theme:
