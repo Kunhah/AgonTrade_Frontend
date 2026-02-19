@@ -13,7 +13,7 @@ pub fn BusinessPage(lang: Language) -> Element {
 
     rsx! {
         main { class: "biz-landing",
-            section { class: "biz-hero",
+            section { class: "biz-hero reveal-on-scroll",
                 div { class: "biz-hero-bg" }
                 div { class: "biz-hero-orbit orb-1" }
                 div { class: "biz-hero-orbit orb-2" }
@@ -78,7 +78,7 @@ pub fn BusinessPage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "biz-section biz-signal",
+            section { class: "biz-section biz-signal reveal-on-scroll",
                 div { class: "container",
                     h2 { class: "biz-section-title", { t(language, "business.signal.title") } }
                     p { class: "biz-section-lede",
@@ -101,7 +101,7 @@ pub fn BusinessPage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "biz-section biz-stack",
+            section { class: "biz-section biz-stack reveal-on-scroll",
                 div { class: "container",
                     div { class: "biz-stack-grid",
                         div { class: "biz-stack-copy biz-reveal",
@@ -135,7 +135,7 @@ pub fn BusinessPage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "biz-section biz-usecases",
+            section { class: "biz-section biz-usecases reveal-on-scroll",
                 div { class: "container",
                     h2 { class: "biz-section-title", { t(language, "business.usecases.title") } }
                     div { class: "biz-grid biz-grid-4",
@@ -159,7 +159,7 @@ pub fn BusinessPage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "biz-section biz-integrations",
+            section { class: "biz-section biz-integrations reveal-on-scroll",
                 div { class: "container biz-integrations-grid",
                     div { class: "biz-integrations-copy biz-reveal",
                         h2 { { t(language, "business.integrations.title") } }
@@ -188,7 +188,7 @@ pub fn BusinessPage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "biz-section biz-pricing",
+            section { class: "biz-section biz-pricing reveal-on-scroll",
                 div { class: "container",
                     h2 { class: "biz-section-title", { t(language, "business.pricing.title") } }
                     p { class: "biz-section-lede",
@@ -211,7 +211,7 @@ pub fn BusinessPage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "biz-section biz-deploy",
+            section { class: "biz-section biz-deploy reveal-on-scroll",
                 div { class: "container biz-deploy-grid",
                     div { class: "biz-deploy-card biz-reveal",
                         h3 { { t(language, "business.deploy.card1.title") } }
@@ -228,7 +228,7 @@ pub fn BusinessPage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "biz-cta",
+            section { class: "biz-cta reveal-on-scroll",
                 div { class: "container biz-cta-inner",
                     div { class: "biz-cta-copy",
                         h2 { { t(language, "business.cta.title") } }

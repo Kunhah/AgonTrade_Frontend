@@ -7,6 +7,10 @@ use dioxus_router::{
 use dioxus_router::components::HistoryProvider;
 #[cfg(feature = "ssg")]
 use dioxus_history::{History, MemoryHistory};
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::{closure::Closure, JsCast};
+#[cfg(target_arch = "wasm32")]
+use web_sys::{Element, IntersectionObserver, IntersectionObserverEntry};
 
 use crate::{
     i18n::{
@@ -236,6 +240,14 @@ fn AppShell() -> Element {
                 "[router] matched route: {:?} | full_path: {} | prefix: {:?}",
                 route, full, prefix
             ));
+        });
+    }
+    #[cfg(target_arch = "wasm32")]
+    {
+        let route = route.clone();
+        use_effect(move || {
+            let _ = route.clone();
+            init_scroll_reveal();
         });
     }
 
@@ -471,6 +483,52 @@ fn debug_log(msg: impl std::fmt::Display) {
     {
         println!("{}", msg);
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn init_scroll_reveal() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Some(document) = window.document() else {
+        return;
+    };
+    let Ok(nodes) = document.query_selector_all(".reveal-on-scroll:not(.is-visible)") else {
+        return;
+    };
+    if nodes.length() == 0 {
+        return;
+    }
+
+    let callback = Closure::<dyn FnMut(js_sys::Array, IntersectionObserver)>::new(
+        move |entries, observer| {
+            for entry in entries.iter() {
+                let entry: IntersectionObserverEntry = entry.unchecked_into();
+                if entry.is_intersecting() {
+                    let target = entry.target();
+                    let _ = target.class_list().add_1("is-visible");
+                    let _ = observer.unobserve(&target);
+                }
+            }
+        },
+    );
+
+    let Ok(observer) = IntersectionObserver::new(callback.as_ref().unchecked_ref()) else {
+        return;
+    };
+
+    for i in 0..nodes.length() {
+        let Some(node) = nodes.item(i) else {
+            continue;
+        };
+        let Ok(element) = node.dyn_into::<Element>() else {
+            continue;
+        };
+        let _ = observer.observe(&element);
+    }
+
+    callback.forget();
+    std::mem::forget(observer);
 }
 
 #[component]

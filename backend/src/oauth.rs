@@ -324,16 +324,27 @@ fn csrf_cookie(value: &str, max_age_seconds: i64) -> HeaderValue {
 }
 
 fn cookie_secure(base: &str) -> bool {
+    if let Ok(value) = env::var("COOKIE_SECURE") {
+        return matches!(value.to_lowercase().as_str(), "1" | "true" | "yes");
+    }
+    if is_production_environment() {
+        return true;
+    }
+
     if base.starts_with("https://") {
         return true;
     }
-    matches!(
-        env::var("COOKIE_SECURE")
-            .unwrap_or_else(|_| "true".to_string())
-            .to_lowercase()
-            .as_str(),
-        "1" | "true" | "yes"
-    )
+
+    env::var("APP_BASE_URL")
+        .map(|value| value.starts_with("https://"))
+        .unwrap_or(false)
+}
+
+fn is_production_environment() -> bool {
+    let value = env::var("APP_ENV")
+        .or_else(|_| env::var("RUST_ENV"))
+        .unwrap_or_default();
+    matches!(value.trim().to_lowercase().as_str(), "prod" | "production")
 }
 
 fn state_matches_cookie(provider: &str, headers: &HeaderMap, state: &str) -> bool {

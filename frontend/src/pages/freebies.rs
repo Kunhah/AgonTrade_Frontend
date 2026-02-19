@@ -135,9 +135,9 @@ pub fn FreebiesPage(lang: Language) -> Element {
                 on_close: close_upsell,
                 on_cta: upsell_cta,
             }
-            section { class: "freebies-hero",
+            section { class: "freebies-hero reveal-on-scroll",
                 div { class: "container freebies-hero-grid",
-                    div { class: "freebies-hero-copy fade-in-up",
+                    div { class: "freebies-hero-copy fade-in-up reveal-item",
                         p { class: "freebies-eyebrow", "Free Month + Resource Vault" }
                         h1 { class: "freebies-title",
                             "Get 1 free month of EpochalQuant "
@@ -178,7 +178,7 @@ pub fn FreebiesPage(lang: Language) -> Element {
                             li { "Monthly market memo and watchlist" }
                         }
                     }
-                    div { class: "freebies-hero-card glass-card float-card",
+                    div { class: "freebies-hero-card glass-card float-card reveal-item lift-hover",
                         div { class: "freebies-card-header",
                             h3 { "Activate your free month" }
                             p { "Create a free account to start your 30-day trial and unlock the resource vault." }
@@ -247,14 +247,14 @@ pub fn FreebiesPage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "freebies-section",
+            section { class: "freebies-section reveal-on-scroll",
                 div { class: "container",
                     div { class: "freebies-section-title",
                         h2 { "Inside the starter library" }
                         p { "Practical guides you can use immediately, written for real trading workflows." }
                     }
                     div { class: "freebies-grid",
-                        div { class: "freebies-card glass-card fade-in-up",
+                        div { class: "freebies-card glass-card fade-in-up reveal-item lift-hover",
                             div { class: "freebies-card-icon",
                                 i { class: "fas fa-book" }
                             }
@@ -262,7 +262,7 @@ pub fn FreebiesPage(lang: Language) -> Element {
                             p { "A step-by-step playbook to configure a conservative bot in under an hour." }
                             span { class: "freebies-tag", "E-book 01" }
                         }
-                        div { class: "freebies-card glass-card fade-in-up",
+                        div { class: "freebies-card glass-card fade-in-up reveal-item lift-hover",
                             div { class: "freebies-card-icon",
                                 i { class: "fas fa-chart-line" }
                             }
@@ -270,7 +270,7 @@ pub fn FreebiesPage(lang: Language) -> Element {
                             p { "A simple framework for RSI + MACD confirmation with real examples." }
                             span { class: "freebies-tag", "E-book 02" }
                         }
-                        div { class: "freebies-card glass-card fade-in-up",
+                        div { class: "freebies-card glass-card fade-in-up reveal-item lift-hover",
                             div { class: "freebies-card-icon",
                                 i { class: "fas fa-shield-alt" }
                             }

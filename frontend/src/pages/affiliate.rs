@@ -132,9 +132,9 @@ pub fn AffiliatePage(lang: Language) -> Element {
 
     rsx! {
         div { class: "affiliate-page gradient-bg",
-            section { class: "affiliate-hero",
+            section { class: "affiliate-hero reveal-on-scroll",
                 div { class: "container affiliate-hero-grid",
-                    div { class: "affiliate-hero-copy fade-in-up",
+                    div { class: "affiliate-hero-copy fade-in-up reveal-item",
                         p { class: "affiliate-eyebrow", "Affiliate Program" }
                         h1 { class: "affiliate-title", "Earn by referring traders" }
                         p { class: "affiliate-subtitle",
@@ -155,7 +155,7 @@ pub fn AffiliatePage(lang: Language) -> Element {
                             }
                         }
                     }
-                    div { class: "affiliate-hero-card glass-card",
+                    div { class: "affiliate-hero-card glass-card reveal-item lift-hover",
                         h3 { "One-click affiliate activation" }
                         p { "Use your username as your referral code or edit it before activating." }
                         div { class: "form-group",
@@ -193,24 +193,24 @@ pub fn AffiliatePage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "affiliate-section",
+            section { class: "affiliate-section reveal-on-scroll",
                 div { class: "container",
                     div { class: "affiliate-section-title",
                         h2 { "Commission %" }
                         p { "Three tiers, paid on the discounted amount every renewal." }
                     }
                     div { class: "affiliate-commission-grid",
-                        div { class: "affiliate-commission-card glass-card",
+                        div { class: "affiliate-commission-card glass-card reveal-item lift-hover",
                             h3 { "Tier 1" }
                             p { "Direct referrals" }
                             span { "60%" }
                         }
-                        div { class: "affiliate-commission-card glass-card",
+                        div { class: "affiliate-commission-card glass-card reveal-item lift-hover",
                             h3 { "Tier 2" }
                             p { "Referrals of your affiliates" }
                             span { "10%" }
                         }
-                        div { class: "affiliate-commission-card glass-card",
+                        div { class: "affiliate-commission-card glass-card reveal-item lift-hover",
                             h3 { "Tier 3" }
                             p { "Third-level referrals" }
                             span { "5%" }
@@ -219,7 +219,7 @@ pub fn AffiliatePage(lang: Language) -> Element {
                 }
             }
 
-            section { class: "affiliate-section affiliate-section-alt",
+            section { class: "affiliate-section affiliate-section-alt reveal-on-scroll",
                 div { class: "container",
                     div { class: "affiliate-section-title",
                         h2 { "Example earnings" }
@@ -227,7 +227,7 @@ pub fn AffiliatePage(lang: Language) -> Element {
                     }
                     div { class: "affiliate-earnings-grid",
                         for example in examples.iter() {
-                            div { class: "affiliate-earnings-card glass-card",
+                            div { class: "affiliate-earnings-card glass-card reveal-item lift-hover",
                                 h4 { "{example.title}" }
                                 p { "{example.detail}" }
                                 span { "{example.payout}" }

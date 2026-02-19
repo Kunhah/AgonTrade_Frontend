@@ -306,10 +306,10 @@ pub fn HomePage(lang: Language) -> Element {
             class: "home-page",
 
             // Hero
-            section { class: "hero-section gradient-bg",
+            section { class: "hero-section gradient-bg reveal-on-scroll",
                 div { class: "container",
                     div { class: "row align-items-center",
-                        div { class: "col-lg-6 fade-in-up",
+                        div { class: "col-lg-6 fade-in-up reveal-item",
                             p { class: "hero-subtitle", { t(language, "home.hero.eyebrow") } }
                             h1 { class: "hero-title",
                                 "Trade on the right moment."
@@ -333,8 +333,8 @@ pub fn HomePage(lang: Language) -> Element {
                                 }
                             }
                         }
-                        div { class: "col-lg-6",
-                            div { class: "glass-card p-4", style: "margin-top: 2rem; border-radius: 18px;",
+                        div { class: "col-lg-6 reveal-item",
+                            div { class: "glass-card p-4 lift-hover", style: "margin-top: 2rem; border-radius: 18px;",
                                 div { class: "d-flex justify-content-between align-items-center mb-3",
                                     div {
                                         p { style: "margin: 0; color: rgba(255,255,255,0.6); font-size: 0.9rem;", "Live signal" }
@@ -365,7 +365,7 @@ pub fn HomePage(lang: Language) -> Element {
             }
 
             // Stats
-            section { class: "stats-section",
+            section { class: "stats-section reveal-on-scroll",
                 div { class: "container", style: "padding-top: 2.5rem; padding-bottom: 2rem;",
                     div { class: "row", style: "row-gap: 1rem;",
                         { stat_card("$10M+", t(language, "home.stats.volume")) }
@@ -377,14 +377,14 @@ pub fn HomePage(lang: Language) -> Element {
             }
 
             // Features
-            section { class: "features-section", id: "features",
+            section { class: "features-section reveal-on-scroll", id: "features",
                 div { class: "container", style: "padding-top: 1.5rem;",
                     h2 { class: "section-title", { t(language, "home.features.title") } }
                     p { class: "section-subtitle", style: "margin-bottom: 2rem;", { t(language, "home.features.subtitle") } }
                     div { class: "row", style: "row-gap: 1.25rem;",
-                        for (icon, title, desc) in features {
+                        for (idx, (icon, title, desc)) in features.into_iter().enumerate() {
                             div { class: "col-lg-4 col-md-6",
-                                div { class: "glass-card feature-card", style: "height: 100%; display: flex; flex-direction: column; padding: 1.5rem;",
+                                div { class: "glass-card feature-card reveal-item lift-hover", style: format!("height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: {}ms;", idx * 70),
                                     div { class: "feature-icon", i { class: icon } }
                                     h3 { class: "feature-title", "{title}" }
                                     p { class: "feature-description", style: "margin-bottom: 0;", "{desc}" }
@@ -413,7 +413,7 @@ pub fn HomePage(lang: Language) -> Element {
             // }
 
             // Success stories
-            section { class: "success-section", id: "testimonials",
+            section { class: "success-section reveal-on-scroll", id: "testimonials",
                 div { class: "container",
                     h2 { class: "section-title", { t(language, "home.success.title") } }
                     p { class: "section-subtitle", { t(language, "home.success.subtitle") } }
@@ -427,12 +427,12 @@ pub fn HomePage(lang: Language) -> Element {
             }
 
             // Pricing
-            section { class: "pricing-section", id: "pricing",
+            section { class: "pricing-section reveal-on-scroll", id: "pricing",
                 div { class: "container",
                     h2 { class: "section-title", { t(language, "home.pricing.title") } }
                     p { class: "section-subtitle", { t(language, "home.pricing.subtitle") } }
                     if let Some(offer) = reseller_offer.read().clone() {
-                        div { class: "glass-card",
+                        div { class: "glass-card reveal-item lift-hover",
                             style: "padding: 1rem 1.25rem; border-radius: 14px; margin-top: 1rem; border: 1px solid rgba(0, 182, 133, 0.35); background: rgba(0, 182, 133, 0.08);",
                             h4 { style: "margin: 0 0 0.35rem; color: var(--text-light);", "Reseller offer detected" }
                             p { style: "margin: 0; color: rgba(255,255,255,0.7);",
@@ -452,7 +452,7 @@ pub fn HomePage(lang: Language) -> Element {
                         class: "d-flex justify-content-center",
                         style: "margin-top: 1.5rem;",
                         div {
-                            class: "glass-card",
+                            class: "glass-card reveal-item lift-hover",
                             style: "padding: 1rem 1.25rem; width: 100%; max-width: 520px;",
                             BillingCycleSelector {
                                 selected: current_billing,
@@ -472,7 +472,7 @@ pub fn HomePage(lang: Language) -> Element {
                     }
                     if let Some((selection, selected_amount, selected_suffix, detail_text)) = selected_summary {
                         div {
-                            class: "glass-card mt-4",
+                            class: "glass-card mt-4 reveal-item lift-hover",
                             style: "padding: 1.25rem; border-radius: 16px;",
                             p { class: "mb-1 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Selected plan" }
                             div { class: "d-flex flex-wrap align-items-baseline justify-content-between",
@@ -557,7 +557,7 @@ pub fn HomePage(lang: Language) -> Element {
             }
 
             // Testimonials
-            section { class: "testimonials-section", id: "testimonials",
+            section { class: "testimonials-section reveal-on-scroll", id: "testimonials",
                 div { class: "container",
                     h2 { class: "section-title", { t(language, "home.testimonials.title") } }
                     p { class: "section-subtitle", { t(language, "home.testimonials.subtitle") } }
@@ -570,9 +570,9 @@ pub fn HomePage(lang: Language) -> Element {
             }
 
             // CTA
-            section { class: "cta-section",
+            section { class: "cta-section reveal-on-scroll",
                 div { class: "container",
-                    div { class: "glass-card cta-card",
+                    div { class: "glass-card cta-card reveal-item lift-hover",
                         h2 { class: "section-title", style: "margin-bottom: 1.5rem;", { t(language, "home.cta.title") } }
                         p { class: "section-subtitle", style: "margin-bottom: 2.5rem;", { t(language, "home.cta.subtitle") } }
                         div { class: "d-flex justify-content-center flex-wrap",
@@ -585,7 +585,7 @@ pub fn HomePage(lang: Language) -> Element {
             }
 
             // Footer
-            footer { class: "footer",
+            footer { class: "footer reveal-on-scroll",
                 div { class: "container",
                     div { class: "row",
                         div { class: "col-lg-4 mb-4",
@@ -659,7 +659,7 @@ fn stat_block(value: &'static str, label: &'static str) -> Element {
 fn stat_card(number: &'static str, label: &'static str) -> Element {
     rsx! {
         div { class: "col-md-3 col-6 mb-3",
-            div { class: "stat-card",
+            div { class: "stat-card reveal-item",
                 div { class: "stat-number", "{number}" }
                 div { class: "stat-label", "{label}" }
             }
@@ -670,7 +670,7 @@ fn stat_card(number: &'static str, label: &'static str) -> Element {
 fn success_card(percentage: &'static str, label: &'static str, quote: &'static str, author: &'static str) -> Element {
     rsx! {
         div { class: "col-md-4 mb-4",
-            div { class: "glass-card p-4 text-center",
+            div { class: "glass-card p-4 text-center reveal-item lift-hover",
                 div { class: "success-percentage", "{percentage}" }
                 div { class: "success-label", "{label}" }
                 p { class: "mt-3", style: "color: rgba(255,255,255,0.6);", "{quote}" }
@@ -765,7 +765,7 @@ fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingCyc
 
     rsx! {
         div { style: "width: 100%;",
-            div { class: bg_class, style: format!("height: 100%; display: flex; flex-direction: column;{}", if is_selected { " box-shadow: 0 0 0 2px rgba(0,182,133,0.35);" } else { "" }),
+            div { class: format!("{bg_class} reveal-item lift-hover"), style: format!("height: 100%; display: flex; flex-direction: column;{}", if is_selected { " box-shadow: 0 0 0 2px rgba(0,182,133,0.35);" } else { "" }),
                 if plan.featured {
                     div { class: "pricing-badge", "POPULAR" }
                 }
@@ -815,7 +815,7 @@ fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingCyc
 fn testimonial_card(item: Testimonial) -> Element {
     rsx! {
         div { class: "col-lg-4 col-md-6 mb-4",
-            div { class: "glass-card testimonial-card",
+            div { class: "glass-card testimonial-card reveal-item lift-hover",
                 div { class: "testimonial-rating",
                     for _ in 0..5 {
                         i { class: "fas fa-star" }

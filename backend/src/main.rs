@@ -11,7 +11,8 @@ use axum::{
 };
 use axum::http::header::HeaderName;
 use axum::middleware::Next;
-use std::net::SocketAddr;
+use std::collections::HashSet;
+use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::net::TcpListener;
@@ -22,7 +23,11 @@ use tower_http::{
     set_header::SetResponseHeaderLayer,
     services::{ServeDir, ServeFile},
 };
-use tower_governor::{governor::GovernorConfigBuilder, GovernorLayer};
+use tower_governor::{
+    governor::GovernorConfigBuilder,
+    key_extractor::SmartIpKeyExtractor,
+    GovernorLayer,
+};
 use serde_json::Value;
 use uuid::Uuid;
 use serde::Serialize;
@@ -171,18 +176,19 @@ fn available_indicators() -> Vec<IndicatorDescriptor> {
 }
 
 fn build_cors_layer() -> CorsLayer {
+    let is_production = is_production_environment();
     let allowed_origins_env = std::env::var("ALLOWED_ORIGINS")
         .unwrap_or_else(|_| {
             "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080,http://127.0.0.1:8080,http://localhost:5000,http://127.0.0.1:5000,http://72.62.107.127:8080,http://72.62.107.127:5000".to_string()
         });
 
-    let origin_strs: Vec<&str> = allowed_origins_env
+    let mut origin_strs: Vec<&str> = allowed_origins_env
         .split(',')
         .map(|o| o.trim())
         .filter(|o| !o.is_empty())
         .collect();
 
-    if origin_strs.iter().any(|o| *o == "*") {
+    if origin_strs.iter().any(|o| *o == "*") && !is_production {
         return CorsLayer::new()
             .allow_origin(AllowOrigin::any())
             .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
@@ -192,6 +198,9 @@ fn build_cors_layer() -> CorsLayer {
                 HeaderName::from_static("x-csrf-token"),
             ]);
     }
+    if is_production {
+        origin_strs.retain(|origin| *origin != "*");
+    }
 
     let origins: Vec<HeaderValue> = origin_strs
         .iter()
@@ -199,7 +208,17 @@ fn build_cors_layer() -> CorsLayer {
         .collect();
 
     if origins.is_empty() {
-        CorsLayer::permissive()
+        if is_production {
+            CorsLayer::new()
+                .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+                .allow_headers([
+                    header::AUTHORIZATION,
+                    header::CONTENT_TYPE,
+                    HeaderName::from_static("x-csrf-token"),
+                ])
+        } else {
+            CorsLayer::permissive()
+        }
     } else {
         CorsLayer::new()
             .allow_origin(origins)
@@ -214,12 +233,13 @@ fn build_cors_layer() -> CorsLayer {
 }
 
 fn build_grpc_cors_layer() -> CorsLayer {
+    let is_production = is_production_environment();
     let allowed_origins_env = std::env::var("ALLOWED_ORIGINS")
         .unwrap_or_else(|_| {
             "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080,http://127.0.0.1:8080,http://localhost:5000,http://127.0.0.1:5000,http://72.62.107.127:8080,http://72.62.107.127:5000".to_string()
         });
 
-    let origin_strs: Vec<&str> = allowed_origins_env
+    let mut origin_strs: Vec<&str> = allowed_origins_env
         .split(',')
         .map(|o| o.trim())
         .filter(|o| !o.is_empty())
@@ -236,11 +256,14 @@ fn build_grpc_cors_layer() -> CorsLayer {
         HeaderName::from_static("cookie"),
     ];
 
-    if origin_strs.iter().any(|o| *o == "*") {
+    if origin_strs.iter().any(|o| *o == "*") && !is_production {
         return CorsLayer::new()
             .allow_origin(AllowOrigin::any())
             .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
             .allow_headers(headers);
+    }
+    if is_production {
+        origin_strs.retain(|origin| *origin != "*");
     }
 
     let origins: Vec<HeaderValue> = origin_strs
@@ -249,7 +272,13 @@ fn build_grpc_cors_layer() -> CorsLayer {
         .collect();
 
     if origins.is_empty() {
-        CorsLayer::permissive()
+        if is_production {
+            CorsLayer::new()
+                .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
+                .allow_headers(headers)
+        } else {
+            CorsLayer::permissive()
+        }
     } else {
         CorsLayer::new()
             .allow_origin(origins)
@@ -370,8 +399,21 @@ async fn main() {
         GovernorConfigBuilder::default()
             .per_second(1)
             .burst_size(5)
+            .key_extractor(SmartIpKeyExtractor)
+            .use_headers()
             .finish()
-            .expect("Failed to create rate limit config"),
+            .expect("Failed to create auth rate limit config"),
+    );
+
+    // Extra guardrail for account creation to reduce signup abuse.
+    let register_rate_limit = Arc::new(
+        GovernorConfigBuilder::default()
+            .per_second(1)
+            .burst_size(2)
+            .key_extractor(SmartIpKeyExtractor)
+            .use_headers()
+            .finish()
+            .expect("Failed to create register rate limit config"),
     );
 
     // Rate limiting for affiliate endpoints (1 request per second, burst of 3 to prevent abuse)
@@ -379,6 +421,8 @@ async fn main() {
         GovernorConfigBuilder::default()
             .per_second(1)
             .burst_size(3)
+            .key_extractor(SmartIpKeyExtractor)
+            .use_headers()
             .finish()
             .expect("Failed to create affiliate rate limit config"),
     );
@@ -387,6 +431,8 @@ async fn main() {
         GovernorConfigBuilder::default()
             .per_second(10)
             .burst_size(60)
+            .key_extractor(SmartIpKeyExtractor)
+            .use_headers()
             .finish()
             .expect("Failed to create user API rate limit config"),
     );
@@ -395,6 +441,8 @@ async fn main() {
         GovernorConfigBuilder::default()
             .per_second(1)
             .burst_size(3)
+            .key_extractor(SmartIpKeyExtractor)
+            .use_headers()
             .finish()
             .expect("Failed to create reseller rate limit config"),
     );
@@ -404,6 +452,8 @@ async fn main() {
         GovernorConfigBuilder::default()
             .per_second(2)
             .burst_size(10)
+            .key_extractor(SmartIpKeyExtractor)
+            .use_headers()
             .finish()
             .expect("Failed to create admin rate limit config"),
     );
@@ -413,6 +463,8 @@ async fn main() {
         GovernorConfigBuilder::default()
             .per_second(1)
             .burst_size(5)
+            .key_extractor(SmartIpKeyExtractor)
+            .use_headers()
             .finish()
             .expect("Failed to create public rate limit config"),
     );
@@ -422,7 +474,10 @@ async fn main() {
         .route("/login", post(login_handler))
         .route("/refresh", post(refresh_handler))
         .route("/logout", post(logout_handler))
-        .route("/register", post(register_handler))
+        .route(
+            "/register",
+            post(register_handler).layer(GovernorLayer::new(register_rate_limit)),
+        )
         .route("/confirm/{token}", get(confirm_handler))
         .route("/google", get(google_auth_handler))
         .route("/google/callback", get(google_callback_handler))
@@ -636,6 +691,8 @@ async fn main() {
                 GovernorConfigBuilder::default()
                     .per_second(1)
                     .burst_size(5)
+                    .key_extractor(SmartIpKeyExtractor)
+                    .use_headers()
                     .finish()
                     .expect("Failed to create email rate limit config"),
             )))
@@ -717,12 +774,7 @@ async fn login_handler(
         "[auth][login] attempt identifier={}",
         login_req.username.trim()
     );
-    let forwarded_ip = headers
-        .get("x-forwarded-for")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.split(',').next())
-        .map(|value| value.trim().to_string());
-    let client_ip = forwarded_ip.or_else(|| Some(addr.ip().to_string()));
+    let client_ip = Some(resolve_client_ip(&headers, addr).to_string());
 
     match auth_service.authenticate(login_req, client_ip).await {
         Ok(resp) => {
@@ -799,7 +851,15 @@ async fn refresh_handler(
     }
 }
 
-async fn logout_handler() -> impl IntoResponse {
+async fn logout_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let refresh_token = cookie_value(&headers, "refresh_token");
+    if let Err(err) = auth_service.logout_session(refresh_token.as_deref()).await {
+        eprintln!("[auth][logout] failed to revoke refresh session: {err}");
+    }
+
     let mut response = Response::builder()
         .status(StatusCode::NO_CONTENT)
         .body(Body::empty())
@@ -2958,11 +3018,68 @@ fn clear_cookie(name: &str, http_only: bool) -> HeaderValue {
 }
 
 fn cookie_secure() -> bool {
-    matches!(
-        std::env::var("COOKIE_SECURE")
-            .unwrap_or_else(|_| "true".to_string())
-            .to_lowercase()
-            .as_str(),
-        "1" | "true" | "yes"
-    )
+    if let Ok(value) = std::env::var("COOKIE_SECURE") {
+        return matches!(value.to_lowercase().as_str(), "1" | "true" | "yes");
+    }
+    if is_production_environment() {
+        return true;
+    }
+
+    let app_base_url = std::env::var("APP_BASE_URL").unwrap_or_default();
+    let oauth_redirect_base = std::env::var("OAUTH_REDIRECT_BASE").unwrap_or_default();
+    app_base_url.starts_with("https://") || oauth_redirect_base.starts_with("https://")
+}
+
+fn is_production_environment() -> bool {
+    let value = std::env::var("APP_ENV")
+        .or_else(|_| std::env::var("RUST_ENV"))
+        .unwrap_or_default();
+    matches!(value.trim().to_lowercase().as_str(), "prod" | "production")
+}
+
+fn trusted_proxy_ips() -> HashSet<IpAddr> {
+    std::env::var("TRUSTED_PROXY_IPS")
+        .unwrap_or_default()
+        .split(',')
+        .filter_map(|value| value.trim().parse::<IpAddr>().ok())
+        .collect()
+}
+
+fn should_trust_proxy_headers(peer_ip: IpAddr) -> bool {
+    if let Ok(value) = std::env::var("TRUST_PROXY_HEADERS") {
+        if !matches!(value.trim().to_lowercase().as_str(), "1" | "true" | "yes") {
+            return false;
+        }
+    }
+    let trusted = trusted_proxy_ips();
+    !trusted.is_empty() && trusted.contains(&peer_ip)
+}
+
+fn parse_forwarded_ip(headers: &HeaderMap) -> Option<IpAddr> {
+    if let Some(value) = headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+    {
+        if let Some(ip) = value
+            .split(',')
+            .map(str::trim)
+            .find_map(|candidate| candidate.parse::<IpAddr>().ok())
+        {
+            return Some(ip);
+        }
+    }
+    headers
+        .get("x-real-ip")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.trim().parse::<IpAddr>().ok())
+}
+
+fn resolve_client_ip(headers: &HeaderMap, addr: SocketAddr) -> IpAddr {
+    let peer_ip = addr.ip();
+    if should_trust_proxy_headers(peer_ip) {
+        if let Some(forwarded) = parse_forwarded_ip(headers) {
+            return forwarded;
+        }
+    }
+    peer_ip
 }

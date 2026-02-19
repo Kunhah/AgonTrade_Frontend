@@ -10,6 +10,7 @@ use scylla::errors::NewSessionError;
 use scylla::response::query_result::QueryResult;
 use scylla::value::{CqlValue, Row};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use thiserror::Error;
 use uuid::Uuid;
 use rand::Rng;
@@ -298,7 +299,8 @@ impl AuthService {
     pub async fn new_from_env(email_service: Arc<EmailService>) -> Result<Self, AuthError> {
         dotenv().ok();
         let contact_points = env::var("CASSANDRA_CONTACT_POINTS")
-            .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
+            .or_else(|_| env::var("CASSANDRA_NODES"))
+            .unwrap_or_else(|_| "cassandra:9042,127.0.0.1:9042".to_string());
         let keyspace = env::var("CASSANDRA_KEYSPACE")
             .unwrap_or_else(|_| "epochalquant".to_string());
             
@@ -307,7 +309,11 @@ impl AuthService {
         let session = Arc::new(
             build_session(&contact_points, &keyspace)
                 .await
-                .map_err(|e| AuthError::Database(e.to_string()))?,
+                .map_err(|e| {
+                    AuthError::Database(format!(
+                        "failed Cassandra session init (contact_points={contact_points}, keyspace={keyspace}): {e}"
+                    ))
+                })?,
         );
 
         Ok(Self {
@@ -538,6 +544,7 @@ impl AuthService {
 
         let (access_token, refresh_token, expires_in) =
             generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
+        self.persist_refresh_session(&user, &refresh_token, None).await?;
 
         Ok(LoginResponse {
             success: true,
@@ -661,6 +668,7 @@ impl AuthService {
 
         let (access_token, refresh_token, expires_in) =
             generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
+        self.persist_refresh_session(&user, &refresh_token, None).await?;
 
         Ok(LoginResponse {
             success: true,
@@ -879,6 +887,7 @@ impl AuthService {
         refresh_token: &str,
     ) -> Result<LoginResponse, AuthError> {
         let claims = validate_refresh_token(refresh_token)?;
+        self.assert_refresh_session_active(&claims, refresh_token).await?;
         let user = self
             .fetch_user(&claims.username)
             .await?
@@ -888,8 +897,12 @@ impl AuthService {
             return Err(AuthError::Unconfirmed);
         }
 
+        let old_jti = claims.jti.clone();
         let (access_token, refresh_token, expires_in) =
             generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
+        self.persist_refresh_session(&user, &refresh_token, Some(&old_jti))
+            .await?;
+        self.revoke_refresh_session_by_jti(&old_jti).await?;
 
         Ok(LoginResponse {
             success: true,
@@ -901,6 +914,13 @@ impl AuthService {
             refresh_token,
             expires_in,
         })
+    }
+
+    pub async fn logout_session(&self, refresh_token: Option<&str>) -> Result<(), AuthError> {
+        let Some(refresh_token) = refresh_token.map(str::trim).filter(|value| !value.is_empty()) else {
+            return Ok(());
+        };
+        self.revoke_refresh_session_by_token(refresh_token).await
     }
 
     pub async fn clear_login_device_records(&self, user_id: Uuid) -> Result<(), AuthError> {
@@ -1104,6 +1124,117 @@ impl AuthService {
         }
 
         Ok(None)
+    }
+
+    async fn persist_refresh_session(
+        &self,
+        user: &UserRecord,
+        refresh_token: &str,
+        rotated_from_jti: Option<&str>,
+    ) -> Result<(), AuthError> {
+        let claims = validate_refresh_token(refresh_token)?;
+        if claims.username != user.username || claims.sub != user.id.to_string() {
+            return Err(AuthError::InvalidCredentials);
+        }
+        let expires_at =
+            DateTime::from_timestamp(claims.exp, 0).ok_or(AuthError::InvalidCredentials)?;
+        let now = Utc::now();
+        let token_hash = hash_refresh_token(refresh_token);
+        self.session
+            .query_unpaged(
+                "INSERT INTO sessions (token, username, user_id, token_hash, expires_at, revoked_at, rotated_from_jti, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (
+                    claims.jti,
+                    user.username.clone(),
+                    user.id,
+                    token_hash,
+                    expires_at,
+                    Option::<DateTime<Utc>>::None,
+                    rotated_from_jti.map(|value| value.to_string()),
+                    now,
+                    now,
+                ),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    async fn assert_refresh_session_active(
+        &self,
+        claims: &Claims,
+        refresh_token: &str,
+    ) -> Result<(), AuthError> {
+        let token_hash = hash_refresh_token(refresh_token);
+        let parsed_user_id = Uuid::parse_str(&claims.sub).map_err(|_| AuthError::InvalidCredentials)?;
+        let result = self
+            .session
+            .query_unpaged(
+                "SELECT username, user_id, token_hash, expires_at, revoked_at FROM sessions WHERE token = ?",
+                (claims.jti.clone(),),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let mut rows = rows_result
+            .rows::<(
+                Option<String>,
+                Option<Uuid>,
+                Option<String>,
+                Option<DateTime<Utc>>,
+                Option<DateTime<Utc>>,
+            )>()
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let row = rows
+            .next()
+            .ok_or(AuthError::InvalidCredentials)?
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let (username, user_id, stored_hash, expires_at, revoked_at) = row;
+
+        if revoked_at.is_some() {
+            return Err(AuthError::InvalidCredentials);
+        }
+        if expires_at.map(|value| value <= Utc::now()).unwrap_or(true) {
+            return Err(AuthError::InvalidCredentials);
+        }
+        if username.as_deref() != Some(claims.username.as_str())
+            || user_id != Some(parsed_user_id)
+            || stored_hash.as_deref() != Some(token_hash.as_str())
+        {
+            return Err(AuthError::InvalidCredentials);
+        }
+
+        let now = Utc::now();
+        self.session
+            .query_unpaged(
+                "UPDATE sessions SET last_seen_at = ? WHERE token = ?",
+                (now, claims.jti.clone()),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    async fn revoke_refresh_session_by_jti(&self, token_id: &str) -> Result<(), AuthError> {
+        let now = Utc::now();
+        self.session
+            .query_unpaged(
+                "UPDATE sessions SET revoked_at = ?, last_seen_at = ? WHERE token = ?",
+                (Some(now), now, token_id.to_string()),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    async fn revoke_refresh_session_by_token(&self, refresh_token: &str) -> Result<(), AuthError> {
+        let claims = match validate_refresh_token(refresh_token) {
+            Ok(claims) => claims,
+            Err(_) => return Ok(()),
+        };
+        self.revoke_refresh_session_by_jti(&claims.jti).await
     }
 
     async fn fetch_user_by_email(
@@ -1761,6 +1892,12 @@ fn read_jwt_audience() -> Result<String, AuthError> {
     Ok(value)
 }
 
+fn hash_refresh_token(token: &str) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(token.as_bytes());
+    hex::encode(hasher.finalize())
+}
+
 async fn build_session(
     contact_points: &str,
     keyspace: &str,
@@ -1847,6 +1984,24 @@ async fn build_session(
             "CREATE TABLE IF NOT EXISTS sessions (token text PRIMARY KEY, username text, created_at timestamp)",
             &[],
         )
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE sessions ADD user_id uuid", &[])
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE sessions ADD token_hash text", &[])
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE sessions ADD expires_at timestamp", &[])
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE sessions ADD revoked_at timestamp", &[])
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE sessions ADD rotated_from_jti text", &[])
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE sessions ADD last_seen_at timestamp", &[])
         .await;
     let _ = session
         .query_unpaged(

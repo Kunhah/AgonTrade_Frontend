@@ -2444,6 +2444,10 @@ body {
 .biz-reveal {
   opacity: 0;
   transform: translateY(18px);
+  animation: none;
+}
+
+.reveal-on-scroll.is-visible .biz-reveal {
   animation: biz-fade-up 0.9s ease forwards;
 }
 
@@ -2866,4 +2870,87 @@ h1, h2, h3, h4, h5 {
 
 .container {
   transition: none;
+}
+
+/* ============================================
+   LANDING MOTION SYSTEM
+   ============================================ */
+.reveal-on-scroll {
+  opacity: 0;
+  transform: translateY(28px) scale(0.995);
+  filter: blur(1.5px);
+  transition:
+    opacity 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
+    filter 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
+  will-change: opacity, transform, filter;
+}
+
+.reveal-on-scroll.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  filter: blur(0);
+}
+
+.reveal-item {
+  opacity: 0;
+  transform: translateY(22px);
+  transition:
+    opacity 0.55s ease,
+    transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition-delay: var(--reveal-delay, 0ms);
+}
+
+.reveal-on-scroll.is-visible .reveal-item {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.reveal-on-scroll.is-visible .reveal-item:nth-child(2) { transition-delay: calc(var(--reveal-delay, 0ms) + 70ms); }
+.reveal-on-scroll.is-visible .reveal-item:nth-child(3) { transition-delay: calc(var(--reveal-delay, 0ms) + 140ms); }
+.reveal-on-scroll.is-visible .reveal-item:nth-child(4) { transition-delay: calc(var(--reveal-delay, 0ms) + 210ms); }
+.reveal-on-scroll.is-visible .reveal-item:nth-child(5) { transition-delay: calc(var(--reveal-delay, 0ms) + 280ms); }
+.reveal-on-scroll.is-visible .reveal-item:nth-child(6) { transition-delay: calc(var(--reveal-delay, 0ms) + 350ms); }
+
+.lift-hover {
+  transition:
+    transform var(--transition-smooth),
+    box-shadow var(--transition-smooth),
+    border-color var(--transition-smooth);
+  transform-style: preserve-3d;
+}
+
+.lift-hover:hover {
+  transform: translateY(-7px) scale(1.01);
+  box-shadow: 0 22px 55px rgba(2, 8, 12, 0.42), 0 0 0 1px rgba(0, 200, 150, 0.16) inset;
+}
+
+.feature-card.lift-hover:hover .feature-icon {
+  transform: translateY(-2px) scale(1.12) rotate(-6deg);
+}
+
+.pricing-card.lift-hover:hover {
+  transform: translateY(-9px);
+}
+
+.pricing-card.featured.lift-hover:hover {
+  transform: scale(1.04) translateY(-4px);
+}
+
+.testimonial-card.lift-hover:hover {
+  transform: translateY(-8px) rotateX(2deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal-on-scroll,
+  .reveal-item {
+    opacity: 1 !important;
+    transform: none !important;
+    filter: none !important;
+    transition: none !important;
+  }
+
+  .lift-hover:hover {
+    transform: none !important;
+  }
 }
