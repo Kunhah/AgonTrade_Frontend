@@ -42,7 +42,7 @@ pub fn LoginPage(lang: Language) -> Element {
 
     let handle_auth = move |session: AuthSession| {
         let _ = session;
-        navigator.replace(Route::DashboardPage { lang: language });
+        navigator.replace(Route::DashboardRoute { lang: language });
     };
 
     rsx! {

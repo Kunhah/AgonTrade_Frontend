@@ -5,18 +5,18 @@ use axum::{
     extract::{ConnectInfo, Json, Path, Query},
     http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
     middleware,
-    response::{IntoResponse, Response},
+    response::{Html, IntoResponse, Response},
     routing::{delete, get, post, put},
     Extension, Router,
 };
 use axum::http::header::HeaderName;
 use axum::middleware::Next;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
-use tokio::time::sleep;
+use tokio::sync::Mutex;
 use tower_http::{
     compression::CompressionLayer,
     cors::{AllowOrigin, CorsLayer},
@@ -54,34 +54,24 @@ mod oauth;
 mod crypto_payment;
 mod grpc;
 mod business_metrics;
+mod contexts;
 
 use api_client::{ApiClient, CreateLimitOrder, UpdateLimitOrder, CreateDCAStrategy, UpdateDCAStrategy, DCAStrategyResponse, LimitOrderResponse};
 use auth::{
     AuthService,
-    ConfirmationResponse,
-    CurrentUserResponse,
-    LoginRequest as AuthLoginRequest,
-    RegisterRequest,
-    RegisterResponse,
-    TrialActivateRequest,
-    TrialActivateResponse,
 };
-use oauth::{google_auth_handler, google_callback_handler, x_auth_handler, x_callback_handler};
 use blog::BlogService;
 use coupons::CouponService;
 use email_service::EmailService;
 use websocket_proxy::websocket_handler;
 use stripe_payment::StripeService;
 use affiliate::{AffiliateLinkRequest, AffiliateRegisterRequest, AffiliateService};
-use reseller::{
-    ResellerService, ResellerRegisterRequest, ResellerLinkRequest, ResellerLinkResponse,
-    ResellerAccount, ResellerCredits, ResellerLink, ResellerSale,
-    ResellerPurchaseRequest, ResellerPurchaseQuote, ResellerPricingConfig,
-    ResellerPricingConfigUpdateRequest, ResellerPerformanceEntry,
-};
+use contexts::billing::presentation as billing_routes;
+use contexts::identity::presentation as identity_routes;
+use contexts::reseller::presentation as reseller_routes;
+use reseller::ResellerService;
 use crypto_payment::CryptoPaymentService;
-use business_metrics::{BusinessMetricsService, MetricsDelta};
-use chrono::Datelike;
+use business_metrics::BusinessMetricsService;
 
 const ADMIN_API_PREFIX: &str = "/api/vault-9f3c7b";
 const CSRF_HEADER: &str = "X-CSRF-Token";
@@ -132,6 +122,75 @@ struct AdminHotLeadsQuery {
 #[derive(Debug, Deserialize)]
 struct ResellerSalesQuery {
     limit: Option<usize>,
+}
+
+#[derive(Debug, Clone)]
+struct TrapHitWindow {
+    window_started_at: Instant,
+    hits_in_window: u32,
+    blocked_until: Option<Instant>,
+}
+
+#[derive(Debug)]
+struct AdminTrapGuard {
+    max_hits_per_window: u32,
+    window: Duration,
+    block_duration: Duration,
+    records: Mutex<HashMap<IpAddr, TrapHitWindow>>,
+}
+
+impl AdminTrapGuard {
+    fn new(max_hits_per_window: u32, window: Duration, block_duration: Duration) -> Self {
+        Self {
+            max_hits_per_window,
+            window,
+            block_duration,
+            records: Mutex::new(HashMap::new()),
+        }
+    }
+
+    async fn register_probe(&self, ip: IpAddr) -> Option<u64> {
+        let now = Instant::now();
+        let mut records = self.records.lock().await;
+
+        if records.len() > 8_000 {
+            records.retain(|_, state| {
+                state
+                    .blocked_until
+                    .map(|until| until > now)
+                    .unwrap_or_else(|| now.duration_since(state.window_started_at) <= self.window)
+            });
+        }
+
+        let state = records.entry(ip).or_insert(TrapHitWindow {
+            window_started_at: now,
+            hits_in_window: 0,
+            blocked_until: None,
+        });
+
+        if let Some(until) = state.blocked_until {
+            if until > now {
+                return Some((until - now).as_secs().max(1));
+            }
+            state.blocked_until = None;
+            state.window_started_at = now;
+            state.hits_in_window = 0;
+        }
+
+        if now.duration_since(state.window_started_at) > self.window {
+            state.window_started_at = now;
+            state.hits_in_window = 0;
+        }
+
+        state.hits_in_window += 1;
+        if state.hits_in_window > self.max_hits_per_window {
+            let until = now + self.block_duration;
+            state.blocked_until = Some(until);
+            return Some(self.block_duration.as_secs().max(1));
+        }
+
+        None
+    }
 }
 
 fn build_query(params: &[(&str, String)]) -> String {
@@ -383,9 +442,10 @@ async fn main() {
         .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../static").to_string());
 
     let frontend_dir = ServeDir::new(&web_dist_dir).fallback(ServeFile::new(&web_dist_index));
+    // Assets currently use stable filenames; avoid immutable long-term caching to prevent stale UI after deploys.
     let static_cache = SetResponseHeaderLayer::if_not_present(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=31536000, immutable"),
+        HeaderValue::from_static("public, max-age=0, must-revalidate"),
     );
     let frontend_assets = Router::new()
         .route_service("/epochalquant_frontend.js", ServeFile::new(&web_dist_js))
@@ -471,18 +531,15 @@ async fn main() {
 
     // Sensitive auth routes with rate limiting
     let auth_routes = Router::new()
-        .route("/login", post(login_handler))
-        .route("/refresh", post(refresh_handler))
-        .route("/logout", post(logout_handler))
+        .route("/login", post(identity_routes::login_handler))
+        .route("/refresh", post(identity_routes::refresh_handler))
+        .route("/logout", post(identity_routes::logout_handler))
         .route(
             "/register",
-            post(register_handler).layer(GovernorLayer::new(register_rate_limit)),
+            post(identity_routes::register_handler).layer(GovernorLayer::new(register_rate_limit)),
         )
-        .route("/confirm/{token}", get(confirm_handler))
-        .route("/google", get(google_auth_handler))
-        .route("/google/callback", get(google_callback_handler))
-        .route("/x", get(x_auth_handler))
-        .route("/x/callback", get(x_callback_handler))
+        .route("/confirm/{token}", get(identity_routes::confirm_handler))
+        .merge(identity_routes::oauth_routes())
         .layer(GovernorLayer::new(auth_rate_limit));
 
     // Affiliate routes with rate limiting
@@ -492,14 +549,7 @@ async fn main() {
         .layer(GovernorLayer::new(affiliate_rate_limit));
 
     // Reseller routes with rate limiting
-    let reseller_routes = Router::new()
-        .route("/register", post(reseller_register_handler))
-        .route("/me", get(reseller_me_handler))
-        .route("/purchase/quote", post(reseller_purchase_quote_handler))
-        .route("/purchase/checkout", post(reseller_purchase_checkout_handler))
-        .route("/link", post(reseller_link_handler))
-        .route("/sales", get(reseller_sales_handler))
-        .route("/decode", get(reseller_decode_handler))
+    let reseller_public_routes = reseller_routes::public_routes()
         .layer(GovernorLayer::new(reseller_rate_limit));
 
     let newsletter_routes = Router::new()
@@ -511,6 +561,12 @@ async fn main() {
         .route("/send", post(email_service::send_freebies_email))
         .layer(GovernorLayer::new(public_rate_limit));
 
+    let admin_trap_guard = Arc::new(AdminTrapGuard::new(
+        6,
+        Duration::from_secs(60),
+        Duration::from_secs(15 * 60),
+    ));
+
     let admin_routes = Router::new()
         .route("/status", get(admin_status))
         .route("/blog/posts", get(blog::list_admin_posts))
@@ -520,10 +576,7 @@ async fn main() {
         .route("/newsletter/subscribers", get(email_service::list_newsletter_subscribers))
         .route("/email/campaigns", post(email_service::send_campaign))
         .route("/email/campaigns", get(email_service::list_campaigns))
-        .route("/coupons", get(stripe_payment::list_coupons))
-        .route("/coupons", post(stripe_payment::create_coupon))
-        .route("/coupons/{code}", put(stripe_payment::update_coupon))
-        .route("/coupons/{code}", delete(stripe_payment::delete_coupon))
+        .merge(billing_routes::admin_routes())
         .route("/business-metrics", get(business_metrics::list_business_metrics))
         .route("/business-metrics", post(business_metrics::upsert_business_metric))
         .route("/business-metrics/{month}", get(business_metrics::get_business_metric))
@@ -544,13 +597,8 @@ async fn main() {
             post(admin_approve_login_approval_handler),
         )
         .route("/leads/hot", get(admin_hot_leads_handler))
-        .route("/resellers/approve", post(reseller_admin_approve_handler))
-        .route("/resellers/credits", post(reseller_admin_credits_handler))
-        .route("/resellers/performance", get(reseller_admin_performance_handler))
-        .route("/resellers/sales", get(reseller_admin_sales_handler))
-        .route("/resellers/pricing-config", get(reseller_admin_pricing_get_handler))
-        .route("/resellers/pricing-config", put(reseller_admin_pricing_put_handler))
         .route("/affiliate/link", post(affiliate_link_handler))
+        .merge(reseller_routes::admin_routes())
         .layer(GovernorLayer::new(admin_rate_limit))
         .layer(middleware::from_fn(admin_auth_middleware));
 
@@ -558,8 +606,8 @@ async fn main() {
     let app = Router::new()
         // Rate-limited auth routes
         .nest("/api/auth", auth_routes)
-        .route("/api/users/me", get(current_user_handler))
-        .route("/api/trial/activate", post(trial_activate_handler))
+        .route("/api/users/me", get(identity_routes::current_user_handler))
+        .route("/api/trial/activate", post(identity_routes::trial_activate_handler))
         .route("/api/bots", get(proxy_get_bots))
         .route("/api/bots", post(proxy_create_bot))
         .route("/api/bots/{id}", get(proxy_get_bot))
@@ -676,14 +724,7 @@ async fn main() {
         .route("/api/products/research/backtests", post(proxy_products_research_backtests))
         .route("/api/products/research/backtests/{id}", get(proxy_products_research_backtests_get))
         .route("/api/products/research/backtests/bot/{bot_id}", get(proxy_products_research_backtests_list_bot))
-        .route("/api/payment/create", post(stripe_payment::create_payment))
-        .route("/api/payment/create-checkout", post(stripe_payment::create_checkout_session))
-        .route("/api/payment/create-crypto", post(stripe_payment::create_crypto_invoice))
-        .route("/api/payment/crypto/submit", post(crypto_payment::submit_crypto_tx))
-        .route("/api/payment/crypto/status/:invoice_id", get(crypto_payment::crypto_status))
-        .route("/api/payment/webhook", post(stripe_payment::handle_webhook))
-        .route("/payment/success", get(stripe_payment::payment_success))
-        .route("/payment/cancel", get(stripe_payment::payment_cancel))
+        .merge(billing_routes::public_routes())
         .route("/api/blog/posts", get(blog::list_public_posts))
         .nest("/api/email", Router::new()
             .route("/abandoned-cart", post(email_service::send_abandoned_cart))
@@ -697,11 +738,13 @@ async fn main() {
                     .expect("Failed to create email rate limit config"),
             )))
         .route("/api/log", post(frontend_log_handler))
+        .route("/admin", get(admin_trap_page_handler))
+        .route("/{lang}/admin", get(admin_trap_page_localized_handler))
         .nest(ADMIN_API_PREFIX, admin_routes)
         .nest("/api/newsletter", newsletter_routes)
         .nest("/api/freebies", freebies_routes)
         .nest("/api/affiliate", affiliate_routes)
-        .nest("/api/reseller", reseller_routes)
+        .nest("/api/reseller", reseller_public_routes)
         .route("/api/config/referral", get(referral_config_handler))
         // WebSocket proxy
         .route("/ws/{bot_id}", get(websocket_handler))
@@ -724,6 +767,7 @@ async fn main() {
         .layer(Extension(affiliate_service))
         .layer(Extension(reseller_service))
         .layer(Extension(business_metrics_service))
+        .layer(Extension(admin_trap_guard))
         .layer(cors)
         .layer(middleware::from_fn(csrf_middleware))
         .layer(CompressionLayer::new());
@@ -764,168 +808,6 @@ async fn main() {
 // API Proxy Handlers
 // ------------------------------
 
-async fn login_handler(
-    Extension(auth_service): Extension<Arc<AuthService>>,
-    ConnectInfo(addr): ConnectInfo<SocketAddr>,
-    headers: HeaderMap,
-    Json(login_req): Json<AuthLoginRequest>,
-) -> Result<Response, (StatusCode, String)> {
-    println!(
-        "[auth][login] attempt identifier={}",
-        login_req.username.trim()
-    );
-    let client_ip = Some(resolve_client_ip(&headers, addr).to_string());
-
-    match auth_service.authenticate(login_req, client_ip).await {
-        Ok(resp) => {
-            println!("[auth][login] success");
-            let mut headers = HeaderMap::new();
-            let access_max_age = resp.expires_in;
-            let refresh_max_age = 60 * 60 * 24 * 30;
-            let csrf_token = Uuid::new_v4().to_string();
-            headers.insert(
-                header::SET_COOKIE,
-                auth_cookie("access_token", &resp.access_token, access_max_age),
-            );
-            headers.append(
-                header::SET_COOKIE,
-                auth_cookie("refresh_token", &resp.refresh_token, refresh_max_age),
-            );
-            headers.append(
-                header::SET_COOKIE,
-                csrf_cookie(&csrf_token, access_max_age),
-            );
-            if let Ok((public_token, public_max_age)) =
-                auth::generate_public_token(resp.user_id, &resp.username, resp.tier)
-            {
-                headers.append(
-                    header::SET_COOKIE,
-                    public_cookie("access_token_public", &public_token, public_max_age),
-                );
-            }
-            Ok((headers, Json(resp)).into_response())
-        }
-        Err(err) => {
-            auth_failure_delay().await;
-            println!("[auth][login] failure: {}", err);
-            Err(map_auth_error_public(err))
-        }
-    }
-}
-
-async fn refresh_handler(
-    Extension(auth_service): Extension<Arc<AuthService>>,
-    headers: HeaderMap,
-) -> Result<Response, (StatusCode, String)> {
-    let refresh_token = cookie_value(&headers, "refresh_token")
-        .ok_or((StatusCode::UNAUTHORIZED, "Missing refresh token".into()))?;
-    match auth_service.refresh_session(&refresh_token).await {
-        Ok(resp) => {
-            let mut headers = HeaderMap::new();
-            let access_max_age = resp.expires_in;
-            let refresh_max_age = 60 * 60 * 24 * 30;
-            let csrf_token = Uuid::new_v4().to_string();
-            headers.insert(
-                header::SET_COOKIE,
-                auth_cookie("access_token", &resp.access_token, access_max_age),
-            );
-            headers.append(
-                header::SET_COOKIE,
-                auth_cookie("refresh_token", &resp.refresh_token, refresh_max_age),
-            );
-            headers.append(
-                header::SET_COOKIE,
-                csrf_cookie(&csrf_token, access_max_age),
-            );
-            if let Ok((public_token, public_max_age)) =
-                auth::generate_public_token(resp.user_id, &resp.username, resp.tier)
-            {
-                headers.append(
-                    header::SET_COOKIE,
-                    public_cookie("access_token_public", &public_token, public_max_age),
-                );
-            }
-            Ok((headers, Json(resp)).into_response())
-        }
-        Err(err) => Err(map_auth_error_public(err)),
-    }
-}
-
-async fn logout_handler(
-    Extension(auth_service): Extension<Arc<AuthService>>,
-    headers: HeaderMap,
-) -> impl IntoResponse {
-    let refresh_token = cookie_value(&headers, "refresh_token");
-    if let Err(err) = auth_service.logout_session(refresh_token.as_deref()).await {
-        eprintln!("[auth][logout] failed to revoke refresh session: {err}");
-    }
-
-    let mut response = Response::builder()
-        .status(StatusCode::NO_CONTENT)
-        .body(Body::empty())
-        .unwrap();
-    let headers = response.headers_mut();
-    headers.append(header::SET_COOKIE, clear_cookie("access_token", true));
-    headers.append(header::SET_COOKIE, clear_cookie("refresh_token", true));
-    headers.append(header::SET_COOKIE, clear_cookie("access_token_public", false));
-    headers.append(header::SET_COOKIE, clear_cookie("csrf_token", false));
-    response
-}
-
-async fn register_handler(
-    Extension(auth_service): Extension<Arc<AuthService>>,
-    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
-    Json(payload): Json<RegisterRequest>,
-) -> Result<Json<RegisterResponse>, (StatusCode, String)> {
-    let affiliate = payload.affiliate_address.clone();
-    let username = payload.username.clone();
-    let email = payload.email.clone();
-    println!(
-        "[auth][register] attempt username={} email={}",
-        username.trim(),
-        email.trim()
-    );
-    let response = match auth_service.register_user(payload).await {
-        Ok(resp) => {
-            println!("[auth][register] success username={}", username.trim());
-            resp
-        }
-        Err(auth::AuthError::AlreadyExists(_)) => {
-            auth_failure_delay().await;
-            println!(
-                "[auth][register] existing account username={} email={}",
-                username.trim(),
-                email.trim()
-            );
-            RegisterResponse {
-                success: true,
-                message: "If the account can be created, you will receive a confirmation email.".into(),
-                user_id: None,
-            }
-        }
-        Err(err) => {
-            println!(
-                "[auth][register] failure username={} error={}",
-                username.trim(),
-                err
-            );
-            auth_failure_delay().await;
-            return Err(map_auth_error_public(err));
-        }
-    };
-
-    if let Some(address) = affiliate {
-        let _ = affiliate_service.record_attribution(AffiliateRegisterRequest {
-            affiliate_address: address,
-            username,
-            email,
-            source: Some("onchain_register".to_string()),
-        }).await;
-    }
-
-    Ok(Json(response))
-}
-
 async fn frontend_log_handler(Json(payload): Json<FrontendLog>) -> Result<StatusCode, StatusCode> {
     let message = payload.message.trim();
     let clipped = if message.len() > 500 {
@@ -940,6 +822,166 @@ async fn frontend_log_handler(Json(payload): Json<FrontendLog>) -> Result<Status
         clipped
     );
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn admin_trap_page_handler(
+    Extension(admin_trap_guard): Extension<Arc<AdminTrapGuard>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let ip = resolve_client_ip(&headers, addr);
+    let ua = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("<unknown>");
+    if let Some(locked_for_seconds) = admin_trap_guard.register_probe(ip).await {
+        println!(
+            "[trap][admin] throttled path=/admin ip={} locked_for={}s user_agent={}",
+            ip, locked_for_seconds, ua
+        );
+        let html = format!(
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><title>Security Hold</title></head><body style=\"font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background:#0f1419; color:#d6e2ea;\"><div style=\"max-width:760px;margin:4rem auto;padding:1.25rem;border:1px solid #2a3a45;border-radius:12px;background:#111a20;\"><h1 style=\"margin:0 0 .5rem 0;color:#ffb4b4;\">Security hold active</h1><p>Please wait <strong>{}</strong> seconds before retrying.</p><p style=\"color:#9fb3c2;\">Repeated automated probes trigger a temporary lockout.</p></div></body></html>",
+            locked_for_seconds
+        );
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            [
+                (header::CACHE_CONTROL, "no-store, max-age=0"),
+                (header::PRAGMA, "no-cache"),
+                (header::RETRY_AFTER, "60"),
+                (
+                    header::HeaderName::from_static("x-robots-tag"),
+                    "noindex, nofollow, noarchive",
+                ),
+            ],
+            Html(html),
+        )
+            .into_response();
+    }
+    println!(
+        "[trap][admin] probe path=/admin ip={} user_agent={}",
+        ip, ua
+    );
+    let html = r#"<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>EpochalQuant Admin Console</title>
+  <style>
+    body { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; background: radial-gradient(circle at 10% 20%, #15222e 0%, #0b1117 55%, #070b10 100%); color: #d6e2ea; margin: 0; }
+    .wrap { max-width: 860px; margin: 4rem auto; padding: 1.5rem; border: 1px solid #2a3a45; border-radius: 14px; background: rgba(17, 26, 32, 0.92); box-shadow: 0 30px 80px rgba(0,0,0,0.45); }
+    h1 { margin: 0 0 0.35rem 0; color: #8fd3b8; font-size: 1.25rem; }
+    .dim { color: #9fb3c2; margin: 0 0 1rem 0; }
+    .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    @media (max-width: 820px) { .grid { grid-template-columns: 1fr; } }
+    .panel { background: #0d151b; border: 1px solid #1f2e39; border-radius: 10px; padding: 1rem; }
+    .label { display: block; font-size: 0.8rem; color: #9fb3c2; margin: 0.6rem 0 0.3rem; }
+    .input { width: 100%; box-sizing: border-box; background: #081017; color: #e5eff6; border: 1px solid #29404f; border-radius: 8px; padding: 0.65rem 0.7rem; }
+    .btn { margin-top: 0.9rem; width: 100%; background: linear-gradient(135deg, #2aa37e, #1f7a5f); color: #03100b; font-weight: 700; border: none; border-radius: 8px; padding: 0.75rem; cursor: pointer; }
+    .btn:disabled { opacity: 0.65; cursor: wait; }
+    .badge { display: inline-block; font-size: 0.72rem; border: 1px solid #2d5a49; color: #8fd3b8; background: rgba(20, 72, 55, 0.25); border-radius: 999px; padding: 0.22rem 0.55rem; margin-bottom: 0.45rem; }
+    .log { font-size: 0.84rem; background: #0a1116; border: 1px solid #1f2e39; border-radius: 8px; padding: 0.75rem; min-height: 140px; white-space: pre-line; color: #a9bcc8; }
+    .warn { color: #ffd38f; }
+    .deny { color: #ff9f9f; font-weight: 700; }
+    .ok { color: #8fd3b8; }
+    .foot { margin-top: 0.9rem; font-size: 0.78rem; color: #8ea3b3; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <span class="badge">Restricted Internal Surface</span>
+    <h1>EpochalQuant Administrative Console</h1>
+    <p class="dim">Hardware-backed authentication and operator approval are required for this environment.</p>
+    <div class="grid">
+      <div class="panel">
+        <form id="trap-form">
+          <label class="label" for="user">Operator ID</label>
+          <input class="input" id="user" type="text" placeholder="root.operator" autocomplete="off" />
+
+          <label class="label" for="pass">Password</label>
+          <input class="input" id="pass" type="password" placeholder="••••••••••••" autocomplete="off" />
+
+          <label class="label" for="otp">2FA Token</label>
+          <input class="input" id="otp" type="text" placeholder="6-digit token" autocomplete="off" />
+
+          <label class="label" for="challenge">Challenge Phrase</label>
+          <input class="input" id="challenge" type="text" placeholder="type: I HAVE NO PROD ACCESS" autocomplete="off" />
+
+          <button id="submit" class="btn" type="submit">Authenticate</button>
+        </form>
+      </div>
+      <div class="panel">
+        <div id="log" class="log">[system] awaiting operator authentication...</div>
+      </div>
+    </div>
+    <div class="foot">Suggestion: enjoy your coffee and read the docs instead of scanning random URLs.</div>
+  </div>
+  <script>
+    (function() {
+      const form = document.getElementById('trap-form');
+      const log = document.getElementById('log');
+      const btn = document.getElementById('submit');
+      let attempts = 0;
+
+      function write(lines) {
+        log.textContent = lines.join('\n');
+      }
+
+      form.addEventListener('submit', function(ev) {
+        ev.preventDefault();
+        attempts += 1;
+        btn.disabled = true;
+        write([
+          '[system] validating operator identity...',
+          '[system] checking signed device certificate...',
+          '[system] verifying time-based token...',
+          '[warn] anomaly score: HIGH',
+          '[warn] initiating secondary approval flow...'
+        ]);
+
+        setTimeout(function() {
+          const lines = [
+            '[deny] access denied',
+            '[system] reason: operator not allowlisted for this environment',
+            '[system] request id: TRAP-' + String(Date.now()).slice(-8),
+            attempts >= 2
+              ? '[warn] repeated attempts detected; telemetry escalated'
+              : '[system] event captured for security review'
+          ];
+          write(lines);
+          btn.disabled = false;
+        }, 1450);
+      });
+    })();
+  </script>
+</body>
+</html>"#;
+
+    (
+        [
+            (header::CACHE_CONTROL, "no-store, max-age=0"),
+            (header::PRAGMA, "no-cache"),
+            (header::HeaderName::from_static("x-robots-tag"), "noindex, nofollow, noarchive"),
+        ],
+        Html(html.to_string()),
+    )
+        .into_response()
+}
+
+async fn admin_trap_page_localized_handler(
+    Path(lang): Path<String>,
+    Extension(admin_trap_guard): Extension<Arc<AdminTrapGuard>>,
+    connect: ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let normalized = lang.trim().to_ascii_lowercase();
+    if !matches!(normalized.as_str(), "en-us" | "pt-br" | "es") {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    admin_trap_page_handler(Extension(admin_trap_guard), connect, headers)
+        .await
+        .into_response()
 }
 
 async fn affiliate_register_handler(
@@ -1074,329 +1116,6 @@ async fn affiliate_link_handler(
             (status, e)
         })?;
 
-    Ok(StatusCode::NO_CONTENT)
-}
-
-#[derive(Serialize)]
-struct ResellerMeResponse {
-    account: Option<ResellerAccount>,
-    credits: Option<ResellerCredits>,
-    link: Option<ResellerLink>,
-    stats: Option<ResellerPublicStats>,
-}
-
-#[derive(Serialize)]
-struct ResellerPurchaseCheckoutResponse {
-    session_id: String,
-    url: String,
-}
-
-#[derive(Serialize)]
-struct ResellerPublicStats {
-    total_sales_count: i64,
-    initial_sales_count: i64,
-    renewal_sales_count: i64,
-    total_conversions: i64,
-    total_sold_cents: i64,
-    total_payout_cents: i64,
-    total_licenses_purchased: i32,
-    total_license_purchase_cents: i64,
-}
-
-#[derive(Deserialize)]
-struct ResellerLeaderboardQuery {
-    sort_by: Option<String>,
-    sort_order: Option<String>,
-    limit: Option<usize>,
-}
-
-async fn reseller_register_handler(
-    Extension(reseller_service): Extension<Arc<ResellerService>>,
-    Json(payload): Json<ResellerRegisterRequest>,
-) -> Result<Json<ResellerAccount>, (StatusCode, String)> {
-    let reseller_id = payload.reseller_id.trim();
-    if reseller_id.is_empty() || reseller_id.len() > 64 {
-        return Err((StatusCode::BAD_REQUEST, "Invalid reseller id".to_string()));
-    }
-    let username = payload.username.trim();
-    if username.is_empty() || username.len() > 64 {
-        return Err((StatusCode::BAD_REQUEST, "Invalid username".to_string()));
-    }
-    let email = payload.email.trim();
-    if email.is_empty() || email.len() > 256 || !is_valid_email(email) {
-        return Err((StatusCode::BAD_REQUEST, "Invalid email format".to_string()));
-    }
-    let record = reseller_service
-        .register_reseller(payload)
-        .await
-        .map_err(|e| {
-            let status = if e.to_lowercase().contains("exists") {
-                StatusCode::CONFLICT
-            } else {
-                StatusCode::INTERNAL_SERVER_ERROR
-            };
-            (status, e)
-        })?;
-    Ok(Json(record))
-}
-
-async fn reseller_me_handler(
-    Extension(auth_service): Extension<Arc<AuthService>>,
-    Extension(reseller_service): Extension<Arc<ResellerService>>,
-    headers: HeaderMap,
-) -> Result<Json<ResellerMeResponse>, (StatusCode, String)> {
-    let token = extract_auth_token(&headers).map_err(|code| (code, "".into()))?;
-    let identity = auth_service
-        .get_user_identity(&token)
-        .await
-        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
-    let account = reseller_service.get_reseller_by_email(&identity.email).await;
-    let (credits, link) = if let Some(ref account) = account {
-        let credits = reseller_service.get_credits(&account.reseller_id).await;
-        let link = reseller_service.get_link(&account.reseller_id).await;
-        (credits, link)
-    } else {
-        (None, None)
-    };
-    let stats = if let Some(ref account) = account {
-        reseller_service.get_stats(&account.reseller_id).await.map(|stats| ResellerPublicStats {
-            total_sales_count: stats.total_sales_count,
-            initial_sales_count: stats.initial_sales_count,
-            renewal_sales_count: stats.renewal_sales_count,
-            total_conversions: stats.total_conversions,
-            total_sold_cents: stats.total_sold_cents,
-            total_payout_cents: stats.total_payout_cents,
-            total_licenses_purchased: stats.total_licenses_purchased,
-            total_license_purchase_cents: stats.total_license_purchase_cents,
-        })
-    } else {
-        None
-    };
-    Ok(Json(ResellerMeResponse {
-        account,
-        credits,
-        link,
-        stats,
-    }))
-}
-
-async fn reseller_purchase_quote_handler(
-    Extension(auth_service): Extension<Arc<AuthService>>,
-    Extension(reseller_service): Extension<Arc<ResellerService>>,
-    headers: HeaderMap,
-    Json(payload): Json<ResellerPurchaseRequest>,
-) -> Result<Json<ResellerPurchaseQuote>, (StatusCode, String)> {
-    let token = extract_auth_token(&headers).map_err(|code| (code, "".into()))?;
-    let identity = auth_service
-        .get_user_identity(&token)
-        .await
-        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
-    let _account = reseller_service
-        .get_reseller_by_email(&identity.email)
-        .await
-        .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))?;
-    let quote = reseller_service
-        .quote_purchase(payload.quantity)
-        .await
-        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    Ok(Json(quote))
-}
-
-async fn reseller_purchase_checkout_handler(
-    Extension(auth_service): Extension<Arc<AuthService>>,
-    Extension(reseller_service): Extension<Arc<ResellerService>>,
-    Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
-    headers: HeaderMap,
-    Json(payload): Json<ResellerPurchaseRequest>,
-) -> Result<Json<ResellerPurchaseCheckoutResponse>, (StatusCode, String)> {
-    let stripe_service = stripe_service
-        .ok_or((StatusCode::SERVICE_UNAVAILABLE, "Stripe not configured".to_string()))?;
-    let token = extract_auth_token(&headers).map_err(|code| (code, "".into()))?;
-    let identity = auth_service
-        .get_user_identity(&token)
-        .await
-        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
-    let account = reseller_service
-        .get_reseller_by_email(&identity.email)
-        .await
-        .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))?;
-    let purchase = reseller_service
-        .quote_purchase(payload.quantity)
-        .await
-        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    let (session_id, url) = stripe_payment::create_reseller_bulk_checkout_session(
-        stripe_service.as_ref(),
-        &account.reseller_id,
-        &purchase,
-    )
-    .await
-    .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Failed to create checkout session".to_string()))?;
-    reseller_service
-        .create_pending_purchase_session(&session_id, &account.reseller_id, &purchase)
-        .await
-        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
-
-    Ok(Json(ResellerPurchaseCheckoutResponse { session_id, url }))
-}
-
-async fn reseller_link_handler(
-    Extension(auth_service): Extension<Arc<AuthService>>,
-    Extension(reseller_service): Extension<Arc<ResellerService>>,
-    headers: HeaderMap,
-    Json(payload): Json<ResellerLinkRequest>,
-) -> Result<Json<ResellerLinkResponse>, (StatusCode, String)> {
-    let token = extract_auth_token(&headers).map_err(|code| (code, "".into()))?;
-    let identity = auth_service
-        .get_user_identity(&token)
-        .await
-        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
-    let account = reseller_service
-        .get_reseller_by_email(&identity.email)
-        .await
-        .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))?;
-
-    let base_url = std::env::var("APP_BASE_URL")
-        .or_else(|_| std::env::var("REPLIT_DEV_DOMAIN"))
-        .map(|domain| {
-            if domain.starts_with("http") {
-                domain
-            } else {
-                format!("https://{}", domain)
-            }
-        })
-        .unwrap_or_else(|_| "http://localhost:5000".to_string());
-
-    let response = reseller_service
-        .create_link(&account.reseller_id, payload, &base_url)
-        .await
-        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    Ok(Json(response))
-}
-
-async fn reseller_sales_handler(
-    Extension(auth_service): Extension<Arc<AuthService>>,
-    Extension(reseller_service): Extension<Arc<ResellerService>>,
-    headers: HeaderMap,
-) -> Result<Json<Vec<ResellerSale>>, (StatusCode, String)> {
-    let token = extract_auth_token(&headers).map_err(|code| (code, "".into()))?;
-    let identity = auth_service
-        .get_user_identity(&token)
-        .await
-        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
-    let account = reseller_service
-        .get_reseller_by_email(&identity.email)
-        .await
-        .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))?;
-    let sales = reseller_service.list_sales(&account.reseller_id).await;
-    Ok(Json(sales))
-}
-
-async fn reseller_admin_performance_handler(
-    Extension(reseller_service): Extension<Arc<ResellerService>>,
-    Query(query): Query<ResellerLeaderboardQuery>,
-) -> Result<Json<Vec<ResellerPerformanceEntry>>, (StatusCode, String)> {
-    let limit = query.limit.unwrap_or(10).clamp(1, 100);
-    let sort_by = query.sort_by.as_deref().unwrap_or("score");
-    let sort_order = query.sort_order.as_deref().unwrap_or("desc");
-    let performance = reseller_service
-        .list_reseller_performance(sort_by, sort_order, limit)
-        .await
-        ;
-    Ok(Json(performance))
-}
-
-async fn reseller_admin_sales_handler(
-    Extension(reseller_service): Extension<Arc<ResellerService>>,
-    Query(query): Query<ResellerSalesQuery>,
-) -> Result<Json<Vec<ResellerSale>>, (StatusCode, String)> {
-    let limit = query.limit.unwrap_or(200).clamp(1, 1000);
-    let sales = reseller_service.list_all_sales(limit).await;
-    Ok(Json(sales))
-}
-
-async fn reseller_admin_pricing_get_handler(
-    Extension(reseller_service): Extension<Arc<ResellerService>>,
-) -> Result<Json<ResellerPricingConfig>, (StatusCode, String)> {
-    let config = reseller_service.get_pricing_config().await;
-    Ok(Json(config))
-}
-
-async fn reseller_admin_pricing_put_handler(
-    Extension(reseller_service): Extension<Arc<ResellerService>>,
-    Json(payload): Json<ResellerPricingConfigUpdateRequest>,
-) -> Result<Json<ResellerPricingConfig>, (StatusCode, String)> {
-    let updated = reseller_service
-        .update_pricing_config(payload)
-        .await
-        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    Ok(Json(updated))
-}
-
-#[derive(Deserialize)]
-struct ResellerDecodeQuery {
-    token: String,
-}
-
-#[derive(Serialize)]
-struct ResellerDecodeResponse {
-    reseller_id: String,
-    link_id: String,
-    price_cents: i64,
-    tier: String,
-    billing_period: String,
-    max_uses: i32,
-}
-
-async fn reseller_decode_handler(
-    Extension(reseller_service): Extension<Arc<ResellerService>>,
-    Query(query): Query<ResellerDecodeQuery>,
-) -> Result<Json<ResellerDecodeResponse>, (StatusCode, String)> {
-    let claims = reseller_service
-        .validate_link_token(&query.token)
-        .await
-        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
-    Ok(Json(ResellerDecodeResponse {
-        reseller_id: claims.sub,
-        link_id: claims.link_id,
-        price_cents: claims.price_cents,
-        tier: claims.tier,
-        billing_period: claims.billing_period,
-        max_uses: claims.max_uses,
-    }))
-}
-
-#[derive(Deserialize)]
-struct ResellerAdminApproveRequest {
-    reseller_id: String,
-    approved: bool,
-    notes: Option<String>,
-}
-
-async fn reseller_admin_approve_handler(
-    Extension(reseller_service): Extension<Arc<ResellerService>>,
-    Json(payload): Json<ResellerAdminApproveRequest>,
-) -> Result<StatusCode, StatusCode> {
-    reseller_service
-        .set_approved(&payload.reseller_id, payload.approved, payload.notes)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-#[derive(Deserialize)]
-struct ResellerAdminCreditsRequest {
-    reseller_id: String,
-    available_licenses: i32,
-}
-
-async fn reseller_admin_credits_handler(
-    Extension(reseller_service): Extension<Arc<ResellerService>>,
-    Json(payload): Json<ResellerAdminCreditsRequest>,
-) -> Result<StatusCode, StatusCode> {
-    reseller_service
-        .set_credits(&payload.reseller_id, payload.available_licenses)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -1651,111 +1370,6 @@ fn is_valid_email(email: &str) -> bool {
     !email.chars().any(|c| c.is_whitespace())
 }
 
-async fn confirm_handler(
-    Path(token): Path<String>,
-    Extension(auth_service): Extension<Arc<AuthService>>,
-) -> Result<Json<ConfirmationResponse>, (StatusCode, String)> {
-    match auth_service.confirm_user(&token).await {
-        Ok(resp) => Ok(Json(resp)),
-        Err(err) => {
-            auth_failure_delay().await;
-            println!("[auth][confirm] failure: {}", err);
-            Ok(Json(ConfirmationResponse {
-                success: true,
-                message: "If the token is valid, your account has been confirmed.".into(),
-            }))
-        }
-    }
-}
-
-async fn current_user_handler(
-    Extension(auth_service): Extension<Arc<AuthService>>,
-    headers: HeaderMap,
-) -> Result<Json<CurrentUserResponse>, (StatusCode, String)> {
-    let token = extract_auth_token(&headers).map_err(|code| (code, "".into()))?;
-    match auth_service.get_current_user(&token).await {
-        Ok(resp) => Ok(Json(resp)),
-        Err(err) => {
-            auth_failure_delay().await;
-            Err(map_auth_error_public(err))
-        }
-    }
-}
-
-async fn trial_activate_handler(
-    Extension(auth_service): Extension<Arc<AuthService>>,
-    Extension(business_metrics): Extension<Arc<BusinessMetricsService>>,
-    Json(payload): Json<TrialActivateRequest>,
-) -> Result<Json<TrialActivateResponse>, (StatusCode, String)> {
-    let email = payload.email.clone();
-    match auth_service.activate_free_trial(payload).await {
-        Ok(resp) => {
-            let now = chrono::Utc::now();
-            let month = format!("{:04}-{:02}", now.year(), now.month());
-            let mut delta = MetricsDelta::default();
-            delta.trials_started = 1;
-            let event_id = format!("trial_started:{}", email.trim().to_lowercase());
-            let _ = business_metrics.apply_delta(&event_id, &month, delta).await;
-            Ok(Json(resp))
-        }
-        Err(err) => {
-            auth_failure_delay().await;
-            Err(map_auth_error_public(err))
-        }
-    }
-}
-
-fn map_auth_error(err: auth::AuthError) -> (StatusCode, String) {
-    match err {
-        auth::AuthError::InvalidCredentials => (StatusCode::UNAUTHORIZED, "Invalid credentials".into()),
-        auth::AuthError::Unconfirmed => (StatusCode::FORBIDDEN, "Please confirm your email before logging in.".into()),
-        auth::AuthError::AlreadyExists(msg) => (StatusCode::CONFLICT, msg),
-        auth::AuthError::Validation(msg) => (StatusCode::BAD_REQUEST, msg),
-        auth::AuthError::Email(msg) => (StatusCode::INTERNAL_SERVER_ERROR, format!("Email error: {msg}")),
-        auth::AuthError::Configuration(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg),
-        auth::AuthError::NotFound => (StatusCode::NOT_FOUND, "Not found".into()),
-        auth::AuthError::Database(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg),
-        auth::AuthError::TwoFactorRequired => (
-            StatusCode::UNAUTHORIZED,
-            "Two-factor authentication required. Check your email for the verification code.".into(),
-        ),
-        auth::AuthError::TwoFactorInvalid => (
-            StatusCode::UNAUTHORIZED,
-            "Invalid two-factor authentication code.".into(),
-        ),
-        auth::AuthError::AdminApprovalRequired => (
-            StatusCode::FORBIDDEN,
-            "Admin login blocked: both IP and machine fingerprint changed. Another admin must approve this login.".into(),
-        ),
-    }
-}
-
-fn map_auth_error_public(err: auth::AuthError) -> (StatusCode, String) {
-    match err {
-        auth::AuthError::Validation(msg) => (StatusCode::BAD_REQUEST, msg),
-        auth::AuthError::TwoFactorRequired => (
-            StatusCode::UNAUTHORIZED,
-            "Two-factor authentication required. Check your email for the verification code.".into(),
-        ),
-        auth::AuthError::TwoFactorInvalid => (
-            StatusCode::UNAUTHORIZED,
-            "Invalid two-factor authentication code.".into(),
-        ),
-        auth::AuthError::AdminApprovalRequired => (
-            StatusCode::FORBIDDEN,
-            "Admin login blocked: both IP and machine fingerprint changed. Another admin must approve this login.".into(),
-        ),
-        auth::AuthError::Email(_) | auth::AuthError::Configuration(_) | auth::AuthError::Database(_) => {
-            (StatusCode::INTERNAL_SERVER_ERROR, "Authentication failed".into())
-        }
-        _ => (StatusCode::UNAUTHORIZED, "Authentication failed".into()),
-    }
-}
-
-async fn auth_failure_delay() {
-    sleep(Duration::from_millis(350)).await;
-}
-
 async fn admin_auth_middleware(
     request: Request<Body>,
     next: Next,
@@ -1765,13 +1379,13 @@ async fn admin_auth_middleware(
         .get::<Arc<AuthService>>()
         .cloned()
         .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
-    let token = extract_auth_token(request.headers())?;
+    let token = extract_auth_token(request.headers()).map_err(|_| StatusCode::NOT_FOUND)?;
     let identity = auth_service
         .get_user_identity(&token)
         .await
-        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+        .map_err(|_| StatusCode::NOT_FOUND)?;
     if !identity.is_admin {
-        return Err(StatusCode::FORBIDDEN);
+        return Err(StatusCode::NOT_FOUND);
     }
     Ok(next.run(request).await)
 }

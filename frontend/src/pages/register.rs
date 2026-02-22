@@ -32,7 +32,7 @@ pub fn RegisterPage(lang: Language) -> Element {
     let mut email = use_signal(String::new);
     let mut password = use_signal(String::new);
     let mut confirm_password = use_signal(String::new);
-    let mut accept_risk = use_signal(|| false);
+    let mut accept_legal = use_signal(|| false);
     let affiliate = use_signal(affiliate_from_query);
     let status_message = use_signal(|| Option::<String>::None);
     let trial_message = use_signal(|| Option::<String>::None);
@@ -50,7 +50,7 @@ pub fn RegisterPage(lang: Language) -> Element {
             trial_message,
             error_message,
             loading,
-            accept_risk,
+            accept_legal,
             language
         ];
         move |evt: FormEvent| {
@@ -62,8 +62,8 @@ pub fn RegisterPage(lang: Language) -> Element {
                 let email_val = email.read().clone();
                 let password_val = password.read().clone();
                 let confirm_password_val = confirm_password.read().clone();
-                if !*accept_risk.read() {
-                    error_message.set(Some(t(language, "register.disclaimer.error").to_string()));
+                if !*accept_legal.read() {
+                    error_message.set(Some(t(language, "register.legal.error").to_string()));
                     return;
                 }
                 let affiliate_val = affiliate.read().clone();
@@ -86,7 +86,16 @@ pub fn RegisterPage(lang: Language) -> Element {
                 spawn_local(async move {
                     log_register("register:start");
                     send_frontend_log("register", "info", "start", None).await;
-                    match perform_register_with_affiliate(&username_val, &email_val, &password_val, affiliate_val.clone()).await {
+                    match perform_register_with_affiliate(
+                        &username_val,
+                        &email_val,
+                        &password_val,
+                        affiliate_val.clone(),
+                        true,
+                        language.as_path(),
+                    )
+                    .await
+                    {
                         Ok(msg) => {
                             log_register(&format!("register:success {}", msg));
                             send_frontend_log(
@@ -185,13 +194,30 @@ pub fn RegisterPage(lang: Language) -> Element {
                                 label { class: "form-label", style: "display: flex; align-items: center; gap: 0.6rem;" ,
                                     input {
                                         r#type: "checkbox",
-                                        checked: *accept_risk.read(),
+                                        checked: *accept_legal.read(),
                                         oninput: move |_| {
-                                            let current = *accept_risk.read();
-                                            accept_risk.set(!current);
+                                            let current = *accept_legal.read();
+                                            accept_legal.set(!current);
                                         },
                                     }
-                                    span { style: "color: var(--text-muted); font-size: 0.95rem;", { t(language, "register.disclaimer") } }
+                                    span { style: "color: var(--text-muted); font-size: 0.95rem;",
+                                        { t(language, "register.legal.prefix") }
+                                        " "
+                                        Link {
+                                            to: Route::TermsRoute { lang: language },
+                                            style: "color: var(--accent-green); text-decoration: underline;",
+                                            { t(language, "register.legal.terms") }
+                                        }
+                                        " "
+                                        { t(language, "register.legal.and") }
+                                        " "
+                                        Link {
+                                            to: Route::PrivacyRoute { lang: language },
+                                            style: "color: var(--accent-green); text-decoration: underline;",
+                                            { t(language, "register.legal.privacy") }
+                                        }
+                                        { t(language, "register.legal.suffix") }
+                                    }
                                 }
                             }
                             button {
@@ -213,7 +239,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                             div { class: "alert alert-info", style: "margin-top: 0.5rem;",
                                 strong { "Your free month is active." }
                                 p { style: "margin: 0.4rem 0 0; color: var(--text-muted);", "{msg}" }
-                                Link { class: "btn btn-outline-custom", to: Route::LoginPage { lang: language }, "Log in and deploy your first bot" }
+                                Link { class: "btn btn-outline-custom", to: Route::LoginRoute { lang: language }, "Log in and deploy your first bot" }
                             }
                         }
                     }
@@ -316,12 +342,18 @@ async fn perform_register_with_affiliate(
     email: &str,
     password: &str,
     affiliate_address: Option<String>,
+    legal_accepted: bool,
+    consent_language: &str,
 ) -> Result<String, String> {
     let body = serde_json::json!({
         "username": username,
         "email": email,
         "password": password,
         "affiliate_address": affiliate_address,
+        "terms_accepted": legal_accepted,
+        "privacy_accepted": legal_accepted,
+        "risk_acknowledged": legal_accepted,
+        "consent_language": consent_language,
     });
     let response = match grpc_text("POST", "/api/auth/register", Some(body.to_string())).await {
         Ok(value) => value,
@@ -363,6 +395,8 @@ fn perform_register_with_affiliate(
     _email: &str,
     _password: &str,
     _affiliate_address: Option<String>,
+    _legal_accepted: bool,
+    _consent_language: &str,
 ) -> Result<String, String> {
     Err("Registration is only supported in the web build.".into())
 }

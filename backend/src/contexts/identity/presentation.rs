@@ -1,0 +1,384 @@
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::{
+    body::Body,
+    extract::{ConnectInfo, Json, Path},
+    http::{header, HeaderMap, HeaderValue, StatusCode},
+    response::{IntoResponse, Response},
+    Extension,
+};
+use uuid::Uuid;
+
+use crate::affiliate::AffiliateRegisterRequest;
+use crate::auth::{
+    self, AuthService, ConfirmationResponse, CurrentUserResponse, LoginRequest as AuthLoginRequest,
+    RegisterRequest, RegisterResponse, TrialActivateRequest, TrialActivateResponse,
+};
+use crate::business_metrics::MetricsDelta;
+use crate::contexts::identity::application::IdentityApplication;
+use crate::contexts::identity::domain::map_auth_error_public;
+use crate::oauth::{google_auth_handler, google_callback_handler, x_auth_handler, x_callback_handler};
+
+pub fn oauth_routes() -> axum::Router {
+    axum::Router::new()
+        .route("/google", axum::routing::get(google_auth_handler))
+        .route("/google/callback", axum::routing::get(google_callback_handler))
+        .route("/x", axum::routing::get(x_auth_handler))
+        .route("/x/callback", axum::routing::get(x_callback_handler))
+}
+
+pub async fn login_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(login_req): Json<AuthLoginRequest>,
+) -> Result<Response, (StatusCode, String)> {
+    println!(
+        "[auth][login] attempt identifier={}",
+        login_req.username.trim()
+    );
+    let client_ip = Some(resolve_client_ip(&headers, addr).to_string());
+
+    match auth_service.authenticate(login_req, client_ip).await {
+        Ok(resp) => {
+            println!("[auth][login] success");
+            let mut headers = HeaderMap::new();
+            let access_max_age = resp.expires_in;
+            let refresh_max_age = 60 * 60 * 24 * 30;
+            let csrf_token = Uuid::new_v4().to_string();
+            headers.insert(
+                header::SET_COOKIE,
+                auth_cookie("access_token", &resp.access_token, access_max_age),
+            );
+            headers.append(
+                header::SET_COOKIE,
+                auth_cookie("refresh_token", &resp.refresh_token, refresh_max_age),
+            );
+            headers.append(header::SET_COOKIE, csrf_cookie(&csrf_token, access_max_age));
+            if let Ok((public_token, public_max_age)) =
+                auth::generate_public_token(resp.user_id, &resp.username, resp.tier)
+            {
+                headers.append(
+                    header::SET_COOKIE,
+                    public_cookie("access_token_public", &public_token, public_max_age),
+                );
+            }
+            Ok((headers, Json(resp)).into_response())
+        }
+        Err(err) => {
+            IdentityApplication::auth_failure_delay().await;
+            println!("[auth][login] failure: {}", err);
+            Err(map_auth_error_public(err))
+        }
+    }
+}
+
+pub async fn refresh_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> Result<Response, (StatusCode, String)> {
+    let refresh_token = cookie_value(&headers, "refresh_token")
+        .ok_or((StatusCode::UNAUTHORIZED, "Missing refresh token".into()))?;
+    match auth_service.refresh_session(&refresh_token).await {
+        Ok(resp) => {
+            let mut headers = HeaderMap::new();
+            let access_max_age = resp.expires_in;
+            let refresh_max_age = 60 * 60 * 24 * 30;
+            let csrf_token = Uuid::new_v4().to_string();
+            headers.insert(
+                header::SET_COOKIE,
+                auth_cookie("access_token", &resp.access_token, access_max_age),
+            );
+            headers.append(
+                header::SET_COOKIE,
+                auth_cookie("refresh_token", &resp.refresh_token, refresh_max_age),
+            );
+            headers.append(header::SET_COOKIE, csrf_cookie(&csrf_token, access_max_age));
+            if let Ok((public_token, public_max_age)) =
+                auth::generate_public_token(resp.user_id, &resp.username, resp.tier)
+            {
+                headers.append(
+                    header::SET_COOKIE,
+                    public_cookie("access_token_public", &public_token, public_max_age),
+                );
+            }
+            Ok((headers, Json(resp)).into_response())
+        }
+        Err(err) => Err(map_auth_error_public(err)),
+    }
+}
+
+pub async fn logout_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> impl IntoResponse {
+    let refresh_token = cookie_value(&headers, "refresh_token");
+    if let Err(err) = auth_service.logout_session(refresh_token.as_deref()).await {
+        eprintln!("[auth][logout] failed to revoke refresh session: {err}");
+    }
+
+    let mut response = Response::builder()
+        .status(StatusCode::NO_CONTENT)
+        .body(Body::empty())
+        .unwrap();
+    let headers = response.headers_mut();
+    headers.append(header::SET_COOKIE, clear_cookie("access_token", true));
+    headers.append(header::SET_COOKIE, clear_cookie("refresh_token", true));
+    headers.append(header::SET_COOKIE, clear_cookie("access_token_public", false));
+    headers.append(header::SET_COOKIE, clear_cookie("csrf_token", false));
+    response
+}
+
+pub async fn register_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(affiliate_service): Extension<Arc<crate::affiliate::AffiliateService>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(payload): Json<RegisterRequest>,
+) -> Result<Json<RegisterResponse>, (StatusCode, String)> {
+    let affiliate = payload.affiliate_address.clone();
+    let username = payload.username.clone();
+    let email = payload.email.clone();
+    let consent_ip = Some(resolve_client_ip(&headers, addr).to_string());
+    let consent_user_agent = headers
+        .get("user-agent")
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.to_string());
+    println!(
+        "[auth][register] attempt username={} email={}",
+        username.trim(),
+        email.trim()
+    );
+    let response = match auth_service
+        .register_user(payload, consent_ip, consent_user_agent)
+        .await
+    {
+        Ok(resp) => {
+            println!("[auth][register] success username={}", username.trim());
+            resp
+        }
+        Err(auth::AuthError::AlreadyExists(_)) => {
+            IdentityApplication::auth_failure_delay().await;
+            println!(
+                "[auth][register] existing account username={} email={}",
+                username.trim(),
+                email.trim()
+            );
+            RegisterResponse {
+                success: true,
+                message: "If the account can be created, you will receive a confirmation email."
+                    .into(),
+                user_id: None,
+            }
+        }
+        Err(err) => {
+            println!(
+                "[auth][register] failure username={} error={}",
+                username.trim(),
+                err
+            );
+            IdentityApplication::auth_failure_delay().await;
+            return Err(map_auth_error_public(err));
+        }
+    };
+
+    if let Some(address) = affiliate {
+        let _ = affiliate_service
+            .record_attribution(AffiliateRegisterRequest {
+                affiliate_address: address,
+                username,
+                email,
+                source: Some("onchain_register".to_string()),
+            })
+            .await;
+    }
+
+    Ok(Json(response))
+}
+
+pub async fn confirm_handler(
+    Path(token): Path<String>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+) -> Result<Json<ConfirmationResponse>, (StatusCode, String)> {
+    match auth_service.confirm_user(&token).await {
+        Ok(resp) => Ok(Json(resp)),
+        Err(err) => {
+            IdentityApplication::auth_failure_delay().await;
+            println!("[auth][confirm] failure: {}", err);
+            Ok(Json(ConfirmationResponse {
+                success: true,
+                message: "If the token is valid, your account has been confirmed.".into(),
+            }))
+        }
+    }
+}
+
+pub async fn current_user_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> Result<Json<CurrentUserResponse>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, String::new()))?;
+    match auth_service.get_current_user(&token).await {
+        Ok(resp) => Ok(Json(resp)),
+        Err(err) => {
+            IdentityApplication::auth_failure_delay().await;
+            Err(map_auth_error_public(err))
+        }
+    }
+}
+
+pub async fn trial_activate_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(business_metrics): Extension<Arc<crate::business_metrics::BusinessMetricsService>>,
+    Json(payload): Json<TrialActivateRequest>,
+) -> Result<Json<TrialActivateResponse>, (StatusCode, String)> {
+    let email = payload.email.clone();
+    match auth_service.activate_free_trial(payload).await {
+        Ok(resp) => {
+            let now = chrono::Utc::now();
+            let month = format!("{:04}-{:02}", now.year(), now.month());
+            let mut delta = MetricsDelta::default();
+            delta.trials_started = 1;
+            let event_id = format!("trial_started:{}", email.trim().to_lowercase());
+            let _ = business_metrics.apply_delta(&event_id, &month, delta).await;
+            Ok(Json(resp))
+        }
+        Err(err) => {
+            IdentityApplication::auth_failure_delay().await;
+            Err(map_auth_error_public(err))
+        }
+    }
+}
+
+fn extract_auth_token(headers: &HeaderMap) -> Result<String, StatusCode> {
+    if let Some(auth_header) = headers
+        .get("authorization")
+        .and_then(|header| header.to_str().ok())
+    {
+        if let Some(token) = auth_header.strip_prefix("Bearer ") {
+            return Ok(token.to_string());
+        }
+    }
+
+    if let Some(token) = cookie_value(headers, "access_token") {
+        return Ok(token);
+    }
+
+    Err(StatusCode::UNAUTHORIZED)
+}
+
+fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get(axum::http::header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .split(';')
+        .map(|part| part.trim())
+        .find_map(|part| part.strip_prefix(&format!("{name}=")))
+        .map(|value| value.to_string())
+}
+
+fn auth_cookie(name: &str, value: &str, max_age_seconds: i64) -> HeaderValue {
+    let secure = is_secure_cookie();
+    let same_site = if secure { "None" } else { "Lax" };
+    let secure_attr = if secure { "; Secure" } else { "" };
+    let cookie = format!("{name}={value}; Path=/; Max-Age={max_age_seconds}; HttpOnly; SameSite={same_site}{secure_attr}");
+    HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn public_cookie(name: &str, value: &str, max_age_seconds: i64) -> HeaderValue {
+    let secure = is_secure_cookie();
+    let same_site = if secure { "None" } else { "Lax" };
+    let secure_attr = if secure { "; Secure" } else { "" };
+    let cookie = format!("{name}={value}; Path=/; Max-Age={max_age_seconds}; SameSite={same_site}{secure_attr}");
+    HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn csrf_cookie(value: &str, max_age_seconds: i64) -> HeaderValue {
+    let secure = is_secure_cookie();
+    let same_site = if secure { "None" } else { "Lax" };
+    let secure_attr = if secure { "; Secure" } else { "" };
+    let cookie = format!("csrf_token={value}; Path=/; Max-Age={max_age_seconds}; SameSite={same_site}{secure_attr}");
+    HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn clear_cookie(name: &str, http_only: bool) -> HeaderValue {
+    let secure = is_secure_cookie();
+    let same_site = if secure { "None" } else { "Lax" };
+    let secure_attr = if secure { "; Secure" } else { "" };
+    let http_only_attr = if http_only { "; HttpOnly" } else { "" };
+    let cookie = format!("{name}=; Path=/; Max-Age=0; SameSite={same_site}{http_only_attr}{secure_attr}");
+    HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn is_secure_cookie() -> bool {
+    std::env::var("COOKIE_SECURE")
+        .map(|value| {
+            let normalized = value.trim().to_ascii_lowercase();
+            matches!(normalized.as_str(), "1" | "true" | "yes" | "on")
+        })
+        .unwrap_or_else(|_| std::env::var("RUST_ENV").map(|env| env == "production").unwrap_or(false))
+}
+
+fn resolve_client_ip(headers: &HeaderMap, addr: SocketAddr) -> std::net::IpAddr {
+    if let Some(real_ip) = headers
+        .get("x-real-ip")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<std::net::IpAddr>().ok())
+    {
+        return real_ip;
+    }
+
+    if let Some(forwarded) = headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+    {
+        for part in forwarded.split(',') {
+            let candidate = part.trim();
+            if candidate.is_empty() {
+                continue;
+            }
+            if let Ok(ip) = candidate.parse::<std::net::IpAddr>() {
+                return ip;
+            }
+        }
+    }
+
+    addr.ip()
+}
+
+use chrono::Datelike;
+
+#[cfg(test)]
+mod tests {
+    use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+
+    use super::extract_auth_token;
+
+    #[test]
+    fn extract_auth_token_parity_with_main_behavior() {
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::AUTHORIZATION,
+            HeaderValue::from_static("Bearer abc123"),
+        );
+        assert_eq!(extract_auth_token(&headers).expect("bearer"), "abc123");
+
+        let mut headers = HeaderMap::new();
+        headers.insert(
+            header::COOKIE,
+            HeaderValue::from_static("foo=bar; access_token=cookie-token"),
+        );
+        assert_eq!(
+            extract_auth_token(&headers).expect("cookie fallback"),
+            "cookie-token"
+        );
+
+        let headers = HeaderMap::new();
+        assert_eq!(
+            extract_auth_token(&headers).expect_err("missing token"),
+            StatusCode::UNAUTHORIZED
+        );
+    }
+}

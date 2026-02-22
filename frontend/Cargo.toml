@@ -54,6 +54,7 @@ web-sys = { version = "0.3", features = [
     "Blob",
     "Clipboard",
     "Document",
+    "DomTokenList",
     "Element",
     "Headers",
     "HtmlAnchorElement",
@@ -75,6 +76,9 @@ web-sys = { version = "0.3", features = [
     "WebSocket",
     "Window",
     "Event",
+    "IntersectionObserver",
+    "IntersectionObserverInit",
+    "IntersectionObserverEntry",
 ] }
 tonic-web-wasm-client = "0.6.0"
 

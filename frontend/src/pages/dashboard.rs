@@ -19,13 +19,17 @@ use crate::components::allowance_approval::AllowanceApprovalCard;
 #[cfg(target_arch = "wasm32")]
 use crate::components::allowance_approval::looks_like_allowance_error;
 use crate::components::candle_graph::{CandleGraph, Candle};
-use crate::components::auth_panel::{AuthPanel, AuthSession, clear_auth_storage};
+use crate::components::auth_panel::{AuthPanel, AuthSession};
+#[cfg(target_arch = "wasm32")]
+use crate::components::auth_panel::clear_auth_storage;
 use crate::components::bot_form::BotForm;
 use crate::components::strategy_forms::{CopyTradingFormCard, DCAFormCard, PortfolioFormCard, SniperFormCard};
 use crate::components::org_panel::OrgPanel;
 use crate::seo::{apply_seo, dashboard_seo};
 #[cfg(target_arch = "wasm32")]
 use crate::grpc;
+#[cfg(target_arch = "wasm32")]
+use crate::utils::grpc_proxy::grpc_json;
 
 pub use legacy::TradingBotData;
 
@@ -52,6 +56,13 @@ struct BrokerInfo {
     required_fields: Vec<String>,
 }
 
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Debug, Deserialize, Default, PartialEq)]
+struct CurrentUserResponse {
+    #[serde(default)]
+    is_admin: bool,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Stats {
     total_bots: usize,
@@ -66,6 +77,9 @@ struct Indicators {
     macd: Option<f64>,
     ema: Option<f64>,
     vwap: Option<f64>,
+    buy_strength: Option<f64>,
+    sell_strength: Option<f64>,
+    recommendation: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -102,6 +116,7 @@ pub fn DashboardPage(lang: Language) -> Element {
     let show_create_bot = use_signal(|| false);
     let create_bot_notice = use_signal(|| Option::<String>::None);
     let show_allowance_prompt = use_signal(|| false);
+    let is_admin_user = use_signal(|| false);
 
 #[cfg(target_arch = "wasm32")]
 let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
@@ -135,6 +150,7 @@ let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
     }
 
     let is_authed = !username.read().is_empty();
+    let is_admin = *is_admin_user.read();
     let bot_items = bots.read().clone();
     let stats_state = stats.read().clone();
     let indicator_state = indicators.read().clone();
@@ -160,7 +176,7 @@ let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
     };
 
     let handle_auth = {
-        to_owned![bots_loading, bots, stats, username, indicators, market_data, recent_trades, brokers, candle_series];
+        to_owned![bots_loading, bots, stats, username, indicators, market_data, recent_trades, brokers, candle_series, is_admin_user];
         move |session: AuthSession| {
             username.set(session.username);
             load_dashboard_data(
@@ -173,6 +189,17 @@ let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
                 brokers,
                 candle_series,
             );
+            #[cfg(target_arch = "wasm32")]
+            {
+                let mut is_admin_user = is_admin_user.clone();
+                spawn_local(async move {
+                    let is_admin = fetch_current_user()
+                        .await
+                        .map(|user| user.is_admin)
+                        .unwrap_or(false);
+                    is_admin_user.set(is_admin);
+                });
+            }
         }
     };
 
@@ -215,11 +242,12 @@ let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
     };
 
     let logout = {
-        to_owned![bots, stats, username, indicators, market_data, recent_trades, brokers, candle_series];
+        to_owned![bots, stats, username, indicators, market_data, recent_trades, brokers, candle_series, is_admin_user];
         #[cfg(target_arch = "wasm32")]
         let mut ws_handles = ws_handles.clone();
         move |_| {
             username.set(String::new());
+            is_admin_user.set(false);
             #[cfg(target_arch = "wasm32")]
             {
                 clear_auth_storage();
@@ -440,12 +468,15 @@ let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
                                     if !is_authed {
                                         div { class: "loading", "Sign in to access risk, audit, and reporting tools." }
                                     }
-                                    if is_authed {
+                                    if is_authed && is_admin {
                                         a {
                                             class: "btn btn-outline-custom",
                                             href: format!("/{}/vault-9f3c7b", lang_path),
                                             "Open control center"
                                         }
+                                    }
+                                    if is_authed && !is_admin {
+                                        div { class: "loading", "Admin-only controls are hidden." }
                                     }
                                 }
                             }
@@ -521,6 +552,33 @@ let ws_handles = use_signal(HashMap::<String, StreamHandle>::new);
                                             div { class: "indicator-label", "VWAP" }
                                             div { class: "indicator-value", id: "vwap-value",
                                                 { indicator_state.vwap.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".into()) }
+                                            }
+                                        }
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", "Buy strength" }
+                                            div { class: "indicator-value",
+                                                { indicator_state.buy_strength.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".into()) }
+                                            }
+                                        }
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", "Sell strength" }
+                                            div { class: "indicator-value",
+                                                { indicator_state.sell_strength.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".into()) }
+                                            }
+                                        }
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", "Recommendation" }
+                                            div {
+                                                class: "indicator-value",
+                                                style: format!(
+                                                    "color: {};",
+                                                    match indicator_state.recommendation.as_deref() {
+                                                        Some("STRONG_BUY" | "BUY" | "WEAK_BUY") => "var(--success-color)",
+                                                        Some("STRONG_SELL" | "SELL" | "WEAK_SELL") => "var(--warning-color)",
+                                                        _ => "var(--text-light)",
+                                                    }
+                                                ),
+                                                { indicator_state.recommendation.clone().unwrap_or_else(|| "--".to_string()) }
                                             }
                                         }
                                     }
@@ -669,6 +727,11 @@ async fn fetch_dashboard_snapshot() -> Result<(Vec<Bot>, Vec<BrokerInfo>, Stats)
 }
 
 #[cfg(target_arch = "wasm32")]
+async fn fetch_current_user() -> Result<CurrentUserResponse, String> {
+    grpc_json("GET", "/api/users/me", None).await
+}
+
+#[cfg(target_arch = "wasm32")]
 async fn start_stop_bot(bot_id: &str, start: bool) -> Result<(), String> {
     if start {
         grpc::start_bot(bot_id).await
@@ -805,38 +868,39 @@ fn connect_bot_stream(
                     if let Ok(value) = serde_json::from_str::<Value>(&event.json) {
                         if let Some(kind) = value.get("type").and_then(|v| v.as_str()) {
                             match kind {
-                                "technical_indicators" => {
-                                    if let Some(data) = value.get("data") {
-                                        let mut ind = indicators.write();
-                                        ind.rsi = data.get("rsi").and_then(|v| v.as_f64());
-                                        ind.macd = data.get("macd").and_then(|v| v.as_f64());
-                                        ind.ema = data.get("ema_short").and_then(|v| v.as_f64());
-                                        ind.vwap = data.get("vwap").and_then(|v| v.as_f64());
-                                    }
-                                }
+                                "technical_indicators" => apply_technical_event(&mut indicators, &value),
                                 "market_data" => {
-                                    if let Some(data) = value.get("data") {
-                                        let mut md = market_data.write();
-                                        md.price = data.get("price").and_then(|v| v.as_f64());
-                                        md.volume = data.get("volume").and_then(|v| v.as_f64());
-                                        md.change_24h = data.get("change_percent_24h").and_then(|v| v.as_f64());
-
-                                        if let Some(price) = md.price {
-                                            let vol = md.volume.unwrap_or(0.0);
-                                            push_price_candle(&bot_id_owned, price, vol, candle_series.clone());
-                                        }
-                                    }
+                                    apply_market_event(
+                                        &mut market_data,
+                                        &value,
+                                        &bot_id_owned,
+                                        candle_series.clone(),
+                                    );
                                 }
                                 "trade_execution" => {
-                                    let desc = value
-                                        .get("data")
-                                        .and_then(|d| d.get("symbol").and_then(|s| s.as_str()))
-                                        .map(|s| format!("Trade executed: {s}"))
-                                        .unwrap_or_else(|| "Trade executed".into());
+                                    let desc = format_trade_execution(&value);
+                                    let mut list = recent_trades.write();
+                                    list.push(desc);
+                                }
+                                "bot_signal" => {
+                                    let desc = format_bot_signal(&value);
                                     let mut list = recent_trades.write();
                                     list.push(desc);
                                 }
                                 _ => {}
+                            }
+                        } else {
+                            // Backend can emit flat payloads (without `type`) for technical indicators.
+                            if value.get("recommendation").is_some() || value.get("buy_signals").is_some() {
+                                apply_technical_event(&mut indicators, &value);
+                            }
+                            if value.get("price").is_some() && value.get("symbol").is_some() {
+                                apply_market_event(
+                                    &mut market_data,
+                                    &value,
+                                    &bot_id_owned,
+                                    candle_series.clone(),
+                                );
                             }
                         }
                     }
@@ -901,6 +965,93 @@ fn push_price_candle(
         let excess = entry.len() - 120;
         entry.drain(0..excess);
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn json_to_f64(value: Option<&Value>) -> Option<f64> {
+    match value {
+        Some(Value::Number(n)) => n.as_f64(),
+        Some(Value::String(s)) => s.parse::<f64>().ok(),
+        _ => None,
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn apply_technical_event(indicators: &mut Signal<Indicators>, value: &Value) {
+    let data = value.get("data").unwrap_or(value);
+    let signals = data.get("signals");
+    let mut ind = indicators.write();
+    ind.rsi = json_to_f64(data.get("rsi"));
+    ind.macd = json_to_f64(data.get("macd"));
+    ind.ema = json_to_f64(data.get("ema_short").or_else(|| data.get("short_ema")));
+    ind.vwap = json_to_f64(data.get("vwap"));
+    ind.buy_strength = json_to_f64(
+        signals
+            .and_then(|s| s.get("buy_strength"))
+            .or_else(|| data.get("buy_signals"))
+            .or_else(|| value.get("buy_signals")),
+    );
+    ind.sell_strength = json_to_f64(
+        signals
+            .and_then(|s| s.get("sell_strength"))
+            .or_else(|| data.get("sell_signals"))
+            .or_else(|| value.get("sell_signals")),
+    );
+    ind.recommendation = signals
+        .and_then(|s| s.get("recommendation").and_then(|v| v.as_str()))
+        .or_else(|| data.get("recommendation").and_then(|v| v.as_str()))
+        .or_else(|| value.get("recommendation").and_then(|v| v.as_str()))
+        .map(|s| s.to_string());
+}
+
+#[cfg(target_arch = "wasm32")]
+fn apply_market_event(
+    market_data: &mut Signal<MarketDataState>,
+    value: &Value,
+    bot_id: &str,
+    candle_series: Signal<HashMap<String, Vec<Candle>>>,
+) {
+    let data = value.get("data").unwrap_or(value);
+    let mut md = market_data.write();
+    md.price = json_to_f64(data.get("price"));
+    md.volume = json_to_f64(data.get("volume"));
+    md.change_24h = json_to_f64(data.get("change_percent_24h").or_else(|| data.get("change_24h")));
+    if let Some(price) = md.price {
+        let vol = md.volume.unwrap_or(0.0);
+        push_price_candle(bot_id, price, vol, candle_series);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn format_trade_execution(value: &Value) -> String {
+    let data = value.get("data").unwrap_or(value);
+    let side = data
+        .get("trade_type")
+        .and_then(|v| v.as_str())
+        .unwrap_or("trade")
+        .to_uppercase();
+    let qty = json_to_f64(data.get("quantity"))
+        .map(|v| format!("{:.6}", v))
+        .unwrap_or_else(|| "--".to_string());
+    let price = json_to_f64(data.get("price"))
+        .map(|v| format!("{:.4}", v))
+        .unwrap_or_else(|| "--".to_string());
+    let pnl = json_to_f64(data.get("profit_loss"))
+        .map(|v| format!("{:.4}", v))
+        .unwrap_or_else(|| "--".to_string());
+    format!("{side} qty={qty} @ {price} (PnL {pnl})")
+}
+
+#[cfg(target_arch = "wasm32")]
+fn format_bot_signal(value: &Value) -> String {
+    let recommendation = value
+        .get("recommendation")
+        .and_then(|v| v.as_str())
+        .unwrap_or("HOLD");
+    let strength = json_to_f64(value.get("strength"))
+        .map(|v| format!("{:.2}", v))
+        .unwrap_or_else(|| "--".to_string());
+    format!("Signal: {recommendation} (strength {strength})")
 }
 
 fn start_bot_action(

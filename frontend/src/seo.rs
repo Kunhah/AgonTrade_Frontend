@@ -211,10 +211,11 @@ pub fn console_seo(lang: Language) -> SeoContent {
     SeoContent {
         title: t(lang, "meta.console.title").to_string(),
         description: t(lang, "meta.console.description").to_string(),
-        path: page_path(lang, "vault-9f3c7b"),
+        // Keep the vault route out of canonical/alternate tags to reduce passive discovery.
+        path: page_path(lang, "dashboard"),
         image: Some("/images/TradingUpscaled.jpeg".to_string()),
         locale: lang.hreflang().to_string(),
-        alternates: alternate_locales("vault-9f3c7b"),
+        alternates: alternate_locales("dashboard"),
     }
 }
 

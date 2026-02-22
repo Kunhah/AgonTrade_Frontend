@@ -35,9 +35,8 @@ const HOME_BODY_HTML_EN: &str = r###"
                     <p class="hero-subtitle">Trading bots for a new era</p>
                     <h1 class="hero-title">Professional Crypto Trading, Automated</h1>
                     <p class="hero-description">
-                        Advanced cryptocurrency trading bot with real-time market analysis, 
-                        technical indicators, and automated strategies. Trade with confidence 
-                        using our enterprise-grade platform.
+                        Build, test, and launch automated strategies with real-time guidance
+                        from EpochalQuant.
                     </p>
                     <div class="d-flex flex-wrap gap-3 mb-4">
                         <a href="/dashboard" class="btn btn-primary-custom mr-3 mb-2">Start Trading Now</a>

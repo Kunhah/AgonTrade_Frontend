@@ -4,6 +4,8 @@ use dioxus::prelude::*;
 const DEFAULT_HEIGHT: f64 = 260.0;
 const DEFAULT_PADDING: f64 = 16.0;
 const GRID_STEPS: usize = 4;
+const METRIC_FONT: &str = "\"Space Grotesk\", \"Inter\", \"Segoe UI\", sans-serif";
+const VALUE_FONT: &str = "\"IBM Plex Mono\", \"SFMono-Regular\", Consolas, \"Liberation Mono\", monospace";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Candle {
@@ -85,7 +87,15 @@ pub fn CandleGraph(
     };
 
     let last_close = candles.last().map(|c| c.close).unwrap_or(0.0);
+    let last_open = candles.last().map(|c| c.open).unwrap_or(last_close);
     let last_y = price_to_y(last_close);
+    let delta = last_close - last_open;
+    let delta_pct = if last_open.abs() > f64::EPSILON {
+        delta / last_open * 100.0
+    } else {
+        0.0
+    };
+    let delta_color = if delta >= 0.0 { "#1dd29b" } else { "#ff7a7a" };
 
     rsx! {
         div {
@@ -111,15 +121,40 @@ pub fn CandleGraph(
                     }
                 }
                 div {
-                    style: "display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted); font-size: 0.9rem;",
-                    span { "Last" }
-                    span {
-                        style: "color: var(--accent-green); font-weight: 700;",
-                        {format!("{last_close:.2}")}
+                    style: "display: flex; flex-direction: column; align-items: flex-end; gap: 0.45rem;",
+                    div {
+                        style: "display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted); font-size: 0.9rem;",
+                        span { style: format!("font-family: {};", METRIC_FONT), "Last" }
+                        span {
+                            style: format!("color: var(--accent-green); font-weight: 700; font-family: {};", VALUE_FONT),
+                            {format!("{last_close:.2}")}
+                        }
+                        span {
+                            style: format!("color: {}; font-weight: 700; font-family: {}; font-size: 0.78rem;", delta_color, VALUE_FONT),
+                            {format!("{:+.2}%", delta_pct)}
+                        }
                     }
-                    span {
-                        style: "padding: 0.2rem 0.5rem; border-radius: 6px; background: rgba(29,210,155,0.12); color: var(--accent-green); font-size: 0.75rem;",
-                        "Live"
+                    div { style: "display: flex; align-items: center; gap: 0.4rem;",
+                        span {
+                            style: format!("padding: 0.24rem 0.52rem; border-radius: 7px; background: rgba(255,255,255,0.06); color: rgba(238,243,255,0.92); font-size: 0.72rem; letter-spacing: 0.05em; font-family: {}; text-transform: uppercase;", METRIC_FONT),
+                            "Open"
+                        }
+                        span {
+                            style: format!("padding: 0.24rem 0.52rem; border-radius: 7px; background: rgba(255,255,255,0.06); color: rgba(238,243,255,0.92); font-size: 0.72rem; letter-spacing: 0.05em; font-family: {}; text-transform: uppercase;", METRIC_FONT),
+                            "Close"
+                        }
+                        span {
+                            style: format!("color: rgba(231,239,255,0.9); font-size: 0.75rem; font-family: {};", VALUE_FONT),
+                            {format!("{last_open:.2}")}
+                        }
+                        span {
+                            style: format!("color: rgba(231,239,255,0.9); font-size: 0.75rem; font-family: {};", VALUE_FONT),
+                            {format!("{last_close:.2}")}
+                        }
+                        span {
+                            style: "padding: 0.2rem 0.5rem; border-radius: 6px; background: rgba(29,210,155,0.12); color: var(--accent-green); font-size: 0.75rem;",
+                            "Live"
+                        }
                     }
                 }
             }
@@ -153,6 +188,7 @@ pub fn CandleGraph(
                                     fill: "var(--text-muted)",
                                     "text-anchor": "end",
                                     "font-size": "10px",
+                                    "font-family": VALUE_FONT,
                                     {format!("{price:.2}")}
                                 }
                             }
@@ -188,6 +224,7 @@ pub fn CandleGraph(
                             fill: "var(--accent-green)",
                             "text-anchor": "middle",
                             "font-size": "11px",
+                            "font-family": VALUE_FONT,
                             {format!("{last_close:.2}")}
                         }
                     }

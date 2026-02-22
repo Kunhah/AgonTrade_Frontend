@@ -21,6 +21,8 @@ const DUMMY_PASSWORD_HASH: &str = "$2b$12$KIX0Vb9/b7F6el4nh9v/GOC5ARc5M2wI2oV/lr
 const ROLE_USER_CODE: &str = "10001";
 const ROLE_ADMIN_CODE: &str = "941732879";
 const ROLE_ADMIN_ALIASES: &[&str] = &["warden-7f9c42"];
+const TERMS_VERSION: &str = "2026-02-ai-draft-v1";
+const PRIVACY_VERSION: &str = "2026-02-ai-draft-v1";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoginRequest {
@@ -36,6 +38,10 @@ pub struct RegisterRequest {
     pub email: String,
     pub password: String,
     pub affiliate_address: Option<String>,
+    pub terms_accepted: bool,
+    pub privacy_accepted: bool,
+    pub risk_acknowledged: bool,
+    pub consent_language: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -81,6 +87,7 @@ pub struct CurrentUserResponse {
     pub username: String,
     pub email: String,
     pub confirmed: bool,
+    pub is_admin: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -325,6 +332,8 @@ impl AuthService {
     pub async fn register_user(
         &self,
         payload: RegisterRequest,
+        consent_ip: Option<String>,
+        consent_user_agent: Option<String>,
     ) -> Result<RegisterResponse, AuthError> {
         let username = payload.username.trim().to_string();
         let email = payload.email.trim().to_lowercase();
@@ -336,6 +345,18 @@ impl AuthService {
                 "Username, email, and password are required".into(),
             ));
         }
+        if !payload.terms_accepted || !payload.privacy_accepted || !payload.risk_acknowledged {
+            return Err(AuthError::Validation(
+                "Terms of Service, Privacy Policy, and risk acknowledgment are required".into(),
+            ));
+        }
+        let consent_language = payload
+            .consent_language
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or("en-us")
+            .to_string();
 
         if self.fetch_user(&username).await?.is_some() {
             return Err(AuthError::AlreadyExists(
@@ -421,6 +442,25 @@ impl AuthService {
                 .await;
             return Err(AuthError::AlreadyExists("Username already exists".into()));
         }
+
+        self.session
+            .query_unpaged(
+                "UPDATE users SET terms_accepted = ?, privacy_accepted = ?, risk_acknowledged = ?, terms_version = ?, privacy_version = ?, consent_language = ?, consented_at = ?, consent_ip = ?, consent_user_agent = ? WHERE user_id = ?",
+                (
+                    payload.terms_accepted,
+                    payload.privacy_accepted,
+                    payload.risk_acknowledged,
+                    TERMS_VERSION.to_string(),
+                    PRIVACY_VERSION.to_string(),
+                    consent_language.clone(),
+                    created_at,
+                    consent_ip.clone(),
+                    consent_user_agent.clone(),
+                    user_id,
+                ),
+            )
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
 
         self.send_confirmation_email(
             &email,
@@ -842,11 +882,13 @@ impl AuthService {
             .fetch_user(&username)
             .await?
             .ok_or(AuthError::InvalidCredentials)?;
+        let is_admin = is_admin_user(&user);
 
         Ok(CurrentUserResponse {
             username: user.username,
             email: user.email,
             confirmed: user.confirmed,
+            is_admin,
         })
     }
 
@@ -1927,7 +1969,7 @@ async fn build_session(
 
     let _ = session
         .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS users (user_id uuid PRIMARY KEY, username text, email text, password_hash text, tier text, roles set<text>, is_active boolean, email_verified boolean, two_factor_enabled boolean, two_factor_secret text, created_at timestamp, updated_at timestamp, last_login_at timestamp)",
+            "CREATE TABLE IF NOT EXISTS users (user_id uuid PRIMARY KEY, username text, email text, password_hash text, tier text, roles set<text>, is_active boolean, email_verified boolean, two_factor_enabled boolean, two_factor_secret text, created_at timestamp, updated_at timestamp, last_login_at timestamp, terms_accepted boolean, privacy_accepted boolean, risk_acknowledged boolean, terms_version text, privacy_version text, consent_language text, consented_at timestamp, consent_ip text, consent_user_agent text)",
             &[],
         )
         .await;
@@ -1954,6 +1996,33 @@ async fn build_session(
             "ALTER TABLE users ADD last_machine_fingerprint text",
             &[],
         )
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE users ADD terms_accepted boolean", &[])
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE users ADD privacy_accepted boolean", &[])
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE users ADD risk_acknowledged boolean", &[])
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE users ADD terms_version text", &[])
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE users ADD privacy_version text", &[])
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE users ADD consent_language text", &[])
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE users ADD consented_at timestamp", &[])
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE users ADD consent_ip text", &[])
+        .await;
+    let _ = session
+        .query_unpaged("ALTER TABLE users ADD consent_user_agent text", &[])
         .await;
     let _ = session
         .query_unpaged(

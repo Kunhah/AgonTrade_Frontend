@@ -71,7 +71,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                         }
                         if !*is_authed.read() {
                             div { class: "loading", "Sign in to view your profile." }
-                            Link { class: "btn btn-primary-custom", to: Route::LoginPage { lang: language }, "Sign in" }
+                            Link { class: "btn btn-primary-custom", to: Route::LoginRoute { lang: language }, "Sign in" }
                         } else if *loading.read() {
                             div { class: "loading", "Loading profile..." }
                         } else if let Some(msg) = error.read().clone() {
@@ -104,7 +104,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                         p { style: "margin: 0 0 1rem; color: var(--text-muted);",
                             "Share your referral code and collect 60%, 10%, and 5% recurring commissions."
                         }
-                        Link { class: "btn btn-primary-custom", to: Route::AffiliatePage { lang: language }, "Become an affiliate" }
+                        Link { class: "btn btn-primary-custom", to: Route::AffiliateRoute { lang: language }, "Become an affiliate" }
                     }
                 }
             }

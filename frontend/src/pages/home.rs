@@ -4,11 +4,11 @@ use dioxus::prelude::*;
 #[cfg(target_arch = "wasm32")]
 use js_sys::Math;
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen::JsValue;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
-use crate::utils::grpc_proxy::{grpc_json, grpc_text};
+use crate::utils::grpc_proxy::grpc_json;
 #[cfg(target_arch = "wasm32")]
 use serde_json::Value;
 #[cfg(target_arch = "wasm32")]
@@ -35,6 +35,9 @@ pub fn HomePage(lang: Language) -> Element {
     let live_symbol = use_signal(|| "btcusdt".to_string());
     let _live_pair_display = use_signal(|| "BTC/USDT".to_string());
     let change_label = use_signal(|| "+3.2% today".to_string());
+    let market_movers = use_signal(fallback_market_movers);
+    #[cfg(target_arch = "wasm32")]
+    let market_movers_loaded = use_signal(|| false);
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -48,6 +51,23 @@ pub fn HomePage(lang: Language) -> Element {
                         _live_pair_display.set(pair);
                         let random_change = (Math::random() * 10.0 - 3.0) as f64;
                         change_label.set(format!("{:+.1}% today", random_change));
+                    }
+                });
+            }
+        });
+
+        use_effect({
+            to_owned![market_movers, market_movers_loaded];
+            move || {
+                if *market_movers_loaded.read() {
+                    return;
+                }
+                market_movers_loaded.set(true);
+                spawn_local(async move {
+                    if let Some(movers) = fetch_market_movers().await {
+                        if !movers.is_empty() {
+                            market_movers.set(movers);
+                        }
                     }
                 });
             }
@@ -312,11 +332,10 @@ pub fn HomePage(lang: Language) -> Element {
                         div { class: "col-lg-6 fade-in-up reveal-item",
                             p { class: "hero-subtitle", { t(language, "home.hero.eyebrow") } }
                             h1 { class: "hero-title",
-                                "Trade on the right moment."
+                                { t(language, "home.hero.title") }
                             }
                             p { class: "hero-description",
                                 { t(language, "home.hero.subtitle") }
-                                " Build, test, and launch automated strategies with real-time guidance from EpochalQuant."
                             }
                             div { class: "d-flex flex-wrap gap-3 mb-4",
                                 a { class: "btn btn-primary-custom mr-3 mb-2", href: format!("/{}/dashboard", lang_path), { t(language, "home.cta.start") } }
@@ -364,9 +383,60 @@ pub fn HomePage(lang: Language) -> Element {
                 }
             }
 
+            // Market pulse
+            section { class: "features-section reveal-on-scroll",
+                div { class: "container market-pulse-section", style: "padding-top: 2.5rem; padding-bottom: 0.5rem;",
+                    p { class: "market-pulse-kicker",
+                        { t(language, "home.marketpulse.badge") }
+                    }
+                    h2 { class: "section-title market-pulse-title", { t(language, "home.marketpulse.title") } }
+                    p { class: "section-subtitle market-pulse-subtitle", { t(language, "home.marketpulse.subtitle") } }
+                    div {
+                        class: "market-pulse-intro-card glass-card reveal-item lift-hover",
+                        div { class: "market-pulse-intro-row",
+                            p { class: "market-pulse-caption", { t(language, "home.marketpulse.caption") } }
+                            span { class: "market-pulse-live-pill",
+                                { t(language, "home.marketpulse.live") }
+                            }
+                        }
+                    }
+                    div { class: "market-pulse-grid",
+                        for mover in market_movers.read().iter().take(15) {
+                            {
+                                let positive = mover.change_pct >= 0.0;
+                                let change_color = if positive { "#28e4a4" } else { "#ff7a7a" };
+                                let bg_color = if positive { "linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84))" } else { "linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86))" };
+                                let border_color = if positive { "rgba(40, 228, 164, 0.3)" } else { "rgba(255, 122, 122, 0.32)" };
+                                let sign = if positive { "+" } else { "" };
+                                let change_text = format!("{sign}{:.2}%", mover.change_pct);
+                                rsx! {
+                                    div {
+                                        class: "market-mover-card reveal-item",
+                                        style: format!("--mover-accent:{change_color}; --mover-bg:{bg_color}; --mover-border:{border_color};"),
+                                        div { class: "market-mover-top",
+                                            p { class: "market-mover-symbol", "{mover.symbol}" }
+                                            span { class: "market-mover-window", "24h" }
+                                        }
+                                        p { class: "market-mover-change", "{change_text}" }
+                                        if let Some(price) = mover.price {
+                                            {
+                                                let price_text = format!("${:.2}", price);
+                                                rsx! {
+                                                    p { class: "market-mover-price", "{price_text}" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // Stats
             section { class: "stats-section reveal-on-scroll",
-                div { class: "container", style: "padding-top: 2.5rem; padding-bottom: 2rem;",
+                div { class: "container", style: "padding-top: 1.5rem; padding-bottom: 2rem;",
                     div { class: "row", style: "row-gap: 1rem;",
                         { stat_card("$10M+", t(language, "home.stats.volume")) }
                         { stat_card("5,000+", t(language, "home.stats.traders")) }
@@ -544,7 +614,7 @@ pub fn HomePage(lang: Language) -> Element {
                                             )
                                             .await;
                                             if let Err(err) = result {
-                                                web_sys::console::error_1(&wasm_bindgen::JsValue::from_str(&err));
+                                                web_sys::console::error_1(&JsValue::from_str(&err));
                                             }
                                         });
                                     }
@@ -847,6 +917,105 @@ fn footer_col(title: &'static str, links: Vec<(String, &'static str)>) -> Elemen
     }
 }
 
+#[derive(Clone)]
+struct MarketMover {
+    symbol: String,
+    change_pct: f64,
+    price: Option<f64>,
+}
+
+fn fallback_market_movers() -> Vec<MarketMover> {
+    vec![
+        MarketMover { symbol: "BTC/USDT".to_string(), change_pct: 2.34, price: Some(64200.0) },
+        MarketMover { symbol: "ETH/USDT".to_string(), change_pct: 1.62, price: Some(3420.0) },
+        MarketMover { symbol: "SOL/USDT".to_string(), change_pct: -0.84, price: Some(142.0) },
+        MarketMover { symbol: "BNB/USDT".to_string(), change_pct: 0.93, price: Some(590.0) },
+        MarketMover { symbol: "XRP/USDT".to_string(), change_pct: -1.44, price: Some(0.62) },
+        MarketMover { symbol: "ADA/USDT".to_string(), change_pct: 1.05, price: Some(0.59) },
+        MarketMover { symbol: "DOGE/USDT".to_string(), change_pct: 2.91, price: Some(0.16) },
+        MarketMover { symbol: "AVAX/USDT".to_string(), change_pct: -2.18, price: Some(36.0) },
+        MarketMover { symbol: "DOT/USDT".to_string(), change_pct: 0.71, price: Some(7.3) },
+        MarketMover { symbol: "MATIC/USDT".to_string(), change_pct: -0.56, price: Some(0.93) },
+    ]
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_market_movers() -> Option<Vec<MarketMover>> {
+    let value: Value = grpc_json("GET", "/api/public/prices", None).await.ok()?;
+    let arr = value.as_array()?;
+    if arr.is_empty() {
+        return None;
+    }
+
+    let mut movers: Vec<MarketMover> = arr
+        .iter()
+        .filter_map(|entry| {
+            let raw_symbol = entry
+                .get("symbol")
+                .and_then(|v| v.as_str())
+                .unwrap_or("BTCUSDT");
+            let symbol = format_market_symbol(raw_symbol);
+            let change_pct = extract_change_pct(entry).unwrap_or(0.0);
+            let price = extract_price(entry);
+            Some(MarketMover {
+                symbol,
+                change_pct,
+                price,
+            })
+        })
+        .collect();
+
+    movers.sort_by(|a, b| b.change_pct.abs().total_cmp(&a.change_pct.abs()));
+    movers.truncate(15);
+    Some(movers)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn extract_change_pct(entry: &Value) -> Option<f64> {
+    // Accept multiple backend field conventions.
+    for key in [
+        "change_24h_pct",
+        "change_24h_percent",
+        "change_percent_24h",
+        "price_change_percent_24h",
+        "price_change_percentage_24h",
+        "percent_change_24h",
+        "change_24h",
+    ] {
+        if let Some(value) = entry.get(key).and_then(parse_json_number) {
+            return Some(value);
+        }
+    }
+    None
+}
+
+#[cfg(target_arch = "wasm32")]
+fn extract_price(entry: &Value) -> Option<f64> {
+    entry
+        .get("price")
+        .and_then(parse_json_number)
+        .or_else(|| entry.get("current_price").and_then(parse_json_number))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn parse_json_number(value: &Value) -> Option<f64> {
+    if let Some(v) = value.as_f64() {
+        return Some(v);
+    }
+    value.as_str()?.parse::<f64>().ok()
+}
+
+fn format_market_symbol(raw: &str) -> String {
+    let symbol = raw.to_ascii_uppercase().replace('-', "").replace('_', "").replace('/', "");
+    for quote in ["USDT", "USDC", "USD", "BTC", "ETH"] {
+        if symbol.ends_with(quote) && symbol.len() > quote.len() {
+            let base = &symbol[..symbol.len() - quote.len()];
+            return format!("{}/{}", base, quote);
+        }
+    }
+    symbol
+}
+
 #[cfg(target_arch = "wasm32")]
 async fn start_checkout(
     tier: &str,
@@ -977,12 +1146,35 @@ async fn fetch_random_price_anchor() -> Option<(String, f64)> {
         .get("price")
         .and_then(|v| v.as_f64())
         .or_else(|| entry.get("current_price").and_then(|v| v.as_f64()))?;
-    let symbol = entry
+    let raw_symbol = entry
         .get("symbol")
         .and_then(|v| v.as_str())
-        .unwrap_or("LIVE")
-        .to_string();
+        .unwrap_or("BTCUSDT");
+    let symbol = normalize_binance_symbol(raw_symbol);
     Some((symbol, price))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn normalize_binance_symbol(raw: &str) -> String {
+    let compact = raw
+        .to_ascii_uppercase()
+        .replace('/', "")
+        .replace('-', "")
+        .replace('_', "");
+
+    if compact.ends_with("USDT")
+        || compact.ends_with("USDC")
+        || compact.ends_with("BTC")
+        || compact.ends_with("ETH")
+    {
+        return compact;
+    }
+
+    if compact.ends_with("USD") && compact.len() > 3 {
+        return format!("{}USDT", compact.trim_end_matches("USD"));
+    }
+
+    "BTCUSDT".to_string()
 }
 
 fn rescale_candles(mut candles: Vec<Candle>, anchor_price: f64) -> Vec<Candle> {

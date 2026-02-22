@@ -8,9 +8,15 @@ use dioxus_router::components::HistoryProvider;
 #[cfg(feature = "ssg")]
 use dioxus_history::{History, MemoryHistory};
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen::{closure::Closure, JsCast};
+use gloo_timers::future::TimeoutFuture;
 #[cfg(target_arch = "wasm32")]
-use web_sys::{Element, IntersectionObserver, IntersectionObserverEntry};
+use wasm_bindgen::{closure::Closure, JsCast, JsValue};
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::spawn_local;
+#[cfg(target_arch = "wasm32")]
+use web_sys::{
+    Element as DomElement, IntersectionObserver, IntersectionObserverEntry, IntersectionObserverInit,
+};
 
 use crate::{
     i18n::{
@@ -114,71 +120,71 @@ pub enum Route {
 
     #[layout(AppShell)]
     #[route("/:lang/analytics")]
-    AnalyticsPage { lang: Language },
+    AnalyticsRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/dashboard")]
-    DashboardPage { lang: Language },
+    DashboardRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/vault-9f3c7b")]
-    VaultPage { lang: Language },
+    VaultRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/register")]
-    RegisterPage { lang: Language },
+    RegisterRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/login")]
-    LoginPage { lang: Language },
+    LoginRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/freebies")]
-    FreebiesPage { lang: Language },
+    FreebiesRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/affiliate")]
-    AffiliatePage { lang: Language },
+    AffiliateRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/reseller")]
-    ResellerPage { lang: Language },
+    ResellerRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/profile")]
-    ProfilePage { lang: Language },
+    ProfileRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/business")]
-    BusinessPage { lang: Language },
+    BusinessRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/business/request")]
-    BusinessRequestPage { lang: Language },
+    BusinessRequestRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/privacy")]
-    PrivacyPage { lang: Language },
+    PrivacyRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/terms")]
-    TermsPage { lang: Language },
+    TermsRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/payment/crypto/:invoice_id")]
-    CryptoCheckoutPage { lang: Language, invoice_id: String },
+    CryptoCheckoutRoute { lang: Language, invoice_id: String },
 
     #[layout(AppShell)]
     #[route("/:lang/blog")]
-    BlogPage { lang: Language },
+    BlogRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/blog/:slug")]
-    BlogPostPage { lang: Language, slug: String },
+    BlogPostRoute { lang: Language, slug: String },
 
     #[layout(AppShell)]
     #[route("/:lang")]
-    HomePage { lang: Language },
+    HomeRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:.._rest")]
@@ -200,13 +206,103 @@ pub fn App() -> Element {
 pub fn AppWithHistory(path: String) -> Element {
     use std::rc::Rc;
 
+    let history = use_signal({
+        let path = path.clone();
+        move || Rc::new(MemoryHistory::with_initial_path(path)) as Rc<dyn History>
+    });
+
     rsx! {
         GlobalStyles {}
         HistoryProvider {
-            history: move |_| Rc::new(MemoryHistory::with_initial_path(path.clone())) as Rc<dyn History>,
+            history: move |_| history.read().clone(),
             Router::<Route> {}
         }
     }
+}
+
+#[component]
+fn AnalyticsRoute(lang: Language) -> Element {
+    rsx!( AnalyticsPage { lang } )
+}
+
+#[component]
+fn DashboardRoute(lang: Language) -> Element {
+    rsx!( DashboardPage { lang } )
+}
+
+#[component]
+fn VaultRoute(lang: Language) -> Element {
+    rsx!( VaultPage { lang } )
+}
+
+#[component]
+fn RegisterRoute(lang: Language) -> Element {
+    rsx!( RegisterPage { lang } )
+}
+
+#[component]
+fn LoginRoute(lang: Language) -> Element {
+    rsx!( LoginPage { lang } )
+}
+
+#[component]
+fn FreebiesRoute(lang: Language) -> Element {
+    rsx!( FreebiesPage { lang } )
+}
+
+#[component]
+fn AffiliateRoute(lang: Language) -> Element {
+    rsx!( AffiliatePage { lang } )
+}
+
+#[component]
+fn ResellerRoute(lang: Language) -> Element {
+    rsx!( ResellerPage { lang } )
+}
+
+#[component]
+fn ProfileRoute(lang: Language) -> Element {
+    rsx!( ProfilePage { lang } )
+}
+
+#[component]
+fn BusinessRoute(lang: Language) -> Element {
+    rsx!( BusinessPage { lang } )
+}
+
+#[component]
+fn BusinessRequestRoute(lang: Language) -> Element {
+    rsx!( BusinessRequestPage { lang } )
+}
+
+#[component]
+fn PrivacyRoute(lang: Language) -> Element {
+    rsx!( PrivacyPage { lang } )
+}
+
+#[component]
+fn TermsRoute(lang: Language) -> Element {
+    rsx!( TermsPage { lang } )
+}
+
+#[component]
+fn CryptoCheckoutRoute(lang: Language, invoice_id: String) -> Element {
+    rsx!( CryptoCheckoutPage { lang, invoice_id } )
+}
+
+#[component]
+fn BlogRoute(lang: Language) -> Element {
+    rsx!( BlogPage { lang } )
+}
+
+#[component]
+fn BlogPostRoute(lang: Language, slug: String) -> Element {
+    rsx!( BlogPostPage { lang, slug } )
+}
+
+#[component]
+fn HomeRoute(lang: Language) -> Element {
+    rsx!( HomePage { lang } )
 }
 
 #[component]
@@ -226,7 +322,7 @@ fn AppShell() -> Element {
     }
     let language = route_language;
     let lang_path = language.as_path().to_string();
-    let on_home = matches!(route, Route::HomePage { .. });
+    let on_home = matches!(route, Route::HomeRoute { .. });
     let mut nav_open = use_signal(|| false);
     let navigator = use_navigator();
     let route_for_lang_switch = route.clone();
@@ -255,7 +351,7 @@ fn AppShell() -> Element {
         div { class: "app-root",
             nav { class: "navbar navbar-expand-lg fixed-top navbar-compact", id: "mainNav",
                 div { class: "container",
-                    Link { class: "navbar-brand", to: Route::HomePage { lang: language },
+                    Link { class: "navbar-brand", to: Route::HomeRoute { lang: language },
                         i { class: "fas fa-chart-line" }
                         span { style: "margin-left: 0.5rem;", { t(language, "brand.name") } }
                     }
@@ -274,30 +370,29 @@ fn AppShell() -> Element {
                                 li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#pricing", lang_path), { t(language, "home.nav.pricing") } } }
                                 li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#testimonials", lang_path), { t(language, "home.nav.testimonials") } } }
                             } else {
-                                li { class: "nav-item", Link { class: "nav-link", to: Route::HomePage { lang: language }, { t(language, "nav.home") } } }
+                                li { class: "nav-item", Link { class: "nav-link", to: Route::HomeRoute { lang: language }, { t(language, "nav.home") } } }
                             }
-                            li { class: "nav-item", Link { class: "nav-link", to: Route::BlogPage { lang: language }, { t(language, "nav.blog") } } }
-                            li { class: "nav-item", Link { class: "nav-link", to: Route::DashboardPage { lang: language }, { t(language, "dashboard.title") } } }
+                            li { class: "nav-item", Link { class: "nav-link", to: Route::BlogRoute { lang: language }, { t(language, "nav.blog") } } }
+                            li { class: "nav-item", Link { class: "nav-link", to: Route::DashboardRoute { lang: language }, { t(language, "dashboard.title") } } }
                         }
                         ul { class: "navbar-nav nav-secondary",
                             li { class: "nav-item nav-more",
                                 details { class: "nav-more-menu",
                                     summary { class: "nav-link nav-more-toggle", { t(language, "nav.more") } }
                                     div { class: "nav-more-panel",
-                                        Link { class: "nav-link", to: Route::RegisterPage { lang: language }, { t(language, "nav.register") } }
-                                        Link { class: "nav-link", to: Route::FreebiesPage { lang: language }, { t(language, "nav.freebies") } }
-                                        Link { class: "nav-link", to: Route::AffiliatePage { lang: language }, { t(language, "nav.affiliate") } }
-                                        Link { class: "nav-link", to: Route::ResellerPage { lang: language }, { t(language, "nav.reseller") } }
-                                        Link { class: "nav-link", to: Route::BusinessPage { lang: language }, { t(language, "nav.business") } }
-                                        Link { class: "nav-link", to: Route::ProfilePage { lang: language }, { t(language, "nav.profile") } }
-                                    Link { class: "nav-link", to: Route::VaultPage { lang: language }, { t(language, "nav.console") } }
+                                        Link { class: "nav-link", to: Route::RegisterRoute { lang: language }, { t(language, "nav.register") } }
+                                        Link { class: "nav-link", to: Route::FreebiesRoute { lang: language }, { t(language, "nav.freebies") } }
+                                        Link { class: "nav-link", to: Route::AffiliateRoute { lang: language }, { t(language, "nav.affiliate") } }
+                                        Link { class: "nav-link", to: Route::ResellerRoute { lang: language }, { t(language, "nav.reseller") } }
+                                        Link { class: "nav-link", to: Route::BusinessRoute { lang: language }, { t(language, "nav.business") } }
+                                        Link { class: "nav-link", to: Route::ProfileRoute { lang: language }, { t(language, "nav.profile") } }
                                     }
                                 }
                             }
                         }
                         div { class: "nav-actions",
-                            Link { class: "btn btn-outline-custom", to: Route::LoginPage { lang: language }, { t(language, "nav.login") } }
-                            Link { class: "btn btn-primary-custom nav-cta", to: Route::RegisterPage { lang: language }, { t(language, "home.cta.start") } }
+                            Link { class: "btn btn-outline-custom", to: Route::LoginRoute { lang: language }, { t(language, "nav.login") } }
+                            Link { class: "btn btn-primary-custom nav-cta", to: Route::RegisterRoute { lang: language }, { t(language, "home.cta.start") } }
                             div { class: "language-switch",
                                 i { class: "fas fa-globe" }
                                 label { class: "sr-only", r#for: "language-select", { t(language, "nav.language") } }
@@ -309,12 +404,23 @@ fn AppShell() -> Element {
                                     onchange: {
                                         let route_for_lang_switch = route_for_lang_switch.clone();
                                         move |evt| {
-                                        let value = evt.value().clone();
-                                        let next_lang = language_from_path(&value);
-                                        let target = route_for_language(&route_for_lang_switch, next_lang);
-                                        let target_path = target.to_string();
-                                        navigator.replace(target);
-                                        debug_log(format!("[lang] change -> {}", target_path));
+                                            let value = evt.value().clone();
+                                            let next_lang = language_from_path(&value);
+                                            let target = route_for_language(&route_for_lang_switch, next_lang);
+                                            let target_path = target.to_string();
+                                            #[cfg(target_arch = "wasm32")]
+                                            let scroll_y = web_sys::window()
+                                                .and_then(|w| w.scroll_y().ok())
+                                                .unwrap_or(0.0);
+                                            navigator.replace(target);
+                                            #[cfg(target_arch = "wasm32")]
+                                            if let Some(window) = web_sys::window() {
+                                                spawn_local(async move {
+                                                    TimeoutFuture::new(0).await;
+                                                    window.scroll_to_with_x_and_y(0.0, scroll_y);
+                                                });
+                                            }
+                                            debug_log(format!("[lang] change -> {}", target_path));
                                         }
                                     },
                                     for lang in available_languages().iter() {
@@ -355,8 +461,8 @@ fn NotFoundPage(_rest: Vec<String>) -> Element {
                 h1 { style: "color: var(--text-light); font-size: 3rem; font-weight: 700; margin-bottom: 0.5rem;", "404" }
                 p { style: "color: var(--text-muted); margin-bottom: 1.5rem;", "The page you are looking for could not be found." }
                 div { class: "d-flex justify-content-center", style: "gap: 0.75rem;",
-                    Link { class: "btn btn-primary-custom", to: Route::HomePage { lang }, "Go home" }
-                    Link { class: "btn btn-outline-custom", to: Route::DashboardPage { lang }, "Open dashboard" }
+                    Link { class: "btn btn-primary-custom", to: Route::HomeRoute { lang }, "Go home" }
+                    Link { class: "btn btn-outline-custom", to: Route::DashboardRoute { lang }, "Open dashboard" }
                     button {
                         class: "btn btn-outline-custom",
                         onclick: move |_| navigator.go_back(),
@@ -375,7 +481,7 @@ fn RootRedirect() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
 
     use_effect(move || {
-        navigator.replace(Route::HomePage { lang: preferred });
+        navigator.replace(Route::HomeRoute { lang: preferred });
         // Fallback for cases where the router doesn't update the URL on first load.
         #[cfg(target_arch = "wasm32")]
         {
@@ -388,7 +494,7 @@ fn RootRedirect() -> Element {
         }
     });
 
-    rsx! { HomePage { lang: preferred } }
+    rsx!( div {} )
 }
 
 #[component]
@@ -397,7 +503,7 @@ fn BlogAuto() -> Element {
     let navigator = use_navigator();
 
     use_effect(move || {
-        navigator.replace(Route::BlogPage { lang: preferred });
+        navigator.replace(Route::BlogRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -410,7 +516,7 @@ fn BlogPostAuto(slug: String) -> Element {
     let slug = slug.clone();
 
     use_effect(move || {
-        navigator.replace(Route::BlogPostPage { lang: preferred, slug: slug.clone() });
+        navigator.replace(Route::BlogPostRoute { lang: preferred, slug: slug.clone() });
     });
 
     rsx!( div {} )
@@ -422,7 +528,7 @@ fn DashboardAuto() -> Element {
     let navigator = use_navigator();
 
     use_effect(move || {
-        navigator.replace(Route::DashboardPage { lang: preferred });
+        navigator.replace(Route::DashboardRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -434,7 +540,7 @@ fn AnalyticsAuto() -> Element {
     let navigator = use_navigator();
 
     use_effect(move || {
-        navigator.replace(Route::AnalyticsPage { lang: preferred });
+        navigator.replace(Route::AnalyticsRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -493,6 +599,9 @@ fn init_scroll_reveal() {
     let Some(document) = window.document() else {
         return;
     };
+    if let Some(root) = document.document_element() {
+        let _ = root.class_list().add_1("reveal-ready");
+    }
     let Ok(nodes) = document.query_selector_all(".reveal-on-scroll:not(.is-visible)") else {
         return;
     };
@@ -501,7 +610,7 @@ fn init_scroll_reveal() {
     }
 
     let callback = Closure::<dyn FnMut(js_sys::Array, IntersectionObserver)>::new(
-        move |entries, observer| {
+        move |entries: js_sys::Array, observer: IntersectionObserver| {
             for entry in entries.iter() {
                 let entry: IntersectionObserverEntry = entry.unchecked_into();
                 if entry.is_intersecting() {
@@ -513,7 +622,14 @@ fn init_scroll_reveal() {
         },
     );
 
-    let Ok(observer) = IntersectionObserver::new(callback.as_ref().unchecked_ref()) else {
+    let mut options = IntersectionObserverInit::new();
+    options.threshold(&JsValue::from_f64(0.22));
+    options.root_margin("0px 0px -8% 0px");
+
+    let Ok(observer) = IntersectionObserver::new_with_options(
+        callback.as_ref().unchecked_ref(),
+        &options,
+    ) else {
         return;
     };
 
@@ -521,7 +637,7 @@ fn init_scroll_reveal() {
         let Some(node) = nodes.item(i) else {
             continue;
         };
-        let Ok(element) = node.dyn_into::<Element>() else {
+        let Ok(element) = node.dyn_into::<DomElement>() else {
             continue;
         };
         let _ = observer.observe(&element);
@@ -537,7 +653,7 @@ fn VaultAuto() -> Element {
     let navigator = use_navigator();
 
     use_effect(move || {
-        navigator.replace(Route::VaultPage { lang: preferred });
+        navigator.replace(Route::VaultRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -549,7 +665,7 @@ fn RegisterAuto() -> Element {
     let navigator = use_navigator();
 
     use_effect(move || {
-        navigator.replace(Route::RegisterPage { lang: preferred });
+        navigator.replace(Route::RegisterRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -561,7 +677,7 @@ fn LoginAuto() -> Element {
     let navigator = use_navigator();
 
     use_effect(move || {
-        navigator.replace(Route::LoginPage { lang: preferred });
+        navigator.replace(Route::LoginRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -573,7 +689,7 @@ fn FreebiesAuto() -> Element {
     let navigator = use_navigator();
 
     use_effect(move || {
-        navigator.replace(Route::FreebiesPage { lang: preferred });
+        navigator.replace(Route::FreebiesRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -585,7 +701,7 @@ fn AffiliateAuto() -> Element {
     let navigator = use_navigator();
 
     use_effect(move || {
-        navigator.replace(Route::AffiliatePage { lang: preferred });
+        navigator.replace(Route::AffiliateRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -597,7 +713,7 @@ fn ResellerAuto() -> Element {
     let navigator = use_navigator();
 
     use_effect(move || {
-        navigator.replace(Route::ResellerPage { lang: preferred });
+        navigator.replace(Route::ResellerRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -609,7 +725,7 @@ fn ProfileAuto() -> Element {
     let navigator = use_navigator();
 
     use_effect(move || {
-        navigator.replace(Route::ProfilePage { lang: preferred });
+        navigator.replace(Route::ProfileRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -621,7 +737,7 @@ fn BusinessAuto() -> Element {
     let navigator = use_navigator();
 
     use_effect(move || {
-        navigator.replace(Route::BusinessPage { lang: preferred });
+        navigator.replace(Route::BusinessRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -633,7 +749,7 @@ fn BusinessRequestAuto() -> Element {
     let navigator = use_navigator();
 
     use_effect(move || {
-        navigator.replace(Route::BusinessRequestPage { lang: preferred });
+        navigator.replace(Route::BusinessRequestRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -645,7 +761,7 @@ fn PrivacyAuto() -> Element {
     let navigator = use_navigator();
 
     use_effect(move || {
-        navigator.replace(Route::PrivacyPage { lang: preferred });
+        navigator.replace(Route::PrivacyRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -657,7 +773,7 @@ fn TermsAuto() -> Element {
     let navigator = use_navigator();
 
     use_effect(move || {
-        navigator.replace(Route::TermsPage { lang: preferred });
+        navigator.replace(Route::TermsRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -693,59 +809,59 @@ mod tests {
     fn parses_language_routes() {
         assert!(matches!(
             Route::from_str("/en-us/dashboard"),
-            Ok(Route::DashboardPage { lang }) if lang == Language::EnUs
+            Ok(Route::DashboardRoute { lang }) if lang == Language::EnUs
         ));
         assert!(matches!(
             Route::from_str("/pt-br/analytics"),
-            Ok(Route::AnalyticsPage { lang }) if lang == Language::PtBr
+            Ok(Route::AnalyticsRoute { lang }) if lang == Language::PtBr
         ));
         assert!(matches!(
             Route::from_str("/en-us/vault-9f3c7b"),
-            Ok(Route::VaultPage { lang }) if lang == Language::EnUs
+            Ok(Route::VaultRoute { lang }) if lang == Language::EnUs
         ));
         assert!(matches!(
             Route::from_str("/en-us/blog/example-post"),
-            Ok(Route::BlogPostPage { lang, slug }) if lang == Language::EnUs && slug == "example-post"
+            Ok(Route::BlogPostRoute { lang, slug }) if lang == Language::EnUs && slug == "example-post"
         ));
         assert!(matches!(
             Route::from_str("/en-us/register"),
-            Ok(Route::RegisterPage { lang }) if lang == Language::EnUs
+            Ok(Route::RegisterRoute { lang }) if lang == Language::EnUs
         ));
         assert!(matches!(
             Route::from_str("/en-us/login"),
-            Ok(Route::LoginPage { lang }) if lang == Language::EnUs
+            Ok(Route::LoginRoute { lang }) if lang == Language::EnUs
         ));
         assert!(matches!(
             Route::from_str("/en-us/freebies"),
-            Ok(Route::FreebiesPage { lang }) if lang == Language::EnUs
+            Ok(Route::FreebiesRoute { lang }) if lang == Language::EnUs
         ));
         assert!(matches!(
             Route::from_str("/en-us/reseller"),
-            Ok(Route::ResellerPage { lang }) if lang == Language::EnUs
+            Ok(Route::ResellerRoute { lang }) if lang == Language::EnUs
         ));
         assert!(matches!(
             Route::from_str("/en-us/affiliate"),
-            Ok(Route::AffiliatePage { lang }) if lang == Language::EnUs
+            Ok(Route::AffiliateRoute { lang }) if lang == Language::EnUs
         ));
         assert!(matches!(
             Route::from_str("/en-us/profile"),
-            Ok(Route::ProfilePage { lang }) if lang == Language::EnUs
+            Ok(Route::ProfileRoute { lang }) if lang == Language::EnUs
         ));
         assert!(matches!(
             Route::from_str("/en-us/business"),
-            Ok(Route::BusinessPage { lang }) if lang == Language::EnUs
+            Ok(Route::BusinessRoute { lang }) if lang == Language::EnUs
         ));
         assert!(matches!(
             Route::from_str("/en-us/business/request"),
-            Ok(Route::BusinessRequestPage { lang }) if lang == Language::EnUs
+            Ok(Route::BusinessRequestRoute { lang }) if lang == Language::EnUs
         ));
         assert!(matches!(
             Route::from_str("/en-us/privacy"),
-            Ok(Route::PrivacyPage { lang }) if lang == Language::EnUs
+            Ok(Route::PrivacyRoute { lang }) if lang == Language::EnUs
         ));
         assert!(matches!(
             Route::from_str("/en-us/terms"),
-            Ok(Route::TermsPage { lang }) if lang == Language::EnUs
+            Ok(Route::TermsRoute { lang }) if lang == Language::EnUs
         ));
     }
 
@@ -771,23 +887,23 @@ fn GlobalStyles() -> Element {
 
 fn current_language(route: &Route) -> Language {
     match route {
-        Route::HomePage { lang }
-        | Route::AnalyticsPage { lang }
-        | Route::DashboardPage { lang }
-        | Route::BlogPage { lang }
-        | Route::BlogPostPage { lang, .. }
-        | Route::VaultPage { lang }
-        | Route::RegisterPage { lang }
-        | Route::LoginPage { lang }
-        | Route::FreebiesPage { lang }
-        | Route::AffiliatePage { lang }
-        | Route::ResellerPage { lang }
-        | Route::ProfilePage { lang }
-        | Route::BusinessPage { lang }
-        | Route::BusinessRequestPage { lang }
-        | Route::PrivacyPage { lang }
-        | Route::TermsPage { lang }
-        | Route::CryptoCheckoutPage { lang, .. } => *lang,
+        Route::HomeRoute { lang }
+        | Route::AnalyticsRoute { lang }
+        | Route::DashboardRoute { lang }
+        | Route::BlogRoute { lang }
+        | Route::BlogPostRoute { lang, .. }
+        | Route::VaultRoute { lang }
+        | Route::RegisterRoute { lang }
+        | Route::LoginRoute { lang }
+        | Route::FreebiesRoute { lang }
+        | Route::AffiliateRoute { lang }
+        | Route::ResellerRoute { lang }
+        | Route::ProfileRoute { lang }
+        | Route::BusinessRoute { lang }
+        | Route::BusinessRequestRoute { lang }
+        | Route::PrivacyRoute { lang }
+        | Route::TermsRoute { lang }
+        | Route::CryptoCheckoutRoute { lang, .. } => *lang,
         Route::BlogAuto {}
         | Route::BlogPostAuto { .. }
         | Route::DashboardAuto {}
@@ -816,25 +932,25 @@ fn current_language(route: &Route) -> Language {
 
 fn route_for_language(route: &Route, language: Language) -> Route {
     match route {
-        Route::HomePage { .. } | Route::RootRedirect {} => Route::HomePage { lang: language },
-        Route::BlogAuto {} | Route::BlogPage { .. } => Route::BlogPage { lang: language },
-        Route::BlogPostAuto { slug } | Route::BlogPostPage { slug, .. } => {
-            Route::BlogPostPage { lang: language, slug: slug.clone() }
+        Route::HomeRoute { .. } | Route::RootRedirect {} => Route::HomeRoute { lang: language },
+        Route::BlogAuto {} | Route::BlogRoute { .. } => Route::BlogRoute { lang: language },
+        Route::BlogPostAuto { slug } | Route::BlogPostRoute { slug, .. } => {
+            Route::BlogPostRoute { lang: language, slug: slug.clone() }
         }
-        Route::DashboardAuto {} | Route::DashboardPage { .. } => Route::DashboardPage { lang: language },
-        Route::AnalyticsAuto {} | Route::AnalyticsPage { .. } => Route::AnalyticsPage { lang: language },
-        Route::VaultAuto {} | Route::VaultPage { .. } => Route::VaultPage { lang: language },
-        Route::RegisterAuto {} | Route::RegisterPage { .. } => Route::RegisterPage { lang: language },
-        Route::LoginAuto {} | Route::LoginPage { .. } => Route::LoginPage { lang: language },
-        Route::FreebiesAuto {} | Route::FreebiesPage { .. } => Route::FreebiesPage { lang: language },
-        Route::AffiliateAuto {} | Route::AffiliatePage { .. } => Route::AffiliatePage { lang: language },
-        Route::ResellerAuto {} | Route::ResellerPage { .. } => Route::ResellerPage { lang: language },
-        Route::ProfileAuto {} | Route::ProfilePage { .. } => Route::ProfilePage { lang: language },
-        Route::BusinessAuto {} | Route::BusinessPage { .. } => Route::BusinessPage { lang: language },
-        Route::BusinessRequestAuto {} | Route::BusinessRequestPage { .. } => Route::BusinessRequestPage { lang: language },
-        Route::PrivacyAuto {} | Route::PrivacyPage { .. } => Route::PrivacyPage { lang: language },
-        Route::TermsAuto {} | Route::TermsPage { .. } => Route::TermsPage { lang: language },
-        Route::CryptoCheckoutPage { invoice_id, .. } => Route::CryptoCheckoutPage { lang: language, invoice_id: invoice_id.clone() },
-        Route::NotFoundPage { .. } => Route::HomePage { lang: language },
+        Route::DashboardAuto {} | Route::DashboardRoute { .. } => Route::DashboardRoute { lang: language },
+        Route::AnalyticsAuto {} | Route::AnalyticsRoute { .. } => Route::AnalyticsRoute { lang: language },
+        Route::VaultAuto {} | Route::VaultRoute { .. } => Route::VaultRoute { lang: language },
+        Route::RegisterAuto {} | Route::RegisterRoute { .. } => Route::RegisterRoute { lang: language },
+        Route::LoginAuto {} | Route::LoginRoute { .. } => Route::LoginRoute { lang: language },
+        Route::FreebiesAuto {} | Route::FreebiesRoute { .. } => Route::FreebiesRoute { lang: language },
+        Route::AffiliateAuto {} | Route::AffiliateRoute { .. } => Route::AffiliateRoute { lang: language },
+        Route::ResellerAuto {} | Route::ResellerRoute { .. } => Route::ResellerRoute { lang: language },
+        Route::ProfileAuto {} | Route::ProfileRoute { .. } => Route::ProfileRoute { lang: language },
+        Route::BusinessAuto {} | Route::BusinessRoute { .. } => Route::BusinessRoute { lang: language },
+        Route::BusinessRequestAuto {} | Route::BusinessRequestRoute { .. } => Route::BusinessRequestRoute { lang: language },
+        Route::PrivacyAuto {} | Route::PrivacyRoute { .. } => Route::PrivacyRoute { lang: language },
+        Route::TermsAuto {} | Route::TermsRoute { .. } => Route::TermsRoute { lang: language },
+        Route::CryptoCheckoutRoute { invoice_id, .. } => Route::CryptoCheckoutRoute { lang: language, invoice_id: invoice_id.clone() },
+        Route::NotFoundPage { .. } => Route::HomeRoute { lang: language },
     }
 }

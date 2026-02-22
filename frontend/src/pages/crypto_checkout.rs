@@ -41,6 +41,12 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
                     invoice.set(Some(stored));
                 }
                 let invoice_id = invoice_id_effect.clone();
+                if !is_safe_invoice_id(&invoice_id) {
+                    status.set("invalid_invoice_id".to_string());
+                    status_note.set(Some("Invalid invoice identifier format.".to_string()));
+                    failed.set(true);
+                    return;
+                }
                 spawn_local(async move {
                     loop {
                         if confirmed() {
@@ -147,11 +153,24 @@ fn get_invoice_from_storage(invoice_id: &str) -> Option<CryptoInvoice> {
 
 #[cfg(target_arch = "wasm32")]
 async fn fetch_status(invoice_id: &str) -> Result<(String, Option<String>), String> {
+    if !is_safe_invoice_id(invoice_id) {
+        return Err("Invalid invoice identifier format.".to_string());
+    }
     let url = format!("/api/payment/crypto/status/{invoice_id}");
     let value: serde_json::Value = grpc_json("GET", &url, None).await?;
     let status = value.get("status").and_then(|v| v.as_str()).unwrap_or("unknown").to_string();
     let reason = value.get("reason").and_then(|v| v.as_str()).map(|s| s.to_string());
     Ok((status, reason))
+}
+
+fn is_safe_invoice_id(value: &str) -> bool {
+    let trimmed = value.trim();
+    if trimmed.len() < 12 || trimmed.len() > 128 {
+        return false;
+    }
+    trimmed
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
 }
 
 #[cfg(target_arch = "wasm32")]

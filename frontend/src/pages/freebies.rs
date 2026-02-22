@@ -59,7 +59,7 @@ pub fn FreebiesPage(lang: Language) -> Element {
                 show_error.set(true);
                 return;
             }
-            navigator.push(Route::RegisterPage { lang: language });
+            navigator.push(Route::RegisterRoute { lang: language });
         }
     };
 
@@ -124,7 +124,7 @@ pub fn FreebiesPage(lang: Language) -> Element {
         let mut show_upsell = show_upsell.clone();
         move |_| {
             show_upsell.set(false);
-            navigator.push(Route::RegisterPage { lang: language });
+            navigator.push(Route::RegisterRoute { lang: language });
         }
     };
 
@@ -240,7 +240,7 @@ pub fn FreebiesPage(lang: Language) -> Element {
                             }
                             p { class: "form-disclaimer",
                                 "Already a member? "
-                                Link { to: Route::LoginPage { lang: language }, "Log in" }
+                                Link { to: Route::LoginRoute { lang: language }, "Log in" }
                             }
                         }
                     }
@@ -368,7 +368,7 @@ pub fn FreebiesPage(lang: Language) -> Element {
                                 }
                             }
                         }
-                        Link { class: "btn btn-outline-custom freebies-secondary", to: Route::RegisterPage { lang: language }, "Get the vault access" }
+                        Link { class: "btn btn-outline-custom freebies-secondary", to: Route::RegisterRoute { lang: language }, "Get the vault access" }
                     }
                 }
             }

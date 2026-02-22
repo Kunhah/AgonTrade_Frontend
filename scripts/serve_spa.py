@@ -3,6 +3,8 @@ import http.server
 import os
 import pathlib
 import sys
+import urllib.error
+import urllib.request
 
 
 class SPAHandler(http.server.SimpleHTTPRequestHandler):
@@ -12,7 +14,6 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
     """
 
     lang_prefixes = {"en-us", "pt-br", "es"}
-
     def resolve_lang_prefixed(self, path: str) -> str | None:
         """
         If the request is like /en-us/epochalquant_frontend.js, try to serve epochalquant_frontend.js
@@ -66,6 +67,9 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
         return None
 
     def do_GET(self):
+        if self._maybe_proxy_api():
+            return
+
         # Fix language-prefixed asset paths
         lang_path = self.resolve_lang_prefixed(self.path)
         if lang_path:
@@ -86,6 +90,95 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
         # Fallback: always serve index.html
         self.path = "/index.html"
         return super().do_GET()
+
+    def do_POST(self):
+        if self._maybe_proxy_api():
+            return
+        self.send_error(501, "Unsupported method ('POST')")
+
+    def do_PUT(self):
+        if self._maybe_proxy_api():
+            return
+        self.send_error(501, "Unsupported method ('PUT')")
+
+    def do_PATCH(self):
+        if self._maybe_proxy_api():
+            return
+        self.send_error(501, "Unsupported method ('PATCH')")
+
+    def do_DELETE(self):
+        if self._maybe_proxy_api():
+            return
+        self.send_error(501, "Unsupported method ('DELETE')")
+
+    def do_OPTIONS(self):
+        if self._maybe_proxy_api():
+            return
+        self.send_response(204)
+        self.end_headers()
+
+    def _maybe_proxy_api(self) -> bool:
+        if not self.path.startswith("/api/"):
+            return False
+        self._proxy_to_backend()
+        return True
+
+    def _proxy_to_backend(self) -> None:
+        backend_base = os.environ.get("BACKEND_PROXY_URL", "http://localhost:5000").rstrip("/")
+        target = f"{backend_base}{self.path}"
+        method = self.command.upper()
+        body = None
+        content_length = int(self.headers.get("Content-Length", "0") or "0")
+        if content_length > 0:
+            body = self.rfile.read(content_length)
+
+        forwarded_headers = {}
+        for key, value in self.headers.items():
+            lower = key.lower()
+            if lower in {"host", "content-length", "connection"}:
+                continue
+            forwarded_headers[key] = value
+
+        req = urllib.request.Request(
+            target,
+            data=body,
+            headers=forwarded_headers,
+            method=method,
+        )
+
+        try:
+            with urllib.request.urlopen(req, timeout=30) as response:
+                payload = response.read()
+                self.send_response(response.status)
+                for key, value in response.headers.items():
+                    lower = key.lower()
+                    if lower in {"content-length", "connection", "transfer-encoding"}:
+                        continue
+                    self.send_header(key, value)
+                self.send_header("Content-Length", str(len(payload)))
+                self.end_headers()
+                if payload:
+                    self.wfile.write(payload)
+        except urllib.error.HTTPError as err:
+            payload = err.read() if err.fp else b""
+            self.send_response(err.code)
+            if err.headers:
+                for key, value in err.headers.items():
+                    lower = key.lower()
+                    if lower in {"content-length", "connection", "transfer-encoding"}:
+                        continue
+                    self.send_header(key, value)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            if payload:
+                self.wfile.write(payload)
+        except Exception as err:
+            message = f'{{"error":"backend proxy failed: {err}"}}'.encode("utf-8")
+            self.send_response(502)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(message)))
+            self.end_headers()
+            self.wfile.write(message)
 
 
 def main():

@@ -263,7 +263,7 @@ pub fn ResellerPage(lang: Language) -> Element {
                         }
                         if username.read().is_none() {
                             p { class: "form-hint", "Sign in to request reseller access." }
-                            Link { class: "btn btn-primary-custom", to: Route::LoginPage { lang: language }, "Sign in" }
+                            Link { class: "btn btn-primary-custom", to: Route::LoginRoute { lang: language }, "Sign in" }
                         } else {
                             button {
                                 class: "btn btn-primary-custom",

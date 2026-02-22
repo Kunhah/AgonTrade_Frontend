@@ -1,5 +1,7 @@
 use dioxus::prelude::*;
+use dioxus_router::Link;
 
+use crate::app::Route;
 use crate::i18n::Language;
 use crate::seo::{apply_seo, terms_seo};
 
@@ -12,6 +14,7 @@ struct TermsCopy {
     title: &'static str,
     subtitle: &'static str,
     last_updated: &'static str,
+    ai_notice: &'static str,
     sections: Vec<TermsSection>,
 }
 
@@ -20,7 +23,8 @@ fn terms_copy(lang: Language) -> TermsCopy {
         Language::PtBr => TermsCopy {
             title: "Termos de Serviço",
             subtitle: "Estes termos regulam o uso da plataforma EpochalQuant e serviços relacionados.",
-            last_updated: "Última atualização: 27 de janeiro de 2026",
+            last_updated: "Última atualização: 22 de fevereiro de 2026",
+            ai_notice: "Aviso importante: este texto foi gerado com auxílio de IA como rascunho inicial e será revisado e atualizado periodicamente pela equipe da EpochalQuant.",
             sections: vec![
                 TermsSection {
                     title: "Aceitação dos termos",
@@ -134,7 +138,8 @@ fn terms_copy(lang: Language) -> TermsCopy {
         Language::Es => TermsCopy {
             title: "Términos de Servicio",
             subtitle: "Estos términos regulan el uso de la plataforma EpochalQuant y servicios relacionados.",
-            last_updated: "Última actualización: 27 de enero de 2026",
+            last_updated: "Última actualización: 22 de febrero de 2026",
+            ai_notice: "Aviso importante: este texto fue generado con ayuda de IA como borrador inicial y será revisado y actualizado periódicamente por el equipo de EpochalQuant.",
             sections: vec![
                 TermsSection {
                     title: "Aceptación de los términos",
@@ -248,7 +253,8 @@ fn terms_copy(lang: Language) -> TermsCopy {
         Language::EnUs => TermsCopy {
             title: "Terms of Service",
             subtitle: "These terms govern use of the EpochalQuant platform and related services.",
-            last_updated: "Last updated: January 27, 2026",
+            last_updated: "Last updated: February 22, 2026",
+            ai_notice: "Important notice: this text is an AI-assisted initial draft and will be reviewed and updated periodically by the EpochalQuant team.",
             sections: vec![
                 TermsSection {
                     title: "Acceptance of terms",
@@ -373,34 +379,58 @@ pub fn TermsPage(lang: Language) -> Element {
     });
 
     rsx! {
-        div { class: "gradient-bg", style: "position: relative; overflow: hidden; padding: 6.5rem 0 5rem;",
-            div { class: "container", style: "position: relative; z-index: 1; max-width: 960px;",
-                div { style: "margin-bottom: 2.5rem;",
-                    span {
-                        style: "display: inline-flex; align-items: center; gap: 0.4rem; color: var(--accent-green); background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0, 182, 133, 0.25); padding: 0.35rem 0.8rem; border-radius: 50px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; font-size: 0.75rem;",
+        section { class: "gradient-bg legal-page",
+            div { class: "legal-bg-orb legal-bg-orb-left" }
+            div { class: "legal-bg-orb legal-bg-orb-right" }
+            div { class: "container legal-shell",
+                header { class: "legal-hero",
+                    span { class: "legal-badge",
                         i { class: "fa fa-balance-scale" }
                         "Legal"
                     }
-                    h1 { style: "color: var(--text-light); font-size: clamp(2.2rem, 3vw, 3rem); font-weight: 800; margin: 1rem 0 0.75rem;",
-                        "{copy.title}"
+                    h1 { class: "legal-title", "{copy.title}" }
+                    p { class: "legal-subtitle", "{copy.subtitle}" }
+                    div { class: "legal-meta-grid",
+                        div { class: "legal-meta-card",
+                            p { class: "legal-meta-label", "Updated" }
+                            p { class: "legal-meta-value", "{copy.last_updated}" }
+                        }
+                        div { class: "legal-meta-card",
+                            p { class: "legal-meta-label", "Coverage" }
+                            p { class: "legal-meta-value", "{copy.sections.len()} sections" }
+                        }
+                        div { class: "legal-meta-card",
+                            p { class: "legal-meta-label", "Related" }
+                            Link { class: "legal-meta-link", to: Route::PrivacyRoute { lang: language }, "Privacy Policy" }
+                        }
                     }
-                    p { style: "color: var(--text-muted); font-size: 1.05rem; line-height: 1.7;",
-                        "{copy.subtitle}"
-                    }
-                    p { style: "color: rgba(255,255,255,0.55); margin-top: 0.75rem;",
-                        "{copy.last_updated}"
-                    }
+                    div { class: "legal-notice legal-notice-warning", "{copy.ai_notice}" }
                 }
 
-                div { class: "glass-card", style: "padding: 2.25rem; border-radius: 16px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.04);",
-                    for section in copy.sections.iter() {
-                        div { style: "margin-bottom: 1.75rem;",
-                            h3 { style: "color: var(--text-light); font-size: 1.25rem; margin-bottom: 0.6rem;",
-                                "{section.title}"
+                div { class: "legal-content-grid",
+                    aside { class: "glass-card legal-sidebar",
+                        h2 { class: "legal-sidebar-title", "On this page" }
+                        ul { class: "legal-toc-list",
+                            for (index, section) in copy.sections.iter().enumerate() {
+                                li {
+                                    span { class: "legal-toc-index", "{index + 1}" }
+                                    span { "{section.title}" }
+                                }
                             }
-                            ul { style: "color: var(--text-muted); line-height: 1.7; padding-left: 1.1rem;",
-                                for bullet in section.bullets.iter() {
-                                    li { "{bullet}" }
+                        }
+                    }
+
+                    div { class: "legal-sections",
+                        for (index, section) in copy.sections.iter().enumerate() {
+                            article { class: "glass-card legal-section-card",
+                                div { class: "legal-section-title-row",
+                                    span { class: "legal-section-index", "{index + 1}" }
+                                    h3 { class: "legal-section-title", "{section.title}" }
+                                }
+                                ul { class: "legal-section-list",
+                                    for bullet in section.bullets.iter() {
+                                        li { "{bullet}" }
+                                    }
                                 }
                             }
                         }

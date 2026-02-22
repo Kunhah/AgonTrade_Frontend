@@ -42,7 +42,7 @@ pub fn OrgPanel() -> Element {
     let mut member_user_id = use_signal(String::new);
     let mut member_email = use_signal(String::new);
     let mut member_role = use_signal(|| "viewer".to_string());
-    let mut update_member_id = use_signal(String::new);
+    let mut selected_member_id = use_signal(String::new);
     let mut update_member_role = use_signal(|| "viewer".to_string());
 
     {
@@ -50,10 +50,16 @@ pub fn OrgPanel() -> Element {
             #[cfg(target_arch = "wasm32")]
             {
                 let mut orgs = orgs.clone();
+                let mut selected_org_id = selected_org_id.clone();
                 let mut status = status.clone();
                 spawn_local(async move {
                     match fetch_orgs().await {
                         Ok(list) => {
+                            if selected_org_id.read().trim().is_empty() {
+                                if let Some(first) = list.first() {
+                                    selected_org_id.set(first.org_id.clone());
+                                }
+                            }
                             orgs.set(list);
                             status.set(None);
                         }
@@ -67,7 +73,7 @@ pub fn OrgPanel() -> Element {
     }
 
     let load_orgs = {
-        to_owned![orgs, status];
+        to_owned![orgs, selected_org_id, status];
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
@@ -75,6 +81,11 @@ pub fn OrgPanel() -> Element {
                 spawn_local(async move {
                     match fetch_orgs().await {
                         Ok(list) => {
+                            if selected_org_id.read().trim().is_empty() {
+                                if let Some(first) = list.first() {
+                                    selected_org_id.set(first.org_id.clone());
+                                }
+                            }
                             orgs.set(list);
                             status.set(Some("Orgs loaded.".to_string()));
                         }
@@ -86,7 +97,7 @@ pub fn OrgPanel() -> Element {
     };
 
     let load_members_action = {
-        to_owned![selected_org_id, members, status];
+        to_owned![orgs, selected_org_id, selected_member_id, members, status];
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
@@ -95,10 +106,19 @@ pub fn OrgPanel() -> Element {
                     status.set(Some("Org ID is required.".to_string()));
                     return;
                 }
+                if !orgs.read().iter().any(|org| org.org_id == org_id) {
+                    status.set(Some("Selected org is not available in your org list.".to_string()));
+                    return;
+                }
                 status.set(Some("Loading members...".to_string()));
                 spawn_local(async move {
                     match fetch_members(&org_id).await {
                         Ok(list) => {
+                            if let Some(first) = list.first() {
+                                selected_member_id.set(first.user_id.clone());
+                            } else {
+                                selected_member_id.set(String::new());
+                            }
                             members.set(list);
                             status.set(Some("Members loaded.".to_string()));
                         }
@@ -144,14 +164,18 @@ pub fn OrgPanel() -> Element {
     };
 
     let update_member_action = {
-        to_owned![selected_org_id, update_member_id, update_member_role, status];
+        to_owned![selected_org_id, members, selected_member_id, update_member_role, status];
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
                 let org_id = selected_org_id.read().trim().to_string();
-                let member_id = update_member_id.read().trim().to_string();
+                let member_id = selected_member_id.read().trim().to_string();
                 if org_id.is_empty() || member_id.is_empty() {
                     status.set(Some("Org ID and member ID are required.".to_string()));
+                    return;
+                }
+                if !members.read().iter().any(|member| member.user_id == member_id) {
+                    status.set(Some("Selected member is not available in the current org members list.".to_string()));
                     return;
                 }
                 let payload = UpdateMemberPayload {
@@ -196,11 +220,12 @@ pub fn OrgPanel() -> Element {
             }
 
             div { class: "form-grid", style: "margin-top: 0.75rem;",
-                input {
-                    r#type: "text",
-                    placeholder: "Org ID",
+                select {
                     value: "{selected_org_id.read()}",
-                    oninput: move |evt| selected_org_id.set(evt.value()),
+                    onchange: move |evt| selected_org_id.set(evt.value()),
+                    for org in orgs.read().iter() {
+                        option { value: "{org.org_id}", "{org.name} • {org.org_id}" }
+                    }
                 }
             }
             div { style: "display: flex; gap: 0.5rem; margin-top: 0.5rem;",
@@ -231,11 +256,13 @@ pub fn OrgPanel() -> Element {
             button { class: "btn btn-primary-custom", onclick: add_member_action, "Add member" }
 
             div { class: "form-grid", style: "margin-top: 0.75rem;",
-                input {
-                    r#type: "text",
-                    placeholder: "Update member user_id",
-                    value: "{update_member_id.read()}",
-                    oninput: move |evt| update_member_id.set(evt.value()),
+                select {
+                    value: "{selected_member_id.read()}",
+                    onchange: move |evt| selected_member_id.set(evt.value()),
+                    option { value: "", "Select member" }
+                    for member in members.read().iter() {
+                        option { value: "{member.user_id}", "{member.user_id}" }
+                    }
                 }
                 select {
                     value: "{update_member_role.read()}",

@@ -638,7 +638,7 @@ pub fn VaultPage(lang: Language) -> Element {
             move || {
                 spawn_local(async move {
                     if verify_vault_access().await.is_err() {
-                        navigator.replace(Route::HomePage { lang: language });
+                        navigator.replace(Route::HomeRoute { lang: language });
                         return;
                     }
                     auth_checked.set(true);

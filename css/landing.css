@@ -146,6 +146,7 @@ body {
 .navbar-compact .nav-secondary {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 0.35rem;
   margin: 0;
   padding: 0;
@@ -154,6 +155,7 @@ body {
 .navbar-compact .nav-actions {
   display: flex;
   align-items: center;
+  flex-wrap: nowrap;
   gap: 0.6rem;
   margin-left: auto;
 }
@@ -244,9 +246,48 @@ body {
   padding: 0.5rem 0.8rem !important;
   font-weight: 500;
   font-size: 0.9rem;
+  white-space: nowrap;
   transition: all 0.3s ease;
   border-radius: 8px;
   position: relative;
+}
+
+.navbar-brand span,
+.nav-actions .btn {
+  white-space: nowrap;
+}
+
+@media (min-width: 992px) and (max-width: 1220px) {
+  .navbar-brand {
+    font-size: 1.35rem;
+  }
+
+  .navbar-brand i {
+    font-size: 1.2rem;
+  }
+
+  .navbar-compact .navbar-collapse {
+    gap: 0.5rem;
+  }
+
+  .navbar-compact .nav-primary,
+  .navbar-compact .nav-secondary {
+    gap: 0.1rem;
+  }
+
+  .nav-link {
+    margin: 0 0.2rem;
+    padding: 0.45rem 0.62rem !important;
+    font-size: 0.84rem;
+  }
+
+  .navbar-compact .nav-actions {
+    gap: 0.4rem;
+  }
+
+  .navbar-compact .nav-cta {
+    padding: 0.5rem 0.85rem;
+  }
 }
 
 .nav-link:hover {
@@ -588,6 +629,142 @@ body {
   font-size: 0.95rem;
 }
 
+.market-pulse-section {
+  max-width: 1100px;
+}
+
+.market-pulse-kicker {
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  font-size: 0.78rem;
+  color: rgba(0, 220, 166, 0.9);
+  margin-bottom: 0.65rem;
+  font-weight: 600;
+}
+
+.market-pulse-title {
+  margin-bottom: 0.6rem;
+  font-family: "Space Grotesk", "Inter", "Segoe UI", sans-serif;
+  letter-spacing: -0.01em;
+}
+
+.market-pulse-subtitle {
+  margin-bottom: 1.2rem;
+}
+
+.market-pulse-intro-card {
+  padding: 1.05rem 1.2rem;
+  border-radius: 16px;
+  margin-bottom: 1rem;
+  background: linear-gradient(130deg, rgba(10, 24, 30, 0.88), rgba(15, 28, 40, 0.8));
+  border: 1px solid rgba(0, 214, 156, 0.2);
+}
+
+.market-pulse-intro-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem;
+  flex-wrap: wrap;
+}
+
+.market-pulse-caption {
+  margin: 0;
+  color: rgba(255, 255, 255, 0.76);
+  font-size: 0.95rem;
+}
+
+.market-pulse-live-pill {
+  font-size: 0.72rem;
+  color: rgba(226, 255, 245, 0.86);
+  border: 1px solid rgba(95, 250, 198, 0.28);
+  border-radius: 999px;
+  padding: 0.26rem 0.7rem;
+  background: rgba(0, 200, 150, 0.12);
+  text-transform: uppercase;
+  letter-spacing: 0.09em;
+  font-weight: 600;
+}
+
+.market-pulse-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 0.75rem;
+}
+
+.market-mover-card {
+  --mover-accent: #28e4a4;
+  --mover-bg: linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84));
+  --mover-border: rgba(40, 228, 164, 0.3);
+  position: relative;
+  overflow: hidden;
+  padding: 0.85rem 0.9rem 0.75rem;
+  border-radius: 13px;
+  border: 1px solid var(--mover-border);
+  background: var(--mover-bg);
+  min-height: 98px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  transition: transform var(--transition-fast), box-shadow var(--transition-fast), border-color var(--transition-fast);
+}
+
+.market-mover-card::before {
+  content: "";
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 100%;
+  height: 2px;
+  background: linear-gradient(90deg, transparent, var(--mover-accent), transparent);
+  opacity: 0.85;
+}
+
+.market-mover-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(255, 255, 255, 0.34);
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.22), 0 0 26px rgba(40, 228, 164, 0.16);
+}
+
+.market-mover-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.market-mover-symbol {
+  margin: 0;
+  color: var(--text-light);
+  font-weight: 700;
+  font-size: 0.84rem;
+  letter-spacing: 0.02em;
+}
+
+.market-mover-window {
+  font-size: 0.64rem;
+  color: rgba(255, 255, 255, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+  padding: 0.14rem 0.42rem;
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+
+.market-mover-change {
+  margin: 0.4rem 0 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--mover-accent);
+  font-family: "Space Grotesk", "Inter", "Segoe UI", sans-serif;
+  letter-spacing: 0.01em;
+}
+
+.market-mover-price {
+  margin: 0.1rem 0 0;
+  color: rgba(239, 246, 255, 0.7);
+  font-size: 0.78rem;
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, "Liberation Mono", monospace;
+}
+
 /* ============================================
    PRICING SECTION
    ============================================ */
@@ -880,6 +1057,10 @@ body {
     padding: 1.5rem;
   }
 
+  .market-pulse-grid {
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  }
+
   .stats-section,
   .features-section,
   .pricing-section,
@@ -906,6 +1087,15 @@ body {
 
   .pricing-amount {
     font-size: 2.25rem;
+  }
+
+  .market-pulse-intro-card {
+    padding: 0.9rem 0.95rem;
+  }
+
+  .market-mover-card {
+    min-height: 92px;
+    padding: 0.72rem 0.75rem;
   }
 }
 
@@ -2876,41 +3066,53 @@ h1, h2, h3, h4, h5 {
    LANDING MOTION SYSTEM
    ============================================ */
 .reveal-on-scroll {
-  opacity: 0;
-  transform: translateY(28px) scale(0.995);
-  filter: blur(1.5px);
-  transition:
-    opacity 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
-    transform 0.7s cubic-bezier(0.2, 0.7, 0.2, 1),
-    filter 0.7s cubic-bezier(0.2, 0.7, 0.2, 1);
-  will-change: opacity, transform, filter;
-}
-
-.reveal-on-scroll.is-visible {
   opacity: 1;
   transform: translateY(0) scale(1);
   filter: blur(0);
 }
 
 .reveal-item {
-  opacity: 0;
-  transform: translateY(22px);
+  opacity: 1;
+  transform: translateY(0);
   transition:
-    opacity 0.55s ease,
-    transform 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+    opacity 0.95s ease,
+    transform 0.95s cubic-bezier(0.2, 0.8, 0.2, 1);
   transition-delay: var(--reveal-delay, 0ms);
 }
 
-.reveal-on-scroll.is-visible .reveal-item {
+/* Reveal animation only activates when JS marks the page as reveal-ready. */
+.reveal-ready .reveal-on-scroll {
+  opacity: 0;
+  transform: translateY(28px) scale(0.995);
+  filter: blur(1.5px);
+  transition:
+    opacity 1.05s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 1.05s cubic-bezier(0.2, 0.7, 0.2, 1),
+    filter 1.05s cubic-bezier(0.2, 0.7, 0.2, 1);
+  will-change: opacity, transform, filter;
+}
+
+.reveal-ready .reveal-on-scroll.is-visible {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+  filter: blur(0);
+}
+
+.reveal-ready .reveal-item {
+  opacity: 0;
+  transform: translateY(22px);
+}
+
+.reveal-ready .reveal-on-scroll.is-visible .reveal-item {
   opacity: 1;
   transform: translateY(0);
 }
 
-.reveal-on-scroll.is-visible .reveal-item:nth-child(2) { transition-delay: calc(var(--reveal-delay, 0ms) + 70ms); }
-.reveal-on-scroll.is-visible .reveal-item:nth-child(3) { transition-delay: calc(var(--reveal-delay, 0ms) + 140ms); }
-.reveal-on-scroll.is-visible .reveal-item:nth-child(4) { transition-delay: calc(var(--reveal-delay, 0ms) + 210ms); }
-.reveal-on-scroll.is-visible .reveal-item:nth-child(5) { transition-delay: calc(var(--reveal-delay, 0ms) + 280ms); }
-.reveal-on-scroll.is-visible .reveal-item:nth-child(6) { transition-delay: calc(var(--reveal-delay, 0ms) + 350ms); }
+.reveal-ready .reveal-on-scroll.is-visible .reveal-item:nth-child(2) { transition-delay: calc(var(--reveal-delay, 0ms) + 120ms); }
+.reveal-ready .reveal-on-scroll.is-visible .reveal-item:nth-child(3) { transition-delay: calc(var(--reveal-delay, 0ms) + 240ms); }
+.reveal-ready .reveal-on-scroll.is-visible .reveal-item:nth-child(4) { transition-delay: calc(var(--reveal-delay, 0ms) + 360ms); }
+.reveal-ready .reveal-on-scroll.is-visible .reveal-item:nth-child(5) { transition-delay: calc(var(--reveal-delay, 0ms) + 480ms); }
+.reveal-ready .reveal-on-scroll.is-visible .reveal-item:nth-child(6) { transition-delay: calc(var(--reveal-delay, 0ms) + 600ms); }
 
 .lift-hover {
   transition:

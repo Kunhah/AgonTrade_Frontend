@@ -608,6 +608,21 @@ fn optional_string(value: &str) -> Option<String> {
 }
 
 #[cfg(target_arch = "wasm32")]
+fn validate_resource_id(field: &str, value: &str) -> Result<String, String> {
+    let trimmed = value.trim();
+    if trimmed.len() < 8 || trimmed.len() > 128 {
+        return Err(format!("Invalid {field}"));
+    }
+    if !trimmed
+        .chars()
+        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+    {
+        return Err(format!("Invalid {field}"));
+    }
+    Ok(trimmed.to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
 async fn send_authed_json(
     method: &str,
     url: &str,
@@ -635,8 +650,9 @@ async fn fetch_authed_json(url: &str) -> Result<String, String> {
 #[cfg(target_arch = "wasm32")]
 async fn create_dca_strategy(form: &DCAForm) -> Result<String, String> {
     let interval_value = parse_i32("interval_value", &form.interval_value)?;
+    let bot_id = validate_resource_id("bot_id", &form.bot_id)?;
     let body = serde_json::json!({
-        "bot_id": form.bot_id,
+        "bot_id": bot_id,
         "symbol": form.symbol,
         "interval_type": form.interval_type,
         "interval_value": interval_value,
@@ -649,8 +665,9 @@ async fn create_dca_strategy(form: &DCAForm) -> Result<String, String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn create_copy_trading_config(form: &CopyTradingForm) -> Result<String, String> {
+    let bot_id = validate_resource_id("bot_id", &form.bot_id)?;
     let body = serde_json::json!({
-        "bot_id": form.bot_id,
+        "bot_id": bot_id,
         "wallet_address": form.wallet_address,
         "chain": form.chain,
         "copy_percentage": form.copy_percentage,
@@ -666,8 +683,9 @@ async fn create_copy_trading_config(form: &CopyTradingForm) -> Result<String, St
 #[cfg(target_arch = "wasm32")]
 async fn create_sniper_config(form: &SniperForm) -> Result<String, String> {
     let auto_sell = parse_bool("auto_sell", &form.auto_sell)?;
+    let bot_id = validate_resource_id("bot_id", &form.bot_id)?;
     let body = serde_json::json!({
-        "bot_id": form.bot_id,
+        "bot_id": bot_id,
         "chain": form.chain,
         "dex": form.dex,
         "buy_amount": form.buy_amount,

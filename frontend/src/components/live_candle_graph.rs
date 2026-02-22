@@ -26,8 +26,12 @@ const MAX_CANDLES: usize = 20;
 const BINANCE_WS_BASE: &str = "wss://stream.binance.com:443/ws";
 const BINANCE_REST_BASE: &str = "https://api.binance.com/api/v3/klines";
 const KRAKEN_WS_BASE: &str = "wss://ws.kraken.com/v2";
+const COINBASE_WS_BASE: &str = "wss://ws-feed.exchange.coinbase.com";
+const BITSTAMP_WS_BASE: &str = "wss://ws.bitstamp.net";
 const STATUS_CONNECTED: &str = "Connected";
 const STATUS_CONNECTED_KRAKEN: &str = "Connected (Kraken)";
+const STATUS_CONNECTED_COINBASE: &str = "Connected (Coinbase)";
+const STATUS_CONNECTED_BITSTAMP: &str = "Connected (Bitstamp)";
 const STATUS_SWITCHING: &str = "Switching broker...";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -123,6 +127,10 @@ struct WsHandle {
 #[cfg(target_arch = "wasm32")]
 impl Drop for WsHandle {
     fn drop(&mut self) {
+        self.socket.set_onopen(None);
+        self.socket.set_onmessage(None);
+        self.socket.set_onerror(None);
+        self.socket.set_onclose(None);
         let _ = self.socket.close();
     }
 }
@@ -149,7 +157,7 @@ pub fn LiveCandleGraph(
         let mut attempted_source = _attempted_source.clone();
 
         use_effect(move || {
-            let fallback_attempted = Rc::new(Cell::new(false));
+            let fallback_stage = Rc::new(Cell::new(0u8));
             let source_key = data_source_key(&source_clone);
             if attempted_source.read().as_deref() == Some(source_key.as_str()) {
                 return;
@@ -207,34 +215,86 @@ pub fn LiveCandleGraph(
                     });
                     let fallback_symbol = binance_to_kraken_symbol(symbol);
                     let fallback_interval = binance_interval_to_kraken(interval);
+                    let coinbase_product = binance_to_coinbase_product(symbol);
+                    let bitstamp_channel = binance_to_bitstamp_channel(symbol);
+                    let interval_secs = binance_interval_to_secs(interval);
                     let fallback = {
                         let fallback_symbol = fallback_symbol.clone();
-                        let fallback_attempted = fallback_attempted.clone();
+                        let coinbase_product = coinbase_product.clone();
+                        let bitstamp_channel = bitstamp_channel.clone();
+                        let fallback_stage = fallback_stage.clone();
                         let mut status = connection_status.clone();
                         let mut candles = candles.clone();
                         let mut ws_handle = ws_handle.clone();
-                        Rc::new(RefCell::new(move || {
-                            if fallback_attempted.get() {
+                        let fallback_ref: Rc<RefCell<Option<Rc<RefCell<dyn FnMut()>>>>> =
+                            Rc::new(RefCell::new(None));
+                        let fallback_running = Rc::new(Cell::new(false));
+                        let fallback_ref_for_closure = fallback_ref.clone();
+                        let fallback_running_for_closure = fallback_running.clone();
+                        let fallback_closure: Rc<RefCell<dyn FnMut()>> =
+                            Rc::new(RefCell::new(move || {
+                            if fallback_running_for_closure.get() {
                                 return;
                             }
-                            fallback_attempted.set(true);
+                            fallback_running_for_closure.set(true);
+                            let stage = fallback_stage.get();
+                            fallback_stage.set(stage.saturating_add(1));
                             status.set(STATUS_SWITCHING);
                             if let Some(handle_rc) = ws_handle.read().as_ref() {
                                 if let Some(handle) = handle_rc.borrow_mut().take() {
                                     drop(handle);
                                 }
                             }
-                            if let Some(handle) = create_kraken_ws(
-                                fallback_symbol.clone(),
-                                fallback_interval,
-                                candles.clone(),
-                                status.clone(),
-                            ) {
+                            let fallback_next = fallback_ref_for_closure.borrow().as_ref().cloned();
+                            let handle = match stage {
+                                0 => create_kraken_ws(
+                                    fallback_symbol.clone(),
+                                    fallback_interval,
+                                    candles.clone(),
+                                    status.clone(),
+                                    fallback_next.clone(),
+                                ),
+                                1 => create_coinbase_ws(
+                                    coinbase_product.clone(),
+                                    interval_secs,
+                                    candles.clone(),
+                                    status.clone(),
+                                    fallback_next.clone(),
+                                ),
+                                2 => create_bitstamp_ws(
+                                    bitstamp_channel.clone(),
+                                    interval_secs,
+                                    candles.clone(),
+                                    status.clone(),
+                                    fallback_next.clone(),
+                                ),
+                                _ => {
+                                    status.set("Offline preview");
+                                    candles.set(mock_live_candles());
+                                    None
+                                }
+                            };
+                            if let Some(handle) = handle {
                                 ws_handle.set(Some(Rc::new(RefCell::new(Some(handle)))));
+                                fallback_running_for_closure.set(false);
+                            } else if stage >= 2 {
+                                status.set("Offline preview");
+                                candles.set(mock_live_candles());
+                                fallback_running_for_closure.set(false);
+                            } else if let Some(next) = fallback_next {
+                                // Advance asynchronously to avoid recursive wasm closure invocation.
+                                let fallback_running = fallback_running_for_closure.clone();
+                                spawn_local(async move {
+                                    TimeoutFuture::new(0).await;
+                                    fallback_running.set(false);
+                                    (*next.borrow_mut())();
+                                });
                             } else {
-                                status.set("Error");
+                                fallback_running_for_closure.set(false);
                             }
-                        })) as Rc<RefCell<dyn FnMut()>>
+                            }));
+                        *fallback_ref.borrow_mut() = Some(fallback_closure.clone());
+                        fallback_closure
                     };
                     if let Some(handle) = create_binance_ws(
                         symbol.clone(),
@@ -374,6 +434,60 @@ fn binance_interval_to_kraken(interval: &str) -> i64 {
         "1M" => 21600,
         _ => 1,
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn binance_interval_to_secs(interval: &str) -> u64 {
+    match interval {
+        "1m" => 60,
+        "3m" => 180,
+        "5m" => 300,
+        "15m" => 900,
+        "30m" => 1800,
+        "1h" => 3600,
+        "2h" => 7200,
+        "4h" => 14400,
+        "6h" => 21600,
+        "8h" => 28800,
+        "12h" => 43200,
+        "1d" => 86400,
+        "3d" => 259200,
+        "1w" => 604800,
+        "1M" => 2592000,
+        _ => 60,
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn binance_to_coinbase_product(symbol: &str) -> String {
+    let symbol = symbol.to_uppercase();
+    if symbol.ends_with("USDT") {
+        let base = symbol.trim_end_matches("USDT");
+        format!("{base}-USD")
+    } else if symbol.ends_with("USD") {
+        let base = symbol.trim_end_matches("USD");
+        format!("{base}-USD")
+    } else if symbol.ends_with("USDC") {
+        let base = symbol.trim_end_matches("USDC");
+        format!("{base}-USDC")
+    } else {
+        "BTC-USD".to_string()
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn binance_to_bitstamp_channel(symbol: &str) -> String {
+    let symbol = symbol.to_lowercase();
+    let pair = if symbol.ends_with("usdt") {
+        format!("{}usd", symbol.trim_end_matches("usdt"))
+    } else if symbol.ends_with("usd") {
+        symbol.clone()
+    } else if symbol.ends_with("usdc") {
+        format!("{}usd", symbol.trim_end_matches("usdc"))
+    } else {
+        "btcusd".to_string()
+    };
+    format!("live_trades_{pair}")
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -542,6 +656,7 @@ fn create_kraken_ws(
     interval: i64,
     mut candles: Signal<Vec<Candle>>,
     mut status: Signal<&'static str>,
+    fallback: Option<Rc<RefCell<dyn FnMut()>>>,
 ) -> Option<WsHandle> {
     let ws = match WebSocket::new(KRAKEN_WS_BASE) {
         Ok(ws) => ws,
@@ -636,15 +751,241 @@ fn create_kraken_ws(
     }) as Box<dyn FnMut(MessageEvent)>);
     ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
 
+    let fallback_on_error = fallback.clone();
     let on_error = Closure::wrap(Box::new(move || {
         status.set("Error");
         spawn_local(send_frontend_log("kraken", "error", "ws_error", None));
+        if let Some(fallback) = fallback_on_error.as_ref() {
+            (*fallback.borrow_mut())();
+        }
     }) as Box<dyn FnMut()>);
     ws.set_onerror(Some(on_error.as_ref().unchecked_ref()));
 
+    let fallback_on_close = fallback.clone();
     let on_close = Closure::wrap(Box::new(move || {
         status.set("Disconnected");
         spawn_local(send_frontend_log("kraken", "warn", "ws_close", None));
+        if let Some(fallback) = fallback_on_close.as_ref() {
+            (*fallback.borrow_mut())();
+        }
+    }) as Box<dyn FnMut()>);
+    ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
+
+    Some(WsHandle {
+        socket: ws,
+        _on_open: on_open,
+        _on_message: on_message,
+        _on_error: on_error,
+        _on_close: on_close,
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Debug, Clone, Deserialize)]
+struct CoinbaseTickerMessage {
+    #[serde(rename = "type")]
+    msg_type: Option<String>,
+    price: Option<String>,
+    last_size: Option<String>,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Debug, Clone, Deserialize)]
+struct BitstampTradeEnvelope {
+    event: Option<String>,
+    data: Option<BitstampTradeData>,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Debug, Clone, Deserialize)]
+struct BitstampTradeData {
+    price: Option<String>,
+    amount: Option<String>,
+}
+
+#[cfg(target_arch = "wasm32")]
+fn upsert_tick_candle(mut candles: Signal<Vec<Candle>>, price: f64, volume: f64, interval_secs: u64) {
+    let now_ms = js_sys::Date::now() as i64;
+    let bucket = (now_ms / (interval_secs as i64 * 1000)) * (interval_secs as i64 * 1000);
+    let bucket_label = format_timestamp(bucket);
+    let mut current = candles.read().clone();
+
+    if let Some(last) = current.last_mut() {
+        if last.time == bucket_label {
+            last.high = last.high.max(price);
+            last.low = if last.low == 0.0 { price } else { last.low.min(price) };
+            last.close = price;
+            last.volume += volume;
+        } else {
+            current.push(Candle {
+                time: bucket_label,
+                open: price,
+                high: price,
+                low: price,
+                close: price,
+                volume,
+            });
+        }
+    } else {
+        current.push(Candle {
+            time: bucket_label,
+            open: price,
+            high: price,
+            low: price,
+            close: price,
+            volume,
+        });
+    }
+
+    if current.len() > MAX_CANDLES {
+        current.remove(0);
+    }
+    candles.set(current);
+}
+
+#[cfg(target_arch = "wasm32")]
+fn create_coinbase_ws(
+    product_id: String,
+    interval_secs: u64,
+    mut candles: Signal<Vec<Candle>>,
+    mut status: Signal<&'static str>,
+    fallback: Option<Rc<RefCell<dyn FnMut()>>>,
+) -> Option<WsHandle> {
+    let ws = match WebSocket::new(COINBASE_WS_BASE) {
+        Ok(ws) => ws,
+        Err(_) => {
+            status.set("Error");
+            return None;
+        }
+    };
+
+    let ws_for_open = ws.clone();
+    let product_for_sub = product_id.clone();
+    let on_open = Closure::wrap(Box::new(move || {
+        status.set(STATUS_CONNECTED_COINBASE);
+        let payload = serde_json::json!({
+            "type": "subscribe",
+            "channels": [{
+                "name": "ticker",
+                "product_ids": [product_for_sub]
+            }]
+        });
+        let _ = ws_for_open.send_with_str(&payload.to_string());
+        spawn_local(send_frontend_log("coinbase", "info", "ws_open", None));
+    }) as Box<dyn FnMut()>);
+    ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
+
+    let on_message = Closure::wrap(Box::new(move |e: MessageEvent| {
+        if let Some(txt) = extract_text_from_message(&e) {
+            if let Ok(msg) = serde_json::from_str::<CoinbaseTickerMessage>(&txt) {
+                if msg.msg_type.as_deref() != Some("ticker") {
+                    return;
+                }
+                let price = msg.price.as_deref().unwrap_or("0").parse().unwrap_or(0.0);
+                let volume = msg.last_size.as_deref().unwrap_or("0").parse().unwrap_or(0.0);
+                if price > 0.0 {
+                    upsert_tick_candle(candles.clone(), price, volume, interval_secs);
+                }
+            }
+        }
+    }) as Box<dyn FnMut(MessageEvent)>);
+    ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+
+    let fallback_on_error = fallback.clone();
+    let on_error = Closure::wrap(Box::new(move || {
+        status.set("Error");
+        spawn_local(send_frontend_log("coinbase", "error", "ws_error", None));
+        if let Some(fallback) = fallback_on_error.as_ref() {
+            (*fallback.borrow_mut())();
+        }
+    }) as Box<dyn FnMut()>);
+    ws.set_onerror(Some(on_error.as_ref().unchecked_ref()));
+
+    let fallback_on_close = fallback.clone();
+    let on_close = Closure::wrap(Box::new(move || {
+        status.set("Disconnected");
+        spawn_local(send_frontend_log("coinbase", "warn", "ws_close", None));
+        if let Some(fallback) = fallback_on_close.as_ref() {
+            (*fallback.borrow_mut())();
+        }
+    }) as Box<dyn FnMut()>);
+    ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
+
+    Some(WsHandle {
+        socket: ws,
+        _on_open: on_open,
+        _on_message: on_message,
+        _on_error: on_error,
+        _on_close: on_close,
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn create_bitstamp_ws(
+    channel: String,
+    interval_secs: u64,
+    mut candles: Signal<Vec<Candle>>,
+    mut status: Signal<&'static str>,
+    fallback: Option<Rc<RefCell<dyn FnMut()>>>,
+) -> Option<WsHandle> {
+    let ws = match WebSocket::new(BITSTAMP_WS_BASE) {
+        Ok(ws) => ws,
+        Err(_) => {
+            status.set("Error");
+            return None;
+        }
+    };
+
+    let ws_for_open = ws.clone();
+    let channel_for_sub = channel.clone();
+    let on_open = Closure::wrap(Box::new(move || {
+        status.set(STATUS_CONNECTED_BITSTAMP);
+        let payload = serde_json::json!({
+            "event": "bts:subscribe",
+            "data": {
+                "channel": channel_for_sub
+            }
+        });
+        let _ = ws_for_open.send_with_str(&payload.to_string());
+        spawn_local(send_frontend_log("bitstamp", "info", "ws_open", None));
+    }) as Box<dyn FnMut()>);
+    ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
+
+    let on_message = Closure::wrap(Box::new(move |e: MessageEvent| {
+        if let Some(txt) = extract_text_from_message(&e) {
+            if let Ok(msg) = serde_json::from_str::<BitstampTradeEnvelope>(&txt) {
+                if msg.event.as_deref() != Some("trade") {
+                    return;
+                }
+                if let Some(data) = msg.data {
+                    let price = data.price.as_deref().unwrap_or("0").parse().unwrap_or(0.0);
+                    let volume = data.amount.as_deref().unwrap_or("0").parse().unwrap_or(0.0);
+                    if price > 0.0 {
+                        upsert_tick_candle(candles.clone(), price, volume, interval_secs);
+                    }
+                }
+            }
+        }
+    }) as Box<dyn FnMut(MessageEvent)>);
+    ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
+
+    let fallback_on_error = fallback.clone();
+    let on_error = Closure::wrap(Box::new(move || {
+        status.set("Error");
+        spawn_local(send_frontend_log("bitstamp", "error", "ws_error", None));
+        if let Some(fallback) = fallback_on_error.as_ref() {
+            (*fallback.borrow_mut())();
+        }
+    }) as Box<dyn FnMut()>);
+    ws.set_onerror(Some(on_error.as_ref().unchecked_ref()));
+
+    let fallback_on_close = fallback.clone();
+    let on_close = Closure::wrap(Box::new(move || {
+        status.set("Disconnected");
+        spawn_local(send_frontend_log("bitstamp", "warn", "ws_close", None));
+        if let Some(fallback) = fallback_on_close.as_ref() {
+            (*fallback.borrow_mut())();
+        }
     }) as Box<dyn FnMut()>);
     ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
 
@@ -763,6 +1104,9 @@ async fn send_frontend_log(
     event: &str,
     detail: Option<String>,
 ) {
+    if frontend_log_disabled() {
+        return;
+    }
     let message = if let Some(detail) = detail {
         format!("{event} | {detail}")
     } else {
@@ -773,5 +1117,35 @@ async fn send_frontend_log(
         "level": level,
         "message": message,
     });
-    let _ = grpc_text("POST", "/api/log", Some(payload.to_string())).await;
+    if let Err(err) = grpc_text("POST", "/api/log", Some(payload.to_string())).await {
+        if should_disable_frontend_log(&err) {
+            set_frontend_log_disabled(true);
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static FRONTEND_LOG_DISABLED: Cell<bool> = const { Cell::new(false) };
+}
+
+#[cfg(target_arch = "wasm32")]
+fn frontend_log_disabled() -> bool {
+    FRONTEND_LOG_DISABLED.with(|v| v.get())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn set_frontend_log_disabled(disabled: bool) {
+    FRONTEND_LOG_DISABLED.with(|v| v.set(disabled));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn should_disable_frontend_log(err: &str) -> bool {
+    let lower = err.to_ascii_lowercase();
+    lower.contains("501")
+        || lower.contains("unsupported method")
+        || lower.contains("connection refused")
+        || lower.contains("failed to fetch")
+        || lower.contains("network/cors")
+        || lower.contains("network error")
 }

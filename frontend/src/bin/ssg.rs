@@ -192,8 +192,36 @@ fn render_profile(lang: Language, relative_path: &str, out_dir: &Path) -> Result
 }
 
 fn render_ssg(dom: &mut VirtualDom) -> String {
-    let renderer = dioxus_ssr::Renderer::new();
-    renderer.render(dom)
+    let mut renderer = dioxus_ssr::Renderer::new();
+    let html = renderer.render(dom);
+    extract_last_app_root(&html).unwrap_or(html)
+}
+
+fn extract_last_app_root(html: &str) -> Option<String> {
+    let start = html.rfind("<div class=\"app-root\"")?;
+    let fragment = &html[start..];
+    let mut depth: i32 = 0;
+    let bytes = fragment.as_bytes();
+    let mut idx = 0usize;
+
+    while idx < bytes.len() {
+        if bytes[idx..].starts_with(b"<div") {
+            depth += 1;
+            idx += 4;
+            continue;
+        }
+        if bytes[idx..].starts_with(b"</div>") {
+            depth -= 1;
+            idx += 6;
+            if depth == 0 {
+                return Some(fragment[..idx].to_string());
+            }
+            continue;
+        }
+        idx += 1;
+    }
+
+    None
 }
 
 fn render_document(
@@ -295,6 +323,11 @@ fn render_document(
     let _ = writeln!(&mut doc, "    <div id=\"main\">{}</div>", body);
     let _ = writeln!(&mut doc, "    <script type=\"module\">");
     let _ = writeln!(&mut doc, "        import init from \"/epochalquant_frontend.js\";");
+    let _ = writeln!(&mut doc, "        const main = document.getElementById(\"main\");");
+    let _ = writeln!(&mut doc, "        if (main) {{");
+    let _ = writeln!(&mut doc, "            // Dioxus web initializes as a client app here; clear SSR body to avoid duplicated pages.");
+    let _ = writeln!(&mut doc, "            main.innerHTML = \"\";");
+    let _ = writeln!(&mut doc, "        }}");
     let _ = writeln!(&mut doc, "        init();");
     let _ = writeln!(&mut doc, "    </script>");
     let _ = writeln!(&mut doc, "</body>");

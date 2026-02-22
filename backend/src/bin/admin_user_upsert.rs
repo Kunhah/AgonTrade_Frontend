@@ -67,7 +67,7 @@ Or: admin_user_upsert --from-env"
     // Ensure required tables/columns exist.
     let _ = session
         .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS users (user_id uuid PRIMARY KEY, username text, email text, password_hash text, tier text, roles set<text>, is_active boolean, email_verified boolean, confirmation_token text, two_factor_enabled boolean, created_at timestamp, updated_at timestamp, last_login_at timestamp, last_login_ip text, last_machine_fingerprint text)",
+            "CREATE TABLE IF NOT EXISTS users (user_id uuid PRIMARY KEY, username text, email text, password_hash text, tier text, roles set<text>, is_active boolean, email_verified boolean, confirmation_token text, two_factor_enabled boolean, created_at timestamp, updated_at timestamp, last_login_at timestamp, last_login_ip text, last_machine_fingerprint text, terms_accepted boolean, privacy_accepted boolean, risk_acknowledged boolean, terms_version text, privacy_version text, consent_language text, consented_at timestamp, consent_ip text, consent_user_agent text)",
             &[],
         )
         .await;
