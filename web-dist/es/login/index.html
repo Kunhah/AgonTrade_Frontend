@@ -14647,38 +14647,11 @@ h1, h2, h3, h4, h5 {
   }
 }
 </style>
-    <script>
-        // Root-path language redirect before hydration.
-        // This keeps locale routing working even if hydration is delayed in production.
-        (function () {
-            if (window.location.pathname !== "/") return;
-            var langs = [];
-            if (Array.isArray(navigator.languages)) langs = navigator.languages.slice();
-            if (navigator.language) langs.push(navigator.language);
-            var target = "/en-us";
-            for (var i = 0; i < langs.length; i++) {
-                var l = String(langs[i] || "").toLowerCase();
-                if (l === "pt-br" || l === "pt" || l === "pt_pt") { target = "/pt-br"; break; }
-                if (l === "es" || l === "es-es" || l === "es_mx") { target = "/es"; break; }
-                if (l === "en-us" || l === "en" || l === "en_gb" || l === "en-au") { target = "/en-us"; break; }
-            }
-            if (window.location.pathname !== target) {
-                window.location.replace(target);
-            }
-        })();
-    </script>
 </head>
 <body>
     <noscript>This application requires JavaScript to run.</noscript>
-    <div id="main"><div class="app-root"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/es" class="navbar-brand"><i class="fas fa-chart-line"></i><span style="margin-left: 0.5rem;">EpochalQuant</span></a><button class="navbar-toggler"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav"><ul class="navbar-nav nav-primary"><li class="nav-item"><a href="/es" class="nav-link">Inicio</a></li><li class="nav-item"><a href="/es/blog" class="nav-link">Blog</a></li><li class="nav-item"><a href="/es/dashboard" class="nav-link">Panel</a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle">Más</summary><div class="nav-more-panel"><a href="/es/register" class="nav-link">Registrar</a><a href="/es/freebies" class="nav-link">Guías</a><a href="/es/affiliate" class="nav-link">Afiliados</a><a href="/es/reseller" class="nav-link">Revendedores</a><a href="/es/business" class="nav-link">Business</a><a href="/es/profile" class="nav-link">Perfil</a></div></details></li></ul><div class="nav-actions"><a href="/es/login" class="btn btn-outline-custom" aria-current="page">Ingresar</a><a href="/es/register" class="btn btn-primary-custom nav-cta">Comenzar</a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select">Idioma</label><select class="language-select" id="language-select" value="es"><option value="en-us">English</option><option value="pt-br">Português (BR)</option><option value="es" selected=true>Español</option></select></div></div></div></div></nav><div class="dashboard-page"><main class="main-content" style="padding-top: 5.5rem;"><div class="container"><div class="auth-form"><h2 style="color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;">Ingresar al Panel</h2><form id="login-form"><div class="form-group"><label class="form-label" for="identifier">Correo o usuario</label><input type="text" id="identifier" name="identifier" class="form-input" required=true placeholder="correo@dominio.com o usuario" value=""/></div><div class="form-group"><label class="form-label" for="password">Contraseña</label><input type="password" id="password" name="password" class="form-input" required=true value=""/></div><div class="form-group"><label class="form-label" for="otp">2FA Code (if required)</label><input type="text" id="otp" name="otp" class="form-input" placeholder="6-digit code" value=""/></div><div class="form-group"><button type="submit" class="btn btn-primary" style="width: 100%;">Ingresar</button></div><div class="form-group" style="text-align: center; margin-top: 0.5rem;"><a class="btn btn-secondary" style="width: 100%;" href="/es/register">Registrar</a></div><div id="auth-error" class="error-message hidden"></div></form><div style="text-align: center; margin: 1rem 0 0.75rem; color: var(--text-muted); font-size: 0.9rem;">O continuar con</div><div style="display: grid; gap: 0.6rem;"><a class="btn btn-secondary" href="/api/auth/google">Continuar con Google</a><a class="btn btn-secondary" href="/api/auth/x">Continuar con X</a></div></div></div></main></div></div></div>
-    <script type="module">
-        import init from "/epochalquant_frontend.js";
-        const main = document.getElementById("main");
-        if (main) {
-            // Dioxus web initializes as a client app here; clear SSR body to avoid duplicated pages.
-            main.innerHTML = "";
-        }
-        init();
-    </script>
+    <div id="main"><div class="app-root"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/es" class="navbar-brand"><i class="fas fa-chart-line"></i><span style="margin-left: 0.5rem;">EpochalQuant</span></a><button class="navbar-toggler"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav"><ul class="navbar-nav nav-primary"><li class="nav-item"><a href="/es" class="nav-link">Inicio</a></li><li class="nav-item"><a href="/es/blog" class="nav-link">Blog</a></li><li class="nav-item"><a href="/es/dashboard" class="nav-link">Panel</a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle">Más</summary><div class="nav-more-panel"><a href="/es/register" class="nav-link">Registrar</a><a href="/es/freebies" class="nav-link">Guías</a><a href="/es/affiliate" class="nav-link">Afiliados</a><a href="/es/reseller" class="nav-link">Revendedores</a><a href="/es/business" class="nav-link">Business</a><a href="/es/profile" class="nav-link">Perfil</a></div></details></li></ul><div class="nav-actions"><a href="/es/login" class="btn btn-outline-custom" aria-current="page">Ingresar</a><a href="/es/register" class="btn btn-primary-custom nav-cta">Comenzar</a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select">Idioma</label><select class="language-select" id="language-select" value="es"><option value="en-us">English</option><option value="pt-br">Português (BR)</option><option value="es" selected=true>Español</option></select></div></div></div></div></nav><div class="dashboard-page"><main class="main-content" style="padding-top: 5.5rem;"><div class="container"><div class="auth-form"><h2 style="color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;">Ingresar al Panel</h2><form id="login-form" dioxus-prevent-default="onsubmit" autocomplete="off"><div class="form-group"><label class="form-label" for="identifier">Correo o usuario</label><input type="text" id="identifier" class="form-input" required=true autocomplete="off" placeholder="correo@dominio.com o usuario" value=""/></div><div class="form-group"><label class="form-label" for="password">Contraseña</label><input type="password" id="password" class="form-input" required=true autocomplete="off" value=""/></div><div class="form-group"><button type="submit" class="btn btn-primary" style="width: 100%;">Ingresar</button></div><div class="form-group" style="text-align: center; margin-top: 0.5rem;"><a class="btn btn-secondary" style="width: 100%;" href="/es/register">Registrar</a></div><div id="auth-error" class="error-message hidden"></div></form><div style="text-align: center; margin: 1rem 0 0.75rem; color: var(--text-muted); font-size: 0.9rem;">O continuar con</div><div style="display: grid; gap: 0.6rem;"><a class="btn btn-secondary" href="/api/auth/google">Continuar con Google</a><a class="btn btn-secondary" href="/api/auth/x">Continuar con X</a></div></div></div></main></div></div></div>
+    <script src="/static/bootstrap_pre.js"></script>
+    <script type="module" src="/static/bootstrap.js"></script>
 </body>
 </html>

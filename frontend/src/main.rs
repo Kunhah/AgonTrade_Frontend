@@ -16,6 +16,7 @@ fn main() {
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 fn main() {
+    console_error_panic_hook::set_once();
     let cfg = Config::new()
         .history(std::rc::Rc::new(WebHistory::default()))
         .rootname("main");

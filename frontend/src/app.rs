@@ -36,6 +36,7 @@ use crate::{
         home::HomePage,
         profile::ProfilePage,
         register::RegisterPage,
+        register_success::RegisterSuccessPage,
         privacy::PrivacyPage,
         terms::TermsPage,
         crypto_checkout::CryptoCheckoutPage,
@@ -81,6 +82,10 @@ pub enum Route {
     #[layout(AppShell)]
     #[route("/register")]
     RegisterAuto {},
+
+    #[layout(AppShell)]
+    #[route("/register/success")]
+    RegisterSuccessAuto {},
 
     #[layout(AppShell)]
     #[route("/login")]
@@ -133,6 +138,10 @@ pub enum Route {
     #[layout(AppShell)]
     #[route("/:lang/register")]
     RegisterRoute { lang: Language },
+
+    #[layout(AppShell)]
+    #[route("/:lang/register/success")]
+    RegisterSuccessRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/login")]
@@ -238,6 +247,11 @@ fn VaultRoute(lang: Language) -> Element {
 #[component]
 fn RegisterRoute(lang: Language) -> Element {
     rsx!( RegisterPage { lang } )
+}
+
+#[component]
+fn RegisterSuccessRoute(lang: Language) -> Element {
+    rsx!( RegisterSuccessPage { lang } )
 }
 
 #[component]
@@ -672,6 +686,18 @@ fn RegisterAuto() -> Element {
 }
 
 #[component]
+fn RegisterSuccessAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::RegisterSuccessRoute { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
 fn LoginAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
     let navigator = use_navigator();
@@ -794,6 +820,7 @@ mod tests {
         assert!(matches!(Route::from_str("/analytics"), Ok(Route::AnalyticsAuto {})));
         assert!(matches!(Route::from_str("/vault-9f3c7b"), Ok(Route::VaultAuto {})));
         assert!(matches!(Route::from_str("/register"), Ok(Route::RegisterAuto {})));
+        assert!(matches!(Route::from_str("/register/success"), Ok(Route::RegisterSuccessAuto {})));
         assert!(matches!(Route::from_str("/login"), Ok(Route::LoginAuto {})));
         assert!(matches!(Route::from_str("/freebies"), Ok(Route::FreebiesAuto {})));
         assert!(matches!(Route::from_str("/affiliate"), Ok(Route::AffiliateAuto {})));
@@ -826,6 +853,10 @@ mod tests {
         assert!(matches!(
             Route::from_str("/en-us/register"),
             Ok(Route::RegisterRoute { lang }) if lang == Language::EnUs
+        ));
+        assert!(matches!(
+            Route::from_str("/en-us/register/success"),
+            Ok(Route::RegisterSuccessRoute { lang }) if lang == Language::EnUs
         ));
         assert!(matches!(
             Route::from_str("/en-us/login"),
@@ -894,6 +925,7 @@ fn current_language(route: &Route) -> Language {
         | Route::BlogPostRoute { lang, .. }
         | Route::VaultRoute { lang }
         | Route::RegisterRoute { lang }
+        | Route::RegisterSuccessRoute { lang }
         | Route::LoginRoute { lang }
         | Route::FreebiesRoute { lang }
         | Route::AffiliateRoute { lang }
@@ -910,6 +942,7 @@ fn current_language(route: &Route) -> Language {
         | Route::AnalyticsAuto {}
         | Route::VaultAuto {}
         | Route::RegisterAuto {}
+        | Route::RegisterSuccessAuto {}
         | Route::LoginAuto {}
         | Route::FreebiesAuto {}
         | Route::AffiliateAuto {}
@@ -941,6 +974,9 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::AnalyticsAuto {} | Route::AnalyticsRoute { .. } => Route::AnalyticsRoute { lang: language },
         Route::VaultAuto {} | Route::VaultRoute { .. } => Route::VaultRoute { lang: language },
         Route::RegisterAuto {} | Route::RegisterRoute { .. } => Route::RegisterRoute { lang: language },
+        Route::RegisterSuccessAuto {} | Route::RegisterSuccessRoute { .. } => {
+            Route::RegisterSuccessRoute { lang: language }
+        }
         Route::LoginAuto {} | Route::LoginRoute { .. } => Route::LoginRoute { lang: language },
         Route::FreebiesAuto {} | Route::FreebiesRoute { .. } => Route::FreebiesRoute { lang: language },
         Route::AffiliateAuto {} | Route::AffiliateRoute { .. } => Route::AffiliateRoute { lang: language },

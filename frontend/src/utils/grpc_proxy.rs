@@ -2,6 +2,8 @@ use serde::de::DeserializeOwned;
 
 #[cfg(target_arch = "wasm32")]
 use crate::grpc::proxy_request;
+#[cfg(target_arch = "wasm32")]
+use web_sys::console;
 
 #[cfg(target_arch = "wasm32")]
 use crate::utils::http::get_cookie;
@@ -19,16 +21,32 @@ fn build_headers(has_body: bool) -> Vec<(String, String)> {
 }
 
 #[cfg(target_arch = "wasm32")]
+fn debug_transport(message: &str) {
+    console::log_1(&format!("[transport] {}", message).into());
+}
+
+#[cfg(target_arch = "wasm32")]
 pub async fn grpc_json<T: DeserializeOwned>(
     method: &str,
     path: &str,
     body: Option<String>,
 ) -> Result<T, String> {
+    debug_transport(&format!(
+        "json request method={} path={} body_present={}",
+        method,
+        path,
+        body.as_ref().map(|v| !v.is_empty()).unwrap_or(false)
+    ));
     let has_body = body.is_some();
     let body_bytes = body.map(|value| value.into_bytes());
     let response = proxy_with_refresh(method, path, body_bytes, build_headers(has_body)).await?;
+    debug_transport(&format!("json response path={} status={}", path, response.status));
     if response.status >= 400 {
         let detail = String::from_utf8(response.body).unwrap_or_default();
+        debug_transport(&format!(
+            "json error path={} status={} detail={}",
+            path, response.status, detail
+        ));
         if detail.is_empty() {
             return Err(format!("HTTP {}", response.status));
         }
@@ -44,10 +62,20 @@ pub async fn grpc_text(
     path: &str,
     body: Option<String>,
 ) -> Result<String, String> {
+    debug_transport(&format!(
+        "text request method={} path={} body_present={}",
+        method,
+        path,
+        body.as_ref().map(|v| !v.is_empty()).unwrap_or(false)
+    ));
     let has_body = body.is_some();
     let body_bytes = body.map(|value| value.into_bytes());
     let response = proxy_with_refresh(method, path, body_bytes, build_headers(has_body)).await?;
     let text = String::from_utf8(response.body).map_err(|e| format!("{e}"))?;
+    debug_transport(&format!(
+        "text response path={} status={} body={}",
+        path, response.status, text
+    ));
     if response.status >= 400 {
         if text.is_empty() {
             return Err(format!("HTTP {}", response.status));
@@ -79,6 +107,10 @@ async fn proxy_with_refresh(
 ) -> Result<crate::grpc::epochalquant_frontend::ProxyResponse, String> {
     let response = proxy_request(method, path, body.clone(), headers.clone()).await?;
     if response.status == 401 {
+        debug_transport(&format!(
+            "received 401 path={}, attempting refresh and retry",
+            path
+        ));
         let _ = proxy_request("POST", "/api/auth/refresh", None, build_headers(false)).await;
         return proxy_request(method, path, body, headers).await;
     }

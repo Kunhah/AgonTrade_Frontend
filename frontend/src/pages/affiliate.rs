@@ -81,9 +81,11 @@ pub fn AffiliatePage(lang: Language) -> Element {
                     return;
                 }
 
+                let (Some(user_name), Some(user_email)) = (user_name, user_email) else {
+                    error_message.set(Some("Sign in to activate your affiliate link.".to_string()));
+                    return;
+                };
                 is_activating.set(true);
-                let user_name = user_name.unwrap();
-                let user_email = user_email.unwrap();
                 spawn_local(async move {
                     match register_affiliate(&code, &user_name, &user_email).await {
                         Ok(_) => {

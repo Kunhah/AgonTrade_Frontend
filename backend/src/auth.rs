@@ -169,15 +169,6 @@ fn admin_role_aliases() -> Vec<String> {
     ROLE_ADMIN_ALIASES.iter().map(|value| value.to_string()).collect()
 }
 
-fn admin_allowlist() -> Vec<String> {
-    env::var("ADMIN_USERS")
-        .unwrap_or_default()
-        .split(',')
-        .map(|value| value.trim().to_lowercase())
-        .filter(|value| !value.is_empty())
-        .collect()
-}
-
 fn normalize_roles(roles: Option<Vec<String>>) -> Vec<String> {
     let admin_code = admin_role_code();
     let aliases = admin_role_aliases();
@@ -211,18 +202,9 @@ fn is_admin_user(user: &UserRecord) -> bool {
     is_admin_identity(&user.username, &user.email, &user.roles)
 }
 
-fn is_admin_identity(username: &str, email: &str, roles: &[String]) -> bool {
+fn is_admin_identity(_username: &str, _email: &str, roles: &[String]) -> bool {
     let admin_code = admin_role_code();
-    if roles.iter().any(|role| role == &admin_code) {
-        return true;
-    }
-    let allowlist = admin_allowlist();
-    if allowlist.is_empty() {
-        return false;
-    }
-    let normalized_username = username.trim().to_lowercase();
-    let normalized_email = email.trim().to_lowercase();
-    allowlist.contains(&normalized_username) || allowlist.contains(&normalized_email)
+    roles.iter().any(|role| role == &admin_code)
 }
 
 #[derive(Debug, Error)]
@@ -1760,8 +1742,7 @@ impl AuthService {
 }
 
 fn generate_jwt_tokens(user_id: Uuid, username: &str, tier: i32) -> Result<(String, String, i64), AuthError> {
-    let access_secret = read_access_secret()?;
-    let refresh_secret = read_refresh_secret()?;
+    let signing_private_key = read_access_private_key()?;
     let jwt_issuer = read_jwt_issuer()?;
     let jwt_audience = read_jwt_audience()?;
     let tier = UserTier::from_i32(tier);
@@ -1795,9 +1776,11 @@ fn generate_jwt_tokens(user_id: Uuid, username: &str, tier: i32) -> Result<(Stri
         aud: jwt_audience,
     };
 
-    let header = Header::new(Algorithm::HS256);
-    let access_key = EncodingKey::from_secret(access_secret.as_ref());
-    let refresh_key = EncodingKey::from_secret(refresh_secret.as_ref());
+    let header = Header::new(Algorithm::EdDSA);
+    let access_key = EncodingKey::from_ed_pem(signing_private_key.as_bytes())
+        .map_err(|e| AuthError::Configuration(format!("invalid JWT_ACCESS_SECRET PEM: {e}")))?;
+    let refresh_key = EncodingKey::from_ed_pem(signing_private_key.as_bytes())
+        .map_err(|e| AuthError::Configuration(format!("invalid JWT_ACCESS_SECRET PEM: {e}")))?;
 
     let access_token = encode(&header, &access_claims, &access_key)
         .map_err(|e| AuthError::Configuration(e.to_string()))?;
@@ -1808,11 +1791,12 @@ fn generate_jwt_tokens(user_id: Uuid, username: &str, tier: i32) -> Result<(Stri
 }
 
 pub fn validate_jwt_token(token: &str) -> Result<Claims, AuthError> {
-    let jwt_secret = read_access_secret()?;
+    let public_key = read_public_key()?;
     let jwt_issuer = read_jwt_issuer()?;
     let jwt_audience = read_jwt_audience()?;
-    let key = DecodingKey::from_secret(jwt_secret.as_ref());
-    let mut validation = Validation::new(Algorithm::HS256);
+    let key = DecodingKey::from_ed_pem(public_key.as_bytes())
+        .map_err(|e| AuthError::Configuration(format!("invalid JWT_PUBLIC_SECRET PEM: {e}")))?;
+    let mut validation = Validation::new(Algorithm::EdDSA);
     validation.set_issuer(&[jwt_issuer]);
     validation.set_audience(&[jwt_audience]);
     validation.leeway = 30;
@@ -1830,11 +1814,12 @@ pub fn validate_jwt_token(token: &str) -> Result<Claims, AuthError> {
 }
 
 fn validate_refresh_token(token: &str) -> Result<Claims, AuthError> {
-    let jwt_secret = read_refresh_secret()?;
+    let public_key = read_public_key()?;
     let jwt_issuer = read_jwt_issuer()?;
     let jwt_audience = read_jwt_audience()?;
-    let key = DecodingKey::from_secret(jwt_secret.as_ref());
-    let mut validation = Validation::new(Algorithm::HS256);
+    let key = DecodingKey::from_ed_pem(public_key.as_bytes())
+        .map_err(|e| AuthError::Configuration(format!("invalid JWT_PUBLIC_SECRET PEM: {e}")))?;
+    let mut validation = Validation::new(Algorithm::EdDSA);
     validation.set_issuer(&[jwt_issuer]);
     validation.set_audience(&[jwt_audience]);
     validation.leeway = 30;
@@ -1852,7 +1837,7 @@ fn validate_refresh_token(token: &str) -> Result<Claims, AuthError> {
 }
 
 pub fn generate_public_token(user_id: Uuid, username: &str, tier: i32) -> Result<(String, i64), AuthError> {
-    let public_secret = read_public_secret()?;
+    let signing_private_key = read_access_private_key()?;
     let jwt_issuer = read_jwt_issuer()?;
     let jwt_audience = read_jwt_audience()?;
     let tier = UserTier::from_i32(tier);
@@ -1873,47 +1858,39 @@ pub fn generate_public_token(user_id: Uuid, username: &str, tier: i32) -> Result
         aud: jwt_audience,
     };
 
-    let header = Header::new(Algorithm::HS256);
-    let key = EncodingKey::from_secret(public_secret.as_ref());
+    let header = Header::new(Algorithm::EdDSA);
+    let key = EncodingKey::from_ed_pem(signing_private_key.as_bytes())
+        .map_err(|e| AuthError::Configuration(format!("invalid JWT_ACCESS_SECRET PEM: {e}")))?;
     let token = encode(&header, &claims, &key)
         .map_err(|e| AuthError::Configuration(e.to_string()))?;
     Ok((token, Duration::minutes(15).num_seconds()))
 }
 
-fn read_access_secret() -> Result<String, AuthError> {
-    let value = env::var("JWT_ACCESS_SECRET")
-        .or_else(|_| env::var("JWT_SECRET"))
-        .map_err(|_| AuthError::Configuration("JWT_ACCESS_SECRET must be set".into()))?;
-    if value.trim().len() < 32 {
+fn read_access_private_key() -> Result<String, AuthError> {
+    let value = read_pem_env("JWT_ACCESS_SECRET")
+        .map_err(|_| AuthError::Configuration("JWT_ACCESS_SECRET must be set as an Ed25519 private PEM key".into()))?;
+    if !value.contains("BEGIN PRIVATE KEY") {
         return Err(AuthError::Configuration(
-            "JWT_SECRET must be at least 32 characters".into(),
+            "JWT_ACCESS_SECRET must be a PEM private key".into(),
         ));
     }
     Ok(value)
 }
 
-fn read_refresh_secret() -> Result<String, AuthError> {
-    let value = env::var("JWT_REFRESH_SECRET")
-        .or_else(|_| env::var("JWT_SECRET"))
-        .map_err(|_| AuthError::Configuration("JWT_REFRESH_SECRET must be set".into()))?;
-    if value.trim().len() < 32 {
+fn read_public_key() -> Result<String, AuthError> {
+    let value = read_pem_env("JWT_PUBLIC_SECRET")
+        .map_err(|_| AuthError::Configuration("JWT_PUBLIC_SECRET must be set as an Ed25519 public PEM key".into()))?;
+    if !value.contains("BEGIN PUBLIC KEY") {
         return Err(AuthError::Configuration(
-            "JWT_REFRESH_SECRET must be at least 32 characters".into(),
+            "JWT_PUBLIC_SECRET must be a PEM public key".into(),
         ));
     }
     Ok(value)
 }
 
-fn read_public_secret() -> Result<String, AuthError> {
-    let value = env::var("JWT_PUBLIC_SECRET")
-        .or_else(|_| env::var("JWT_SECRET"))
-        .map_err(|_| AuthError::Configuration("JWT_PUBLIC_SECRET must be set".into()))?;
-    if value.trim().len() < 16 {
-        return Err(AuthError::Configuration(
-            "JWT_PUBLIC_SECRET must be at least 16 characters".into(),
-        ));
-    }
-    Ok(value)
+fn read_pem_env(key: &str) -> Result<String, env::VarError> {
+    let raw = env::var(key)?;
+    Ok(raw.replace("\\n", "\n").trim().to_string())
 }
 
 fn read_jwt_issuer() -> Result<String, AuthError> {

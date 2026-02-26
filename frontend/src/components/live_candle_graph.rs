@@ -14,7 +14,7 @@ use {
     wasm_bindgen::JsCast,
     wasm_bindgen_futures::{spawn_local, JsFuture},
     gloo_timers::future::TimeoutFuture,
-    web_sys::{MessageEvent, WebSocket},
+    web_sys::{CloseEvent, Event, MessageEvent, WebSocket},
 };
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_text;
@@ -120,8 +120,8 @@ struct WsHandle {
     socket: WebSocket,
     _on_open: Closure<dyn FnMut()>,
     _on_message: Closure<dyn FnMut(MessageEvent)>,
-    _on_error: Closure<dyn FnMut()>,
-    _on_close: Closure<dyn FnMut()>,
+    _on_error: Closure<dyn FnMut(Event)>,
+    _on_close: Closure<dyn FnMut(CloseEvent)>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -240,6 +240,19 @@ pub fn LiveCandleGraph(
                             let stage = fallback_stage.get();
                             fallback_stage.set(stage.saturating_add(1));
                             status.set(STATUS_SWITCHING);
+                            let stage_name = match stage {
+                                0 => "kraken",
+                                1 => "coinbase",
+                                2 => "bitstamp",
+                                _ => "offline",
+                            };
+                            log_ws("fallback", &format!("advance stage={} target={}", stage, stage_name));
+                            spawn_local(send_frontend_log(
+                                "ws_fallback",
+                                "warn",
+                                "advance",
+                                Some(format!("stage={} target={}", stage, stage_name)),
+                            ));
                             if let Some(handle_rc) = ws_handle.read().as_ref() {
                                 if let Some(handle) = handle_rc.borrow_mut().take() {
                                     drop(handle);
@@ -269,6 +282,7 @@ pub fn LiveCandleGraph(
                                     fallback_next.clone(),
                                 ),
                                 _ => {
+                                    log_ws("fallback", "all websocket providers failed; using offline preview");
                                     status.set("Offline preview");
                                     candles.set(mock_live_candles());
                                     None
@@ -389,6 +403,22 @@ fn data_source_key(source: &DataSource) -> String {
         DataSource::TradingBot { bot_id, ws_url } => format!("bot:{bot_id}:{ws_url}"),
         DataSource::Mock => "mock".to_string(),
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn ws_state_label(ws: &WebSocket) -> &'static str {
+    match ws.ready_state() {
+        WebSocket::CONNECTING => "CONNECTING",
+        WebSocket::OPEN => "OPEN",
+        WebSocket::CLOSING => "CLOSING",
+        WebSocket::CLOSED => "CLOSED",
+        _ => "UNKNOWN",
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn log_ws(source: &str, msg: &str) {
+    web_sys::console::log_1(&format!("[ws/{source}] {msg}").into());
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -574,17 +604,27 @@ fn create_binance_ws(
 ) -> Option<WsHandle> {
     let stream = format!("{}@kline_{}", symbol.to_lowercase(), interval);
     let url = format!("{}/{}", BINANCE_WS_BASE, stream);
+    log_ws(
+        "binance",
+        &format!("connecting url={} symbol={} interval={}", url, symbol, interval),
+    );
 
     let ws = match WebSocket::new(&url) {
         Ok(ws) => ws,
         Err(_) => {
             status.set("Error");
+            log_ws("binance", &format!("websocket constructor failed url={}", url));
             return None;
         }
     };
 
+    let ws_for_open_state = ws.clone();
     let on_open = Closure::wrap(Box::new(move || {
         status.set(STATUS_CONNECTED);
+        log_ws(
+            "binance",
+            &format!("open state={}", ws_state_label(&ws_for_open_state)),
+        );
         spawn_local(send_frontend_log("binance", "info", "ws_open", None));
     }) as Box<dyn FnMut()>);
     ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
@@ -622,23 +662,39 @@ fn create_binance_ws(
     ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
 
     let fallback_on_error = fallback.clone();
-    let on_error = Closure::wrap(Box::new(move || {
+    let ws_for_error_state = ws.clone();
+    let on_error = Closure::wrap(Box::new(move |_evt: Event| {
         status.set("Error");
-        spawn_local(send_frontend_log("binance", "error", "ws_error", None));
+        let state = ws_state_label(&ws_for_error_state);
+        log_ws("binance", &format!("error state={}", state));
+        spawn_local(send_frontend_log(
+            "binance",
+            "error",
+            "ws_error",
+            Some(format!("state={}", state)),
+        ));
         if let Some(fallback) = fallback_on_error.as_ref() {
             (*fallback.borrow_mut())();
         }
-    }) as Box<dyn FnMut()>);
+    }) as Box<dyn FnMut(Event)>);
     ws.set_onerror(Some(on_error.as_ref().unchecked_ref()));
 
     let fallback_on_close = fallback.clone();
-    let on_close = Closure::wrap(Box::new(move || {
+    let on_close = Closure::wrap(Box::new(move |evt: CloseEvent| {
         status.set("Disconnected");
-        spawn_local(send_frontend_log("binance", "warn", "ws_close", None));
+        let reason = evt.reason();
+        let detail = format!(
+            "code={} clean={} reason={}",
+            evt.code(),
+            evt.was_clean(),
+            if reason.is_empty() { "<empty>" } else { reason.as_str() }
+        );
+        log_ws("binance", &format!("close {}", detail));
+        spawn_local(send_frontend_log("binance", "warn", "ws_close", Some(detail)));
         if let Some(fallback) = fallback_on_close.as_ref() {
             (*fallback.borrow_mut())();
         }
-    }) as Box<dyn FnMut()>);
+    }) as Box<dyn FnMut(CloseEvent)>);
     ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
 
     Some(WsHandle {
@@ -658,10 +714,15 @@ fn create_kraken_ws(
     mut status: Signal<&'static str>,
     fallback: Option<Rc<RefCell<dyn FnMut()>>>,
 ) -> Option<WsHandle> {
+    log_ws(
+        "kraken",
+        &format!("connecting url={} symbol={} interval={}", KRAKEN_WS_BASE, symbol, interval),
+    );
     let ws = match WebSocket::new(KRAKEN_WS_BASE) {
         Ok(ws) => ws,
         Err(_) => {
             status.set("Error");
+            log_ws("kraken", "websocket constructor failed");
             return None;
         }
     };
@@ -680,6 +741,7 @@ fn create_kraken_ws(
             }
         });
         let _ = ws_for_open.send_with_str(&payload.to_string());
+        log_ws("kraken", "open and subscription sent");
         spawn_local(send_frontend_log("kraken", "info", "ws_open", None));
     }) as Box<dyn FnMut()>);
     ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
@@ -752,23 +814,39 @@ fn create_kraken_ws(
     ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
 
     let fallback_on_error = fallback.clone();
-    let on_error = Closure::wrap(Box::new(move || {
+    let ws_for_error_state = ws.clone();
+    let on_error = Closure::wrap(Box::new(move |_evt: Event| {
         status.set("Error");
-        spawn_local(send_frontend_log("kraken", "error", "ws_error", None));
+        let state = ws_state_label(&ws_for_error_state);
+        log_ws("kraken", &format!("error state={}", state));
+        spawn_local(send_frontend_log(
+            "kraken",
+            "error",
+            "ws_error",
+            Some(format!("state={}", state)),
+        ));
         if let Some(fallback) = fallback_on_error.as_ref() {
             (*fallback.borrow_mut())();
         }
-    }) as Box<dyn FnMut()>);
+    }) as Box<dyn FnMut(Event)>);
     ws.set_onerror(Some(on_error.as_ref().unchecked_ref()));
 
     let fallback_on_close = fallback.clone();
-    let on_close = Closure::wrap(Box::new(move || {
+    let on_close = Closure::wrap(Box::new(move |evt: CloseEvent| {
         status.set("Disconnected");
-        spawn_local(send_frontend_log("kraken", "warn", "ws_close", None));
+        let reason = evt.reason();
+        let detail = format!(
+            "code={} clean={} reason={}",
+            evt.code(),
+            evt.was_clean(),
+            if reason.is_empty() { "<empty>" } else { reason.as_str() }
+        );
+        log_ws("kraken", &format!("close {}", detail));
+        spawn_local(send_frontend_log("kraken", "warn", "ws_close", Some(detail)));
         if let Some(fallback) = fallback_on_close.as_ref() {
             (*fallback.borrow_mut())();
         }
-    }) as Box<dyn FnMut()>);
+    }) as Box<dyn FnMut(CloseEvent)>);
     ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
 
     Some(WsHandle {
@@ -851,10 +929,15 @@ fn create_coinbase_ws(
     mut status: Signal<&'static str>,
     fallback: Option<Rc<RefCell<dyn FnMut()>>>,
 ) -> Option<WsHandle> {
+    log_ws(
+        "coinbase",
+        &format!("connecting url={} product_id={}", COINBASE_WS_BASE, product_id),
+    );
     let ws = match WebSocket::new(COINBASE_WS_BASE) {
         Ok(ws) => ws,
         Err(_) => {
             status.set("Error");
+            log_ws("coinbase", "websocket constructor failed");
             return None;
         }
     };
@@ -871,6 +954,7 @@ fn create_coinbase_ws(
             }]
         });
         let _ = ws_for_open.send_with_str(&payload.to_string());
+        log_ws("coinbase", "open and subscription sent");
         spawn_local(send_frontend_log("coinbase", "info", "ws_open", None));
     }) as Box<dyn FnMut()>);
     ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
@@ -892,23 +976,39 @@ fn create_coinbase_ws(
     ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
 
     let fallback_on_error = fallback.clone();
-    let on_error = Closure::wrap(Box::new(move || {
+    let ws_for_error_state = ws.clone();
+    let on_error = Closure::wrap(Box::new(move |_evt: Event| {
         status.set("Error");
-        spawn_local(send_frontend_log("coinbase", "error", "ws_error", None));
+        let state = ws_state_label(&ws_for_error_state);
+        log_ws("coinbase", &format!("error state={}", state));
+        spawn_local(send_frontend_log(
+            "coinbase",
+            "error",
+            "ws_error",
+            Some(format!("state={}", state)),
+        ));
         if let Some(fallback) = fallback_on_error.as_ref() {
             (*fallback.borrow_mut())();
         }
-    }) as Box<dyn FnMut()>);
+    }) as Box<dyn FnMut(Event)>);
     ws.set_onerror(Some(on_error.as_ref().unchecked_ref()));
 
     let fallback_on_close = fallback.clone();
-    let on_close = Closure::wrap(Box::new(move || {
+    let on_close = Closure::wrap(Box::new(move |evt: CloseEvent| {
         status.set("Disconnected");
-        spawn_local(send_frontend_log("coinbase", "warn", "ws_close", None));
+        let reason = evt.reason();
+        let detail = format!(
+            "code={} clean={} reason={}",
+            evt.code(),
+            evt.was_clean(),
+            if reason.is_empty() { "<empty>" } else { reason.as_str() }
+        );
+        log_ws("coinbase", &format!("close {}", detail));
+        spawn_local(send_frontend_log("coinbase", "warn", "ws_close", Some(detail)));
         if let Some(fallback) = fallback_on_close.as_ref() {
             (*fallback.borrow_mut())();
         }
-    }) as Box<dyn FnMut()>);
+    }) as Box<dyn FnMut(CloseEvent)>);
     ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
 
     Some(WsHandle {
@@ -928,10 +1028,15 @@ fn create_bitstamp_ws(
     mut status: Signal<&'static str>,
     fallback: Option<Rc<RefCell<dyn FnMut()>>>,
 ) -> Option<WsHandle> {
+    log_ws(
+        "bitstamp",
+        &format!("connecting url={} channel={}", BITSTAMP_WS_BASE, channel),
+    );
     let ws = match WebSocket::new(BITSTAMP_WS_BASE) {
         Ok(ws) => ws,
         Err(_) => {
             status.set("Error");
+            log_ws("bitstamp", "websocket constructor failed");
             return None;
         }
     };
@@ -947,6 +1052,7 @@ fn create_bitstamp_ws(
             }
         });
         let _ = ws_for_open.send_with_str(&payload.to_string());
+        log_ws("bitstamp", "open and subscription sent");
         spawn_local(send_frontend_log("bitstamp", "info", "ws_open", None));
     }) as Box<dyn FnMut()>);
     ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
@@ -970,23 +1076,39 @@ fn create_bitstamp_ws(
     ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
 
     let fallback_on_error = fallback.clone();
-    let on_error = Closure::wrap(Box::new(move || {
+    let ws_for_error_state = ws.clone();
+    let on_error = Closure::wrap(Box::new(move |_evt: Event| {
         status.set("Error");
-        spawn_local(send_frontend_log("bitstamp", "error", "ws_error", None));
+        let state = ws_state_label(&ws_for_error_state);
+        log_ws("bitstamp", &format!("error state={}", state));
+        spawn_local(send_frontend_log(
+            "bitstamp",
+            "error",
+            "ws_error",
+            Some(format!("state={}", state)),
+        ));
         if let Some(fallback) = fallback_on_error.as_ref() {
             (*fallback.borrow_mut())();
         }
-    }) as Box<dyn FnMut()>);
+    }) as Box<dyn FnMut(Event)>);
     ws.set_onerror(Some(on_error.as_ref().unchecked_ref()));
 
     let fallback_on_close = fallback.clone();
-    let on_close = Closure::wrap(Box::new(move || {
+    let on_close = Closure::wrap(Box::new(move |evt: CloseEvent| {
         status.set("Disconnected");
-        spawn_local(send_frontend_log("bitstamp", "warn", "ws_close", None));
+        let reason = evt.reason();
+        let detail = format!(
+            "code={} clean={} reason={}",
+            evt.code(),
+            evt.was_clean(),
+            if reason.is_empty() { "<empty>" } else { reason.as_str() }
+        );
+        log_ws("bitstamp", &format!("close {}", detail));
+        spawn_local(send_frontend_log("bitstamp", "warn", "ws_close", Some(detail)));
         if let Some(fallback) = fallback_on_close.as_ref() {
             (*fallback.borrow_mut())();
         }
-    }) as Box<dyn FnMut()>);
+    }) as Box<dyn FnMut(CloseEvent)>);
     ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
 
     Some(WsHandle {
@@ -1004,16 +1126,19 @@ fn create_bot_ws(
     mut candles: Signal<Vec<Candle>>,
     mut status: Signal<&'static str>,
 ) -> Option<WsHandle> {
+    log_ws("bot", &format!("connecting url={}", ws_url));
     let ws = match WebSocket::new(&ws_url) {
         Ok(ws) => ws,
         Err(_) => {
             status.set("Error");
+            log_ws("bot", "websocket constructor failed");
             return None;
         }
     };
 
     let on_open = Closure::wrap(Box::new(move || {
         status.set("Connected");
+        log_ws("bot", "open");
     }) as Box<dyn FnMut()>);
     ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
 
@@ -1036,14 +1161,26 @@ fn create_bot_ws(
     }) as Box<dyn FnMut(MessageEvent)>);
     ws.set_onmessage(Some(on_message.as_ref().unchecked_ref()));
 
-    let on_error = Closure::wrap(Box::new(move || {
+    let ws_for_error_state = ws.clone();
+    let on_error = Closure::wrap(Box::new(move |_evt: Event| {
         status.set("Error");
-    }) as Box<dyn FnMut()>);
+        log_ws("bot", &format!("error state={}", ws_state_label(&ws_for_error_state)));
+    }) as Box<dyn FnMut(Event)>);
     ws.set_onerror(Some(on_error.as_ref().unchecked_ref()));
 
-    let on_close = Closure::wrap(Box::new(move || {
+    let on_close = Closure::wrap(Box::new(move |evt: CloseEvent| {
         status.set("Disconnected");
-    }) as Box<dyn FnMut()>);
+        let reason = evt.reason();
+        log_ws(
+            "bot",
+            &format!(
+                "close code={} clean={} reason={}",
+                evt.code(),
+                evt.was_clean(),
+                if reason.is_empty() { "<empty>" } else { reason.as_str() }
+            ),
+        );
+    }) as Box<dyn FnMut(CloseEvent)>);
     ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
 
     Some(WsHandle {
@@ -1104,9 +1241,6 @@ async fn send_frontend_log(
     event: &str,
     detail: Option<String>,
 ) {
-    if frontend_log_disabled() {
-        return;
-    }
     let message = if let Some(detail) = detail {
         format!("{event} | {detail}")
     } else {
@@ -1118,34 +1252,9 @@ async fn send_frontend_log(
         "message": message,
     });
     if let Err(err) = grpc_text("POST", "/api/log", Some(payload.to_string())).await {
-        if should_disable_frontend_log(&err) {
-            set_frontend_log_disabled(true);
-        }
+        log_ws(
+            source,
+            &format!("frontend_log_delivery_failed event={} err={}", event, err),
+        );
     }
-}
-
-#[cfg(target_arch = "wasm32")]
-thread_local! {
-    static FRONTEND_LOG_DISABLED: Cell<bool> = const { Cell::new(false) };
-}
-
-#[cfg(target_arch = "wasm32")]
-fn frontend_log_disabled() -> bool {
-    FRONTEND_LOG_DISABLED.with(|v| v.get())
-}
-
-#[cfg(target_arch = "wasm32")]
-fn set_frontend_log_disabled(disabled: bool) {
-    FRONTEND_LOG_DISABLED.with(|v| v.set(disabled));
-}
-
-#[cfg(target_arch = "wasm32")]
-fn should_disable_frontend_log(err: &str) -> bool {
-    let lower = err.to_ascii_lowercase();
-    lower.contains("501")
-        || lower.contains("unsupported method")
-        || lower.contains("connection refused")
-        || lower.contains("failed to fetch")
-        || lower.contains("network/cors")
-        || lower.contains("network error")
 }

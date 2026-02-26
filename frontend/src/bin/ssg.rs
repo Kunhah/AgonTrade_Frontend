@@ -59,6 +59,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     render_analytics(default_lang, "analytics", &out_dir)?;
     render_login(default_lang, "login", &out_dir)?;
     render_register(default_lang, "register", &out_dir)?;
+    render_register_success(default_lang, "register/success", &out_dir)?;
     render_affiliate(default_lang, "affiliate", &out_dir)?;
     render_profile(default_lang, "profile", &out_dir)?;
 
@@ -78,6 +79,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         render_analytics(*lang, &format!("{}/analytics", lang_path), &out_dir)?;
         render_login(*lang, &format!("{}/login", lang_path), &out_dir)?;
         render_register(*lang, &format!("{}/register", lang_path), &out_dir)?;
+        render_register_success(*lang, &format!("{}/register/success", lang_path), &out_dir)?;
         render_affiliate(*lang, &format!("{}/affiliate", lang_path), &out_dir)?;
         render_profile(*lang, &format!("{}/profile", lang_path), &out_dir)?;
     }
@@ -164,6 +166,23 @@ fn render_login(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(
 fn render_register(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/register", lang.as_path()));
     let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
+    dom.rebuild_in_place();
+    let body = render_ssg(&mut dom);
+    let seo = register_seo(lang);
+    let doc = render_document(lang, &seo, &body, None);
+    write_page(out_dir, relative_path, &doc)
+}
+
+fn render_register_success(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}/register/success", lang.as_path());
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
     let seo = register_seo(lang);
@@ -294,42 +313,12 @@ fn render_document(
     let _ = writeln!(&mut doc, "    <style>{}</style>", style_css);
     let _ = writeln!(&mut doc, "    <style>{}</style>", responsive_css);
     let _ = writeln!(&mut doc, "    <style>{}</style>", landing_css);
-    let _ = writeln!(
-        &mut doc,
-        r#"    <script>
-        // Root-path language redirect before hydration.
-        // This keeps locale routing working even if hydration is delayed in production.
-        (function () {{
-            if (window.location.pathname !== "/") return;
-            var langs = [];
-            if (Array.isArray(navigator.languages)) langs = navigator.languages.slice();
-            if (navigator.language) langs.push(navigator.language);
-            var target = "/en-us";
-            for (var i = 0; i < langs.length; i++) {{
-                var l = String(langs[i] || "").toLowerCase();
-                if (l === "pt-br" || l === "pt" || l === "pt_pt") {{ target = "/pt-br"; break; }}
-                if (l === "es" || l === "es-es" || l === "es_mx") {{ target = "/es"; break; }}
-                if (l === "en-us" || l === "en" || l === "en_gb" || l === "en-au") {{ target = "/en-us"; break; }}
-            }}
-            if (window.location.pathname !== target) {{
-                window.location.replace(target);
-            }}
-        }})();
-    </script>"#
-    );
     let _ = writeln!(&mut doc, "</head>");
     let _ = writeln!(&mut doc, "<body>");
     let _ = writeln!(&mut doc, "    <noscript>This application requires JavaScript to run.</noscript>");
     let _ = writeln!(&mut doc, "    <div id=\"main\">{}</div>", body);
-    let _ = writeln!(&mut doc, "    <script type=\"module\">");
-    let _ = writeln!(&mut doc, "        import init from \"/epochalquant_frontend.js\";");
-    let _ = writeln!(&mut doc, "        const main = document.getElementById(\"main\");");
-    let _ = writeln!(&mut doc, "        if (main) {{");
-    let _ = writeln!(&mut doc, "            // Dioxus web initializes as a client app here; clear SSR body to avoid duplicated pages.");
-    let _ = writeln!(&mut doc, "            main.innerHTML = \"\";");
-    let _ = writeln!(&mut doc, "        }}");
-    let _ = writeln!(&mut doc, "        init();");
-    let _ = writeln!(&mut doc, "    </script>");
+    let _ = writeln!(&mut doc, "    <script src=\"/static/bootstrap_pre.js\"></script>");
+    let _ = writeln!(&mut doc, "    <script type=\"module\" src=\"/static/bootstrap.js\"></script>");
     let _ = writeln!(&mut doc, "</body>");
     let _ = writeln!(&mut doc, "</html>");
 
@@ -359,6 +348,7 @@ fn write_sitemap(out_dir: &Path, posts: &[epochalquant_frontend::pages::blog::Bl
         "analytics",
         "login",
         "register",
+        "register/success",
         "freebies",
         "affiliate",
         "profile",

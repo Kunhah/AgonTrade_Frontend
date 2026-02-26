@@ -14647,38 +14647,11 @@ h1, h2, h3, h4, h5 {
   }
 }
 </style>
-    <script>
-        // Root-path language redirect before hydration.
-        // This keeps locale routing working even if hydration is delayed in production.
-        (function () {
-            if (window.location.pathname !== "/") return;
-            var langs = [];
-            if (Array.isArray(navigator.languages)) langs = navigator.languages.slice();
-            if (navigator.language) langs.push(navigator.language);
-            var target = "/en-us";
-            for (var i = 0; i < langs.length; i++) {
-                var l = String(langs[i] || "").toLowerCase();
-                if (l === "pt-br" || l === "pt" || l === "pt_pt") { target = "/pt-br"; break; }
-                if (l === "es" || l === "es-es" || l === "es_mx") { target = "/es"; break; }
-                if (l === "en-us" || l === "en" || l === "en_gb" || l === "en-au") { target = "/en-us"; break; }
-            }
-            if (window.location.pathname !== target) {
-                window.location.replace(target);
-            }
-        })();
-    </script>
 </head>
 <body>
     <noscript>This application requires JavaScript to run.</noscript>
     <div id="main"><div class="app-root"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand"><i class="fas fa-chart-line"></i><span style="margin-left: 0.5rem;">EpochalQuant</span></a><button class="navbar-toggler"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav"><ul class="navbar-nav nav-primary"><li class="nav-item"><a href="/en-us" class="nav-link">Home</a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link">Blog</a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link">Dashboard</a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle">More</summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link">Register</a><a href="/en-us/freebies" class="nav-link">Guides</a><a href="/en-us/affiliate" class="nav-link" aria-current="page">Affiliates</a><a href="/en-us/reseller" class="nav-link">Resellers</a><a href="/en-us/business" class="nav-link">Business</a><a href="/en-us/profile" class="nav-link">Profile</a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom">Login</a><a href="/en-us/register" class="btn btn-primary-custom nav-cta">Start</a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select">Language</label><select class="language-select" id="language-select" value="en-us"><option value="en-us" selected=true>English</option><option value="pt-br">Português (BR)</option><option value="es">Español</option></select></div></div></div></div></nav><div class="affiliate-page gradient-bg"><section class="affiliate-hero reveal-on-scroll"><div class="container affiliate-hero-grid"><div class="affiliate-hero-copy fade-in-up reveal-item"><p class="affiliate-eyebrow">Affiliate Program</p><h1 class="affiliate-title">Earn by referring traders</h1><p class="affiliate-subtitle">Share your link and collect recurring commissions whenever your referrals subscribe.</p><div class="affiliate-highlights"><div class="affiliate-pill"><i class="fas fa-chart-line"></i><span>Recurring revenue lifetime</span></div><div class="affiliate-pill"><i class="fas fa-layer-group"></i><span>3-tier payouts</span></div><div class="affiliate-pill"><i class="fas fa-bolt"></i><span>Instant activation</span></div></div></div><div class="affiliate-hero-card glass-card reveal-item lift-hover"><h3>One-click affiliate activation</h3><p>Use your username as your referral code or edit it before activating.</p><div class="form-group"><label class="form-label">Affiliate code</label><input class="form-input" type="text" value="" placeholder="your-username"/></div><p class="form-hint">Sign in to activate your link.</p><a href="/en-us/login" class="btn btn-primary-custom">Sign in</a><div class="affiliate-link-preview"><span>Your referral link</span><code>/en-us/register?ref=YOURCODE</code></div></div></div></section><section class="affiliate-section reveal-on-scroll"><div class="container"><div class="affiliate-section-title"><h2>Commission %</h2><p>Three tiers, paid on the discounted amount every renewal.</p></div><div class="affiliate-commission-grid"><div class="affiliate-commission-card glass-card reveal-item lift-hover"><h3>Tier 1</h3><p>Direct referrals</p><span>60%</span></div><div class="affiliate-commission-card glass-card reveal-item lift-hover"><h3>Tier 2</h3><p>Referrals of your affiliates</p><span>10%</span></div><div class="affiliate-commission-card glass-card reveal-item lift-hover"><h3>Tier 3</h3><p>Third-level referrals</p><span>5%</span></div></div></div></section><section class="affiliate-section affiliate-section-alt reveal-on-scroll"><div class="container"><div class="affiliate-section-title"><h2>Example earnings</h2><p>See what recurring payouts can look like each month.</p></div><div class="affiliate-earnings-grid"><div class="affiliate-earnings-card glass-card reveal-item lift-hover"><h4>10 Pro traders</h4><p>$79/mo plan x 10 referrals</p><span>$474/mo at 60%</span></div><div class="affiliate-earnings-card glass-card reveal-item lift-hover"><h4>5 Advanced traders</h4><p>$149/mo plan x 5 referrals</p><span>$447/mo at 60%</span></div><div class="affiliate-earnings-card glass-card reveal-item lift-hover"><h4>Tier 2 earnings</h4><p>Your affiliate refers 8 Pro traders</p><span>$63/mo at 10%</span></div></div></div></section></div></div></div>
-    <script type="module">
-        import init from "/epochalquant_frontend.js";
-        const main = document.getElementById("main");
-        if (main) {
-            // Dioxus web initializes as a client app here; clear SSR body to avoid duplicated pages.
-            main.innerHTML = "";
-        }
-        init();
-    </script>
+    <script src="/static/bootstrap_pre.js"></script>
+    <script type="module" src="/static/bootstrap.js"></script>
 </body>
 </html>

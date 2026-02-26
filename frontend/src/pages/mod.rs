@@ -4,6 +4,7 @@ pub mod analytics;
 pub mod blog;
 pub mod vault;
 pub mod register;
+pub mod register_success;
 pub mod login;
 pub mod freebies;
 pub mod affiliate;

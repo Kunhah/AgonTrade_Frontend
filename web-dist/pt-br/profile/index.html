@@ -14647,38 +14647,11 @@ h1, h2, h3, h4, h5 {
   }
 }
 </style>
-    <script>
-        // Root-path language redirect before hydration.
-        // This keeps locale routing working even if hydration is delayed in production.
-        (function () {
-            if (window.location.pathname !== "/") return;
-            var langs = [];
-            if (Array.isArray(navigator.languages)) langs = navigator.languages.slice();
-            if (navigator.language) langs.push(navigator.language);
-            var target = "/en-us";
-            for (var i = 0; i < langs.length; i++) {
-                var l = String(langs[i] || "").toLowerCase();
-                if (l === "pt-br" || l === "pt" || l === "pt_pt") { target = "/pt-br"; break; }
-                if (l === "es" || l === "es-es" || l === "es_mx") { target = "/es"; break; }
-                if (l === "en-us" || l === "en" || l === "en_gb" || l === "en-au") { target = "/en-us"; break; }
-            }
-            if (window.location.pathname !== target) {
-                window.location.replace(target);
-            }
-        })();
-    </script>
 </head>
 <body>
     <noscript>This application requires JavaScript to run.</noscript>
     <div id="main"><div class="app-root"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand"><i class="fas fa-chart-line"></i><span style="margin-left: 0.5rem;">EpochalQuant</span></a><button class="navbar-toggler"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav"><ul class="navbar-nav nav-primary"><li class="nav-item"><a href="/pt-br" class="nav-link">Início</a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link">Blog</a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link">Painel</a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle">Mais</summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link">Registrar</a><a href="/pt-br/freebies" class="nav-link">Guias</a><a href="/pt-br/affiliate" class="nav-link">Afiliados</a><a href="/pt-br/reseller" class="nav-link">Revendedores</a><a href="/pt-br/business" class="nav-link">Empresas</a><a href="/pt-br/profile" class="nav-link" aria-current="page">Perfil</a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom">Entrar</a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta">Começar</a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select">Idioma</label><select class="language-select" id="language-select" value="pt-br"><option value="en-us">English</option><option value="pt-br" selected=true>Português (BR)</option><option value="es">Español</option></select></div></div></div></div></nav><div class="dashboard-page"><main class="main-content" style="padding-top: 5.5rem;"><div class="container"><div class="card" style="margin-bottom: 1.5rem;"><div class="card-header"><h3 class="card-title">Profile</h3><span style="color: var(--text-muted);">Manage your account details</span></div><div class="loading">Sign in to view your profile.</div><a href="/pt-br/login" class="btn btn-primary-custom">Sign in</a></div><div class="card affiliate-card"><div class="card-header"><h3 class="card-title">Earn by referring traders</h3><span style="color: var(--text-muted);">Launch your affiliate link in minutes.</span></div><p style="margin: 0 0 1rem; color: var(--text-muted);">Share your referral code and collect 60%, 10%, and 5% recurring commissions.</p><a href="/pt-br/affiliate" class="btn btn-primary-custom">Become an affiliate</a></div></div></main></div></div></div>
-    <script type="module">
-        import init from "/epochalquant_frontend.js";
-        const main = document.getElementById("main");
-        if (main) {
-            // Dioxus web initializes as a client app here; clear SSR body to avoid duplicated pages.
-            main.innerHTML = "";
-        }
-        init();
-    </script>
+    <script src="/static/bootstrap_pre.js"></script>
+    <script type="module" src="/static/bootstrap.js"></script>
 </body>
 </html>

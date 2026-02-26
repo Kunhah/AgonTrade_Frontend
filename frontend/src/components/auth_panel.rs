@@ -31,8 +31,16 @@ struct LoginState {
     identifier_input: String,
     password_input: String,
     otp_input: String,
+    requires_verification_code: bool,
     loading: bool,
     error: Option<String>,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Debug)]
+struct LoginFailure {
+    message: String,
+    requires_verification_code: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -101,16 +109,22 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
             }
         }
     });
+    use_effect(move || {
+        #[cfg(target_arch = "wasm32")]
+        {
+            scrub_sensitive_query_params();
+        }
+    });
 
-    let handle_login = {
+    let mut submit_login = {
         let on_login = props.on_login.clone();
-        move |evt: FormEvent| {
-            evt.prevent_default();
+        move || {
             #[cfg(target_arch = "wasm32")]
             {
                 let form = login.read().clone();
                 if form.identifier_input.trim().is_empty() || form.password_input.trim().is_empty() {
-                    login.write().error = Some("Please enter your username/email and password.".to_string());
+                    login.write().error =
+                        Some(t(language, "dashboard.auth.error.missing_credentials").to_string());
                     return;
                 }
                 login.write().loading = true;
@@ -119,17 +133,40 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                     let form = form.clone();
                     to_owned![login];
                     let on_login = on_login.clone();
+                    let language = language;
                     async move {
                         log_auth("login:start");
-                        send_frontend_log("login", "info", "start", None).await;
-                        match perform_login(&form.identifier_input, &form.password_input, &form.otp_input).await {
+                        send_frontend_log(
+                            "login",
+                            "info",
+                            "start",
+                            Some(format!(
+                                "identifier={} otp_present={}",
+                                form.identifier_input.trim(),
+                                !form.otp_input.trim().is_empty()
+                            )),
+                        )
+                        .await;
+                        match perform_login(
+                            language,
+                            &form.identifier_input,
+                            &form.password_input,
+                            &form.otp_input,
+                        )
+                        .await
+                        {
                             Ok(user) => {
                                 log_auth(&format!("login:success user={}", user));
                                 send_frontend_log(
                                     "login",
                                     "info",
                                     "success",
-                                    Some(format!("user={}", user)),
+                                    Some(format!(
+                                        "user={} identifier={} otp_present={}",
+                                        user,
+                                        form.identifier_input.trim(),
+                                        !form.otp_input.trim().is_empty()
+                                    )),
                                 )
                                 .await;
                                 login.set(LoginState::default());
@@ -138,16 +175,26 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                                 });
                             }
                             Err(err) => {
-                                log_auth(&format!("login:error {}", err));
+                                log_auth(&format!("login:error {}", err.message));
                                 send_frontend_log(
                                     "login",
                                     "error",
                                     "failure",
-                                    Some(err.clone()),
+                                    Some(format!(
+                                        "identifier={} requires_verification_code={} cause={}",
+                                        form.identifier_input.trim(),
+                                        err.requires_verification_code,
+                                        err.message
+                                    )),
                                 )
                                 .await;
-                                login.write().error = Some(err);
-                                login.write().loading = false;
+                                let mut login_write = login.write();
+                                login_write.error = Some(err.message.clone());
+                                login_write.loading = false;
+                                login_write.password_input.clear();
+                                if err.requires_verification_code {
+                                    login_write.requires_verification_code = true;
+                                }
                             }
                         }
                     }
@@ -155,8 +202,16 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
-                login.write().error = Some("Login is only supported in the web build.".to_string());
+                login.write().error = Some(t(language, "dashboard.auth.error.web_only").to_string());
             }
+        }
+    };
+
+    let handle_login = {
+        let mut submit_login = submit_login.clone();
+        move |evt: FormEvent| {
+            evt.prevent_default();
+            submit_login();
         }
     };
 
@@ -166,15 +221,15 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
     rsx! {
         div { class: "auth-form",
             h2 { style: "color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;", { t(language, "dashboard.auth.title") } }
-            form { id: "login-form", onsubmit: handle_login,
+            form { id: "login-form", onsubmit: handle_login, prevent_default: "onsubmit", autocomplete: "off",
                 div { class: "form-group",
                     label { class: "form-label", r#for: "identifier", { t(language, "dashboard.auth.identifier") } }
                     input {
                         r#type: "text",
                         id: "identifier",
-                        name: "identifier",
                         class: "form-input",
                         required: true,
+                        autocomplete: "off",
                         placeholder: t(language, "dashboard.auth.identifier_placeholder"),
                         value: "{login.read().identifier_input}",
                         oninput: move |e| login.write().identifier_input = e.value(),
@@ -185,27 +240,36 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                     input {
                         r#type: "password",
                         id: "password",
-                        name: "password",
                         class: "form-input",
                         required: true,
+                        autocomplete: "off",
                         value: "{login.read().password_input}",
                         oninput: move |e| login.write().password_input = e.value(),
                     }
                 }
-                div { class: "form-group",
-                    label { class: "form-label", r#for: "otp", "2FA Code (if required)" }
-                    input {
-                        r#type: "text",
-                        id: "otp",
-                        name: "otp",
-                        class: "form-input",
-                        placeholder: "6-digit code",
-                        value: "{login.read().otp_input}",
-                        oninput: move |e| login.write().otp_input = e.value(),
+                if login.read().requires_verification_code {
+                    div { class: "form-group",
+                        label { class: "form-label", r#for: "otp", { t(language, "dashboard.auth.verification_label") } }
+                        input {
+                            r#type: "text",
+                            id: "otp",
+                            class: "form-input",
+                            autocomplete: "off",
+                            placeholder: t(language, "dashboard.auth.verification_placeholder"),
+                            value: "{login.read().otp_input}",
+                            oninput: move |e| login.write().otp_input = e.value(),
+                        }
+                        small {
+                            style: "display: block; margin-top: 0.4rem; color: var(--text-muted);",
+                            { t(language, "dashboard.auth.verification_help") }
+                        }
                     }
                 }
                 div { class: "form-group",
-                    button { r#type: "submit", class: "btn btn-primary", style: "width: 100%;",
+                    button {
+                        r#type: "submit",
+                        class: "btn btn-primary",
+                        style: "width: 100%;",
                         disabled: login.read().loading,
                         { if login.read().loading { "Signing in..." } else { t(language, "dashboard.auth.login_button") } }
                     }
@@ -311,52 +375,152 @@ fn friendly_oauth_error(raw: &str) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn parse_login_error(raw: String) -> String {
+fn parse_login_error(language: Language, raw: String) -> LoginFailure {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return "Login failed. Please check your credentials.".to_string();
+        return LoginFailure {
+            message: t(language, "dashboard.auth.error.login_failed").to_string(),
+            requires_verification_code: false,
+        };
     }
     if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
         if let Some(msg) = value.get("error").and_then(|m| m.as_str()) {
-            return friendly_login_error(msg);
+            return friendly_login_error(language, msg);
         }
         if let Some(msg) = value.get("message").and_then(|m| m.as_str()) {
-            return friendly_login_error(msg);
+            return friendly_login_error(language, msg);
+        }
+        if let Some(msg) = value.get("detail").and_then(|m| m.as_str()) {
+            return friendly_login_error(language, msg);
         }
     }
-    friendly_login_error(trimmed)
+    friendly_login_error(language, trimmed)
 }
 
 #[cfg(target_arch = "wasm32")]
-fn friendly_login_error(message: &str) -> String {
+fn friendly_login_error(language: Language, message: &str) -> LoginFailure {
     let normalized = message.trim();
     if normalized.is_empty() {
-        return "Login failed. Please check your credentials.".to_string();
+        return LoginFailure {
+            message: t(language, "dashboard.auth.error.login_failed").to_string(),
+            requires_verification_code: false,
+        };
     }
     let lower = normalized.to_lowercase();
+    if lower.contains("failed to fetch")
+        || lower.contains("network/cors error")
+        || lower.contains("network error")
+        || lower.contains("cors")
+    {
+        log_auth("login:cause backend unreachable or CORS");
+        return LoginFailure {
+            message: "Login failed: cannot reach backend. Please try again in a few moments."
+                .to_string(),
+            requires_verification_code: false,
+        };
+    }
     if lower.contains("invalid credentials") {
-        return "Login failed: incorrect email/username or password.".to_string();
+        log_auth("login:cause invalid credentials");
+        return LoginFailure {
+            message: t(language, "dashboard.auth.error.invalid_credentials").to_string(),
+            requires_verification_code: false,
+        };
+    }
+    if lower.contains("not found") {
+        log_auth("login:cause user not found");
+        return LoginFailure {
+            message: t(language, "dashboard.auth.error.invalid_credentials").to_string(),
+            requires_verification_code: false,
+        };
     }
     if lower.contains("confirm your email") {
-        return "Please confirm your email before logging in.".to_string();
+        log_auth("login:cause email unconfirmed");
+        return LoginFailure {
+            message: t(language, "dashboard.auth.error.confirm_email").to_string(),
+            requires_verification_code: false,
+        };
+    }
+    if lower.contains("csrf")
+        || lower.contains("missing csrf")
+        || lower.contains("invalid csrf")
+        || lower.contains("session")
+    {
+        log_auth("login:cause session or csrf");
+        return LoginFailure {
+            message: "Your session expired. Please refresh and try again.".to_string(),
+            requires_verification_code: false,
+        };
     }
     if lower.contains("unauthorized") {
-        return "Login failed. Please check your credentials.".to_string();
+        log_auth("login:cause unauthorized");
+        return LoginFailure {
+            message: t(language, "dashboard.auth.error.login_failed").to_string(),
+            requires_verification_code: false,
+        };
     }
-    if lower.contains("two-factor authentication required") {
-        return "2FA required: check your email for the code, then enter it and login again.".to_string();
+    if lower.contains("two-factor authentication required")
+        || lower.contains("two factor authentication required")
+    {
+        log_auth("login:cause verification required");
+        return LoginFailure {
+            message: t(language, "dashboard.auth.error.verification_required").to_string(),
+            requires_verification_code: true,
+        };
     }
-    if lower.contains("invalid two-factor authentication code") {
-        return "Invalid 2FA code. Please try again.".to_string();
+    if lower.contains("invalid two-factor authentication code")
+        || lower.contains("invalid two factor authentication code")
+    {
+        log_auth("login:cause invalid verification code");
+        return LoginFailure {
+            message: t(language, "dashboard.auth.error.invalid_verification_code").to_string(),
+            requires_verification_code: true,
+        };
     }
     if lower.contains("another admin must approve this login") {
-        return "Admin login blocked: another admin must approve this new device/IP login.".to_string();
+        log_auth("login:cause admin approval required");
+        return LoginFailure {
+            message: t(language, "dashboard.auth.error.admin_approval_required").to_string(),
+            requires_verification_code: false,
+        };
     }
-    format!("Login failed: {normalized}")
+    if lower.contains("temporarily unavailable")
+        || lower.contains("configuration")
+        || lower.contains("database")
+        || lower.contains("service unavailable")
+    {
+        log_auth("login:cause backend unavailable");
+        return LoginFailure {
+            message: "Login is temporarily unavailable. Please try again in a few minutes."
+                .to_string(),
+            requires_verification_code: false,
+        };
+    }
+    if lower.contains("authentication failed unexpectedly") {
+        log_auth("login:cause unexpected backend failure");
+        return LoginFailure {
+            message: "Login failed due to an unexpected server error. Please try again."
+                .to_string(),
+            requires_verification_code: false,
+        };
+    }
+    log_auth(&format!("login:cause backend_response {}", normalized));
+    LoginFailure {
+        message: format!(
+            "{}{}",
+            t(language, "dashboard.auth.error.generic_prefix"),
+            normalized
+        ),
+        requires_verification_code: false,
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn perform_login(identifier: &str, password: &str, otp_code: &str) -> Result<String, String> {
+async fn perform_login(
+    language: Language,
+    identifier: &str,
+    password: &str,
+    otp_code: &str,
+) -> Result<String, LoginFailure> {
     let machine_fingerprint = machine_fingerprint();
     let otp_value = {
         let trimmed = otp_code.trim();
@@ -383,7 +547,7 @@ async fn perform_login(identifier: &str, password: &str, otp_code: &str) -> Resu
                 Some(err.clone()),
             )
             .await;
-            return Err(parse_login_error(err));
+            return Err(parse_login_error(language, err));
         }
     };
     log_auth("login:response status=200");
@@ -395,13 +559,19 @@ async fn perform_login(identifier: &str, password: &str, otp_code: &str) -> Resu
     )
     .await;
 
-    let value: Value = serde_json::from_str(&response).map_err(|e| format!("{e:?}"))?;
+    let value: Value = serde_json::from_str(&response).map_err(|e| LoginFailure {
+        message: format!("{e:?}"),
+        requires_verification_code: false,
+    })?;
     if let Some(user) = value.get("username").and_then(|v| v.as_str()) {
         if !user.trim().is_empty() {
             return Ok(user.to_string());
         }
     }
-    let current = fetch_current_user().await?;
+    let current = fetch_current_user().await.map_err(|err| LoginFailure {
+        message: err,
+        requires_verification_code: false,
+    })?;
     Ok(current.username)
 }
 
@@ -453,6 +623,28 @@ fn machine_fingerprint() -> String {
         let digest = hasher.finalize();
         format!("v2:{}", hex::encode(digest))
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn scrub_sensitive_query_params() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let location = window.location();
+    let search = location.search().unwrap_or_default();
+    let lower = search.to_lowercase();
+    if !(lower.contains("password=") || lower.contains("identifier=") || lower.contains("otp=")) {
+        return;
+    }
+    let pathname = location.pathname().unwrap_or_else(|_| "/".to_string());
+    if let Ok(history) = window.history() {
+        let _ = history.replace_state_with_url(
+            &wasm_bindgen::JsValue::NULL,
+            "",
+            Some(&pathname),
+        );
+    }
+    log_auth("login:scrubbed sensitive query params from URL");
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -1,0 +1,74 @@
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+use dioxus::prelude::*;
+use dioxus_router::Link;
+
+use crate::{
+    app::Route,
+    i18n::{t, Language},
+};
+
+#[cfg(target_arch = "wasm32")]
+use web_sys;
+
+#[component]
+pub fn RegisterSuccessPage(lang: Language) -> Element {
+    let language = lang;
+    let referrer = ref_from_query();
+    let login_href = if let Some(ref_addr) = referrer {
+        format!("/{}/login?registered=1&ref={}", language.as_path(), ref_addr)
+    } else {
+        format!("/{}/login?registered=1", language.as_path())
+    };
+
+    rsx! {
+        div { class: "dashboard-page",
+            main { class: "main-content", style: "padding-top: 5.5rem;",
+                div { class: "container",
+                    div { class: "auth-form",
+                        h2 { style: "color: var(--text-light); font-weight: 700; margin-bottom: 0.5rem;",
+                            { t(language, "register.success.title") }
+                        }
+                        p { style: "color: var(--text-muted); margin-bottom: 1.25rem;",
+                            { t(language, "register.success.subtitle") }
+                        }
+                        div { class: "alert alert-success", style: "margin-bottom: 1rem;",
+                            { t(language, "register.success.notice") }
+                        }
+                        a {
+                            class: "btn btn-primary",
+                            href: "{login_href}",
+                            style: "width: 100%;",
+                            { t(language, "register.success.login_cta") }
+                        }
+                        div { style: "margin-top: 0.75rem; text-align: center;",
+                            Link {
+                                to: Route::HomeRoute { lang: language },
+                                style: "color: var(--text-muted); text-decoration: underline;",
+                                { t(language, "register.success.home_cta") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn ref_from_query() -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let window = web_sys::window()?;
+        let location = window.location();
+        let search = location.search().ok()?;
+        let trimmed = search.trim_start_matches('?');
+        for pair in trimmed.split('&') {
+            let mut parts = pair.splitn(2, '=');
+            if let (Some(key), Some(value)) = (parts.next(), parts.next()) {
+                if key == "ref" && !value.is_empty() {
+                    return Some(value.to_string());
+                }
+            }
+        }
+    }
+    None
+}

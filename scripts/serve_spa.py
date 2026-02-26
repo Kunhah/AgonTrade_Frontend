@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+import errno
 import http.server
 import os
 import pathlib
@@ -184,9 +185,25 @@ class SPAHandler(http.server.SimpleHTTPRequestHandler):
 def main():
     root = pathlib.Path(__file__).resolve().parent.parent / "web-dist"
     os.chdir(root)
-    port = int(os.environ.get("PORT", "8080"))
-    print(f"Serving {root} with SPA fallback on http://0.0.0.0:{port}")
-    http.server.test(HandlerClass=SPAHandler, port=port)
+    requested_port = int(os.environ.get("PORT", "8081"))
+    fallback_ports = [requested_port]
+    if requested_port != 8082:
+        fallback_ports.append(8082)
+
+    for i, port in enumerate(fallback_ports):
+        try:
+            server = http.server.ThreadingHTTPServer(("0.0.0.0", port), SPAHandler)
+            print(f"Serving {root} with SPA fallback on http://0.0.0.0:{port}")
+            server.serve_forever()
+            return 0
+        except OSError as err:
+            is_last_attempt = i == len(fallback_ports) - 1
+            if err.errno == errno.EADDRINUSE and not is_last_attempt:
+                print(f"Port {port} is in use, trying {fallback_ports[i + 1]}...")
+                continue
+            raise
+
+    return 1
 
 
 if __name__ == "__main__":

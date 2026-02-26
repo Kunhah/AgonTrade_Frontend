@@ -34,15 +34,40 @@ pub async fn login_handler(
     headers: HeaderMap,
     Json(login_req): Json<AuthLoginRequest>,
 ) -> Result<Response, (StatusCode, String)> {
-    println!(
-        "[auth][login] attempt identifier={}",
-        login_req.username.trim()
-    );
+    let identifier = login_req.username.trim().to_string();
+    let otp_present = login_req
+        .otp_code
+        .as_deref()
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false);
+    let fingerprint_present = login_req
+        .machine_fingerprint
+        .as_deref()
+        .map(|v| !v.trim().is_empty())
+        .unwrap_or(false);
     let client_ip = Some(resolve_client_ip(&headers, addr).to_string());
+    let user_agent = headers
+        .get(header::USER_AGENT)
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or("<unknown>")
+        .to_string();
+    println!(
+        "[auth][login] attempt identifier={} ip={} ua={} otp_present={} machine_fingerprint_present={}",
+        identifier,
+        client_ip.clone().unwrap_or_else(|| "<none>".to_string()),
+        user_agent,
+        otp_present,
+        fingerprint_present
+    );
 
     match auth_service.authenticate(login_req, client_ip).await {
         Ok(resp) => {
-            println!("[auth][login] success");
+            println!(
+                "[auth][login] success identifier={} user_id={} tier={}",
+                identifier,
+                resp.user_id,
+                resp.tier
+            );
             let mut headers = HeaderMap::new();
             let access_max_age = resp.expires_in;
             let refresh_max_age = 60 * 60 * 24 * 30;
@@ -68,7 +93,12 @@ pub async fn login_handler(
         }
         Err(err) => {
             IdentityApplication::auth_failure_delay().await;
-            println!("[auth][login] failure: {}", err);
+            println!(
+                "[auth][login] failure identifier={} cause={} detail={}",
+                identifier,
+                classify_auth_error(&err.to_string()),
+                err
+            );
             Err(map_auth_error_public(err))
         }
     }
@@ -140,42 +170,52 @@ pub async fn register_handler(
     let affiliate = payload.affiliate_address.clone();
     let username = payload.username.clone();
     let email = payload.email.clone();
+    let legal_accepted = payload.terms_accepted && payload.privacy_accepted && payload.risk_acknowledged;
     let consent_ip = Some(resolve_client_ip(&headers, addr).to_string());
     let consent_user_agent = headers
         .get("user-agent")
         .and_then(|value| value.to_str().ok())
         .map(|value| value.to_string());
     println!(
-        "[auth][register] attempt username={} email={}",
+        "[auth][register] attempt username={} email={} ip={} ua={} affiliate_present={} legal_accepted={}",
         username.trim(),
-        email.trim()
+        email.trim(),
+        consent_ip.clone().unwrap_or_else(|| "<none>".to_string()),
+        consent_user_agent.clone().unwrap_or_else(|| "<unknown>".to_string()),
+        affiliate.is_some(),
+        legal_accepted
     );
     let response = match auth_service
         .register_user(payload, consent_ip, consent_user_agent)
         .await
     {
         Ok(resp) => {
-            println!("[auth][register] success username={}", username.trim());
+            println!(
+                "[auth][register] success username={} user_id_present={} message={}",
+                username.trim(),
+                resp.user_id.is_some(),
+                resp.message
+            );
             resp
         }
         Err(auth::AuthError::AlreadyExists(_)) => {
             IdentityApplication::auth_failure_delay().await;
             println!(
-                "[auth][register] existing account username={} email={}",
+                "[auth][register] failure username={} email={} cause=already_exists",
                 username.trim(),
                 email.trim()
             );
-            RegisterResponse {
-                success: true,
-                message: "If the account can be created, you will receive a confirmation email."
-                    .into(),
-                user_id: None,
-            }
+            return Err((
+                StatusCode::CONFLICT,
+                "Email already exists in the database.".to_string(),
+            ));
         }
         Err(err) => {
             println!(
-                "[auth][register] failure username={} error={}",
+                "[auth][register] failure username={} email={} cause={} error={}",
                 username.trim(),
+                email.trim(),
+                classify_auth_error(&err.to_string()),
                 err
             );
             IdentityApplication::auth_failure_delay().await;
@@ -195,6 +235,29 @@ pub async fn register_handler(
     }
 
     Ok(Json(response))
+}
+
+fn classify_auth_error(err: &str) -> &'static str {
+    let lower = err.to_lowercase();
+    if lower.contains("already exists") {
+        "already_exists"
+    } else if lower.contains("invalid credentials") || lower.contains("unauthorized") {
+        "invalid_credentials"
+    } else if lower.contains("two-factor authentication required")
+        || lower.contains("two factor authentication required")
+    {
+        "verification_required"
+    } else if lower.contains("invalid two-factor authentication code")
+        || lower.contains("invalid two factor authentication code")
+    {
+        "verification_code_invalid"
+    } else if lower.contains("approve this login") {
+        "admin_approval_required"
+    } else if lower.contains("validation") {
+        "validation_error"
+    } else {
+        "other"
+    }
 }
 
 pub async fn confirm_handler(

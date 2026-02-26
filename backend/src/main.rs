@@ -441,11 +441,53 @@ async fn main() {
     let static_dir = std::env::var("STATIC_DIR")
         .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../static").to_string());
 
+    println!(
+        "[frontend/startup] web_dist_dir={} images_dir={} static_dir={}",
+        web_dist_dir, images_dir, static_dir
+    );
+    for (label, path) in [
+        ("index", web_dist_index.as_str()),
+        ("js", web_dist_js.as_str()),
+        ("wasm", web_dist_wasm.as_str()),
+    ] {
+        match std::fs::metadata(path) {
+            Ok(meta) => {
+                println!(
+                    "[frontend/startup] asset={} exists=true bytes={}",
+                    label,
+                    meta.len()
+                );
+            }
+            Err(err) => {
+                eprintln!(
+                    "[frontend/startup] asset={} exists=false path={} err={}",
+                    label, path, err
+                );
+            }
+        }
+    }
+    match std::fs::read_dir(&web_dist_snippets) {
+        Ok(entries) => {
+            let snippet_dirs = entries.filter_map(Result::ok).count();
+            println!(
+                "[frontend/startup] snippets_dir={} entries={}",
+                web_dist_snippets, snippet_dirs
+            );
+        }
+        Err(err) => {
+            eprintln!(
+                "[frontend/startup] snippets_dir_missing path={} err={}",
+                web_dist_snippets, err
+            );
+        }
+    }
+
     let frontend_dir = ServeDir::new(&web_dist_dir).fallback(ServeFile::new(&web_dist_index));
-    // Assets currently use stable filenames; avoid immutable long-term caching to prevent stale UI after deploys.
+    // Assets currently use stable filenames; disable storage caching to avoid stale JS/WASM
+    // mismatches after deploys (common cause of "header only" hydration failures).
     let static_cache = SetResponseHeaderLayer::if_not_present(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("public, max-age=0, must-revalidate"),
+        HeaderValue::from_static("no-store, max-age=0"),
     );
     let frontend_assets = Router::new()
         .route_service("/epochalquant_frontend.js", ServeFile::new(&web_dist_js))
@@ -809,19 +851,59 @@ async fn main() {
 // ------------------------------
 
 async fn frontend_log_handler(Json(payload): Json<FrontendLog>) -> Result<StatusCode, StatusCode> {
-    let message = payload.message.trim();
+    let message = redact_frontend_log_secrets(payload.message.trim());
     let clipped = if message.len() > 500 {
         format!("{}…", &message[..500])
     } else {
-        message.to_string()
+        message
     };
     println!(
-        "[frontend][{}][{}] {}",
+        "[frontend/log][{}][{}] {}",
         payload.level.trim(),
         payload.source.trim(),
         clipped
     );
     Ok(StatusCode::NO_CONTENT)
+}
+
+fn redact_frontend_log_secrets(input: &str) -> String {
+    let mut out = input.to_string();
+    for key in ["password", "otp", "identifier"] {
+        out = redact_query_key_value(&out, key);
+    }
+    out
+}
+
+fn redact_query_key_value(input: &str, key: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let bytes = input.as_bytes();
+    let key_pat = format!("{key}=");
+    let key_bytes = key_pat.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if i + key_bytes.len() <= bytes.len()
+            && bytes[i..i + key_bytes.len()].eq_ignore_ascii_case(key_bytes)
+        {
+            out.push_str(&input[i..i + key_bytes.len()]);
+            out.push_str("[REDACTED]");
+            i += key_bytes.len();
+            while i < bytes.len() {
+                let c = bytes[i] as char;
+                if c == '&' || c == ' ' || c == '|' || c == '#' {
+                    break;
+                }
+                i += 1;
+            }
+            continue;
+        }
+        if let Some(ch) = input[i..].chars().next() {
+            out.push(ch);
+            i += ch.len_utf8();
+        } else {
+            break;
+        }
+    }
+    out
 }
 
 async fn admin_trap_page_handler(
@@ -1030,6 +1112,7 @@ async fn affiliate_register_handler(
 #[derive(Deserialize)]
 struct AffiliateOnchainRegisterRequest {
     wallet_address: String,
+    chain: Option<String>,
 }
 
 #[derive(Serialize)]
@@ -1037,10 +1120,12 @@ struct AffiliateOnchainRegisterResponse {
     submitted: bool,
     tx_hash: Option<String>,
     skipped_reason: Option<String>,
+    chain: Option<String>,
 }
 
 #[derive(Debug, Clone)]
 struct ReferralOwnerConfig {
+    chain: String,
     contract_address: Address,
     rpc_http: String,
     chain_id: Option<u64>,
@@ -1067,12 +1152,14 @@ async fn affiliate_register_onchain_handler(
             submitted: false,
             tx_hash: None,
             skipped_reason: Some("no_registered_affiliate".to_string()),
+            chain: payload.chain.clone(),
         }));
     };
 
     let referrer_address =
         parse_eth_address(attribution.affiliate_address.trim(), "affiliate_address")?;
-    let cfg = load_referral_owner_config().map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let cfg = load_referral_owner_config(payload.chain.as_deref())
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
 
     let tx_hash = submit_register_referral_owner_tx(&cfg, referral_address, referrer_address)
         .await
@@ -1082,6 +1169,7 @@ async fn affiliate_register_onchain_handler(
         submitted: true,
         tx_hash: Some(tx_hash),
         skipped_reason: None,
+        chain: Some(cfg.chain),
     }))
 }
 
@@ -1119,49 +1207,47 @@ async fn affiliate_link_handler(
     Ok(StatusCode::NO_CONTENT)
 }
 
-async fn referral_config_handler() -> impl IntoResponse {
+#[derive(Deserialize)]
+struct ReferralConfigQuery {
+    chain: Option<String>,
+}
+
+async fn referral_config_handler(Query(query): Query<ReferralConfigQuery>) -> impl IntoResponse {
     #[derive(Serialize)]
     struct ReferralConfigResponse {
+        selected_chain: String,
+        available_chains: Vec<String>,
         contract_address: String,
         allowance_spender_address: Option<String>,
         allowance_token_address: Option<String>,
     }
 
-    let (yaml_contract, yaml_spender, yaml_token) = load_referral_config_from_yaml();
-
-    let contract_address = yaml_contract.unwrap_or_else(|| {
-        std::env::var("REFERRAL_CONTRACT_ADDRESS")
-            .unwrap_or_else(|_| "0x0000000000000000000000000000000000000000".to_string())
+    let chain = match select_referral_chain(query.chain.as_deref()) {
+        Ok(chain) => chain,
+        Err(error) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(serde_json::json!({ "error": error })),
+            )
+                .into_response();
+        }
+    };
+    let available_chains = referral_allowed_chains();
+    let contract_address = referral_contract_address_for_chain(&chain)
+        .unwrap_or_else(|| "0x0000000000000000000000000000000000000000".to_string());
+    let allowance_spender_address = referral_allowance_spender_for_chain(&chain).or_else(|| {
+        std::env::var("TRADING_CONTRACT_ADDRESS").ok().and_then(|value| normalize_optional_env_value(&value))
     });
-    let allowance_spender_address = yaml_spender.or_else(|| std::env::var("ALLOWANCE_SPENDER_ADDRESS")
-        .ok()
-        .or_else(|| std::env::var("TRADING_CONTRACT_ADDRESS").ok())
-        .and_then(|value| {
-            let trimmed = value.trim();
-            if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("0x0000000000000000000000000000000000000000")
-            {
-                None
-            } else {
-                Some(trimmed.to_string())
-            }
-        }));
-    let allowance_token_address = yaml_token.or_else(|| std::env::var("ALLOWANCE_TOKEN_ADDRESS")
-        .ok()
-        .and_then(|value| {
-            let trimmed = value.trim();
-            if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("0x0000000000000000000000000000000000000000")
-            {
-                None
-            } else {
-                Some(trimmed.to_string())
-            }
-        }));
+    let allowance_token_address = referral_allowance_token_for_chain(&chain);
 
     Json(ReferralConfigResponse {
+        selected_chain: chain,
+        available_chains,
         contract_address,
         allowance_spender_address,
         allowance_token_address,
     })
+    .into_response()
 }
 
 fn load_referral_config_from_yaml() -> (Option<String>, Option<String>, Option<String>) {
@@ -1192,59 +1278,123 @@ fn load_referral_config_from_yaml() -> (Option<String>, Option<String>, Option<S
     (contract, spender, token)
 }
 
-fn load_referral_owner_config() -> Result<ReferralOwnerConfig, String> {
+fn load_referral_owner_config(requested_chain: Option<&str>) -> Result<ReferralOwnerConfig, String> {
+    let selected_chain = select_referral_chain(requested_chain)?;
     let path = std::env::var("CRYPTO_GATEWAY_CONFIG_PATH")
         .unwrap_or_else(|_| format!("{}/config/crypto_gateway.yml", env!("CARGO_MANIFEST_DIR")));
     let raw = std::fs::read_to_string(path).unwrap_or_default();
     let yaml: serde_yaml::Value = serde_yaml::from_str(&raw).unwrap_or(serde_yaml::Value::Null);
 
-    let root = yaml.get("referral");
-    let configured_chain = root
-        .and_then(|v| yaml_text(v, "chain"))
-        .or_else(|| std::env::var("REFERRAL_CHAIN").ok());
-
-    let contract_address = root
-        .and_then(|v| yaml_text(v, "contract_address"))
-        .or_else(|| std::env::var("REFERRAL_CONTRACT_ADDRESS").ok())
+    let contract_address = env_referral_chain_value("REFERRAL_CONTRACT_ADDRESS", &selected_chain)
+        .or_else(|| yaml_chain_text(&yaml, &selected_chain, "contract_address"))
         .ok_or_else(|| "Missing referral contract address".to_string())?;
     let contract_address = contract_address
         .parse::<Address>()
         .map_err(|_| "Invalid referral contract address".to_string())?;
 
-    let rpc_http = root
-        .and_then(|v| yaml_text(v, "rpc_http"))
-        .or_else(|| std::env::var("REFERRAL_RPC_HTTP").ok())
-        .or_else(|| {
-            configured_chain
-                .as_deref()
-                .and_then(|chain| yaml_chain_http_rpc(&yaml, chain))
-        })
+    let rpc_http = env_referral_chain_value("REFERRAL_RPC_HTTP", &selected_chain)
+        .or_else(|| yaml_chain_http_rpc(&yaml, &selected_chain))
         .ok_or_else(|| "Missing referral RPC HTTP endpoint".to_string())?;
 
-    let chain_id = root
-        .and_then(|v| yaml_u64(v, "chain_id"))
-        .or_else(|| {
-            std::env::var("REFERRAL_CHAIN_ID")
-                .ok()
-                .and_then(|v| v.trim().parse::<u64>().ok())
-        })
-        .or_else(|| {
-            configured_chain
-                .as_deref()
-                .and_then(|chain| yaml_chain_id(&yaml, chain))
-        });
+    let chain_id = env_referral_chain_value("REFERRAL_CHAIN_ID", &selected_chain)
+        .and_then(|v| v.trim().parse::<u64>().ok())
+        .or_else(|| yaml_chain_id(&yaml, &selected_chain));
 
-    let owner_private_key = root
-        .and_then(|v| yaml_text(v, "owner_private_key"))
-        .or_else(|| std::env::var("REFERRAL_OWNER_PRIVATE_KEY").ok())
+    let owner_private_key = env_referral_chain_value("REFERRAL_OWNER_PRIVATE_KEY", &selected_chain)
+        .or_else(|| yaml_chain_text(&yaml, &selected_chain, "owner_private_key"))
         .ok_or_else(|| "Missing referral owner private key".to_string())?;
 
     Ok(ReferralOwnerConfig {
+        chain: selected_chain,
         contract_address,
         rpc_http,
         chain_id,
         owner_private_key,
     })
+}
+
+fn select_referral_chain(requested_chain: Option<&str>) -> Result<String, String> {
+    let requested = requested_chain.map(normalize_chain_name).filter(|v| !v.is_empty());
+    let allowed = referral_allowed_chains();
+    if allowed.is_empty() {
+        return Err("REFERRAL_ALLOWED_CHAINS must include at least one chain".to_string());
+    }
+    let selected = requested.unwrap_or_else(|| allowed[0].clone());
+    if allowed.iter().any(|chain| chain == &selected) {
+        return Ok(selected);
+    }
+    Err(format!("Unsupported referral chain '{selected}'. Allowed: {}", allowed.join(",")))
+}
+
+fn referral_allowed_chains() -> Vec<String> {
+    let mut chains = std::env::var("REFERRAL_ALLOWED_CHAINS")
+        .ok()
+        .map(|value| {
+            value
+                .split(',')
+                .map(normalize_chain_name)
+                .filter(|value| !value.is_empty())
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
+    chains.sort();
+    chains.dedup();
+    chains
+}
+
+fn normalize_chain_name(value: &str) -> String {
+    value.trim().to_lowercase()
+}
+
+fn referral_chain_env_suffix(chain: &str) -> String {
+    chain
+        .chars()
+        .map(|ch| if ch.is_ascii_alphanumeric() { ch.to_ascii_uppercase() } else { '_' })
+        .collect()
+}
+
+fn env_referral_chain_value(prefix: &str, chain: &str) -> Option<String> {
+    let key = format!("{prefix}__{}", referral_chain_env_suffix(chain));
+    std::env::var(key)
+        .ok()
+        .and_then(|value| normalize_optional_env_value(&value))
+}
+
+fn normalize_optional_env_value(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("0x0000000000000000000000000000000000000000") {
+        return None;
+    }
+    Some(trimmed.to_string())
+}
+
+fn referral_contract_address_for_chain(chain: &str) -> Option<String> {
+    let path = std::env::var("CRYPTO_GATEWAY_CONFIG_PATH")
+        .unwrap_or_else(|_| format!("{}/config/crypto_gateway.yml", env!("CARGO_MANIFEST_DIR")));
+    let raw = std::fs::read_to_string(path).unwrap_or_default();
+    let yaml: serde_yaml::Value = serde_yaml::from_str(&raw).unwrap_or(serde_yaml::Value::Null);
+    env_referral_chain_value("REFERRAL_CONTRACT_ADDRESS", chain)
+        .or_else(|| yaml_chain_text(&yaml, chain, "contract_address"))
+}
+
+fn referral_allowance_spender_for_chain(chain: &str) -> Option<String> {
+    let path = std::env::var("CRYPTO_GATEWAY_CONFIG_PATH")
+        .unwrap_or_else(|_| format!("{}/config/crypto_gateway.yml", env!("CARGO_MANIFEST_DIR")));
+    let raw = std::fs::read_to_string(path).unwrap_or_default();
+    let yaml: serde_yaml::Value = serde_yaml::from_str(&raw).unwrap_or(serde_yaml::Value::Null);
+    env_referral_chain_value("ALLOWANCE_SPENDER_ADDRESS", chain)
+        .or_else(|| yaml_chain_text(&yaml, chain, "allowance_spender_address"))
+        .and_then(|value| normalize_optional_env_value(&value))
+}
+
+fn referral_allowance_token_for_chain(chain: &str) -> Option<String> {
+    let path = std::env::var("CRYPTO_GATEWAY_CONFIG_PATH")
+        .unwrap_or_else(|_| format!("{}/config/crypto_gateway.yml", env!("CARGO_MANIFEST_DIR")));
+    let raw = std::fs::read_to_string(path).unwrap_or_default();
+    let yaml: serde_yaml::Value = serde_yaml::from_str(&raw).unwrap_or(serde_yaml::Value::Null);
+    env_referral_chain_value("ALLOWANCE_TOKEN_ADDRESS", chain)
+        .or_else(|| yaml_chain_text(&yaml, chain, "allowance_token_address"))
+        .and_then(|value| normalize_optional_env_value(&value))
 }
 
 fn yaml_u64(root: &serde_yaml::Value, key: &str) -> Option<u64> {
@@ -1267,6 +1417,11 @@ fn yaml_chain_http_rpc(yaml: &serde_yaml::Value, chain: &str) -> Option<String> 
                 Some(value.to_string())
             }
         })
+}
+
+fn yaml_chain_text(yaml: &serde_yaml::Value, chain: &str, key: &str) -> Option<String> {
+    let chain_root = yaml.get("chains")?.get(chain)?;
+    yaml_text(chain_root, key).or_else(|| chain_root.get("referral").and_then(|v| yaml_text(v, key)))
 }
 
 fn yaml_chain_id(yaml: &serde_yaml::Value, chain: &str) -> Option<u64> {

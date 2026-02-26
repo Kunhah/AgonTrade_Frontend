@@ -70,6 +70,7 @@ RUN cargo build --release -p epochalquant_frontend --bin ssg --no-default-featur
 # Copy static assets late so asset-only edits do not invalidate wasm/ssg builds.
 COPY images images
 COPY fonts fonts
+COPY static static
 RUN cp -r css images fonts static web-dist/ 2>/dev/null || true
 
 # Fallback entry HTML only if SSG did not generate one.

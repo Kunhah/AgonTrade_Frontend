@@ -93,9 +93,11 @@ pub fn ResellerPage(lang: Language) -> Element {
                     error_message.set(Some("Choose a reseller code to continue.".to_string()));
                     return;
                 }
+                let (Some(user_name), Some(user_email)) = (user_name, user_email) else {
+                    error_message.set(Some("Sign in to request reseller access.".to_string()));
+                    return;
+                };
                 loading.set(true);
-                let user_name = user_name.unwrap();
-                let user_email = user_email.unwrap();
                 spawn_local(async move {
                     match register_reseller(&code, &user_name, &user_email).await {
                         Ok(_) => status_message.set(Some("Reseller request submitted. We will review it shortly.".to_string())),
