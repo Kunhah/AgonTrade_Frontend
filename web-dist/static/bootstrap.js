@@ -45,10 +45,11 @@ const postLog = (level, kind, message) => {
 document.addEventListener(
   "submit",
   (evt) => {
-    if (window.__eqHydrated) return;
     evt.preventDefault();
-    showBootNotice("Application is still loading. Please wait a moment and try again.");
-    postLog("warn", "submit-blocked", "prevented form submit before hydration");
+    if (!window.__eqHydrated) {
+      showBootNotice("Application is still loading. Please wait a moment and try again.");
+      postLog("warn", "submit-blocked", "prevented form submit before hydration");
+    }
   },
   true
 );

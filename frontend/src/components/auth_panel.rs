@@ -221,7 +221,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
     rsx! {
         div { class: "auth-form",
             h2 { style: "color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;", { t(language, "dashboard.auth.title") } }
-            form { id: "login-form", onsubmit: handle_login, prevent_default: "onsubmit", autocomplete: "off",
+            form { id: "login-form", onsubmit: handle_login, autocomplete: "off",
                 div { class: "form-group",
                     label { class: "form-label", r#for: "identifier", { t(language, "dashboard.auth.identifier") } }
                     input {

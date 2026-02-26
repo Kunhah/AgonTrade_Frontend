@@ -26,9 +26,10 @@
   document.addEventListener(
     "submit",
     (evt) => {
-      if (window.__eqHydrated) return;
       evt.preventDefault();
-      ensureNotice("Application is still loading. Please wait a moment and try again.");
+      if (!window.__eqHydrated) {
+        ensureNotice("Application is still loading. Please wait a moment and try again.");
+      }
     },
     true
   );

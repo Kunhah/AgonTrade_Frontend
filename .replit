@@ -5,7 +5,7 @@ integrations = ["replitmail:1.0.0"]
 
 [nix]
 channel = "stable-25_05"
-packages = ["openssl", "pkg-config", "gtk3", "webkitgtk_4_0", "libsoup_3", "glib", "wasm-pack", "python3"]
+packages = ["openssl", "pkg-config", "gtk3", "webkitgtk_4_0", "libsoup_3", "glib", "wasm-pack", "python3", "protobuf"]
 
 [workflows]
 runButton = "Project"
@@ -38,3 +38,8 @@ externalPort = 80
 [deployment]
 deploymentTarget = "autoscale"
 run = ["cargo", "run", "--release", "--bin", "epochalquant_backend"]
+
+[userenv]
+
+[userenv.shared]
+PROTOC = "/nix/store/5z2aqlsjmnjqq1qlhbxyhrfa36rd8f4r-protobuf-30.2/bin/protoc"

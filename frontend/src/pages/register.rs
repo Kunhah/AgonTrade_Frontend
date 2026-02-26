@@ -254,7 +254,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                         h2 { style: "color: var(--text-light); font-weight: 700; margin-bottom: 0.5rem;", { t(language, "register.title") } }
                         p { style: "color: var(--text-muted); margin-bottom: 1.25rem;", { t(language, "register.subtitle") } }
 
-                        form { onsubmit: on_submit, prevent_default: "onsubmit", novalidate: true,
+                        form { onsubmit: on_submit, novalidate: true,
                             div { class: "form-group",
                                 label { class: "form-label", { t(language, "register.username") } }
                                 input {
