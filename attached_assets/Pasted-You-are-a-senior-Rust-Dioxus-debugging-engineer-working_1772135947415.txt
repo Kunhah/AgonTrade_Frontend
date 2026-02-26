@@ -1,0 +1,92 @@
+You are a senior Rust + Dioxus debugging engineer working on this repo:
+`/home/runner/workspace/EpochalQuant/EpochalQuant_Frontend`
+
+Goal:
+Fix two production-critical frontend regressions with minimal, root-cause patches (no fragile workarounds).
+
+Critical issues:
+1) Login/Register UX is broken:
+   - Clicking submit sometimes causes page refresh OR no action.
+   - Expected behavior: invalid input shows inline error, valid input submits and proceeds.
+2) Homepage WebSocket regression:
+   - Stuck at “connecting” after recent changes.
+   - Expected behavior: connects and starts receiving live data.
+
+Hard constraints:
+- Do NOT add fallback auth flows in bootstrap JS.
+- Keep auth flow in Dioxus handlers (Rust) as source of truth.
+- Avoid double-init or competing startup scripts.
+- Preserve SSG + multilingual routing behavior.
+- Prefer minimal, targeted edits over broad refactors.
+- Do not mask errors; surface clear actionable messages.
+
+Likely regression area:
+Recent changes around hydration/startup/bootstrap and submit handling likely introduced side effects.
+Treat recent init/bootstrap/form changes as suspicious until disproven.
+
+Files to inspect first:
+- `frontend/src/components/auth_panel.rs`
+- `frontend/src/pages/register.rs`
+- `frontend/src/pages/login.rs`
+- `frontend/src/pages/home.rs`
+- `frontend/src/components/live_candle_graph.rs`
+- `frontend/src/app.rs`
+- `frontend/src/main.rs`
+- `static/bootstrap.js`
+- `static/bootstrap_pre.js`
+- `frontend/src/bin/ssg.rs`
+- `scripts/build_web.sh`
+- `backend/src/main.rs`
+- `backend/src/websocket.rs`
+- `backend/src/websocket_proxy.rs`
+
+Required debugging process:
+1) Reproduce both bugs locally.
+2) Capture browser evidence:
+   - Console errors
+   - Network for:
+     - `/epochalquant_frontend.js`
+     - `/epochalquant_frontend_bg.wasm`
+     - WS handshake requests (`ws://`/`wss://`)
+3) Verify startup lifecycle:
+   - WASM init runs exactly once
+   - No startup exception before route effects/hooks execute
+   - No duplicate bootstrap/init paths
+4) Verify auth submit path:
+   - Dioxus submit handlers fire
+   - default browser form submit is prevented correctly
+   - inline errors render in-page (not via full-page reload)
+5) Verify WS path:
+   - WS URL and scheme are correct for current origin (`ws` vs `wss`)
+   - Homepage effect that opens WS actually runs
+   - backend WS route is reachable and mapped correctly
+6) Correlate to recent changes and isolate root cause(s).
+
+Implementation requirements:
+- Apply only necessary fixes.
+- Keep behavior deterministic across SSG-rendered pages and hydrated app.
+- Do not introduce alternate auth path in static JS.
+- If you touch startup scripts, ensure they cannot block WS/home hooks.
+
+Validation commands (must pass):
+- `cargo check -p epochalquant_frontend --target wasm32-unknown-unknown --no-default-features --features web`
+- `cargo check -p epochalquant_frontend --bin ssg --no-default-features --features ssg`
+- `cargo check -p epochalquant_backend`
+
+Runtime validation (must verify):
+- Login:
+  - wrong credentials -> inline error, no page reload
+  - valid credentials -> request sent, success navigation
+- Register:
+  - invalid fields -> inline error, no page reload
+  - valid fields -> request sent, success flow
+- Homepage WS:
+  - no longer stuck at “connecting”
+  - reaches open/active updates
+- No regressions in language routing / SSG pages.
+
+Deliverables:
+1) Short root-cause summary for both issues.
+2) Exact files changed and why.
+3) Any environment assumptions (HTTP/HTTPS, proxy, origin).
+4) Final verification checklist with observed results.
