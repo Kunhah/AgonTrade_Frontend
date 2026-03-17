@@ -22,6 +22,15 @@ use crate::{
     seo::{apply_seo, home_seo},
 };
 
+const SUPPORTED_LIVE_DEMO_SYMBOLS: &[&str] = &[
+    "BTCUSDT",
+    "ETHUSDT",
+    "SOLUSDT",
+    "ADAUSDT",
+    "DOGEUSDT",
+    "XRPUSDT",
+];
+
 #[component]
 pub fn HomePage(lang: Language) -> Element {
     let language = lang;
@@ -221,6 +230,25 @@ pub fn HomePage(lang: Language) -> Element {
             contact: false,
         },
         PricingPlan {
+            id: "fund",
+            tier: t(language, "home.pricing.fund.tier"),
+            monthly_amount: "$499",
+            monthly_value: Some(499.0),
+            annual_amount: "$5,098.20",
+            period: t(language, "home.pricing.fund.period"),
+            yearly_hint: Some(t(language, "home.pricing.fund.yearly")),
+            features: vec![
+                "100 Trading Bots",
+                "5,000 Monte Carlo Simulations",
+                "5,000 Backtests/Day",
+                "Monthly volume cap $1,000,000",
+            ],
+            cta: t(language, "home.pricing.cta.get_started"),
+            primary: false,
+            featured: false,
+            contact: false,
+        },
+        PricingPlan {
             id: "enterprise",
             tier: t(language, "home.pricing.enterprise.tier"),
             monthly_amount: t(language, "home.pricing.enterprise.amount"),
@@ -337,13 +365,13 @@ pub fn HomePage(lang: Language) -> Element {
                             p { class: "hero-description",
                                 { t(language, "home.hero.subtitle") }
                             }
-                            div { class: "d-flex flex-wrap gap-3 mb-4",
+                            div { class: "d-flex flex-wrap gap-3 mb-4 hero-actions",
                                 a { class: "btn btn-primary-custom mr-3 mb-2", href: format!("/{}/dashboard", lang_path), { t(language, "home.cta.start") } }
                                 a { class: "btn btn-outline-custom mb-2", href: "#features", { t(language, "home.cta.learn") } }
                             }
                             div { class: "trust-badges",
                                 p { style: "color: rgba(255,255,255,0.5); font-size: 0.9rem; margin-bottom: 1rem;", { t(language, "home.trust.title") } }
-                                div { class: "d-flex align-items-center flex-wrap",
+                                div { class: "d-flex align-items-center flex-wrap trust-badge-row",
                                     for icon in ["fas fa-shield-alt", "fas fa-lock", "fas fa-chart-line", "fas fa-robot"] {
                                         div { class: "trust-badge mr-4",
                                             i { class: icon, style: "font-size: 2rem;" }
@@ -353,25 +381,25 @@ pub fn HomePage(lang: Language) -> Element {
                             }
                         }
                         div { class: "col-lg-6 reveal-item",
-                            div { class: "glass-card p-4 lift-hover", style: "margin-top: 2rem; border-radius: 18px;",
-                                div { class: "d-flex justify-content-between align-items-center mb-3",
-                                    div {
-                                        p { style: "margin: 0; color: rgba(255,255,255,0.6); font-size: 0.9rem;", "Live signal" }
-                                        h2 { style: "margin: 0; color: var(--text-light);", { t(language, "home.hero.widget_title") } }
+                            div { class: "glass-card p-4 lift-hover hero-signal-card", style: "margin-top: 2rem; border-radius: 18px;",
+                                div { class: "d-flex justify-content-between align-items-center mb-3 hero-signal-header",
+                                    div { class: "hero-signal-copy",
+                                        p { class: "hero-signal-kicker", style: "margin: 0; color: rgba(255,255,255,0.6); font-size: 0.9rem;", "Live signal" }
+                                        h2 { class: "hero-signal-heading", style: "margin: 0; color: var(--text-light);", { t(language, "home.hero.widget_title") } }
                                     }
-                                    span { style: "color: var(--accent-green); font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.25); padding: 0.35rem 0.75rem; border-radius: 10px;",
+                                    span { class: "hero-signal-change", style: "color: var(--accent-green); font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.25); padding: 0.35rem 0.75rem; border-radius: 10px;",
                                         i { class: "fas fa-bolt" }
                                         " ",
                                         {change_label.read().clone()}
                                     }
                                 }
-                                div { class: "mb-3",
+                                div { class: "mb-3 hero-signal-chart",
                                     LiveCandleGraph {
                                         source: binance_source.clone(),
                                         height: 260,
                                     }
                                 }
-                                div { class: "row text-center",
+                                div { class: "row text-center hero-signal-stats",
                                     { stat_block("98%", t(language, "home.stat.uptime")) }
                                     { stat_block("24/7", t(language, "home.stat.trading")) }
                                     { stat_block("5+", t(language, "home.stat.exchanges")) }
@@ -522,7 +550,7 @@ pub fn HomePage(lang: Language) -> Element {
                         class: "d-flex justify-content-center",
                         style: "margin-top: 1.5rem;",
                         div {
-                            class: "glass-card reveal-item lift-hover",
+                            class: "glass-card reveal-item lift-hover pricing-cycle-shell",
                             style: "padding: 1rem 1.25rem; width: 100%; max-width: 520px;",
                             BillingCycleSelector {
                                 selected: current_billing,
@@ -534,7 +562,7 @@ pub fn HomePage(lang: Language) -> Element {
                             }
                         }
                     }
-                    div { class: "mt-5",
+                    div { class: "mt-5 pricing-grid",
                         style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;",
                         for plan in plans.iter().cloned() {
                             { pricing_card(plan, lang_path.clone(), current_billing, selected_plan) }
@@ -542,10 +570,10 @@ pub fn HomePage(lang: Language) -> Element {
                     }
                     if let Some((selection, selected_amount, selected_suffix, detail_text)) = selected_summary {
                         div {
-                            class: "glass-card mt-4 reveal-item lift-hover",
+                            class: "glass-card mt-4 reveal-item lift-hover pricing-selection-shell",
                             style: "padding: 1.25rem; border-radius: 16px;",
                             p { class: "mb-1 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Selected plan" }
-                            div { class: "d-flex flex-wrap align-items-baseline justify-content-between",
+                            div { class: "d-flex flex-wrap align-items-baseline justify-content-between pricing-selection-header",
                                 h3 { class: "mb-1", style: "color: var(--text-light);", "{selection.tier}" }
                                 h3 { class: "mb-1", style: "color: var(--text-light);",
                                     "{selected_amount}"
@@ -560,9 +588,9 @@ pub fn HomePage(lang: Language) -> Element {
                                 }
                             }
                             p { class: "mb-2 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Coupon code" }
-                            div { class: "d-flex", style: "gap: 0.5rem; align-items: center;",
+                            div { class: "d-flex pricing-coupon-row", style: "gap: 0.5rem; align-items: center;",
                                 input {
-                                    class: "form-control",
+                                    class: "form-control pricing-coupon-input",
                                     r#type: "text",
                                     placeholder: "EPOCHALQUANT10",
                                     value: "{coupon_code.read()}",
@@ -572,7 +600,7 @@ pub fn HomePage(lang: Language) -> Element {
                                 span { style: "color: rgba(255,255,255,0.6); font-size: 0.9rem;", "Optional" }
                             }
                             p { class: "mb-2 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Payment method" }
-                            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.65rem;",
+                            div { class: "payment-method-grid", style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.65rem;",
                                 for method in payment_methods.clone() {
                                     button {
                                         class: if current_payment == method.id { "btn btn-primary-custom" } else { "btn btn-outline-custom" },
@@ -645,7 +673,7 @@ pub fn HomePage(lang: Language) -> Element {
                     div { class: "glass-card cta-card reveal-item lift-hover",
                         h2 { class: "section-title", style: "margin-bottom: 1.5rem;", { t(language, "home.cta.title") } }
                         p { class: "section-subtitle", style: "margin-bottom: 2.5rem;", { t(language, "home.cta.subtitle") } }
-                        div { class: "d-flex justify-content-center flex-wrap",
+                        div { class: "d-flex justify-content-center flex-wrap cta-actions",
                             a { class: "btn btn-primary-custom btn-lg mr-3 mb-2", href: format!("/{}/dashboard", lang_path), { t(language, "home.cta.trial") } }
                             a { class: "btn btn-outline-custom btn-lg mb-2", href: "#pricing", { t(language, "home.cta.view_pricing") } }
                         }
@@ -1025,7 +1053,7 @@ async fn start_checkout(
     reseller_token: Option<String>,
     lang_path: &str,
 ) -> Result<(), String> {
-    let body = if let Some(code) = coupon_code {
+    let body = if let Some(code) = coupon_code.clone() {
         serde_json::json!({
             "tier": tier,
             "billing_period": billing,
@@ -1046,6 +1074,29 @@ async fn start_checkout(
     let value: serde_json::Value = match grpc_json("POST", "/api/payment/create", Some(body.to_string())).await {
         Ok(val) => val,
         Err(err) => {
+            let lower = err.to_lowercase();
+            if lower.contains("authentication required")
+                || lower.contains("http 401")
+                || lower.contains("unauthorized")
+            {
+                let mut target = format!(
+                    "/{}/register?tier={}&billing={}&payment_method={}",
+                    lang_path.trim_start_matches('/'),
+                    tier,
+                    billing,
+                    payment_method
+                );
+                if let Some(code) = coupon_code.clone().filter(|value| !value.trim().is_empty()) {
+                    target.push_str(&format!("&coupon={}", code));
+                }
+                if let Some(token) = reseller_token.clone().filter(|value| !value.trim().is_empty()) {
+                    target.push_str(&format!("&reseller={}", token));
+                }
+                if let Some(win) = web_sys::window() {
+                    win.location().set_href(&target).ok();
+                    return Ok(());
+                }
+            }
             if let Ok(parsed) = serde_json::from_str::<serde_json::Value>(&err) {
                 if let Some(msg) = parsed.get("error").and_then(|v| v.as_str()) {
                     return Err(msg.to_string());
@@ -1140,18 +1191,32 @@ async fn fetch_random_price_anchor() -> Option<(String, f64)> {
     if arr.is_empty() {
         return None;
     }
-    let idx = ((Math::random() * arr.len() as f64).floor() as usize).min(arr.len() - 1);
-    let entry = &arr[idx];
-    let price = entry
-        .get("price")
-        .and_then(|v| v.as_f64())
-        .or_else(|| entry.get("current_price").and_then(|v| v.as_f64()))?;
-    let raw_symbol = entry
-        .get("symbol")
-        .and_then(|v| v.as_str())
-        .unwrap_or("BTCUSDT");
-    let symbol = normalize_binance_symbol(raw_symbol);
-    Some((symbol, price))
+    let supported_entries: Vec<(String, f64)> = arr
+        .iter()
+        .filter_map(|entry| {
+            let raw_symbol = entry
+                .get("symbol")
+                .and_then(|v| v.as_str())
+                .unwrap_or("BTCUSDT");
+            let symbol = normalize_binance_symbol(raw_symbol);
+            if !SUPPORTED_LIVE_DEMO_SYMBOLS.contains(&symbol.as_str()) {
+                return None;
+            }
+            let price = entry
+                .get("price")
+                .and_then(parse_json_number)
+                .or_else(|| entry.get("current_price").and_then(parse_json_number))?;
+            Some((symbol, price))
+        })
+        .collect();
+
+    if !supported_entries.is_empty() {
+        let idx = ((Math::random() * supported_entries.len() as f64).floor() as usize)
+            .min(supported_entries.len() - 1);
+        return supported_entries.get(idx).cloned();
+    }
+
+    Some(("BTCUSDT".to_string(), 0.0))
 }
 
 #[cfg(target_arch = "wasm32")]

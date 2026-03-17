@@ -13,6 +13,7 @@ The Stripe payment integration has been **fully implemented** but is currently *
 | Pro | $79 | $805.80/year | 10 | 50 | 50 |
 | Advanced | $149 | $1,519.80/year | 25 | 200 | 200 |
 | VIP | $299 | $3,052.20/year | 50 | 1000 | 1000 |
+| Fund | $499 | $5,098.20/year | 100 | 5000 | 5000 |
 | Enterprise | Custom | Custom | Unlimited | Custom | Custom |
 
 ### Tier Mapping (Backend Database)
@@ -21,7 +22,8 @@ The Stripe payment integration has been **fully implemented** but is currently *
 - Pro = tier 2
 - Advanced = tier 3
 - VIP = tier 4
-- Enterprise = tier 5
+- Fund = tier 5
+- Enterprise = tier 6
 
 ## How to Enable Stripe Integration
 

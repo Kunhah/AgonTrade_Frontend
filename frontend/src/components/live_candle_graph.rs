@@ -145,18 +145,20 @@ pub fn LiveCandleGraph(
     let mut display_pair = use_signal(|| "BTC/USDT".to_string());
     let mut display_timeframe = use_signal(|| "1m".to_string());
     let _attempted_source = use_signal(|| Option::<String>::None);
+    let source_state = use_memo(move || source.clone());
 
     #[cfg(target_arch = "wasm32")]
     let ws_handle: Signal<Option<Rc<RefCell<Option<WsHandle>>>>> = use_signal(|| None);
 
     #[cfg(target_arch = "wasm32")]
     {
-        let source_clone = source.clone();
+        let source_state_for_effect = source_state.clone();
         #[cfg(target_arch = "wasm32")]
         let mut ws_handle = ws_handle.clone();
         let mut attempted_source = _attempted_source.clone();
 
         use_effect(move || {
+            let source_clone = source_state_for_effect.read().clone();
             let fallback_stage = Rc::new(Cell::new(0u8));
             let source_key = data_source_key(&source_clone);
             if attempted_source.read().as_deref() == Some(source_key.as_str()) {

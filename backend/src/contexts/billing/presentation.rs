@@ -1,4 +1,7 @@
-use axum::{routing::{delete, get, post, put}, Router};
+use axum::{
+    routing::{delete, get, post, put},
+    Router,
+};
 
 use crate::{crypto_payment, stripe_payment};
 

@@ -10,7 +10,7 @@ use epochalquant_frontend::{
     pages::blog::get_blog_posts,
     seo::{
         affiliate_seo, analytics_seo, blog_seo, dashboard_seo, home_seo, login_seo, profile_seo,
-        register_seo, SeoContent,
+        register_seo, SeoContent, console_seo,
     },
 };
 use serde_json::json;
@@ -77,6 +77,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         render_dashboard(*lang, &format!("{}/dashboard", lang_path), &out_dir)?;
         render_analytics(*lang, &format!("{}/analytics", lang_path), &out_dir)?;
+        render_vault(*lang, &format!("{}/vault-9f3c7b", lang_path), &out_dir)?;
         render_login(*lang, &format!("{}/login", lang_path), &out_dir)?;
         render_register(*lang, &format!("{}/register", lang_path), &out_dir)?;
         render_register_success(*lang, &format!("{}/register/success", lang_path), &out_dir)?;
@@ -149,6 +150,19 @@ fn render_analytics(lang: Language, relative_path: &str, out_dir: &Path) -> Resu
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
     let seo = analytics_seo(lang);
+    let doc = render_document(lang, &seo, &body, None);
+    write_page(out_dir, relative_path, &doc)
+}
+
+fn render_vault(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}/vault-9f3c7b", lang.as_path());
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
+    dom.rebuild_in_place();
+    let body = render_ssg(&mut dom);
+    let seo = console_seo(lang);
     let doc = render_document(lang, &seo, &body, None);
     write_page(out_dir, relative_path, &doc)
 }

@@ -1,5 +1,6 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::{
     body::Body,
@@ -10,6 +11,8 @@ use axum::{
 };
 use uuid::Uuid;
 
+const AUTH_HANDLER_TIMEOUT: Duration = Duration::from_secs(12);
+
 use crate::affiliate::AffiliateRegisterRequest;
 use crate::auth::{
     self, AuthService, ConfirmationResponse, CurrentUserResponse, LoginRequest as AuthLoginRequest,
@@ -18,12 +21,17 @@ use crate::auth::{
 use crate::business_metrics::MetricsDelta;
 use crate::contexts::identity::application::IdentityApplication;
 use crate::contexts::identity::domain::map_auth_error_public;
-use crate::oauth::{google_auth_handler, google_callback_handler, x_auth_handler, x_callback_handler};
+use crate::oauth::{
+    google_auth_handler, google_callback_handler, x_auth_handler, x_callback_handler,
+};
 
 pub fn oauth_routes() -> axum::Router {
     axum::Router::new()
         .route("/google", axum::routing::get(google_auth_handler))
-        .route("/google/callback", axum::routing::get(google_callback_handler))
+        .route(
+            "/google/callback",
+            axum::routing::get(google_callback_handler),
+        )
         .route("/x", axum::routing::get(x_auth_handler))
         .route("/x/callback", axum::routing::get(x_callback_handler))
 }
@@ -64,9 +72,7 @@ pub async fn login_handler(
         Ok(resp) => {
             println!(
                 "[auth][login] success identifier={} user_id={} tier={}",
-                identifier,
-                resp.user_id,
-                resp.tier
+                identifier, resp.user_id, resp.tier
             );
             let mut headers = HeaderMap::new();
             let access_max_age = resp.expires_in;
@@ -89,6 +95,10 @@ pub async fn login_handler(
                     public_cookie("access_token_public", &public_token, public_max_age),
                 );
             }
+            println!(
+                "[auth][login] set_cookies access_token=true refresh_token=true csrf_token=true access_token_public=true secure={} same_site=Lax path=/",
+                is_secure_cookie()
+            );
             Ok((headers, Json(resp)).into_response())
         }
         Err(err) => {
@@ -108,10 +118,20 @@ pub async fn refresh_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
     headers: HeaderMap,
 ) -> Result<Response, (StatusCode, String)> {
+    let has_refresh_cookie = cookie_value(&headers, "refresh_token").is_some();
+    println!(
+        "[auth][refresh] request refresh_cookie_present={}",
+        has_refresh_cookie
+    );
     let refresh_token = cookie_value(&headers, "refresh_token")
         .ok_or((StatusCode::UNAUTHORIZED, "Missing refresh token".into()))?;
-    match auth_service.refresh_session(&refresh_token).await {
-        Ok(resp) => {
+    match tokio::time::timeout(
+        AUTH_HANDLER_TIMEOUT,
+        auth_service.refresh_session(&refresh_token),
+    )
+    .await
+    {
+        Ok(Ok(resp)) => {
             let mut headers = HeaderMap::new();
             let access_max_age = resp.expires_in;
             let refresh_max_age = 60 * 60 * 24 * 30;
@@ -133,9 +153,22 @@ pub async fn refresh_handler(
                     public_cookie("access_token_public", &public_token, public_max_age),
                 );
             }
+            println!(
+                "[auth][refresh] success user_id={} tier={} set_access=true set_refresh=true set_public=true secure={}",
+                resp.user_id,
+                resp.tier,
+                is_secure_cookie()
+            );
             Ok((headers, Json(resp)).into_response())
         }
-        Err(err) => Err(map_auth_error_public(err)),
+        Ok(Err(err)) => {
+            println!("[auth][refresh] failure detail={}", err);
+            Err(map_auth_error_public(err))
+        }
+        Err(_) => Err((
+            StatusCode::GATEWAY_TIMEOUT,
+            "refresh session timed out".to_string(),
+        )),
     }
 }
 
@@ -155,7 +188,10 @@ pub async fn logout_handler(
     let headers = response.headers_mut();
     headers.append(header::SET_COOKIE, clear_cookie("access_token", true));
     headers.append(header::SET_COOKIE, clear_cookie("refresh_token", true));
-    headers.append(header::SET_COOKIE, clear_cookie("access_token_public", false));
+    headers.append(
+        header::SET_COOKIE,
+        clear_cookie("access_token_public", false),
+    );
     headers.append(header::SET_COOKIE, clear_cookie("csrf_token", false));
     response
 }
@@ -170,7 +206,8 @@ pub async fn register_handler(
     let affiliate = payload.affiliate_address.clone();
     let username = payload.username.clone();
     let email = payload.email.clone();
-    let legal_accepted = payload.terms_accepted && payload.privacy_accepted && payload.risk_acknowledged;
+    let legal_accepted =
+        payload.terms_accepted && payload.privacy_accepted && payload.risk_acknowledged;
     let consent_ip = Some(resolve_client_ip(&headers, addr).to_string());
     let consent_user_agent = headers
         .get("user-agent")
@@ -281,13 +318,38 @@ pub async fn current_user_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
     headers: HeaderMap,
 ) -> Result<Json<CurrentUserResponse>, (StatusCode, String)> {
-    let token = extract_auth_token(&headers).map_err(|code| (code, String::new()))?;
-    match auth_service.get_current_user(&token).await {
-        Ok(resp) => Ok(Json(resp)),
-        Err(err) => {
+    let has_auth_header = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.starts_with("Bearer "))
+        .unwrap_or(false);
+    let has_access_cookie = cookie_value(&headers, "access_token").is_some();
+    let has_refresh_cookie = cookie_value(&headers, "refresh_token").is_some();
+    println!(
+        "[auth][me] request auth_header={} access_cookie={} refresh_cookie={}",
+        has_auth_header, has_access_cookie, has_refresh_cookie
+    );
+    let token = extract_auth_token(&headers).map_err(|code| {
+        println!("[auth][me] missing auth token status={}", code);
+        (code, String::new())
+    })?;
+    match tokio::time::timeout(AUTH_HANDLER_TIMEOUT, auth_service.get_current_user(&token)).await {
+        Ok(Ok(resp)) => {
+            println!(
+                "[auth][me] success username={} tier={} admin={}",
+                resp.username, resp.tier, resp.is_admin
+            );
+            Ok(Json(resp))
+        }
+        Ok(Err(err)) => {
+            println!("[auth][me] failure detail={}", err);
             IdentityApplication::auth_failure_delay().await;
             Err(map_auth_error_public(err))
         }
+        Err(_) => Err((
+            StatusCode::GATEWAY_TIMEOUT,
+            "current user lookup timed out".to_string(),
+        )),
     }
 }
 
@@ -344,34 +406,37 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
 
 fn auth_cookie(name: &str, value: &str, max_age_seconds: i64) -> HeaderValue {
     let secure = is_secure_cookie();
-    let same_site = if secure { "None" } else { "Lax" };
     let secure_attr = if secure { "; Secure" } else { "" };
-    let cookie = format!("{name}={value}; Path=/; Max-Age={max_age_seconds}; HttpOnly; SameSite={same_site}{secure_attr}");
+    let cookie = format!(
+        "{name}={value}; Path=/; Max-Age={max_age_seconds}; HttpOnly; SameSite=Lax{secure_attr}"
+    );
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
 fn public_cookie(name: &str, value: &str, max_age_seconds: i64) -> HeaderValue {
     let secure = is_secure_cookie();
-    let same_site = if secure { "None" } else { "Lax" };
     let secure_attr = if secure { "; Secure" } else { "" };
-    let cookie = format!("{name}={value}; Path=/; Max-Age={max_age_seconds}; SameSite={same_site}{secure_attr}");
+    let cookie = format!(
+        "{name}={value}; Path=/; Max-Age={max_age_seconds}; SameSite=Lax{secure_attr}"
+    );
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
 fn csrf_cookie(value: &str, max_age_seconds: i64) -> HeaderValue {
     let secure = is_secure_cookie();
-    let same_site = if secure { "None" } else { "Lax" };
     let secure_attr = if secure { "; Secure" } else { "" };
-    let cookie = format!("csrf_token={value}; Path=/; Max-Age={max_age_seconds}; SameSite={same_site}{secure_attr}");
+    let cookie = format!(
+        "csrf_token={value}; Path=/; Max-Age={max_age_seconds}; SameSite=Lax{secure_attr}"
+    );
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
 fn clear_cookie(name: &str, http_only: bool) -> HeaderValue {
     let secure = is_secure_cookie();
-    let same_site = if secure { "None" } else { "Lax" };
     let secure_attr = if secure { "; Secure" } else { "" };
     let http_only_attr = if http_only { "; HttpOnly" } else { "" };
-    let cookie = format!("{name}=; Path=/; Max-Age=0; SameSite={same_site}{http_only_attr}{secure_attr}");
+    let cookie =
+        format!("{name}=; Path=/; Max-Age=0; SameSite=Lax{http_only_attr}{secure_attr}");
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
@@ -381,7 +446,11 @@ fn is_secure_cookie() -> bool {
             let normalized = value.trim().to_ascii_lowercase();
             matches!(normalized.as_str(), "1" | "true" | "yes" | "on")
         })
-        .unwrap_or_else(|_| std::env::var("RUST_ENV").map(|env| env == "production").unwrap_or(false))
+        .unwrap_or_else(|_| {
+            std::env::var("RUST_ENV")
+                .map(|env| env == "production")
+                .unwrap_or(false)
+        })
 }
 
 fn resolve_client_ip(headers: &HeaderMap, addr: SocketAddr) -> std::net::IpAddr {

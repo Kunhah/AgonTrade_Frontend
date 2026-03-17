@@ -15,7 +15,7 @@ use crate::i18n::{t, Language};
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::{grpc_json, grpc_text};
 #[cfg(target_arch = "wasm32")]
-use crate::utils::http::get_cookie;
+use crate::utils::http::{get_cookie, rest_json, rest_text};
 #[cfg(target_arch = "wasm32")]
 use crate::utils::public_jwt::decode_public_jwt_username;
 #[cfg(target_arch = "wasm32")]
@@ -25,6 +25,50 @@ use wasm_bindgen_futures::spawn_local;
 const OAUTH_USER_PARAM: &str = "username";
 #[cfg(target_arch = "wasm32")]
 const OAUTH_ERROR_PARAM: &str = "error";
+
+#[cfg(target_arch = "wasm32")]
+fn bootstrap_current_user() -> Option<CurrentUserResponse> {
+    let window = web_sys::window()?;
+    let value = js_sys::Reflect::get(&window, &wasm_bindgen::JsValue::from_str("__eqBootstrapUser")).ok()?;
+    if value.is_null() || value.is_undefined() {
+        return None;
+    }
+    let json = js_sys::JSON::stringify(&value).ok()?.as_string()?;
+    serde_json::from_str(&json).ok()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn set_bootstrap_user(session: &AuthSession) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let user = js_sys::Object::new();
+    let _ = js_sys::Reflect::set(
+        &user,
+        &wasm_bindgen::JsValue::from_str("username"),
+        &wasm_bindgen::JsValue::from_str(&session.username),
+    );
+    let _ = js_sys::Reflect::set(
+        &user,
+        &wasm_bindgen::JsValue::from_str("tier"),
+        &wasm_bindgen::JsValue::from_f64(session.tier as f64),
+    );
+    let _ = js_sys::Reflect::set(
+        &user,
+        &wasm_bindgen::JsValue::from_str("is_admin"),
+        &wasm_bindgen::JsValue::from_bool(session.is_admin),
+    );
+    let _ = js_sys::Reflect::set(
+        &user,
+        &wasm_bindgen::JsValue::from_str("post_login_path"),
+        &wasm_bindgen::JsValue::from_str(&session.post_login_path),
+    );
+    let _ = js_sys::Reflect::set(
+        &window,
+        &wasm_bindgen::JsValue::from_str("__eqBootstrapUser"),
+        &user,
+    );
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct LoginState {
@@ -46,6 +90,9 @@ struct LoginFailure {
 #[derive(Clone, Debug, PartialEq)]
 pub struct AuthSession {
     pub username: String,
+    pub tier: i32,
+    pub is_admin: bool,
+    pub post_login_path: String,
 }
 
 #[derive(Props, PartialEq, Clone)]
@@ -54,6 +101,8 @@ pub struct AuthPanelProps {
     pub on_login: EventHandler<AuthSession>,
     #[props(default = true)]
     pub allow_register: bool,
+    #[props(default = true)]
+    pub restore_session: bool,
 }
 
 #[component]
@@ -65,8 +114,9 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
     use_effect({
         to_owned![did_restore, login];
         let on_login = props.on_login.clone();
+        let restore_session = props.restore_session;
         move || {
-            if *did_restore.read() {
+            if *did_restore.read() || !restore_session {
                 return;
             }
             did_restore.set(true);
@@ -86,15 +136,31 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                         login.write().error = Some(friendly_oauth_error(&err));
                         return;
                     }
+                    if let Some(user) = bootstrap_current_user() {
+                        log_auth(&format!(
+                            "restore:bootstrap hint username={} tier={} admin={}",
+                            user.username, user.tier, user.is_admin
+                        ));
+                    }
                     match fetch_current_user().await {
                         Ok(user) => {
-                            on_login.call(AuthSession { username: user.username });
+                            on_login.call(AuthSession {
+                                username: user.username,
+                                tier: user.tier,
+                                is_admin: user.is_admin,
+                                post_login_path: user.post_login_path,
+                            });
                             return;
                         }
                         Err(_) => {
                             if refresh_session().await.is_ok() {
                                 if let Ok(user) = fetch_current_user().await {
-                                    on_login.call(AuthSession { username: user.username });
+                                    on_login.call(AuthSession {
+                                        username: user.username,
+                                        tier: user.tier,
+                                        is_admin: user.is_admin,
+                                        post_login_path: user.post_login_path,
+                                    });
                                     return;
                                 }
                             }
@@ -102,7 +168,12 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                     }
                     if let Some(user) = get_query_param(OAUTH_USER_PARAM) {
                         if !user.trim().is_empty() {
-                            on_login.call(AuthSession { username: user });
+                            on_login.call(AuthSession {
+                                username: user,
+                                tier: 0,
+                                is_admin: false,
+                                post_login_path: "/dashboard".to_string(),
+                            });
                         }
                     }
                 });
@@ -155,24 +226,23 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                         )
                         .await
                         {
-                            Ok(user) => {
-                                log_auth(&format!("login:success user={}", user));
+                            Ok(session) => {
+                                log_auth(&format!("login:success user={}", session.username));
                                 send_frontend_log(
                                     "login",
                                     "info",
                                     "success",
                                     Some(format!(
                                         "user={} identifier={} otp_present={}",
-                                        user,
+                                        session.username,
                                         form.identifier_input.trim(),
                                         !form.otp_input.trim().is_empty()
                                     )),
                                 )
                                 .await;
+                                set_bootstrap_user(&session);
                                 login.set(LoginState::default());
-                                on_login.call(AuthSession {
-                                    username: user,
-                                });
+                                on_login.call(session);
                             }
                             Err(err) => {
                                 log_auth(&format!("login:error {}", err.message));
@@ -210,6 +280,13 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
     let handle_login = {
         let mut submit_login = submit_login.clone();
         move |evt: FormEvent| {
+            evt.prevent_default();
+            submit_login();
+        }
+    };
+    let handle_login_click = {
+        let mut submit_login = submit_login.clone();
+        move |evt: MouseEvent| {
             evt.prevent_default();
             submit_login();
         }
@@ -268,6 +345,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                 div { class: "form-group",
                     button {
                         r#type: "submit",
+                        onclick: handle_login_click,
                         class: "btn btn-primary",
                         style: "width: 100%;",
                         disabled: login.read().loading,
@@ -317,9 +395,16 @@ pub fn clear_auth_storage() {
         clear_cookie("access_token_public");
         clear_cookie("csrf_token");
         clear_local_storage("epochalquant_auth_token");
+        if let Some(window) = window() {
+            let _ = js_sys::Reflect::set(
+                &window,
+                &wasm_bindgen::JsValue::from_str("__eqBootstrapUser"),
+                &wasm_bindgen::JsValue::NULL,
+            );
+        }
 
         spawn_local(async move {
-            let _ = grpc_text("POST", "/api/auth/logout", None).await;
+            let _ = rest_text("POST", "/api/auth/logout", None).await;
         });
     }
 }
@@ -407,15 +492,29 @@ fn friendly_login_error(language: Language, message: &str) -> LoginFailure {
         };
     }
     let lower = normalized.to_lowercase();
+    if lower.contains("http 500")
+        || lower.contains("backend communication failure")
+        || lower.contains("all request targets failed")
+        || lower.contains("request build error")
+    {
+        log_auth(&format!("login:cause synthetic_http_500_transport reason={normalized}"));
+        return LoginFailure {
+            message: format!(
+                "HTTP 500: Login failed because frontend could not communicate with backend. Reason: {normalized}"
+            ),
+            requires_verification_code: false,
+        };
+    }
     if lower.contains("failed to fetch")
         || lower.contains("network/cors error")
         || lower.contains("network error")
         || lower.contains("cors")
     {
-        log_auth("login:cause backend unreachable or CORS");
+        log_auth(&format!("login:cause backend unreachable or CORS reason={normalized}"));
         return LoginFailure {
-            message: "Login failed: cannot reach backend. Please try again in a few moments."
-                .to_string(),
+            message: format!(
+                "HTTP 500: Login failed because frontend could not communicate with backend. Reason: {normalized}"
+            ),
             requires_verification_code: false,
         };
     }
@@ -520,7 +619,7 @@ async fn perform_login(
     identifier: &str,
     password: &str,
     otp_code: &str,
-) -> Result<String, LoginFailure> {
+) -> Result<AuthSession, LoginFailure> {
     let machine_fingerprint = machine_fingerprint();
     let otp_value = {
         let trimmed = otp_code.trim();
@@ -536,7 +635,7 @@ async fn perform_login(
         "otp_code": otp_value,
         "machine_fingerprint": machine_fingerprint,
     });
-    let response = match grpc_text("POST", "/api/auth/login", Some(body.to_string())).await {
+    let response = match rest_text("POST", "/api/auth/login", Some(body.to_string())).await {
         Ok(value) => value,
         Err(err) => {
             log_auth(&format!("login:failure_body {}", err));
@@ -563,16 +662,54 @@ async fn perform_login(
         message: format!("{e:?}"),
         requires_verification_code: false,
     })?;
-    if let Some(user) = value.get("username").and_then(|v| v.as_str()) {
-        if !user.trim().is_empty() {
-            return Ok(user.to_string());
+    log_auth("login:validating session via /api/users/me");
+    match fetch_current_user().await {
+        Ok(current) if !current.username.trim().is_empty() => {
+            log_auth(&format!("login:session confirmed user={}", current.username));
+            return Ok(AuthSession {
+                username: current.username,
+                tier: current.tier,
+                is_admin: current.is_admin,
+                post_login_path: current.post_login_path,
+            });
+        }
+        Ok(_) => {
+            log_auth("login:session validation returned empty username");
+        }
+        Err(err) => {
+            log_auth(&format!("login:session validation failed {}", err));
         }
     }
-    let current = fetch_current_user().await.map_err(|err| LoginFailure {
-        message: err,
+    if refresh_session().await.is_ok() {
+        log_auth("login:refresh after login succeeded, retrying /api/users/me");
+        if let Ok(current) = fetch_current_user().await {
+            if !current.username.trim().is_empty() {
+                log_auth(&format!("login:session confirmed after refresh user={}", current.username));
+                return Ok(AuthSession {
+                    username: current.username,
+                    tier: current.tier,
+                    is_admin: current.is_admin,
+                    post_login_path: current.post_login_path,
+                });
+            }
+        }
+    }
+    let fallback_user = value
+        .get("username")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .trim()
+        .to_string();
+    Err(LoginFailure {
+        message: if fallback_user.is_empty() {
+            "Login response succeeded, but the browser session was not established.".to_string()
+        } else {
+            format!(
+                "Login succeeded for {fallback_user}, but the browser session was not established."
+            )
+        },
         requires_verification_code: false,
-    })?;
-    Ok(current.username)
+    })
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -674,12 +811,12 @@ async fn send_frontend_log(
 
 #[cfg(target_arch = "wasm32")]
 async fn fetch_current_user() -> Result<CurrentUserResponse, String> {
-    grpc_json("GET", "/api/users/me", None).await
+    rest_json("GET", "/api/users/me", None).await
 }
 
 #[cfg(target_arch = "wasm32")]
 async fn refresh_session() -> Result<(), String> {
-    let _ = grpc_text("POST", "/api/auth/refresh", None).await?;
+    let _ = rest_text("POST", "/api/auth/refresh", None).await?;
     Ok(())
 }
 
@@ -687,4 +824,15 @@ async fn refresh_session() -> Result<(), String> {
 #[derive(Deserialize)]
 struct CurrentUserResponse {
     username: String,
+    #[serde(default)]
+    tier: i32,
+    #[serde(default)]
+    is_admin: bool,
+    #[serde(default = "default_post_login_path")]
+    post_login_path: String,
+}
+
+#[cfg(target_arch = "wasm32")]
+fn default_post_login_path() -> String {
+    "/dashboard".to_string()
 }

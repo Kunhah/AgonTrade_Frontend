@@ -1,7 +1,13 @@
 #[cfg(target_arch = "wasm32")]
+use js_sys::Uint8Array;
+#[cfg(target_arch = "wasm32")]
+use serde::de::DeserializeOwned;
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsCast;
 #[cfg(target_arch = "wasm32")]
-use web_sys::{HtmlDocument, RequestCredentials, RequestInit};
+use wasm_bindgen_futures::JsFuture;
+#[cfg(target_arch = "wasm32")]
+use web_sys::{Headers, HtmlDocument, Request, RequestCredentials, RequestInit, Response};
 
 #[cfg(target_arch = "wasm32")]
 pub fn set_credentials(opts: &mut RequestInit) {
@@ -29,8 +35,95 @@ pub fn get_cookie(name: &str) -> Option<String> {
     None
 }
 
+#[cfg(target_arch = "wasm32")]
+pub async fn rest_request_bytes(
+    method: &str,
+    url: &str,
+    body: Option<String>,
+) -> Result<Vec<u8>, String> {
+    let mut opts = RequestInit::new();
+    opts.set_method(method);
+    set_credentials(&mut opts);
+    if let Some(ref payload) = body {
+        opts.set_body(&wasm_bindgen::JsValue::from_str(payload));
+    }
+    let headers = Headers::new().map_err(|_| "Failed to build headers")?;
+    if body.is_some() {
+        headers
+            .set("Content-Type", "application/json")
+            .map_err(|_| "Failed to set content-type header")?;
+    }
+    set_csrf_header(&headers);
+    opts.set_headers(&headers);
+    let request =
+        Request::new_with_str_and_init(url, &opts).map_err(|_| "Failed to build request")?;
+    let window = web_sys::window().ok_or("No window")?;
+    let response_value = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|_| "Request failed")?;
+    let response: Response = response_value
+        .dyn_into()
+        .map_err(|_| "Failed to read response")?;
+    let status = response.status();
+    let buffer = JsFuture::from(
+        response
+            .array_buffer()
+            .map_err(|_| "Failed to read response body")?,
+    )
+    .await
+    .map_err(|_| "Failed to read response body")?;
+    let bytes = Uint8Array::new(&buffer).to_vec();
+    if status >= 400 {
+        let detail = String::from_utf8(bytes).unwrap_or_default();
+        if detail.is_empty() {
+            return Err(format!("HTTP {}", status));
+        }
+        return Err(detail);
+    }
+    Ok(bytes)
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn rest_text(method: &str, url: &str, body: Option<String>) -> Result<String, String> {
+    let bytes = rest_request_bytes(method, url, body).await?;
+    String::from_utf8(bytes).map_err(|e| format!("{e}"))
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn rest_json<T: DeserializeOwned>(
+    method: &str,
+    url: &str,
+    body: Option<String>,
+) -> Result<T, String> {
+    let bytes = rest_request_bytes(method, url, body).await?;
+    serde_json::from_slice(&bytes).map_err(|e| format!("{e}"))
+}
+
 #[cfg(not(target_arch = "wasm32"))]
 pub fn set_credentials<T>(_opts: &mut T) {}
 
 #[cfg(not(target_arch = "wasm32"))]
 pub fn set_csrf_header<T>(_headers: &T) {}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn rest_request_bytes(
+    _method: &str,
+    _url: &str,
+    _body: Option<String>,
+) -> Result<Vec<u8>, String> {
+    Err("REST requests are only supported in web builds.".into())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn rest_text(_method: &str, _url: &str, _body: Option<String>) -> Result<String, String> {
+    Err("REST requests are only supported in web builds.".into())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn rest_json<T>(
+    _method: &str,
+    _url: &str,
+    _body: Option<String>,
+) -> Result<T, String> {
+    Err("REST requests are only supported in web builds.".into())
+}

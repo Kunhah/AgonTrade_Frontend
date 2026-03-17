@@ -18,6 +18,11 @@ use crate::auth::{AuthError, AuthService};
 use std::time::Duration;
 use tokio::time::sleep;
 
+struct OAuthIdentity {
+    email: String,
+    username: String,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct OAuthCallbackQuery {
     pub code: Option<String>,
@@ -43,7 +48,11 @@ pub async fn google_auth_handler() -> Result<Response, (StatusCode, String)> {
         .add_scope(Scope::new("profile".to_string()))
         .url();
 
-    Ok(redirect_with_state("google", auth_url.to_string(), csrf_state.secret()))
+    Ok(redirect_with_state(
+        "google",
+        auth_url.to_string(),
+        csrf_state.secret(),
+    ))
 }
 
 pub async fn x_auth_handler() -> Result<Response, (StatusCode, String)> {
@@ -53,7 +62,11 @@ pub async fn x_auth_handler() -> Result<Response, (StatusCode, String)> {
         .add_scope(Scope::new("users.read".to_string()))
         .url();
 
-    Ok(redirect_with_state("x", auth_url.to_string(), csrf_state.secret()))
+    Ok(redirect_with_state(
+        "x",
+        auth_url.to_string(),
+        csrf_state.secret(),
+    ))
 }
 
 pub async fn google_callback_handler(
@@ -91,10 +104,7 @@ async fn handle_oauth_callback(
     userinfo_url: &str,
 ) -> Result<Response, (StatusCode, String)> {
     if let Some(err) = query.error.clone() {
-        let detail = query
-            .error_description
-            .clone()
-            .unwrap_or(err.clone());
+        let detail = query.error_description.clone().unwrap_or(err.clone());
         println!("[auth][oauth] provider={} error={}", provider, detail);
         oauth_failure_delay().await;
         return Ok(redirect_with_error("Authentication failed."));
@@ -126,17 +136,25 @@ async fn handle_oauth_callback(
         })?;
     let access_token = token_response.access_token().secret();
 
-    let userinfo = fetch_userinfo(userinfo_url, access_token).await.map_err(|err| {
-        println!("[auth][oauth] provider={} userinfo error={:?}", provider, err);
-        (StatusCode::BAD_GATEWAY, "Authentication failed".into())
-    })?;
-    let (email, username) = resolve_identity(provider, &userinfo).map_err(|err| {
-        println!("[auth][oauth] provider={} identity error={:?}", provider, err);
+    let userinfo = fetch_userinfo(userinfo_url, access_token)
+        .await
+        .map_err(|err| {
+            println!(
+                "[auth][oauth] provider={} userinfo error={:?}",
+                provider, err
+            );
+            (StatusCode::BAD_GATEWAY, "Authentication failed".into())
+        })?;
+    let identity = resolve_identity(provider, &userinfo).map_err(|err| {
+        println!(
+            "[auth][oauth] provider={} identity error={:?}",
+            provider, err
+        );
         (StatusCode::BAD_REQUEST, "Authentication failed".into())
     })?;
 
     let login = auth_service
-        .authenticate_oauth(email, username)
+        .authenticate_oauth(identity.email, identity.username)
         .await
         .map_err(map_auth_error)?;
 
@@ -149,42 +167,71 @@ async fn handle_oauth_callback(
 }
 
 fn google_client() -> Result<BasicClient, (StatusCode, String)> {
-    let client_id = env::var("GOOGLE_CLIENT_ID")
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Missing GOOGLE_CLIENT_ID".into()))?;
-    let client_secret = env::var("GOOGLE_CLIENT_SECRET")
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Missing GOOGLE_CLIENT_SECRET".into()))?;
-    let backend_base = env::var("OAUTH_BACKEND_BASE")
-        .unwrap_or_else(|_| "http://localhost:5000".to_string());
-    let redirect = format!("{}/api/auth/google/callback", backend_base.trim_end_matches('/'));
+    let client_id = env::var("GOOGLE_CLIENT_ID").map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Missing GOOGLE_CLIENT_ID".into(),
+        )
+    })?;
+    let client_secret = env::var("GOOGLE_CLIENT_SECRET").map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Missing GOOGLE_CLIENT_SECRET".into(),
+        )
+    })?;
+    let backend_base =
+        env::var("OAUTH_BACKEND_BASE").unwrap_or_else(|_| "http://localhost:5000".to_string());
+    let redirect = format!(
+        "{}/api/auth/google/callback",
+        backend_base.trim_end_matches('/')
+    );
 
     Ok(BasicClient::new(
         ClientId::new(client_id),
         Some(ClientSecret::new(client_secret)),
-        AuthUrl::new(GOOGLE_AUTH_URL.to_string()).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
-        Some(TokenUrl::new(GOOGLE_TOKEN_URL.to_string()).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?),
+        AuthUrl::new(GOOGLE_AUTH_URL.to_string())
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
+        Some(
+            TokenUrl::new(GOOGLE_TOKEN_URL.to_string())
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
+        ),
     )
     .set_redirect_uri(
-        RedirectUrl::new(redirect).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
+        RedirectUrl::new(redirect)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
     ))
 }
 
 fn x_client() -> Result<BasicClient, (StatusCode, String)> {
-    let client_id = env::var("X_CLIENT_ID")
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Missing X_CLIENT_ID".into()))?;
-    let client_secret = env::var("X_CLIENT_SECRET")
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Missing X_CLIENT_SECRET".into()))?;
-    let backend_base = env::var("OAUTH_BACKEND_BASE")
-        .unwrap_or_else(|_| "http://localhost:5000".to_string());
+    let client_id = env::var("X_CLIENT_ID").map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Missing X_CLIENT_ID".into(),
+        )
+    })?;
+    let client_secret = env::var("X_CLIENT_SECRET").map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Missing X_CLIENT_SECRET".into(),
+        )
+    })?;
+    let backend_base =
+        env::var("OAUTH_BACKEND_BASE").unwrap_or_else(|_| "http://localhost:5000".to_string());
     let redirect = format!("{}/api/auth/x/callback", backend_base.trim_end_matches('/'));
 
     Ok(BasicClient::new(
         ClientId::new(client_id),
         Some(ClientSecret::new(client_secret)),
-        AuthUrl::new(X_AUTH_URL.to_string()).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
-        Some(TokenUrl::new(X_TOKEN_URL.to_string()).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?),
+        AuthUrl::new(X_AUTH_URL.to_string())
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
+        Some(
+            TokenUrl::new(X_TOKEN_URL.to_string())
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
+        ),
     )
     .set_redirect_uri(
-        RedirectUrl::new(redirect).map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
+        RedirectUrl::new(redirect)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
     ))
 }
 
@@ -195,56 +242,85 @@ async fn fetch_userinfo(url: &str, access_token: &str) -> Result<Value, (StatusC
         .bearer_auth(access_token)
         .send()
         .await
-        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("OAuth userinfo error: {e}")))?;
+        .map_err(|e| {
+            (
+                StatusCode::BAD_GATEWAY,
+                format!("OAuth userinfo error: {e}"),
+            )
+        })?;
 
     let status = response.status();
-    let body = response
-        .text()
-        .await
-        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("OAuth userinfo error: {e}")))?;
+    let body = response.text().await.map_err(|e| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("OAuth userinfo error: {e}"),
+        )
+    })?;
 
     if !status.is_success() {
-        return Err((StatusCode::BAD_GATEWAY, format!("OAuth userinfo error: {body}")));
+        return Err((
+            StatusCode::BAD_GATEWAY,
+            format!("OAuth userinfo error: {body}"),
+        ));
     }
 
-    serde_json::from_str(&body)
-        .map_err(|e| (StatusCode::BAD_GATEWAY, format!("OAuth userinfo error: {e}")))
+    serde_json::from_str(&body).map_err(|e| {
+        (
+            StatusCode::BAD_GATEWAY,
+            format!("OAuth userinfo error: {e}"),
+        )
+    })
 }
 
-fn resolve_identity(provider: &str, value: &Value) -> Result<(String, String), (StatusCode, String)> {
+fn resolve_identity(
+    provider: &str,
+    value: &Value,
+) -> Result<OAuthIdentity, (StatusCode, String)> {
     match provider {
         "google" => {
             let email = value
                 .get("email")
                 .and_then(|v| v.as_str())
                 .unwrap_or("")
-                .to_string();
+                .trim()
+                .to_lowercase();
+            let email_verified = value
+                .get("email_verified")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
             let username = value
                 .get("name")
                 .and_then(|v| v.as_str())
-                .unwrap_or_else(|| value.get("given_name").and_then(|v| v.as_str()).unwrap_or(""))
+                .unwrap_or_else(|| {
+                    value
+                        .get("given_name")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                })
                 .to_string();
             if email.trim().is_empty() {
-                return Err((StatusCode::BAD_REQUEST, "Google account missing email.".into()));
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    "Google account missing email.".into(),
+                ));
+            }
+            if !email_verified {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    "Google account email is not verified.".into(),
+                ));
             }
             let username = if username.trim().is_empty() {
                 email.split('@').next().unwrap_or("google_user").to_string()
             } else {
                 username
             };
-            Ok((email, username))
+            Ok(OAuthIdentity { email, username })
         }
-        "x" => {
-            let data = value.get("data").cloned().unwrap_or_default();
-            let username = data
-                .get("username")
-                .and_then(|v| v.as_str())
-                .unwrap_or("x_user")
-                .to_string();
-            let domain = env::var("X_EMAIL_DOMAIN").unwrap_or_else(|_| "x.oauth".to_string());
-            let email = format!("{}@{}", username, domain);
-            Ok((email, username))
-        }
+        "x" => Err((
+            StatusCode::BAD_REQUEST,
+            "X OAuth is unavailable until verified email support is implemented.".into(),
+        )),
         _ => Err((StatusCode::BAD_REQUEST, "Unknown OAuth provider.".into())),
     }
 }
@@ -260,21 +336,18 @@ fn redirect_with_state(provider: &str, url: String, state: &str) -> Response {
 
 fn redirect_with_error(error: &str) -> Response {
     let base = oauth_redirect_base();
-    let url = format!(
-        "{}/login?error={}",
-        base,
-        urlencoding::encode(error)
-    );
+    let url = format!("{}/login?error={}", base, urlencoding::encode(error));
     Redirect::temporary(&url).into_response()
 }
 
-fn redirect_with_token(token: String, refresh_token: String, username: String, access_expires_in: i64) -> Response {
+fn redirect_with_token(
+    token: String,
+    refresh_token: String,
+    username: String,
+    access_expires_in: i64,
+) -> Response {
     let base = oauth_redirect_base();
-    let url = format!(
-        "{}/login?username={}",
-        base,
-        urlencoding::encode(&username)
-    );
+    let url = format!("{}/login?username={}", base, urlencoding::encode(&username));
     let mut headers = HeaderMap::new();
     let csrf_token = Uuid::new_v4().to_string();
     headers.insert(
@@ -293,15 +366,15 @@ fn redirect_with_token(token: String, refresh_token: String, username: String, a
 }
 
 fn oauth_redirect_base() -> String {
-    env::var("OAUTH_REDIRECT_BASE").unwrap_or_else(|_| "http://localhost:8080".to_string())
+    env::var("OAUTH_REDIRECT_BASE")
+        .unwrap_or_else(|_| "http://localhost:8080".to_string())
         .trim_end_matches('/')
         .to_string()
 }
 
 fn oauth_state_cookie(provider: &str, state: &str) -> HeaderValue {
-    let cookie = format!(
-        "oauth_state_{provider}={state}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600"
-    );
+    let cookie =
+        format!("oauth_state_{provider}={state}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600");
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
@@ -317,9 +390,8 @@ fn auth_cookie(name: &str, value: &str, max_age_seconds: i64) -> HeaderValue {
 fn csrf_cookie(value: &str, max_age_seconds: i64) -> HeaderValue {
     let base = oauth_redirect_base();
     let secure = if cookie_secure(&base) { "; Secure" } else { "" };
-    let cookie = format!(
-        "csrf_token={value}; SameSite=Lax; Path=/; Max-Age={max_age_seconds}{secure}"
-    );
+    let cookie =
+        format!("csrf_token={value}; SameSite=Lax; Path=/; Max-Age={max_age_seconds}{secure}");
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
@@ -367,9 +439,10 @@ fn state_matches_cookie(provider: &str, headers: &HeaderMap, state: &str) -> boo
 fn map_auth_error(err: AuthError) -> (StatusCode, String) {
     match err {
         AuthError::Validation(_) => (StatusCode::BAD_REQUEST, "Authentication failed".into()),
-        AuthError::Email(_) | AuthError::Configuration(_) | AuthError::Database(_) => {
-            (StatusCode::INTERNAL_SERVER_ERROR, "Authentication failed".into())
-        }
+        AuthError::Email(_) | AuthError::Configuration(_) | AuthError::Database(_) => (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Authentication failed".into(),
+        ),
         _ => (StatusCode::UNAUTHORIZED, "Authentication failed".into()),
     }
 }

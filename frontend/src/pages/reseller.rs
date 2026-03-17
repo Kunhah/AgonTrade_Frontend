@@ -31,6 +31,7 @@ pub fn ResellerPage(lang: Language) -> Element {
     let mut billing_input = use_signal(|| BillingCycle::Monthly);
     let mut expires_input = use_signal(String::new);
     let mut purchase_quantity_input = use_signal(|| "10".to_string());
+    let mut purchase_tier_input = use_signal(|| "pro".to_string());
     let purchase_quote = use_signal(|| Option::<ResellerPurchaseQuote>::None);
     let status_message = use_signal(|| Option::<String>::None);
     let error_message = use_signal(|| Option::<String>::None);
@@ -155,7 +156,7 @@ pub fn ResellerPage(lang: Language) -> Element {
     };
 
     let quote_bulk_purchase = {
-        to_owned![purchase_quantity_input, purchase_quote, error_message, status_message, purchase_loading];
+        to_owned![purchase_quantity_input, purchase_tier_input, purchase_quote, error_message, status_message, purchase_loading];
         move |_| {
             status_message.set(None);
             error_message.set(None);
@@ -168,9 +169,10 @@ pub fn ResellerPage(lang: Language) -> Element {
                         return;
                     }
                 };
+                let tier = purchase_tier_input.read().trim().to_string();
                 purchase_loading.set(true);
                 spawn_local(async move {
-                    match fetch_purchase_quote(quantity).await {
+                    match fetch_purchase_quote(quantity, &tier).await {
                         Ok(quote) => {
                             purchase_quote.set(Some(quote));
                             status_message.set(Some("Bulk quote updated.".to_string()));
@@ -190,6 +192,7 @@ pub fn ResellerPage(lang: Language) -> Element {
     let buy_bulk_licenses = {
         to_owned![
             purchase_quantity_input,
+            purchase_tier_input,
             purchase_quote,
             reseller_credits,
             reseller_stats,
@@ -209,15 +212,16 @@ pub fn ResellerPage(lang: Language) -> Element {
                         return;
                     }
                 };
+                let tier = purchase_tier_input.read().trim().to_string();
                 purchase_loading.set(true);
                 spawn_local(async move {
-                    match purchase_reseller_licenses(quantity).await {
+                    match purchase_reseller_licenses(quantity, &tier).await {
                         Ok(checkout) => {
                             status_message.set(Some("Redirecting to secure checkout...".to_string()));
                             if let Some(window) = web_sys::window() {
                                 let _ = window.location().set_href(&checkout.url);
                             }
-                            if let Ok(quote) = fetch_purchase_quote(quantity).await {
+                            if let Ok(quote) = fetch_purchase_quote(quantity, &tier).await {
                                 purchase_quote.set(Some(quote));
                             }
                         }
@@ -305,6 +309,17 @@ pub fn ResellerPage(lang: Language) -> Element {
                             if let Some(credits) = credits.clone() {
                                 span { "Available: " strong { "{credits.available_licenses}" } }
                                 p { "Used: " strong { "{credits.used_licenses}" } }
+                                p { class: "form-hint",
+                                    {format!(
+                                        "{}",
+                                        credits
+                                            .tier_credits
+                                            .iter()
+                                            .map(|entry| format!("{}: {} available", entry.tier, entry.available_licenses))
+                                            .collect::<Vec<_>>()
+                                            .join(" | ")
+                                    )}
+                                }
                             } else {
                                 span { "0" }
                             }
@@ -337,11 +352,24 @@ pub fn ResellerPage(lang: Language) -> Element {
                         h2 { "Buy licenses in bulk" }
                         p { "Higher quantities automatically apply better discounts." }
                     }
-                    div { class: "glass-card", style: "padding: 1.5rem; border-radius: 16px;",
-                        div { class: "form-grid",
-                            div { class: "form-group",
-                                label { class: "form-label", "Quantity" }
-                                input {
+                        div { class: "glass-card", style: "padding: 1.5rem; border-radius: 16px;",
+                            div { class: "form-grid",
+                                div { class: "form-group",
+                                    label { class: "form-label", "Tier" }
+                                    select {
+                                        class: "form-input",
+                                        value: "{purchase_tier_input.read()}",
+                                        onchange: move |evt| purchase_tier_input.set(evt.value()),
+                                        option { value: "basic", "Basic" }
+                                        option { value: "pro", "Pro" }
+                                        option { value: "advanced", "Advanced" }
+                                        option { value: "vip", "VIP" }
+                                        option { value: "enterprise", "Enterprise" }
+                                    }
+                                }
+                                div { class: "form-group",
+                                    label { class: "form-label", "Quantity" }
+                                    input {
                                     class: "form-input",
                                     value: "{purchase_quantity_input.read()}",
                                     oninput: move |evt| purchase_quantity_input.set(evt.value()),
@@ -368,8 +396,9 @@ pub fn ResellerPage(lang: Language) -> Element {
                                 span { "Bulk quote" }
                                 code {
                                     {format!(
-                                        "{} licenses | unit ${} | discount {}% | total ${}",
+                                        "{} licenses | {} | unit ${} | discount {}% | total ${}",
                                         quote.quantity,
+                                        quote.tier,
                                         format_money_cents(quote.unit_price_cents),
                                         quote.discount_percent,
                                         format_money_cents(quote.total_cents)
@@ -501,6 +530,15 @@ struct ResellerAccount {
 struct ResellerCredits {
     available_licenses: i32,
     used_licenses: i32,
+    tier_credits: Vec<ResellerTierCredits>,
+}
+
+#[cfg_attr(target_arch = "wasm32", derive(Deserialize))]
+#[derive(Debug, Clone)]
+struct ResellerTierCredits {
+    tier: String,
+    available_licenses: i32,
+    used_licenses: i32,
 }
 
 #[cfg_attr(target_arch = "wasm32", derive(Deserialize))]
@@ -549,6 +587,7 @@ struct ResellerStats {
 #[cfg_attr(target_arch = "wasm32", derive(Deserialize))]
 #[derive(Debug, Clone)]
 struct ResellerPurchaseQuote {
+    tier: String,
     quantity: i32,
     unit_price_cents: i64,
     discount_percent: i32,
@@ -577,16 +616,16 @@ async fn fetch_reseller_sales() -> Result<Vec<ResellerSale>, String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_purchase_quote(quantity: i32) -> Result<ResellerPurchaseQuote, String> {
-    let payload = serde_json::json!({ "quantity": quantity });
+async fn fetch_purchase_quote(quantity: i32, tier: &str) -> Result<ResellerPurchaseQuote, String> {
+    let payload = serde_json::json!({ "quantity": quantity, "tier": tier });
     grpc_json("POST", "/api/reseller/purchase/quote", Some(payload.to_string()))
         .await
         .map_err(|_| "Failed to generate bulk quote".to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn purchase_reseller_licenses(quantity: i32) -> Result<ResellerPurchase, String> {
-    let payload = serde_json::json!({ "quantity": quantity });
+async fn purchase_reseller_licenses(quantity: i32, tier: &str) -> Result<ResellerPurchase, String> {
+    let payload = serde_json::json!({ "quantity": quantity, "tier": tier });
     grpc_json("POST", "/api/reseller/purchase/checkout", Some(payload.to_string()))
         .await
         .map_err(|_| "Failed to complete reseller purchase".to_string())

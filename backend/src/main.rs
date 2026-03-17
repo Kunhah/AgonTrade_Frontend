@@ -1,5 +1,7 @@
 #![allow(dead_code)]
 // EpochalQuant Backend Server with API proxy, WebSocket forwarding, and Dioxus frontend serving
+use axum::http::header::HeaderName;
+use axum::middleware::Next;
 use axum::{
     body::Body,
     extract::{ConnectInfo, Json, Path, Query},
@@ -9,69 +11,72 @@ use axum::{
     routing::{delete, get, post, put},
     Extension, Router,
 };
-use axum::http::header::HeaderName;
-use axum::middleware::Next;
+use ethers::middleware::SignerMiddleware;
+use ethers::providers::{Http, Middleware, Provider};
+use ethers::signers::{LocalWallet, Signer};
+use ethers::types::{Address, Bytes, TransactionRequest};
+use ethers::utils::id as keccak_id;
+use serde::Deserialize;
+use serde::Serialize;
+use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::net::TcpListener;
 use tokio::sync::Mutex;
+use tower_governor::{
+    governor::GovernorConfigBuilder, key_extractor::SmartIpKeyExtractor, GovernorLayer,
+};
 use tower_http::{
     compression::CompressionLayer,
-    cors::{AllowOrigin, CorsLayer},
-    set_header::SetResponseHeaderLayer,
+    cors::CorsLayer,
     services::{ServeDir, ServeFile},
+    set_header::SetResponseHeaderLayer,
 };
-use tower_governor::{
-    governor::GovernorConfigBuilder,
-    key_extractor::SmartIpKeyExtractor,
-    GovernorLayer,
-};
-use serde_json::Value;
-use uuid::Uuid;
-use serde::Serialize;
-use serde::Deserialize;
 use url::form_urlencoded;
-use ethers::middleware::SignerMiddleware;
-use ethers::providers::{Http, Middleware, Provider};
-use ethers::signers::{LocalWallet, Signer};
-use ethers::types::{Address, Bytes, TransactionRequest};
-use ethers::utils::id as keccak_id;
+use uuid::Uuid;
 
-mod api_client;
-mod auth;
-mod coupons;
-mod blog;
-mod websocket_proxy;
-mod statistics;
-mod email_service;
-mod stripe_payment;
 mod affiliate;
 mod affiliate_commissions;
-mod reseller;
-mod oauth;
-mod crypto_payment;
-mod grpc;
+mod api_client;
+mod auth;
+mod blog;
+mod bot_user_sync;
 mod business_metrics;
 mod contexts;
+mod coupons;
+mod crypto_payment;
+mod email_service;
+mod grpc;
+mod oauth;
+mod passwords;
+mod reseller;
+mod statistics;
+mod stripe_payment;
+mod websocket_proxy;
 
-use api_client::{ApiClient, CreateLimitOrder, UpdateLimitOrder, CreateDCAStrategy, UpdateDCAStrategy, DCAStrategyResponse, LimitOrderResponse};
-use auth::{
-    AuthService,
+use affiliate::{
+    AffiliateLinkRequest, AffiliateRegisterRequest, AffiliateService, AffiliateWhitelistEntry,
+    AffiliateWhitelistUpsertRequest,
 };
+use api_client::{
+    ApiClient, CreateDCAStrategy, CreateLimitOrder, DCAStrategyResponse, LimitOrderResponse,
+    UpdateDCAStrategy, UpdateLimitOrder,
+};
+use auth::{AdminUserSyncPatch, AuthError, AuthService};
 use blog::BlogService;
-use coupons::CouponService;
-use email_service::EmailService;
-use websocket_proxy::websocket_handler;
-use stripe_payment::StripeService;
-use affiliate::{AffiliateLinkRequest, AffiliateRegisterRequest, AffiliateService};
+use bot_user_sync::BotUserSyncService;
+use business_metrics::BusinessMetricsService;
 use contexts::billing::presentation as billing_routes;
 use contexts::identity::presentation as identity_routes;
 use contexts::reseller::presentation as reseller_routes;
-use reseller::ResellerService;
+use coupons::CouponService;
 use crypto_payment::CryptoPaymentService;
-use business_metrics::BusinessMetricsService;
+use email_service::EmailService;
+use reseller::ResellerService;
+use stripe_payment::StripeService;
+use websocket_proxy::websocket_handler;
 
 const ADMIN_API_PREFIX: &str = "/api/vault-9f3c7b";
 const CSRF_HEADER: &str = "X-CSRF-Token";
@@ -114,9 +119,20 @@ struct AdminUsersQuery {
 }
 
 #[derive(Debug, Deserialize)]
+struct AdminAuditQuery {
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
 struct AdminHotLeadsQuery {
     bucket: Option<String>,
     limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AdminMirrorUserSnapshot {
+    username: String,
+    email: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -203,43 +219,154 @@ fn build_query(params: &[(&str, String)]) -> String {
 
 fn available_indicators() -> Vec<IndicatorDescriptor> {
     vec![
-        IndicatorDescriptor { name: "SMA", category: "Trend", description: "Simple Moving Average" },
-        IndicatorDescriptor { name: "EMA", category: "Trend", description: "Exponential Moving Average" },
-        IndicatorDescriptor { name: "WMA", category: "Trend", description: "Weighted Moving Average" },
-        IndicatorDescriptor { name: "HMA", category: "Trend", description: "Hull Moving Average" },
-        IndicatorDescriptor { name: "VWMA", category: "Trend", description: "Volume Weighted Moving Average" },
-        IndicatorDescriptor { name: "MACD", category: "Trend", description: "Moving Average Convergence Divergence" },
-        IndicatorDescriptor { name: "ADX/DMI", category: "Trend", description: "Average Directional Index / Directional Movement" },
-        IndicatorDescriptor { name: "Parabolic SAR", category: "Trend", description: "Stop and Reverse" },
-        IndicatorDescriptor { name: "Ichimoku Cloud", category: "Trend", description: "Multi-line cloud indicator" },
-        IndicatorDescriptor { name: "Supertrend", category: "Trend", description: "ATR-based trailing bands" },
-        IndicatorDescriptor { name: "RSI", category: "Momentum", description: "Relative Strength Index" },
-        IndicatorDescriptor { name: "Stochastic RSI", category: "Momentum", description: "Stochastically scaled RSI" },
-        IndicatorDescriptor { name: "MFI", category: "Momentum", description: "Money Flow Index" },
-        IndicatorDescriptor { name: "CCI", category: "Momentum", description: "Commodity Channel Index" },
-        IndicatorDescriptor { name: "MOM", category: "Momentum", description: "Momentum change" },
-        IndicatorDescriptor { name: "ROC", category: "Momentum", description: "Rate of Change" },
-        IndicatorDescriptor { name: "Bollinger Bands", category: "Volatility", description: "SMA ± StdDev bands" },
-        IndicatorDescriptor { name: "ATR", category: "Volatility", description: "Average True Range" },
-        IndicatorDescriptor { name: "Keltner Channels", category: "Volatility", description: "EMA ± ATR bands" },
-        IndicatorDescriptor { name: "Donchian Channels", category: "Volatility", description: "High/Low channel" },
-        IndicatorDescriptor { name: "OBV", category: "Volume", description: "On-Balance Volume" },
-        IndicatorDescriptor { name: "VWAP", category: "Volume", description: "Volume Weighted Average Price" },
-        IndicatorDescriptor { name: "Volume Oscillator", category: "Volume", description: "Short vs long volume" },
-        IndicatorDescriptor { name: "Chaikin Money Flow", category: "Volume", description: "Accumulation/distribution flow" },
-        IndicatorDescriptor { name: "Support/Resistance", category: "Market Structure", description: "Auto-detected levels" },
-        IndicatorDescriptor { name: "Pivot Points", category: "Market Structure", description: "Classic floor pivots" },
-        IndicatorDescriptor { name: "Fibonacci Retracements", category: "Market Structure", description: "Fib retracement levels" },
-        IndicatorDescriptor { name: "Candle Patterns", category: "Market Structure", description: "Engulfing, hammer-like patterns" },
+        IndicatorDescriptor {
+            name: "SMA",
+            category: "Trend",
+            description: "Simple Moving Average",
+        },
+        IndicatorDescriptor {
+            name: "EMA",
+            category: "Trend",
+            description: "Exponential Moving Average",
+        },
+        IndicatorDescriptor {
+            name: "WMA",
+            category: "Trend",
+            description: "Weighted Moving Average",
+        },
+        IndicatorDescriptor {
+            name: "HMA",
+            category: "Trend",
+            description: "Hull Moving Average",
+        },
+        IndicatorDescriptor {
+            name: "VWMA",
+            category: "Trend",
+            description: "Volume Weighted Moving Average",
+        },
+        IndicatorDescriptor {
+            name: "MACD",
+            category: "Trend",
+            description: "Moving Average Convergence Divergence",
+        },
+        IndicatorDescriptor {
+            name: "ADX/DMI",
+            category: "Trend",
+            description: "Average Directional Index / Directional Movement",
+        },
+        IndicatorDescriptor {
+            name: "Parabolic SAR",
+            category: "Trend",
+            description: "Stop and Reverse",
+        },
+        IndicatorDescriptor {
+            name: "Ichimoku Cloud",
+            category: "Trend",
+            description: "Multi-line cloud indicator",
+        },
+        IndicatorDescriptor {
+            name: "Supertrend",
+            category: "Trend",
+            description: "ATR-based trailing bands",
+        },
+        IndicatorDescriptor {
+            name: "RSI",
+            category: "Momentum",
+            description: "Relative Strength Index",
+        },
+        IndicatorDescriptor {
+            name: "Stochastic RSI",
+            category: "Momentum",
+            description: "Stochastically scaled RSI",
+        },
+        IndicatorDescriptor {
+            name: "MFI",
+            category: "Momentum",
+            description: "Money Flow Index",
+        },
+        IndicatorDescriptor {
+            name: "CCI",
+            category: "Momentum",
+            description: "Commodity Channel Index",
+        },
+        IndicatorDescriptor {
+            name: "MOM",
+            category: "Momentum",
+            description: "Momentum change",
+        },
+        IndicatorDescriptor {
+            name: "ROC",
+            category: "Momentum",
+            description: "Rate of Change",
+        },
+        IndicatorDescriptor {
+            name: "Bollinger Bands",
+            category: "Volatility",
+            description: "SMA ± StdDev bands",
+        },
+        IndicatorDescriptor {
+            name: "ATR",
+            category: "Volatility",
+            description: "Average True Range",
+        },
+        IndicatorDescriptor {
+            name: "Keltner Channels",
+            category: "Volatility",
+            description: "EMA ± ATR bands",
+        },
+        IndicatorDescriptor {
+            name: "Donchian Channels",
+            category: "Volatility",
+            description: "High/Low channel",
+        },
+        IndicatorDescriptor {
+            name: "OBV",
+            category: "Volume",
+            description: "On-Balance Volume",
+        },
+        IndicatorDescriptor {
+            name: "VWAP",
+            category: "Volume",
+            description: "Volume Weighted Average Price",
+        },
+        IndicatorDescriptor {
+            name: "Volume Oscillator",
+            category: "Volume",
+            description: "Short vs long volume",
+        },
+        IndicatorDescriptor {
+            name: "Chaikin Money Flow",
+            category: "Volume",
+            description: "Accumulation/distribution flow",
+        },
+        IndicatorDescriptor {
+            name: "Support/Resistance",
+            category: "Market Structure",
+            description: "Auto-detected levels",
+        },
+        IndicatorDescriptor {
+            name: "Pivot Points",
+            category: "Market Structure",
+            description: "Classic floor pivots",
+        },
+        IndicatorDescriptor {
+            name: "Fibonacci Retracements",
+            category: "Market Structure",
+            description: "Fib retracement levels",
+        },
+        IndicatorDescriptor {
+            name: "Candle Patterns",
+            category: "Market Structure",
+            description: "Engulfing, hammer-like patterns",
+        },
     ]
 }
 
 fn build_cors_layer() -> CorsLayer {
     let is_production = is_production_environment();
-    let allowed_origins_env = std::env::var("ALLOWED_ORIGINS")
-        .unwrap_or_else(|_| {
-            "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080,http://127.0.0.1:8080,http://localhost:5000,http://127.0.0.1:5000,http://72.62.107.127:8080,http://72.62.107.127:5000".to_string()
-        });
+    let default_origins = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080,http://127.0.0.1:8080,http://localhost:8081,http://127.0.0.1:8081,http://localhost:5000,http://127.0.0.1:5000,http://72.62.107.127:8080,http://72.62.107.127:5000";
+    let allowed_origins_env =
+        std::env::var("ALLOWED_ORIGINS").unwrap_or_else(|_| default_origins.to_string());
 
     let mut origin_strs: Vec<&str> = allowed_origins_env
         .split(',')
@@ -247,15 +374,14 @@ fn build_cors_layer() -> CorsLayer {
         .filter(|o| !o.is_empty())
         .collect();
 
-    if origin_strs.iter().any(|o| *o == "*") && !is_production {
-        return CorsLayer::new()
-            .allow_origin(AllowOrigin::any())
-            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-            .allow_headers([
-                header::AUTHORIZATION,
-                header::CONTENT_TYPE,
-                HeaderName::from_static("x-csrf-token"),
-            ]);
+    if origin_strs.iter().any(|o| *o == "*") {
+        // Frontend always sends `credentials: include`; wildcard origins are rejected by browsers.
+        // Expand wildcard to explicit dev defaults instead of returning `*`.
+        origin_strs = default_origins
+            .split(',')
+            .map(|o| o.trim())
+            .filter(|o| !o.is_empty())
+            .collect();
     }
     if is_production {
         origin_strs.retain(|origin| *origin != "*");
@@ -293,10 +419,9 @@ fn build_cors_layer() -> CorsLayer {
 
 fn build_grpc_cors_layer() -> CorsLayer {
     let is_production = is_production_environment();
-    let allowed_origins_env = std::env::var("ALLOWED_ORIGINS")
-        .unwrap_or_else(|_| {
-            "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080,http://127.0.0.1:8080,http://localhost:5000,http://127.0.0.1:5000,http://72.62.107.127:8080,http://72.62.107.127:5000".to_string()
-        });
+    let default_origins = "http://localhost:3000,http://127.0.0.1:3000,http://localhost:8080,http://127.0.0.1:8080,http://localhost:8081,http://127.0.0.1:8081,http://localhost:5000,http://127.0.0.1:5000,http://72.62.107.127:8080,http://72.62.107.127:5000";
+    let allowed_origins_env =
+        std::env::var("ALLOWED_ORIGINS").unwrap_or_else(|_| default_origins.to_string());
 
     let mut origin_strs: Vec<&str> = allowed_origins_env
         .split(',')
@@ -315,11 +440,13 @@ fn build_grpc_cors_layer() -> CorsLayer {
         HeaderName::from_static("cookie"),
     ];
 
-    if origin_strs.iter().any(|o| *o == "*") && !is_production {
-        return CorsLayer::new()
-            .allow_origin(AllowOrigin::any())
-            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-            .allow_headers(headers);
+    if origin_strs.iter().any(|o| *o == "*") {
+        // Avoid wildcard with credentialed requests.
+        origin_strs = default_origins
+            .split(',')
+            .map(|o| o.trim())
+            .filter(|o| !o.is_empty())
+            .collect();
     }
     if is_production {
         origin_strs.retain(|origin| *origin != "*");
@@ -359,6 +486,13 @@ async fn main() {
         .unwrap_or_else(|_| "http://localhost:8080".to_string());
 
     let api_client = Arc::new(ApiClient::new(backend_url));
+    let bot_user_sync = match BotUserSyncService::new_from_env().await {
+        Ok(service) => Some(Arc::new(service)),
+        Err(err) => {
+            eprintln!("BotUserSyncService unavailable: {}", err);
+            None
+        }
+    };
     let stripe_service: Option<Arc<StripeService>> = match StripeService::new() {
         Ok(service) => {
             println!("✅ Stripe payment service configured");
@@ -419,13 +553,13 @@ async fn main() {
             .await
             .expect("Failed to init Cassandra affiliate service"),
     );
-    println!("📦 AffiliateService initialized with Cassandra database");
+    println!("📦 AffiliateService initialized with Postgres database");
     let reseller_service = Arc::new(
         ResellerService::new_from_env()
             .await
             .expect("Failed to init Cassandra reseller service"),
     );
-    println!("📦 ResellerService initialized with Cassandra database");
+    println!("📦 ResellerService initialized with Postgres database");
 
     // ServeDir points to your Dioxus build output folder
     // Serve the wasm/web build output (scripts/build_web.sh writes to web-dist/ at repo root).
@@ -491,9 +625,19 @@ async fn main() {
     );
     let frontend_assets = Router::new()
         .route_service("/epochalquant_frontend.js", ServeFile::new(&web_dist_js))
-        .route_service("/epochalquant_frontend_bg.wasm", ServeFile::new(&web_dist_wasm))
+        .route_service(
+            "/epochalquant_frontend_bg.wasm",
+            ServeFile::new(&web_dist_wasm),
+        )
         .nest_service("/snippets", ServeDir::new(&web_dist_snippets))
         .layer(static_cache);
+    let static_asset_cache = SetResponseHeaderLayer::if_not_present(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-store, max-age=0"),
+    );
+    let static_assets = Router::new()
+        .nest_service("/static", ServeDir::new(&static_dir))
+        .layer(static_asset_cache);
     let cors = build_cors_layer();
 
     // Rate limiting for auth endpoints (1 request per second, burst of 5 to prevent brute force)
@@ -587,12 +731,15 @@ async fn main() {
     // Affiliate routes with rate limiting
     let affiliate_routes = Router::new()
         .route("/register", post(affiliate_register_handler))
-        .route("/register-onchain", post(affiliate_register_onchain_handler))
+        .route(
+            "/register-onchain",
+            post(affiliate_register_onchain_handler),
+        )
         .layer(GovernorLayer::new(affiliate_rate_limit));
 
     // Reseller routes with rate limiting
-    let reseller_public_routes = reseller_routes::public_routes()
-        .layer(GovernorLayer::new(reseller_rate_limit));
+    let reseller_public_routes =
+        reseller_routes::public_routes().layer(GovernorLayer::new(reseller_rate_limit));
 
     let newsletter_routes = Router::new()
         .route("/subscribe", post(email_service::subscribe_newsletter))
@@ -615,31 +762,72 @@ async fn main() {
         .route("/blog/posts", post(blog::create_admin_post))
         .route("/blog/posts/{slug}", put(blog::update_admin_post))
         .route("/blog/posts/{slug}", delete(blog::delete_admin_post))
-        .route("/newsletter/subscribers", get(email_service::list_newsletter_subscribers))
+        .route(
+            "/newsletter/subscribers",
+            get(email_service::list_newsletter_subscribers),
+        )
         .route("/email/campaigns", post(email_service::send_campaign))
         .route("/email/campaigns", get(email_service::list_campaigns))
+        .route(
+            "/email/campaigns/{id}/variants",
+            get(email_service::campaign_variant_report),
+        )
         .merge(billing_routes::admin_routes())
-        .route("/business-metrics", get(business_metrics::list_business_metrics))
-        .route("/business-metrics", post(business_metrics::upsert_business_metric))
-        .route("/business-metrics/{month}", get(business_metrics::get_business_metric))
-        .route("/business-metrics/{month}", delete(business_metrics::delete_business_metric))
+        .route(
+            "/business-metrics",
+            get(business_metrics::list_business_metrics),
+        )
+        .route(
+            "/business-metrics",
+            post(business_metrics::upsert_business_metric),
+        )
+        .route(
+            "/business-metrics/{month}",
+            get(business_metrics::get_business_metric),
+        )
+        .route(
+            "/business-metrics/{month}",
+            delete(business_metrics::delete_business_metric),
+        )
         .route("/users", get(admin_list_users_handler))
         .route("/users/{id}", get(admin_get_user_handler))
         .route("/users/{id}", put(admin_update_user_handler))
+        .route("/users/{id}", delete(admin_delete_user_handler))
         .route("/users/{id}/bots", get(admin_list_user_bots_handler))
         .route("/users/{id}/bots", post(admin_create_user_bot_handler))
-        .route("/users/{user_id}/bots/{bot_id}", delete(admin_delete_user_bot_handler))
+        .route(
+            "/users/{user_id}/bots/{bot_id}",
+            get(admin_get_user_bot_handler),
+        )
+        .route(
+            "/users/{user_id}/bots/{bot_id}",
+            put(admin_update_user_bot_handler),
+        )
+        .route("/users/{id}/audit-events", get(admin_list_user_audit_handler))
+        .route(
+            "/users/{user_id}/bots/{bot_id}",
+            delete(admin_delete_user_bot_handler),
+        )
         .route(
             "/security/self/reset-login-device",
             post(admin_reset_own_login_device_handler),
         )
-        .route("/security/admin-login-approvals", get(admin_list_login_approvals_handler))
+        .route(
+            "/security/admin-login-approvals",
+            get(admin_list_login_approvals_handler),
+        )
         .route(
             "/security/admin-login-approvals/{request_id}/approve",
             post(admin_approve_login_approval_handler),
         )
         .route("/leads/hot", get(admin_hot_leads_handler))
         .route("/affiliate/link", post(affiliate_link_handler))
+        .route("/affiliates/whitelist", get(admin_list_affiliate_whitelist_handler))
+        .route("/affiliates/whitelist", post(admin_upsert_affiliate_whitelist_handler))
+        .route(
+            "/affiliates/whitelist/delete",
+            post(admin_delete_affiliate_whitelist_handler),
+        )
         .merge(reseller_routes::admin_routes())
         .layer(GovernorLayer::new(admin_rate_limit))
         .layer(middleware::from_fn(admin_auth_middleware));
@@ -649,7 +837,10 @@ async fn main() {
         // Rate-limited auth routes
         .nest("/api/auth", auth_routes)
         .route("/api/users/me", get(identity_routes::current_user_handler))
-        .route("/api/trial/activate", post(identity_routes::trial_activate_handler))
+        .route(
+            "/api/trial/activate",
+            post(identity_routes::trial_activate_handler),
+        )
         .route("/api/bots", get(proxy_get_bots))
         .route("/api/bots", post(proxy_create_bot))
         .route("/api/bots/{id}", get(proxy_get_bot))
@@ -658,6 +849,10 @@ async fn main() {
         .route("/api/bots/{id}/start", post(proxy_start_bot))
         .route("/api/bots/{id}/stop", post(proxy_stop_bot))
         .route("/api/bots/{id}/performance", get(proxy_bot_performance))
+        .route(
+            "/api/bots/{id}/technical-indicators",
+            get(proxy_bot_technical_indicators),
+        )
         .route("/api/bots/indicators", get(list_indicators))
         // Limit orders
         .route("/api/limit-orders", post(proxy_create_limit_order))
@@ -678,7 +873,10 @@ async fn main() {
         // Monte Carlo
         .route("/api/monte-carlo", post(proxy_monte_carlo_create))
         .route("/api/monte-carlo/{id}", get(proxy_monte_carlo_get))
-        .route("/api/monte-carlo/bot/{bot_id}", get(proxy_monte_carlo_list_bot))
+        .route(
+            "/api/monte-carlo/bot/{bot_id}",
+            get(proxy_monte_carlo_list_bot),
+        )
         // Backtests
         .route("/api/backtests", post(proxy_backtest_create))
         .route("/api/backtests/{id}", get(proxy_backtest_get))
@@ -697,7 +895,10 @@ async fn main() {
         // Credentials
         .route("/api/credentials", get(proxy_list_credentials))
         .route("/api/credentials", post(proxy_create_credential))
-        .route("/api/credentials/{id}/rotate", post(proxy_rotate_credential))
+        .route(
+            "/api/credentials/{id}/rotate",
+            post(proxy_rotate_credential),
+        )
         .route("/api/credentials/{id}", delete(proxy_revoke_credential))
         // Risk
         .route("/api/risk/limits", get(proxy_get_risk_limits))
@@ -707,14 +908,23 @@ async fn main() {
         .route("/api/reports/trades.csv", get(proxy_report_trades_csv))
         // Audit
         .route("/api/audit/events", get(proxy_audit_events))
-        .route("/api/orders/{order_id}/lifecycle", get(proxy_order_lifecycle))
+        .route(
+            "/api/orders/{order_id}/lifecycle",
+            get(proxy_order_lifecycle),
+        )
         // Orgs
         .route("/api/orgs", post(proxy_create_org))
         .route("/api/orgs", get(proxy_list_orgs))
         .route("/api/orgs/{org_id}/members", get(proxy_list_org_members))
         .route("/api/orgs/{org_id}/members", post(proxy_add_org_member))
-        .route("/api/orgs/{org_id}/members/{member_id}", put(proxy_update_org_member))
-        .route("/api/orgs/{org_id}/members/{member_id}", delete(proxy_remove_org_member))
+        .route(
+            "/api/orgs/{org_id}/members/{member_id}",
+            put(proxy_update_org_member),
+        )
+        .route(
+            "/api/orgs/{org_id}/members/{member_id}",
+            delete(proxy_remove_org_member),
+        )
         // Copy trading
         .route("/api/copy-trading", post(proxy_copy_trading_create))
         .route("/api/copy-trading", get(proxy_copy_trading_list))
@@ -755,30 +965,66 @@ async fn main() {
         .route("/api/products/catalog", get(proxy_products_catalog))
         .route("/api/products/keys", post(proxy_products_create_key))
         .route("/api/products/credits", get(proxy_products_get_credits))
-        .route("/api/products/credits/purchase", post(proxy_products_purchase_credits))
-        .route("/api/products/dex/evm/quote", post(proxy_products_dex_evm_quote))
-        .route("/api/products/dex/solana/quote", post(proxy_products_dex_solana_quote))
-        .route("/api/products/portfolio/summary", get(proxy_products_portfolio_summary))
-        .route("/api/products/portfolio/sync", post(proxy_products_portfolio_sync))
-        .route("/api/products/research/monte-carlo", post(proxy_products_research_monte_carlo))
-        .route("/api/products/research/monte-carlo/{id}", get(proxy_products_research_monte_carlo_get))
-        .route("/api/products/research/monte-carlo/bot/{bot_id}", get(proxy_products_research_monte_carlo_list_bot))
-        .route("/api/products/research/backtests", post(proxy_products_research_backtests))
-        .route("/api/products/research/backtests/{id}", get(proxy_products_research_backtests_get))
-        .route("/api/products/research/backtests/bot/{bot_id}", get(proxy_products_research_backtests_list_bot))
+        .route(
+            "/api/products/credits/purchase",
+            post(proxy_products_purchase_credits),
+        )
+        .route(
+            "/api/products/dex/evm/quote",
+            post(proxy_products_dex_evm_quote),
+        )
+        .route(
+            "/api/products/dex/solana/quote",
+            post(proxy_products_dex_solana_quote),
+        )
+        .route(
+            "/api/products/portfolio/summary",
+            get(proxy_products_portfolio_summary),
+        )
+        .route(
+            "/api/products/portfolio/sync",
+            post(proxy_products_portfolio_sync),
+        )
+        .route(
+            "/api/products/research/monte-carlo",
+            post(proxy_products_research_monte_carlo),
+        )
+        .route(
+            "/api/products/research/monte-carlo/{id}",
+            get(proxy_products_research_monte_carlo_get),
+        )
+        .route(
+            "/api/products/research/monte-carlo/bot/{bot_id}",
+            get(proxy_products_research_monte_carlo_list_bot),
+        )
+        .route(
+            "/api/products/research/backtests",
+            post(proxy_products_research_backtests),
+        )
+        .route(
+            "/api/products/research/backtests/{id}",
+            get(proxy_products_research_backtests_get),
+        )
+        .route(
+            "/api/products/research/backtests/bot/{bot_id}",
+            get(proxy_products_research_backtests_list_bot),
+        )
         .merge(billing_routes::public_routes())
         .route("/api/blog/posts", get(blog::list_public_posts))
-        .nest("/api/email", Router::new()
-            .route("/abandoned-cart", post(email_service::send_abandoned_cart))
-            .layer(GovernorLayer::new(
-                GovernorConfigBuilder::default()
-                    .per_second(1)
-                    .burst_size(5)
-                    .key_extractor(SmartIpKeyExtractor)
-                    .use_headers()
-                    .finish()
-                    .expect("Failed to create email rate limit config"),
-            )))
+        .nest(
+            "/api/email",
+            Router::new()
+                .route("/abandoned-cart", post(email_service::send_abandoned_cart))
+                .layer(GovernorLayer::new(
+                    GovernorConfigBuilder::default()
+                        .per_second(1)
+                        .burst_size(5)
+                        .key_extractor(SmartIpKeyExtractor)
+                        .use_headers()
+                        .finish()
+                        .expect("Failed to create email rate limit config"),
+                )),
+        )
         .route("/api/log", post(frontend_log_handler))
         .route("/admin", get(admin_trap_page_handler))
         .route("/{lang}/admin", get(admin_trap_page_localized_handler))
@@ -793,13 +1039,14 @@ async fn main() {
         .layer(GovernorLayer::new(user_api_rate_limit))
         // Static assets
         .merge(frontend_assets)
+        .merge(static_assets)
         .nest_service("/images", ServeDir::new(&images_dir))
-        .nest_service("/static", ServeDir::new(&static_dir))
         // Serve the Dioxus frontend (index.html and assets) as the router fallback
         .fallback_service(frontend_dir)
         // Middleware and extensions
         .layer(Extension(auth_service))
         .layer(Extension(api_client))
+        .layer(Extension(bot_user_sync))
         .layer(Extension(stripe_service))
         .layer(Extension(crypto_service))
         .layer(Extension(crypto_base_url))
@@ -814,15 +1061,14 @@ async fn main() {
         .layer(middleware::from_fn(csrf_middleware))
         .layer(CompressionLayer::new());
 
-    let grpc_addr = std::env::var("FRONTEND_GRPC_ADDR").unwrap_or_else(|_| "0.0.0.0:5002".to_string());
+    let grpc_addr =
+        std::env::var("FRONTEND_GRPC_ADDR").unwrap_or_else(|_| "0.0.0.0:5002".to_string());
     let grpc_base_url = std::env::var("GRPC_PROXY_BASE_URL")
         .unwrap_or_else(|_| "http://127.0.0.1:5000".to_string());
     let grpc_cors = build_grpc_cors_layer();
 
     tokio::spawn(async move {
-        let addr = grpc_addr
-            .parse()
-            .expect("Invalid FRONTEND_GRPC_ADDR");
+        let addr = grpc_addr.parse().expect("Invalid FRONTEND_GRPC_ADDR");
         let service = grpc::grpc_service(grpc_base_url);
         let service = tonic_web::enable(service);
 
@@ -841,9 +1087,12 @@ async fn main() {
     let listener = TcpListener::bind("0.0.0.0:5000").await.unwrap();
     println!("✅ EpochalQuant running at http://0.0.0.0:5000");
 
-    axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
-        .await
-        .unwrap();
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .unwrap();
 }
 
 // ------------------------------
@@ -1044,7 +1293,10 @@ async fn admin_trap_page_handler(
         [
             (header::CACHE_CONTROL, "no-store, max-age=0"),
             (header::PRAGMA, "no-cache"),
-            (header::HeaderName::from_static("x-robots-tag"), "noindex, nofollow, noarchive"),
+            (
+                header::HeaderName::from_static("x-robots-tag"),
+                "noindex, nofollow, noarchive",
+            ),
         ],
         Html(html.to_string()),
     )
@@ -1074,15 +1326,18 @@ async fn affiliate_register_handler(
     // Validate affiliate address (non-empty, reasonable length)
     let affiliate_address = payload.affiliate_address.trim();
     if affiliate_address.is_empty() || affiliate_address.len() > 128 {
-        return Err((StatusCode::BAD_REQUEST, "Invalid affiliate address".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Invalid affiliate address".to_string(),
+        ));
     }
-    
+
     // Validate username (alphanumeric, reasonable length)
     let username = payload.username.trim();
     if username.is_empty() || username.len() > 64 {
         return Err((StatusCode::BAD_REQUEST, "Invalid username".to_string()));
     }
-    
+
     // Validate email format (basic check)
     let email = payload.email.trim();
     if email.is_empty() || email.len() > 256 || !is_valid_email(email) {
@@ -1091,12 +1346,21 @@ async fn affiliate_register_handler(
     if auth_service
         .user_has_active_subscription_by_email(email)
         .await
-        .map_err(|_| (StatusCode::INTERNAL_SERVER_ERROR, "Unable to verify subscription status".to_string()))?
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Unable to verify subscription status".to_string(),
+            )
+        })?
     {
-        return Err((StatusCode::CONFLICT, "User already has an active subscription".to_string()));
+        return Err((
+            StatusCode::CONFLICT,
+            "User already has an active subscription".to_string(),
+        ));
     }
-    
-    let record = affiliate_service.record_attribution(payload)
+
+    let record = affiliate_service
+        .record_attribution(payload)
         .await
         .map_err(|e| {
             let status = if e.contains("already exists") {
@@ -1146,7 +1410,9 @@ async fn affiliate_register_onchain_handler(
 
     let referral_address = parse_eth_address(payload.wallet_address.trim(), "wallet_address")?;
 
-    let attribution = affiliate_service.find_affiliate_for_email(&identity.email).await;
+    let attribution = affiliate_service
+        .find_affiliate_for_email(&identity.email)
+        .await;
     let Some(attribution) = attribution else {
         return Ok(Json(AffiliateOnchainRegisterResponse {
             submitted: false,
@@ -1186,7 +1452,10 @@ async fn affiliate_link_handler(
         || parent_address.len() > 128
         || affiliate_address == parent_address
     {
-        return Err((StatusCode::BAD_REQUEST, "Invalid affiliate link".to_string()));
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Invalid affiliate link".to_string(),
+        ));
     }
 
     affiliate_service
@@ -1205,6 +1474,39 @@ async fn affiliate_link_handler(
         })?;
 
     Ok(StatusCode::NO_CONTENT)
+}
+
+#[derive(Deserialize)]
+struct AffiliateWhitelistDeleteRequest {
+    email: String,
+}
+
+async fn admin_list_affiliate_whitelist_handler(
+    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+) -> Result<Json<Vec<AffiliateWhitelistEntry>>, StatusCode> {
+    Ok(Json(affiliate_service.list_whitelist().await))
+}
+
+async fn admin_upsert_affiliate_whitelist_handler(
+    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+    Json(payload): Json<AffiliateWhitelistUpsertRequest>,
+) -> Result<Json<AffiliateWhitelistEntry>, (StatusCode, String)> {
+    affiliate_service
+        .upsert_whitelist(payload)
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))
+}
+
+async fn admin_delete_affiliate_whitelist_handler(
+    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+    Json(payload): Json<AffiliateWhitelistDeleteRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    affiliate_service
+        .delete_whitelist(&payload.email)
+        .await
+        .map(|_| StatusCode::NO_CONTENT)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))
 }
 
 #[derive(Deserialize)]
@@ -1236,7 +1538,9 @@ async fn referral_config_handler(Query(query): Query<ReferralConfigQuery>) -> im
     let contract_address = referral_contract_address_for_chain(&chain)
         .unwrap_or_else(|| "0x0000000000000000000000000000000000000000".to_string());
     let allowance_spender_address = referral_allowance_spender_for_chain(&chain).or_else(|| {
-        std::env::var("TRADING_CONTRACT_ADDRESS").ok().and_then(|value| normalize_optional_env_value(&value))
+        std::env::var("TRADING_CONTRACT_ADDRESS")
+            .ok()
+            .and_then(|value| normalize_optional_env_value(&value))
     });
     let allowance_token_address = referral_allowance_token_for_chain(&chain);
 
@@ -1278,7 +1582,9 @@ fn load_referral_config_from_yaml() -> (Option<String>, Option<String>, Option<S
     (contract, spender, token)
 }
 
-fn load_referral_owner_config(requested_chain: Option<&str>) -> Result<ReferralOwnerConfig, String> {
+fn load_referral_owner_config(
+    requested_chain: Option<&str>,
+) -> Result<ReferralOwnerConfig, String> {
     let selected_chain = select_referral_chain(requested_chain)?;
     let path = std::env::var("CRYPTO_GATEWAY_CONFIG_PATH")
         .unwrap_or_else(|_| format!("{}/config/crypto_gateway.yml", env!("CARGO_MANIFEST_DIR")));
@@ -1314,7 +1620,9 @@ fn load_referral_owner_config(requested_chain: Option<&str>) -> Result<ReferralO
 }
 
 fn select_referral_chain(requested_chain: Option<&str>) -> Result<String, String> {
-    let requested = requested_chain.map(normalize_chain_name).filter(|v| !v.is_empty());
+    let requested = requested_chain
+        .map(normalize_chain_name)
+        .filter(|v| !v.is_empty());
     let allowed = referral_allowed_chains();
     if allowed.is_empty() {
         return Err("REFERRAL_ALLOWED_CHAINS must include at least one chain".to_string());
@@ -1323,7 +1631,10 @@ fn select_referral_chain(requested_chain: Option<&str>) -> Result<String, String
     if allowed.iter().any(|chain| chain == &selected) {
         return Ok(selected);
     }
-    Err(format!("Unsupported referral chain '{selected}'. Allowed: {}", allowed.join(",")))
+    Err(format!(
+        "Unsupported referral chain '{selected}'. Allowed: {}",
+        allowed.join(",")
+    ))
 }
 
 fn referral_allowed_chains() -> Vec<String> {
@@ -1349,7 +1660,13 @@ fn normalize_chain_name(value: &str) -> String {
 fn referral_chain_env_suffix(chain: &str) -> String {
     chain
         .chars()
-        .map(|ch| if ch.is_ascii_alphanumeric() { ch.to_ascii_uppercase() } else { '_' })
+        .map(|ch| {
+            if ch.is_ascii_alphanumeric() {
+                ch.to_ascii_uppercase()
+            } else {
+                '_'
+            }
+        })
         .collect()
 }
 
@@ -1362,7 +1679,9 @@ fn env_referral_chain_value(prefix: &str, chain: &str) -> Option<String> {
 
 fn normalize_optional_env_value(value: &str) -> Option<String> {
     let trimmed = value.trim();
-    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("0x0000000000000000000000000000000000000000") {
+    if trimmed.is_empty()
+        || trimmed.eq_ignore_ascii_case("0x0000000000000000000000000000000000000000")
+    {
         return None;
     }
     Some(trimmed.to_string())
@@ -1398,8 +1717,10 @@ fn referral_allowance_token_for_chain(chain: &str) -> Option<String> {
 }
 
 fn yaml_u64(root: &serde_yaml::Value, key: &str) -> Option<u64> {
-    root.get(key)
-        .and_then(|v| v.as_u64().or_else(|| v.as_str()?.trim().parse::<u64>().ok()))
+    root.get(key).and_then(|v| {
+        v.as_u64()
+            .or_else(|| v.as_str()?.trim().parse::<u64>().ok())
+    })
 }
 
 fn yaml_chain_http_rpc(yaml: &serde_yaml::Value, chain: &str) -> Option<String> {
@@ -1421,7 +1742,8 @@ fn yaml_chain_http_rpc(yaml: &serde_yaml::Value, chain: &str) -> Option<String> 
 
 fn yaml_chain_text(yaml: &serde_yaml::Value, chain: &str, key: &str) -> Option<String> {
     let chain_root = yaml.get("chains")?.get(chain)?;
-    yaml_text(chain_root, key).or_else(|| chain_root.get("referral").and_then(|v| yaml_text(v, key)))
+    yaml_text(chain_root, key)
+        .or_else(|| chain_root.get("referral").and_then(|v| yaml_text(v, key)))
 }
 
 fn yaml_chain_id(yaml: &serde_yaml::Value, chain: &str) -> Option<u64> {
@@ -1493,7 +1815,8 @@ fn encode_register_referral_calldata(referral: Address, referrer: Address) -> Ve
 
 fn yaml_text(root: &serde_yaml::Value, key: &str) -> Option<String> {
     let value = root.get(key)?.as_str()?.trim();
-    if value.is_empty() || value.eq_ignore_ascii_case("0x0000000000000000000000000000000000000000") {
+    if value.is_empty() || value.eq_ignore_ascii_case("0x0000000000000000000000000000000000000000")
+    {
         return None;
     }
     Some(value.to_string())
@@ -1525,10 +1848,7 @@ fn is_valid_email(email: &str) -> bool {
     !email.chars().any(|c| c.is_whitespace())
 }
 
-async fn admin_auth_middleware(
-    request: Request<Body>,
-    next: Next,
-) -> Result<Response, StatusCode> {
+async fn admin_auth_middleware(request: Request<Body>, next: Next) -> Result<Response, StatusCode> {
     let auth_service = request
         .extensions()
         .get::<Arc<AuthService>>()
@@ -1551,17 +1871,51 @@ async fn admin_status() -> Result<StatusCode, StatusCode> {
 
 async fn admin_list_users_handler(
     Extension(api_client): Extension<Arc<ApiClient>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(bot_user_sync): Extension<Option<Arc<BotUserSyncService>>>,
     headers: HeaderMap,
     Query(query): Query<AdminUsersQuery>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
+    if let Some(sync) = bot_user_sync.as_ref() {
+        if let Ok(users) = auth_service.list_users_for_mirror().await {
+            for user in users {
+                if let Err(err) = sync
+                    .upsert_user_mirror(
+                        &user.username,
+                        &user.email,
+                        user.tier,
+                        &user.roles,
+                        user.is_active,
+                        user.email_verified,
+                        user.two_factor_enabled,
+                        user.last_login_at,
+                        user.last_login_ip.as_deref(),
+                        user.last_machine_fingerprint.as_deref(),
+                        user.terms_accepted,
+                        user.privacy_accepted,
+                        user.risk_acknowledged,
+                        user.terms_version.as_deref(),
+                        user.privacy_version.as_deref(),
+                        user.consent_language.as_deref(),
+                        user.consented_at,
+                        user.consent_ip.as_deref(),
+                        user.consent_user_agent.as_deref(),
+                    )
+                    .await
+                {
+                    eprintln!("admin user mirror sync failed for {}: {}", user.email, err);
+                }
+            }
+        }
+    }
     let path = if let Some(limit) = query.limit {
         format!("/api/admin/users?limit={}", limit.clamp(1, 500))
     } else {
         "/api/admin/users".to_string()
     };
     api_client
-        .get_json(&token, &path)
+        .get_admin_json(&token, &path)
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -1574,7 +1928,7 @@ async fn admin_get_user_handler(
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
     api_client
-        .get_json(&token, &format!("/api/admin/users/{}", id))
+        .get_admin_json(&token, &format!("/api/admin/users/{}", id))
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -1582,23 +1936,72 @@ async fn admin_get_user_handler(
 
 async fn admin_update_user_handler(
     Extension(api_client): Extension<Arc<ApiClient>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
+    let current = fetch_admin_mirror_user(api_client.as_ref(), &token, id).await?;
     let sanitized = sanitize_admin_user_update_payload(payload)?;
-    api_client
-        .put_json(&token, &format!("/api/admin/users/{}", id), &sanitized)
+    let response = api_client
+        .put_admin_json(&token, &format!("/api/admin/users/{}", id), &sanitized)
         .await
-        .map(Json)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    sync_admin_auth_user(auth_service.as_ref(), &current, &sanitized)
+        .await
+        .map_err(map_admin_sync_error)?;
+    Ok(Json(response))
+}
+
+async fn admin_delete_user_handler(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let current = fetch_admin_mirror_user(api_client.as_ref(), &token, id).await?;
+    let response = api_client
+        .delete_admin_json(&token, &format!("/api/admin/users/{}", id))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    match auth_service
+        .admin_delete_user(current.email.as_deref(), Some(current.username.as_str()))
+        .await
+    {
+        Ok(()) | Err(AuthError::NotFound) => {}
+        Err(err) => return Err(map_admin_sync_error(err)),
+    }
+    Ok(Json(response))
 }
 
 fn sanitize_admin_user_update_payload(payload: Value) -> Result<Value, StatusCode> {
     let object = payload.as_object().ok_or(StatusCode::BAD_REQUEST)?;
     let mut sanitized = serde_json::Map::new();
-    for key in ["tier", "is_active", "email_verified", "two_factor_enabled"] {
+    for key in [
+        "username",
+        "email",
+        "tier",
+        "roles",
+        "billing_model",
+        "payment_mode",
+        "default_payment_method",
+        "allowed_payment_methods",
+        "performance_fee_bps",
+        "enterprise_config",
+        "is_active",
+        "email_verified",
+        "two_factor_enabled",
+        "terms_accepted",
+        "privacy_accepted",
+        "risk_acknowledged",
+        "terms_version",
+        "privacy_version",
+        "consent_language",
+        "consent_ip",
+        "consent_user_agent",
+    ] {
         if let Some(value) = object.get(key) {
             sanitized.insert(key.to_string(), value.clone());
         }
@@ -1609,6 +2012,110 @@ fn sanitize_admin_user_update_payload(payload: Value) -> Result<Value, StatusCod
     Ok(Value::Object(sanitized))
 }
 
+async fn fetch_admin_mirror_user(
+    api_client: &ApiClient,
+    token: &str,
+    user_id: Uuid,
+) -> Result<AdminMirrorUserSnapshot, StatusCode> {
+    let value = api_client
+        .get_admin_json(token, &format!("/api/admin/users/{}", user_id))
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    serde_json::from_value(value).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn sync_admin_auth_user(
+    auth_service: &AuthService,
+    current: &AdminMirrorUserSnapshot,
+    sanitized: &Value,
+) -> Result<(), AuthError> {
+    let patch = AdminUserSyncPatch {
+        username: sanitized
+            .get("username")
+            .and_then(|value| value.as_str())
+            .map(|value| value.to_string()),
+        email: sanitized
+            .get("email")
+            .and_then(|value| value.as_str())
+            .map(|value| value.to_string()),
+        tier: sanitized
+            .get("tier")
+            .and_then(|value| value.as_str())
+            .map(parse_user_tier_label),
+        roles: sanitized.get("roles").and_then(|value| {
+            value.as_array().map(|items| {
+                items
+                    .iter()
+                    .filter_map(|item| item.as_str().map(|value| value.to_string()))
+                    .collect::<Vec<_>>()
+            })
+        }),
+        is_active: sanitized.get("is_active").and_then(|value| value.as_bool()),
+        email_verified: sanitized
+            .get("email_verified")
+            .and_then(|value| value.as_bool()),
+        two_factor_enabled: sanitized
+            .get("two_factor_enabled")
+            .and_then(|value| value.as_bool()),
+        terms_accepted: sanitized
+            .get("terms_accepted")
+            .and_then(|value| value.as_bool()),
+        privacy_accepted: sanitized
+            .get("privacy_accepted")
+            .and_then(|value| value.as_bool()),
+        risk_acknowledged: sanitized
+            .get("risk_acknowledged")
+            .and_then(|value| value.as_bool()),
+        terms_version: sanitized
+            .get("terms_version")
+            .and_then(|value| value.as_str())
+            .map(|value| value.to_string()),
+        privacy_version: sanitized
+            .get("privacy_version")
+            .and_then(|value| value.as_str())
+            .map(|value| value.to_string()),
+        consent_language: sanitized
+            .get("consent_language")
+            .and_then(|value| value.as_str())
+            .map(|value| value.to_string()),
+        consent_ip: sanitized
+            .get("consent_ip")
+            .and_then(|value| value.as_str())
+            .map(|value| value.to_string()),
+        consent_user_agent: sanitized
+            .get("consent_user_agent")
+            .and_then(|value| value.as_str())
+            .map(|value| value.to_string()),
+    };
+    match auth_service
+        .admin_sync_user(current.email.as_deref(), Some(current.username.as_str()), patch)
+        .await
+    {
+        Ok(()) | Err(AuthError::NotFound) => Ok(()),
+        Err(err) => Err(err),
+    }
+}
+
+fn parse_user_tier_label(value: &str) -> i32 {
+    match value.trim().to_lowercase().as_str() {
+        "basic" => 1,
+        "pro" => 2,
+        "advanced" => 3,
+        "vip" => 4,
+        "enterprise" => 5,
+        _ => 0,
+    }
+}
+
+fn map_admin_sync_error(err: AuthError) -> StatusCode {
+    match err {
+        AuthError::AlreadyExists(_) => StatusCode::CONFLICT,
+        AuthError::Validation(_) => StatusCode::BAD_REQUEST,
+        AuthError::NotFound => StatusCode::NOT_FOUND,
+        _ => StatusCode::INTERNAL_SERVER_ERROR,
+    }
+}
+
 async fn admin_list_user_bots_handler(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
@@ -1616,7 +2123,30 @@ async fn admin_list_user_bots_handler(
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
     api_client
-        .get_json(&token, &format!("/api/bots?user_id={}", id))
+        .get_admin_json(&token, &format!("/api/bots?user_id={}", id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn admin_list_user_audit_handler(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(query): Query<AdminAuditQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let path = if let Some(limit) = query.limit {
+        format!(
+            "/api/admin/users/{}/audit-events?limit={}",
+            id,
+            limit.clamp(1, 500)
+        )
+    } else {
+        format!("/api/admin/users/{}/audit-events", id)
+    };
+    api_client
+        .get_admin_json(&token, &path)
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -1635,7 +2165,7 @@ async fn admin_create_user_bot_handler(
         return Err(StatusCode::BAD_REQUEST);
     }
     api_client
-        .post_json(&token, "/api/bots", &payload)
+        .post_admin_json(&token, "/api/bots", &payload)
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -1648,7 +2178,34 @@ async fn admin_delete_user_bot_handler(
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
     api_client
-        .delete_json(&token, &format!("/api/bots/{}", bot_id))
+        .delete_admin_json(&token, &format!("/api/bots/{}", bot_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn admin_get_user_bot_handler(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((_user_id, bot_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_admin_json(&token, &format!("/api/bots/{}", bot_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn admin_update_user_bot_handler(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((_user_id, bot_id)): Path<(Uuid, Uuid)>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .put_admin_json(&token, &format!("/api/bots/{}", bot_id), &payload)
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -1743,7 +2300,7 @@ async fn proxy_create_bot(
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
     match api_client.create_bot(&token, bot_data).await {
-        Ok(bot) => Ok(Json(serde_json::to_value(bot).unwrap())),
+        Ok(bot) => Ok(Json(bot)),
         Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
@@ -1855,7 +2412,11 @@ async fn proxy_create_limit_order(
     Json(payload): Json<CreateLimitOrder>,
 ) -> Result<Json<LimitOrderResponse>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.create_limit_order(&token, payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .create_limit_order(&token, payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_list_limit_orders(
@@ -1863,7 +2424,11 @@ async fn proxy_list_limit_orders(
     headers: HeaderMap,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.list_limit_orders(&token).await.map(|data| Json(serde_json::to_value(data).unwrap())).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .list_limit_orders(&token)
+        .await
+        .map(|data| Json(serde_json::to_value(data).unwrap()))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_get_limit_order(
@@ -1872,7 +2437,11 @@ async fn proxy_get_limit_order(
     Path(order_id): Path<Uuid>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_limit_order(&token, order_id).await.map(|data| Json(serde_json::to_value(data).unwrap())).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_limit_order(&token, order_id)
+        .await
+        .map(|data| Json(serde_json::to_value(data).unwrap()))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_update_limit_order(
@@ -1882,7 +2451,11 @@ async fn proxy_update_limit_order(
     Json(payload): Json<UpdateLimitOrder>,
 ) -> Result<Json<LimitOrderResponse>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.update_limit_order(&token, order_id, payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .update_limit_order(&token, order_id, payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_delete_limit_order(
@@ -1891,7 +2464,11 @@ async fn proxy_delete_limit_order(
     Path(order_id): Path<Uuid>,
 ) -> Result<Json<LimitOrderResponse>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.delete_limit_order(&token, order_id).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .delete_limit_order(&token, order_id)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // DCA strategies
@@ -1901,7 +2478,11 @@ async fn proxy_create_dca(
     Json(payload): Json<CreateDCAStrategy>,
 ) -> Result<Json<DCAStrategyResponse>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.create_dca_strategy(&token, payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .create_dca_strategy(&token, payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_list_dca(
@@ -1909,7 +2490,11 @@ async fn proxy_list_dca(
     headers: HeaderMap,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.list_dca_strategies(&token).await.map(|data| Json(serde_json::to_value(data).unwrap())).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .list_dca_strategies(&token)
+        .await
+        .map(|data| Json(serde_json::to_value(data).unwrap()))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_get_dca(
@@ -1918,7 +2503,11 @@ async fn proxy_get_dca(
     Path(strategy_id): Path<Uuid>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_dca_strategy(&token, strategy_id).await.map(|data| Json(serde_json::to_value(data).unwrap())).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_dca_strategy(&token, strategy_id)
+        .await
+        .map(|data| Json(serde_json::to_value(data).unwrap()))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_update_dca(
@@ -1928,7 +2517,11 @@ async fn proxy_update_dca(
     Json(payload): Json<UpdateDCAStrategy>,
 ) -> Result<Json<DCAStrategyResponse>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.update_dca_strategy(&token, strategy_id, payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .update_dca_strategy(&token, strategy_id, payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_delete_dca(
@@ -1937,7 +2530,11 @@ async fn proxy_delete_dca(
     Path(strategy_id): Path<Uuid>,
 ) -> Result<Json<DCAStrategyResponse>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.delete_dca_strategy(&token, strategy_id).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .delete_dca_strategy(&token, strategy_id)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Trading
@@ -1947,7 +2544,11 @@ async fn proxy_trading_buy(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.post_json(&token, "/api/trading/buy", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .post_json(&token, "/api/trading/buy", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_trading_sell(
@@ -1956,7 +2557,11 @@ async fn proxy_trading_sell(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.post_json(&token, "/api/trading/sell", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .post_json(&token, "/api/trading/sell", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Monte Carlo
@@ -1966,7 +2571,11 @@ async fn proxy_monte_carlo_create(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.post_json(&token, "/api/monte-carlo", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .post_json(&token, "/api/monte-carlo", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_monte_carlo_get(
@@ -1975,7 +2584,11 @@ async fn proxy_monte_carlo_get(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, &format!("/api/monte-carlo/{}", id)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, &format!("/api/monte-carlo/{}", id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_monte_carlo_list_bot(
@@ -1984,7 +2597,11 @@ async fn proxy_monte_carlo_list_bot(
     Path(bot_id): Path<Uuid>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, &format!("/api/monte-carlo/bot/{}", bot_id)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, &format!("/api/monte-carlo/bot/{}", bot_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Backtests
@@ -1994,7 +2611,11 @@ async fn proxy_backtest_create(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.post_json(&token, "/api/backtests", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .post_json(&token, "/api/backtests", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_backtest_get(
@@ -2003,7 +2624,11 @@ async fn proxy_backtest_get(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, &format!("/api/backtests/{}", id)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, &format!("/api/backtests/{}", id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_backtest_list_bot(
@@ -2012,7 +2637,11 @@ async fn proxy_backtest_list_bot(
     Path(bot_id): Path<Uuid>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, &format!("/api/backtests/bot/{}", bot_id)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, &format!("/api/backtests/bot/{}", bot_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Brokers
@@ -2021,7 +2650,24 @@ async fn proxy_brokers(
     headers: HeaderMap,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, "/api/brokers").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, "/api/brokers")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_bot_technical_indicators(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/bots/{id}/technical-indicators"))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_broker_symbols(
@@ -2029,15 +2675,34 @@ async fn proxy_broker_symbols(
     headers: HeaderMap,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, "/api/brokers/symbols").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, "/api/brokers/symbols")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_broker_market_data(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, "/api/brokers/market-data").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    let symbol = query.get("symbol").cloned().ok_or(StatusCode::BAD_REQUEST)?;
+    let broker_type = query
+        .get("broker_type")
+        .cloned()
+        .ok_or(StatusCode::BAD_REQUEST)?;
+    let is_testnet = query
+        .get("is_testnet")
+        .map(|value| value == "true" || value == "1")
+        .unwrap_or(false);
+
+    api_client
+        .get_market_data(&token, &symbol, &broker_type, is_testnet)
+        .await
+        .map(|value| Json(serde_json::to_value(value).unwrap()))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_broker_set_leverage(
@@ -2046,7 +2711,11 @@ async fn proxy_broker_set_leverage(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.post_json(&token, "/api/brokers/leverage", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .post_json(&token, "/api/brokers/leverage", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_broker_positions(
@@ -2054,7 +2723,11 @@ async fn proxy_broker_positions(
     headers: HeaderMap,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, "/api/brokers/positions").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, "/api/brokers/positions")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Portfolio
@@ -2063,7 +2736,11 @@ async fn proxy_portfolio_summary(
     headers: HeaderMap,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, "/api/portfolio").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, "/api/portfolio")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_portfolio_sync(
@@ -2072,7 +2749,11 @@ async fn proxy_portfolio_sync(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.post_json(&token, "/api/portfolio/sync", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .post_json(&token, "/api/portfolio/sync", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_portfolio_add_source(
@@ -2081,7 +2762,11 @@ async fn proxy_portfolio_add_source(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.post_json(&token, "/api/portfolio/sources", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .post_json(&token, "/api/portfolio/sources", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_portfolio_holdings(
@@ -2089,7 +2774,11 @@ async fn proxy_portfolio_holdings(
     headers: HeaderMap,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, "/api/portfolio/holdings").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, "/api/portfolio/holdings")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Credentials
@@ -2105,7 +2794,11 @@ async fn proxy_list_credentials(
     } else {
         "/api/credentials".to_string()
     };
-    api_client.get_json(&token, &path).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, &path)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_create_credential(
@@ -2114,7 +2807,11 @@ async fn proxy_create_credential(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.post_json(&token, "/api/credentials", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .post_json(&token, "/api/credentials", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_rotate_credential(
@@ -2124,7 +2821,8 @@ async fn proxy_rotate_credential(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.post_json(&token, &format!("/api/credentials/{}/rotate", id), &payload)
+    api_client
+        .post_json(&token, &format!("/api/credentials/{}/rotate", id), &payload)
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -2143,7 +2841,11 @@ async fn proxy_revoke_credential(
     } else {
         format!("/api/credentials/{}", id)
     };
-    api_client.delete_json(&token, &path).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .delete_json(&token, &path)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Risk
@@ -2153,7 +2855,11 @@ async fn proxy_upsert_risk_limits(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.post_json(&token, "/api/risk/limits", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .post_json(&token, "/api/risk/limits", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_get_risk_limits(
@@ -2171,7 +2877,11 @@ async fn proxy_get_risk_limits(
     }
     let qs = build_query(&params);
     let path = format!("/api/risk/limits?{}", qs);
-    api_client.get_json(&token, &path).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, &path)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Reports
@@ -2187,7 +2897,11 @@ async fn proxy_report_trades(
     }
     let qs = build_query(&params);
     let path = format!("/api/reports/trades?{}", qs);
-    api_client.get_json(&token, &path).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, &path)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_report_trades_csv(
@@ -2210,7 +2924,9 @@ async fn proxy_report_trades_csv(
     if !content_type.is_empty() {
         builder = builder.header(header::CONTENT_TYPE, content_type);
     }
-    builder.body(Body::from(bytes)).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    builder
+        .body(Body::from(bytes))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Audit
@@ -2226,7 +2942,11 @@ async fn proxy_audit_events(
     } else {
         "/api/audit/events".to_string()
     };
-    api_client.get_json(&token, &path).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, &path)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_order_lifecycle(
@@ -2242,7 +2962,11 @@ async fn proxy_order_lifecycle(
     } else {
         format!("/api/orders/{}/lifecycle", order_id)
     };
-    api_client.get_json(&token, &path).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, &path)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Orgs
@@ -2252,7 +2976,11 @@ async fn proxy_create_org(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.post_json(&token, "/api/orgs", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .post_json(&token, "/api/orgs", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_list_orgs(
@@ -2260,7 +2988,11 @@ async fn proxy_list_orgs(
     headers: HeaderMap,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, "/api/orgs").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, "/api/orgs")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_list_org_members(
@@ -2269,7 +3001,11 @@ async fn proxy_list_org_members(
     Path(org_id): Path<Uuid>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, &format!("/api/orgs/{}/members", org_id)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, &format!("/api/orgs/{}/members", org_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_add_org_member(
@@ -2279,7 +3015,11 @@ async fn proxy_add_org_member(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.post_json(&token, &format!("/api/orgs/{}/members", org_id), &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .post_json(&token, &format!("/api/orgs/{}/members", org_id), &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_update_org_member(
@@ -2289,7 +3029,15 @@ async fn proxy_update_org_member(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.put_json(&token, &format!("/api/orgs/{}/members/{}", org_id, member_id), &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .put_json(
+            &token,
+            &format!("/api/orgs/{}/members/{}", org_id, member_id),
+            &payload,
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_remove_org_member(
@@ -2298,7 +3046,14 @@ async fn proxy_remove_org_member(
     Path((org_id, member_id)): Path<(Uuid, Uuid)>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.delete_json(&token, &format!("/api/orgs/{}/members/{}", org_id, member_id)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .delete_json(
+            &token,
+            &format!("/api/orgs/{}/members/{}", org_id, member_id),
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Copy trading
@@ -2308,7 +3063,11 @@ async fn proxy_copy_trading_create(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.post_json(&token, "/api/copy-trading", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .post_json(&token, "/api/copy-trading", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_copy_trading_list(
@@ -2316,7 +3075,11 @@ async fn proxy_copy_trading_list(
     headers: HeaderMap,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, "/api/copy-trading").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, "/api/copy-trading")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_copy_trading_get(
@@ -2325,7 +3088,11 @@ async fn proxy_copy_trading_get(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, &format!("/api/copy-trading/{}", id)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, &format!("/api/copy-trading/{}", id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_copy_trading_update(
@@ -2335,7 +3102,11 @@ async fn proxy_copy_trading_update(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.put_json(&token, &format!("/api/copy-trading/{}", id), &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .put_json(&token, &format!("/api/copy-trading/{}", id), &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_copy_trading_delete(
@@ -2344,7 +3115,11 @@ async fn proxy_copy_trading_delete(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.delete_json(&token, &format!("/api/copy-trading/{}", id)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .delete_json(&token, &format!("/api/copy-trading/{}", id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Sniper
@@ -2354,7 +3129,11 @@ async fn proxy_sniper_create(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.post_json(&token, "/api/sniper", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .post_json(&token, "/api/sniper", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_sniper_list(
@@ -2362,7 +3141,11 @@ async fn proxy_sniper_list(
     headers: HeaderMap,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, "/api/sniper").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, "/api/sniper")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_sniper_get(
@@ -2371,7 +3154,11 @@ async fn proxy_sniper_get(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, &format!("/api/sniper/{}", id)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, &format!("/api/sniper/{}", id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_sniper_update(
@@ -2381,7 +3168,11 @@ async fn proxy_sniper_update(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.put_json(&token, &format!("/api/sniper/{}", id), &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .put_json(&token, &format!("/api/sniper/{}", id), &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 async fn proxy_sniper_delete(
@@ -2390,85 +3181,229 @@ async fn proxy_sniper_delete(
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.delete_json(&token, &format!("/api/sniper/{}", id)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .delete_json(&token, &format!("/api/sniper/{}", id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Public trading info
-async fn proxy_public_tokens(Extension(api_client): Extension<Arc<ApiClient>>) -> Result<Json<Value>, StatusCode> {
-    api_client.get_public_json("/api/public/tokens").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_public_tokens(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .get_public_json("/api/public/tokens")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_public_prices(Extension(api_client): Extension<Arc<ApiClient>>) -> Result<Json<Value>, StatusCode> {
-    api_client.get_public_json("/api/public/prices").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_public_prices(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .get_public_json("/api/public/prices")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_public_gas(Extension(api_client): Extension<Arc<ApiClient>>) -> Result<Json<Value>, StatusCode> {
-    api_client.get_public_json("/api/public/gas").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_public_gas(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .get_public_json("/api/public/gas")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_public_quote(Extension(api_client): Extension<Arc<ApiClient>>, Json(payload): Json<Value>) -> Result<Json<Value>, StatusCode> {
-    api_client.post_public_json_value("/api/public/quote", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_public_quote(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .post_public_json_value("/api/public/quote", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_public_estimate(Extension(api_client): Extension<Arc<ApiClient>>, Json(payload): Json<Value>) -> Result<Json<Value>, StatusCode> {
-    api_client.post_public_json_value("/api/public/estimate", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_public_estimate(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .post_public_json_value("/api/public/estimate", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Solana public
-async fn proxy_solana_quote(Extension(api_client): Extension<Arc<ApiClient>>, Json(payload): Json<Value>) -> Result<Json<Value>, StatusCode> {
-    api_client.post_json("", "/api/solana/quote", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_solana_quote(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .post_json("", "/api/solana/quote", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_solana_swap(Extension(api_client): Extension<Arc<ApiClient>>, Json(payload): Json<Value>) -> Result<Json<Value>, StatusCode> {
-    api_client.post_json("", "/api/solana/swap", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_solana_swap(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .post_json("", "/api/solana/swap", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_solana_status(Extension(api_client): Extension<Arc<ApiClient>>, Path(signature): Path<String>) -> Result<Json<Value>, StatusCode> {
-    api_client.get_public_json(&format!("/api/solana/status/{}", signature)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_solana_status(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    Path(signature): Path<String>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .get_public_json(&format!("/api/solana/status/{}", signature))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // EVM public
-async fn proxy_evm_chains(Extension(api_client): Extension<Arc<ApiClient>>) -> Result<Json<Value>, StatusCode> {
-    api_client.get_public_json("/api/evm/chains").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_evm_chains(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .get_public_json("/api/evm/chains")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_evm_quote(Extension(api_client): Extension<Arc<ApiClient>>, Json(payload): Json<Value>) -> Result<Json<Value>, StatusCode> {
-    api_client.post_json("", "/api/evm/quote", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_evm_quote(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .post_json("", "/api/evm/quote", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_evm_build_tx(Extension(api_client): Extension<Arc<ApiClient>>, Json(payload): Json<Value>) -> Result<Json<Value>, StatusCode> {
-    api_client.post_json("", "/api/evm/build-tx", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_evm_build_tx(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .post_json("", "/api/evm/build-tx", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_evm_swap(Extension(api_client): Extension<Arc<ApiClient>>, Json(payload): Json<Value>) -> Result<Json<Value>, StatusCode> {
-    api_client.post_json("", "/api/evm/swap", &payload).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_evm_swap(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .post_json("", "/api/evm/swap", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_evm_status(Extension(api_client): Extension<Arc<ApiClient>>, Path((chain, tx_hash)): Path<(String, String)>) -> Result<Json<Value>, StatusCode> {
-    api_client.get_public_json(&format!("/api/evm/status/{}/{}", chain, tx_hash)).await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_evm_status(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    Path((chain, tx_hash)): Path<(String, String)>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .get_public_json(&format!("/api/evm/status/{}/{}", chain, tx_hash))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Authed swap analytics/history
-async fn proxy_solana_history(Extension(api_client): Extension<Arc<ApiClient>>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
+async fn proxy_solana_history(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, "/api/solana/history").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, "/api/solana/history")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_solana_analytics(Extension(api_client): Extension<Arc<ApiClient>>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
+async fn proxy_solana_analytics(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, "/api/solana/analytics").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, "/api/solana/analytics")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_evm_history(Extension(api_client): Extension<Arc<ApiClient>>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
+async fn proxy_evm_history(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, "/api/evm/history").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, "/api/evm/history")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_evm_analytics(Extension(api_client): Extension<Arc<ApiClient>>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
+async fn proxy_evm_analytics(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, "/api/evm/analytics").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, "/api/evm/analytics")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Fees/tiers
-async fn proxy_public_fees(Extension(api_client): Extension<Arc<ApiClient>>) -> Result<Json<Value>, StatusCode> {
-    api_client.get_public_json("/api/fees").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_public_fees(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .get_public_json("/api/fees")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_public_tiers(Extension(api_client): Extension<Arc<ApiClient>>) -> Result<Json<Value>, StatusCode> {
-    api_client.get_public_json("/api/tiers").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_public_tiers(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .get_public_json("/api/tiers")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_public_tiers_free(Extension(api_client): Extension<Arc<ApiClient>>) -> Result<Json<Value>, StatusCode> {
-    api_client.get_public_json("/api/tiers/free").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+async fn proxy_public_tiers_free(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .get_public_json("/api/tiers/free")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
-async fn proxy_tier_usage(Extension(api_client): Extension<Arc<ApiClient>>, headers: HeaderMap) -> Result<Json<Value>, StatusCode> {
+async fn proxy_tier_usage(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client.get_json(&token, "/api/tier/usage").await.map(Json).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    api_client
+        .get_json(&token, "/api/tier/usage")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
 // Productized APIs
@@ -2533,7 +3468,13 @@ async fn proxy_products_dex_solana_quote(
     headers: HeaderMap,
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
-    proxy_product_post_dual_auth(api_client, headers, "/api/products/dex/solana/quote", payload).await
+    proxy_product_post_dual_auth(
+        api_client,
+        headers,
+        "/api/products/dex/solana/quote",
+        payload,
+    )
+    .await
 }
 
 async fn proxy_products_portfolio_summary(
@@ -2556,7 +3497,13 @@ async fn proxy_products_research_monte_carlo(
     headers: HeaderMap,
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
-    proxy_product_post_dual_auth(api_client, headers, "/api/products/research/monte-carlo", payload).await
+    proxy_product_post_dual_auth(
+        api_client,
+        headers,
+        "/api/products/research/monte-carlo",
+        payload,
+    )
+    .await
 }
 
 async fn proxy_products_research_monte_carlo_get(
@@ -2590,7 +3537,13 @@ async fn proxy_products_research_backtests(
     headers: HeaderMap,
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
-    proxy_product_post_dual_auth(api_client, headers, "/api/products/research/backtests", payload).await
+    proxy_product_post_dual_auth(
+        api_client,
+        headers,
+        "/api/products/research/backtests",
+        payload,
+    )
+    .await
 }
 
 async fn proxy_products_research_backtests_get(
@@ -2715,17 +3668,20 @@ fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
         .map(|value| value.to_string())
 }
 
-async fn csrf_middleware(
-    request: Request<Body>,
-    next: Next,
-) -> Result<Response, StatusCode> {
+async fn csrf_middleware(request: Request<Body>, next: Next) -> Result<Response, StatusCode> {
     let method = request.method().clone();
     if method == Method::GET || method == Method::HEAD || method == Method::OPTIONS {
         return Ok(next.run(request).await);
     }
 
     let path = request.uri().path();
-    if path.starts_with("/api/auth/")
+    let exempt_auth_path = matches!(
+        path,
+        "/api/auth/login" | "/api/auth/register" | "/api/auth/google" | "/api/auth/x"
+    ) || path.starts_with("/api/auth/confirm/")
+        || path.starts_with("/api/auth/google/")
+        || path.starts_with("/api/auth/x/");
+    if exempt_auth_path
         || path.starts_with("/api/public/")
         || path.starts_with("/api/newsletter/")
         || path.starts_with("/api/freebies/")
@@ -2736,8 +3692,9 @@ async fn csrf_middleware(
     }
 
     let headers = request.headers();
-    let has_access_cookie = cookie_value(headers, "access_token").is_some();
-    if !has_access_cookie {
+    let has_session_cookie = cookie_value(headers, "access_token").is_some()
+        || cookie_value(headers, "refresh_token").is_some();
+    if !has_session_cookie {
         return Ok(next.run(request).await);
     }
 
@@ -2763,26 +3720,21 @@ fn auth_cookie(name: &str, value: &str, max_age_seconds: i64) -> HeaderValue {
 
 fn public_cookie(name: &str, value: &str, max_age_seconds: i64) -> HeaderValue {
     let secure = if cookie_secure() { "; Secure" } else { "" };
-    let cookie = format!(
-        "{name}={value}; SameSite=Lax; Path=/; Max-Age={max_age_seconds}{secure}"
-    );
+    let cookie = format!("{name}={value}; SameSite=Lax; Path=/; Max-Age={max_age_seconds}{secure}");
     HeaderValue::from_str(&cookie).unwrap()
 }
 
 fn csrf_cookie(value: &str, max_age_seconds: i64) -> HeaderValue {
     let secure = if cookie_secure() { "; Secure" } else { "" };
-    let cookie = format!(
-        "csrf_token={value}; SameSite=Lax; Path=/; Max-Age={max_age_seconds}{secure}"
-    );
+    let cookie =
+        format!("csrf_token={value}; SameSite=Lax; Path=/; Max-Age={max_age_seconds}{secure}");
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
 fn clear_cookie(name: &str, http_only: bool) -> HeaderValue {
     let secure = if cookie_secure() { "; Secure" } else { "" };
     let http_only_flag = if http_only { "; HttpOnly" } else { "" };
-    let cookie = format!(
-        "{name}=; SameSite=Lax; Path=/; Max-Age=0{http_only_flag}{secure}"
-    );
+    let cookie = format!("{name}=; SameSite=Lax; Path=/; Max-Age=0{http_only_flag}{secure}");
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 

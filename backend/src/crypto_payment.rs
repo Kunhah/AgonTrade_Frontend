@@ -1,19 +1,21 @@
-use axum::{extract::{Json, Path, Query}, http::StatusCode, response::IntoResponse, Extension};
-use chrono::{DateTime, Duration, Utc, Datelike};
+use crate::reseller::ResellerService;
+use axum::{
+    extract::{Json, Path, Query},
+    http::StatusCode,
+    response::IntoResponse,
+    Extension,
+};
+use bs58;
+use chrono::{DateTime, Datelike, Duration, Utc};
 use reqwest::Client;
-use scylla::client::session::Session;
-use scylla::client::session_builder::SessionBuilder;
-use scylla::errors::NewSessionError;
-use scylla::statement::{Consistency, Statement};
-use scylla::value::{CqlTimestamp, CqlValue};
 use serde::{Deserialize, Serialize};
+use sqlx::{postgres::PgPoolOptions, PgPool};
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::RwLock;
 use uuid::Uuid;
-use bs58;
-use crate::reseller::ResellerService;
 
-const ERC20_TRANSFER_TOPIC: &str = "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
+const ERC20_TRANSFER_TOPIC: &str =
+    "0xddf252ad1be2c89b69c2b068fc378daa952ba7f163c4a11628f55a4df523b3ef";
 
 #[derive(Debug, Deserialize, Clone)]
 pub struct CryptoGatewayConfig {
@@ -133,25 +135,39 @@ pub struct CryptoGatewayError {
 
 impl CryptoGatewayError {
     pub fn bad_request(message: impl Into<String>) -> Self {
-        Self { status: StatusCode::BAD_REQUEST, message: message.into() }
+        Self {
+            status: StatusCode::BAD_REQUEST,
+            message: message.into(),
+        }
     }
 
     pub fn not_found(message: impl Into<String>) -> Self {
-        Self { status: StatusCode::NOT_FOUND, message: message.into() }
+        Self {
+            status: StatusCode::NOT_FOUND,
+            message: message.into(),
+        }
     }
 
     pub fn internal(message: impl Into<String>) -> Self {
-        Self { status: StatusCode::INTERNAL_SERVER_ERROR, message: message.into() }
+        Self {
+            status: StatusCode::INTERNAL_SERVER_ERROR,
+            message: message.into(),
+        }
     }
 
     pub fn service_unavailable(message: impl Into<String>) -> Self {
-        Self { status: StatusCode::SERVICE_UNAVAILABLE, message: message.into() }
+        Self {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            message: message.into(),
+        }
     }
 }
 
 impl IntoResponse for CryptoGatewayError {
     fn into_response(self) -> axum::response::Response {
-        let body = Json(CryptoErrorResponse { error: self.message });
+        let body = Json(CryptoErrorResponse {
+            error: self.message,
+        });
         (self.status, body).into_response()
     }
 }
@@ -227,36 +243,29 @@ enum PaymentStatus {
     Expired,
 }
 
-
 impl CryptoPaymentService {
     pub async fn new_from_env() -> Result<Self, CryptoGatewayError> {
-        let path = std::env::var("CRYPTO_GATEWAY_CONFIG_PATH")
-            .unwrap_or_else(|_| {
-                format!(
-                    "{}/config/crypto_gateway.yml",
-                    env!("CARGO_MANIFEST_DIR")
-                )
-            });
+        let path = std::env::var("CRYPTO_GATEWAY_CONFIG_PATH").unwrap_or_else(|_| {
+            format!("{}/config/crypto_gateway.yml", env!("CARGO_MANIFEST_DIR"))
+        });
 
-        let raw = std::fs::read_to_string(&path)
-            .map_err(|e| CryptoGatewayError::internal(format!("Failed to read crypto config: {e}")))?;
+        let raw = std::fs::read_to_string(&path).map_err(|e| {
+            CryptoGatewayError::internal(format!("Failed to read crypto config: {e}"))
+        })?;
         let config: CryptoGatewayConfig = serde_yaml::from_str(&raw)
             .map_err(|e| CryptoGatewayError::internal(format!("Invalid crypto config: {e}")))?;
 
-        let state_path = std::env::var("CRYPTO_GATEWAY_STATE_PATH")
-            .unwrap_or_else(|_| {
-                format!(
-                    "{}/config/crypto_gateway_state.json",
-                    env!("CARGO_MANIFEST_DIR")
-                )
-            });
+        let state_path = std::env::var("CRYPTO_GATEWAY_STATE_PATH").unwrap_or_else(|_| {
+            format!(
+                "{}/config/crypto_gateway_state.json",
+                env!("CARGO_MANIFEST_DIR")
+            )
+        });
 
         let (intents, used_tx_hashes, scan_cursors) = load_state(&state_path)?;
-        let store = Arc::new(
-            CryptoPaymentStore::new_from_env()
-                .await
-                .map_err(|e| CryptoGatewayError::internal(format!("Failed to init crypto payment store: {e}")))?,
-        );
+        let store = Arc::new(CryptoPaymentStore::new_from_env().await.map_err(|e| {
+            CryptoGatewayError::internal(format!("Failed to init crypto payment store: {e}"))
+        })?);
 
         Ok(Self {
             config: Arc::new(config),
@@ -286,7 +295,7 @@ impl CryptoPaymentService {
         base_url: &str,
         amount_override_atomic: Option<&str>,
         identity: Option<&crate::auth::UserIdentity>,
-        user_id: Option<&str>,
+        _user_id: Option<&str>,
         user_email: Option<&str>,
         user_username: Option<&str>,
         reseller_id: Option<String>,
@@ -300,7 +309,8 @@ impl CryptoPaymentService {
         }
 
         let (chain_key, chain_config) = self.pick_chain(chain)?;
-        let (token_symbol, token_address, decimals, usd_price) = self.pick_token(chain_config, token)?;
+        let (token_symbol, token_address, decimals, usd_price) =
+            self.pick_token(chain_config, token)?;
 
         let recipient = normalize_recipient(chain_config, &chain_config.recipient)
             .ok_or_else(|| CryptoGatewayError::bad_request("Invalid recipient address"))?;
@@ -312,7 +322,9 @@ impl CryptoPaymentService {
                 .or_else(|| fallback_stablecoin_price(&token_symbol))
                 .ok_or_else(|| CryptoGatewayError::bad_request("usd_price missing for token"))?;
             if price <= 0.0 {
-                return Err(CryptoGatewayError::bad_request("usd_price missing for token"));
+                return Err(CryptoGatewayError::bad_request(
+                    "usd_price missing for token",
+                ));
             }
             usd_cents_to_token_units(amount_cents, price, decimals)?
         };
@@ -322,37 +334,34 @@ impl CryptoPaymentService {
         let amount_minimum = amount_expected.saturating_sub(tolerance);
 
         let now = Utc::now();
-        let expires_at = now + Duration::seconds(self.config.defaults.payment_expiry_seconds as i64);
+        let expires_at =
+            now + Duration::seconds(self.config.defaults.payment_expiry_seconds as i64);
         let min_confirmations = chain_config
             .confirmations
             .unwrap_or(self.config.defaults.confirmations);
 
         let chain_id = chain_config.chain_id.unwrap_or(0);
         let created_at = Utc::now();
-        let (created_block, created_slot) = if chain_config.chain_type.eq_ignore_ascii_case("solana") {
-            let slot: u64 = self
-                .rpc_call_with_fallback::<u64>(&chain_config.rpc.http, "getSlot", vec![])
-                .await
-                .map_err(|e| CryptoGatewayError::internal(e.message))?;
-            (None, Some(slot))
-        } else {
-            let block_hex: String = self
-                .rpc_call_with_fallback(&chain_config.rpc.http, "eth_blockNumber", vec![])
-                .await
-                .map_err(|e| CryptoGatewayError::internal(e.message))?;
-            let block = parse_hex_u64(&block_hex).map_err(|e| CryptoGatewayError::internal(e))?;
-            (Some(block), None)
-        };
+        let (created_block, created_slot) =
+            if chain_config.chain_type.eq_ignore_ascii_case("solana") {
+                let slot: u64 = self
+                    .rpc_call_with_fallback::<u64>(&chain_config.rpc.http, "getSlot", vec![])
+                    .await
+                    .map_err(|e| CryptoGatewayError::internal(e.message))?;
+                (None, Some(slot))
+            } else {
+                let block_hex: String = self
+                    .rpc_call_with_fallback(&chain_config.rpc.http, "eth_blockNumber", vec![])
+                    .await
+                    .map_err(|e| CryptoGatewayError::internal(e.message))?;
+                let block =
+                    parse_hex_u64(&block_hex).map_err(|e| CryptoGatewayError::internal(e))?;
+                (Some(block), None)
+            };
 
-        let user_id = identity
-            .map(|i| i.user_id)
-            .or_else(|| user_id.and_then(|id| Uuid::parse_str(id).ok()));
-        let user_email = identity
-            .map(|i| i.email.clone())
-            .or_else(|| user_email.map(|e| e.to_string()));
-        let user_username = identity
-            .map(|i| i.username.clone())
-            .or_else(|| user_username.map(|u| u.to_string()));
+        let user_id = identity.map(|i| i.user_id);
+        let user_email = identity.map(|i| i.email.clone());
+        let user_username = identity.map(|i| i.username.clone());
 
         let intent = PaymentIntent {
             id: Uuid::new_v4(),
@@ -385,7 +394,11 @@ impl CryptoPaymentService {
 
         let invoice_id = intent.id.to_string();
         let payment_uri = build_payment_uri(&intent, chain_config);
-        let status_url = format!("{}/api/payment/crypto/status/{}", base_url.trim_end_matches('/'), invoice_id);
+        let status_url = format!(
+            "{}/api/payment/crypto/status/{}",
+            base_url.trim_end_matches('/'),
+            invoice_id
+        );
 
         self.intents.write().await.insert(intent.id, intent.clone());
         self.persist_state().await?;
@@ -410,7 +423,11 @@ impl CryptoPaymentService {
         })
     }
 
-    pub async fn submit_tx_hash(&self, invoice_id: &str, tx_hash: &str) -> Result<CryptoStatusResponse, CryptoGatewayError> {
+    pub async fn submit_tx_hash(
+        &self,
+        invoice_id: &str,
+        tx_hash: &str,
+    ) -> Result<CryptoStatusResponse, CryptoGatewayError> {
         let intent_id = parse_uuid(invoice_id)?;
 
         let chain_config = {
@@ -430,7 +447,9 @@ impl CryptoPaymentService {
             let used = self.used_tx_hashes.read().await;
             if let Some(existing) = used.get(&tx_hash_normalized) {
                 if *existing != intent_id {
-                    return Err(CryptoGatewayError::bad_request("Transaction hash already used by another payment"));
+                    return Err(CryptoGatewayError::bad_request(
+                        "Transaction hash already used by another payment",
+                    ));
                 }
             }
         }
@@ -454,7 +473,11 @@ impl CryptoPaymentService {
         self.check_intent_status(intent_id).await
     }
 
-    pub async fn get_status(&self, invoice_id: &str, tx_hash: Option<&str>) -> Result<CryptoStatusResponse, CryptoGatewayError> {
+    pub async fn get_status(
+        &self,
+        invoice_id: &str,
+        tx_hash: Option<&str>,
+    ) -> Result<CryptoStatusResponse, CryptoGatewayError> {
         let intent_id = parse_uuid(invoice_id)?;
 
         if let Some(tx_hash) = tx_hash {
@@ -474,7 +497,12 @@ impl CryptoPaymentService {
                 let intents = self.intents.read().await;
                 intents
                     .iter()
-                    .filter(|(_, intent)| matches!(intent.status, PaymentStatus::TxSubmitted | PaymentStatus::Confirming { .. }))
+                    .filter(|(_, intent)| {
+                        matches!(
+                            intent.status,
+                            PaymentStatus::TxSubmitted | PaymentStatus::Confirming { .. }
+                        )
+                    })
                     .map(|(id, _)| *id)
                     .collect()
             };
@@ -493,7 +521,12 @@ impl CryptoPaymentService {
             let intents = self.intents.read().await;
             intents
                 .iter()
-                .filter(|(_, intent)| matches!(intent.status, PaymentStatus::TxSubmitted | PaymentStatus::Confirming { .. }))
+                .filter(|(_, intent)| {
+                    matches!(
+                        intent.status,
+                        PaymentStatus::TxSubmitted | PaymentStatus::Confirming { .. }
+                    )
+                })
                 .map(|(id, _)| *id)
                 .collect()
         };
@@ -502,7 +535,10 @@ impl CryptoPaymentService {
         }
     }
 
-    async fn check_intent_status(&self, intent_id: Uuid) -> Result<CryptoStatusResponse, CryptoGatewayError> {
+    async fn check_intent_status(
+        &self,
+        intent_id: Uuid,
+    ) -> Result<CryptoStatusResponse, CryptoGatewayError> {
         let mut intents = self.intents.write().await;
         let intent = intents
             .get_mut(&intent_id)
@@ -581,7 +617,11 @@ impl CryptoPaymentService {
         Ok(response)
     }
 
-    async fn verify_transaction(&self, intent: &mut PaymentIntent, tx_hash: &str) -> Result<(), String> {
+    async fn verify_transaction(
+        &self,
+        intent: &mut PaymentIntent,
+        tx_hash: &str,
+    ) -> Result<(), String> {
         let chain_config = self
             .config
             .chains
@@ -594,35 +634,47 @@ impl CryptoPaymentService {
 
         let strict_balance_check = self.config.defaults.strict_balance_check;
         if chain_config.chain_type.eq_ignore_ascii_case("solana") {
-            return verify_solana_transaction(rpc_urls, chain_config, intent, tx_hash, strict_balance_check).await;
+            return verify_solana_transaction(
+                rpc_urls,
+                chain_config,
+                intent,
+                tx_hash,
+                strict_balance_check,
+            )
+            .await;
         }
 
         let tx: Option<RpcTransaction> = self
-            .rpc_call_with_fallback(rpc_urls, "eth_getTransactionByHash", vec![serde_json::Value::String(tx_hash.to_string())])
+            .rpc_call_with_fallback(
+                rpc_urls,
+                "eth_getTransactionByHash",
+                vec![serde_json::Value::String(tx_hash.to_string())],
+            )
             .await
-            .map_err(|e| e.to_string())?
-            ;
+            .map_err(|e| e.to_string())?;
 
         let tx = tx.ok_or_else(|| "Transaction not found".to_string())?;
 
         let receipt: Option<RpcReceipt> = self
-            .rpc_call_with_fallback(rpc_urls, "eth_getTransactionReceipt", vec![serde_json::Value::String(tx_hash.to_string())])
+            .rpc_call_with_fallback(
+                rpc_urls,
+                "eth_getTransactionReceipt",
+                vec![serde_json::Value::String(tx_hash.to_string())],
+            )
             .await
             .map_err(|e| e.to_string())?;
 
         let from = normalize_address(tx.from.as_deref().unwrap_or_default())
             .ok_or_else(|| "Missing sender".to_string())?;
 
-        let to_normalized = tx
-            .to
-            .as_deref()
-            .and_then(normalize_address);
+        let to_normalized = tx.to.as_deref().and_then(normalize_address);
 
         let receipt = match receipt {
             Some(r) => r,
             None => {
                 intent.status = PaymentStatus::TxSubmitted;
-                let estimated_gas = estimate_gas(rpc_urls, &tx, &from, to_normalized.as_deref()).await?;
+                let estimated_gas =
+                    estimate_gas(rpc_urls, &tx, &from, to_normalized.as_deref()).await?;
                 let latest_balance = get_balance(rpc_urls, &from, "latest").await?;
                 let tx_value = tx
                     .value
@@ -637,13 +689,8 @@ impl CryptoPaymentService {
                 if let Some(token_address) = intent.token_address.as_deref() {
                     let token_address = normalize_address(token_address)
                         .ok_or_else(|| "Invalid token address".to_string())?;
-                    let sender_token_balance = erc20_balance_of(
-                        rpc_urls,
-                        &token_address,
-                        &from,
-                        "latest",
-                    )
-                    .await?;
+                    let sender_token_balance =
+                        erc20_balance_of(rpc_urls, &token_address, &from, "latest").await?;
                     if sender_token_balance < intent.amount_minimum {
                         return Err("Insufficient token balance for transfer".to_string());
                     }
@@ -689,14 +736,21 @@ impl CryptoPaymentService {
                 .and_then(|hex| parse_hex_u64(hex).ok())
                 .ok_or_else(|| "Missing receipt block number".to_string())?;
             let prev_block = receipt_block.saturating_sub(1);
-            let before = get_balance(rpc_urls, &intent.recipient, &format!("0x{:x}", prev_block)).await?;
-            let after = get_balance(rpc_urls, &intent.recipient, &format!("0x{:x}", receipt_block)).await?;
+            let before =
+                get_balance(rpc_urls, &intent.recipient, &format!("0x{:x}", prev_block)).await?;
+            let after = get_balance(
+                rpc_urls,
+                &intent.recipient,
+                &format!("0x{:x}", receipt_block),
+            )
+            .await?;
             let delta = after.saturating_sub(before);
             if delta < intent.amount_minimum && strict_balance_check {
                 return Err("Recipient balance did not increase enough".to_string());
             }
         } else {
-            let token_address = normalize_address(intent.token_address.as_ref().unwrap()).ok_or_else(|| "Invalid token address".to_string())?;
+            let token_address = normalize_address(intent.token_address.as_ref().unwrap())
+                .ok_or_else(|| "Invalid token address".to_string())?;
             let matching = receipt.logs.iter().any(|log| {
                 let log_address = normalize_address(&log.address).unwrap_or_default();
                 if log_address != token_address {
@@ -725,8 +779,20 @@ impl CryptoPaymentService {
                 .and_then(|hex| parse_hex_u64(hex).ok())
                 .ok_or_else(|| "Missing receipt block number".to_string())?;
             let prev_block = receipt_block.saturating_sub(1);
-            let before = erc20_balance_of(rpc_urls, &token_address, &intent.recipient, &format!("0x{:x}", prev_block)).await?;
-            let after = erc20_balance_of(rpc_urls, &token_address, &intent.recipient, &format!("0x{:x}", receipt_block)).await?;
+            let before = erc20_balance_of(
+                rpc_urls,
+                &token_address,
+                &intent.recipient,
+                &format!("0x{:x}", prev_block),
+            )
+            .await?;
+            let after = erc20_balance_of(
+                rpc_urls,
+                &token_address,
+                &intent.recipient,
+                &format!("0x{:x}", receipt_block),
+            )
+            .await?;
             let delta = after.saturating_sub(before);
             if delta < intent.amount_minimum && strict_balance_check {
                 return Err("Recipient token balance did not increase enough".to_string());
@@ -774,22 +840,29 @@ impl CryptoPaymentService {
             match resp {
                 Ok(resp) => {
                     let status = resp.status();
-                    let payload: RpcResponse<T> = resp
-                        .json()
-                        .await
-                        .map_err(|e| CryptoGatewayError::internal(format!("Invalid RPC response: {e}")))?;
+                    let payload: RpcResponse<T> = resp.json().await.map_err(|e| {
+                        CryptoGatewayError::internal(format!("Invalid RPC response: {e}"))
+                    })?;
                     if let Some(error) = payload.error {
-                        last_err = Some(CryptoGatewayError::internal(format!("RPC error: {}", error.message)));
+                        last_err = Some(CryptoGatewayError::internal(format!(
+                            "RPC error: {}",
+                            error.message
+                        )));
                         continue;
                     }
                     if !status.is_success() {
-                        last_err = Some(CryptoGatewayError::internal(format!("RPC HTTP error: {}", status)));
+                        last_err = Some(CryptoGatewayError::internal(format!(
+                            "RPC HTTP error: {}",
+                            status
+                        )));
                         continue;
                     }
                     return Ok(payload.result);
                 }
                 Err(e) => {
-                    last_err = Some(CryptoGatewayError::internal(format!("RPC call failed: {e}")));
+                    last_err = Some(CryptoGatewayError::internal(format!(
+                        "RPC call failed: {e}"
+                    )));
                 }
             }
         }
@@ -797,7 +870,10 @@ impl CryptoPaymentService {
         Err(last_err.unwrap_or_else(|| CryptoGatewayError::internal("RPC call failed")))
     }
 
-    fn pick_chain(&self, chain: Option<&str>) -> Result<(String, &ChainConfig), CryptoGatewayError> {
+    fn pick_chain(
+        &self,
+        chain: Option<&str>,
+    ) -> Result<(String, &ChainConfig), CryptoGatewayError> {
         let chain_key = chain.unwrap_or_default().trim();
         if !chain_key.is_empty() {
             let config = self
@@ -834,11 +910,9 @@ impl CryptoPaymentService {
                     chain_config.native_token.usd_price,
                 ));
             }
-            if let Some((_, token_cfg)) = chain_config
-                .tokens
-                .iter()
-                .find(|(k, v)| k.eq_ignore_ascii_case(token_key) || v.symbol.eq_ignore_ascii_case(token_key))
-            {
+            if let Some((_, token_cfg)) = chain_config.tokens.iter().find(|(k, v)| {
+                k.eq_ignore_ascii_case(token_key) || v.symbol.eq_ignore_ascii_case(token_key)
+            }) {
                 let address = token_cfg
                     .address
                     .clone()
@@ -864,7 +938,12 @@ impl CryptoPaymentService {
             .clone()
             .ok_or_else(|| CryptoGatewayError::bad_request("Token address missing"))?;
 
-        Ok((fallback.symbol.clone(), Some(address), fallback.decimals, fallback.usd_price))
+        Ok((
+            fallback.symbol.clone(),
+            Some(address),
+            fallback.decimals,
+            fallback.usd_price,
+        ))
     }
 
     pub async fn get_reseller_metadata(&self, invoice_id: &str) -> Option<ResellerMetadata> {
@@ -923,7 +1002,16 @@ struct ScanCursor {
     last_scanned_slot: Option<u64>,
 }
 
-fn load_state(path: &str) -> Result<(HashMap<Uuid, PaymentIntent>, HashMap<String, Uuid>, HashMap<String, ScanCursor>), CryptoGatewayError> {
+fn load_state(
+    path: &str,
+) -> Result<
+    (
+        HashMap<Uuid, PaymentIntent>,
+        HashMap<String, Uuid>,
+        HashMap<String, ScanCursor>,
+    ),
+    CryptoGatewayError,
+> {
     let raw = match std::fs::read_to_string(path) {
         Ok(data) => data,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => {
@@ -970,7 +1058,10 @@ impl CryptoPaymentService {
             .filter(|intent| {
                 if matches!(intent.status, PaymentStatus::Confirmed) {
                     true
-                } else if matches!(intent.status, PaymentStatus::Failed { .. } | PaymentStatus::Expired) {
+                } else if matches!(
+                    intent.status,
+                    PaymentStatus::Failed { .. } | PaymentStatus::Expired
+                ) {
                     intent.expires_at >= cutoff
                 } else {
                     true
@@ -988,16 +1079,19 @@ impl CryptoPaymentService {
             scan_cursors: self.scan_cursors.read().await.clone(),
         };
 
-        let payload = serde_json::to_string_pretty(&persisted)
-            .map_err(|e| CryptoGatewayError::internal(format!("Failed to serialize crypto state: {e}")))?;
+        let payload = serde_json::to_string_pretty(&persisted).map_err(|e| {
+            CryptoGatewayError::internal(format!("Failed to serialize crypto state: {e}"))
+        })?;
 
         let tmp_path = format!("{}.tmp", self.state_path);
-        tokio::fs::write(&tmp_path, payload)
-            .await
-            .map_err(|e| CryptoGatewayError::internal(format!("Failed to write crypto state: {e}")))?;
+        tokio::fs::write(&tmp_path, payload).await.map_err(|e| {
+            CryptoGatewayError::internal(format!("Failed to write crypto state: {e}"))
+        })?;
         tokio::fs::rename(&tmp_path, self.state_path.as_str())
             .await
-            .map_err(|e| CryptoGatewayError::internal(format!("Failed to persist crypto state: {e}")))?;
+            .map_err(|e| {
+                CryptoGatewayError::internal(format!("Failed to persist crypto state: {e}"))
+            })?;
 
         Ok(())
     }
@@ -1005,150 +1099,135 @@ impl CryptoPaymentService {
 
 #[derive(Debug)]
 struct CryptoPaymentStore {
-    session: Arc<Session>,
+    pool: PgPool,
 }
 
 impl CryptoPaymentStore {
-    async fn new_from_env() -> Result<Self, NewSessionError> {
+    async fn new_from_env() -> Result<Self, sqlx::Error> {
         dotenvy::dotenv().ok();
-        let contact_points = std::env::var("CASSANDRA_CONTACT_POINTS")
-            .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
-        let keyspace = std::env::var("CASSANDRA_KEYSPACE")
-            .unwrap_or_else(|_| "epochalquant_auth".to_string());
-        validate_keyspace(&keyspace)?;
-        let session = Arc::new(build_session(&contact_points, &keyspace).await?);
+        let database_url = std::env::var("POSTGRES_DATABASE_URL")
+            .or_else(|_| std::env::var("DATABASE_URL"))
+            .map_err(|err| sqlx::Error::Configuration(Box::new(err)))?;
+        let pool = PgPoolOptions::new()
+            .min_connections(1)
+            .max_connections(5)
+            .connect(&database_url)
+            .await?;
 
-        let mut stmt = Statement::new(
-            "CREATE TABLE IF NOT EXISTS crypto_payments (\
-             invoice_id uuid PRIMARY KEY,\
-             chain text,\
-             chain_id bigint,\
-             token_symbol text,\
-             token_address text,\
-             recipient text,\
-             amount_cents bigint,\
-             amount_expected text,\
-             amount_minimum text,\
-             tx_hash text,\
-             status text,\
-             created_at timestamp,\
-             confirmed_at timestamp,\
-             user_id uuid,\
-             user_email text,\
-             user_username text,\
-             reseller_id text,\
-             reseller_link_id text,\
-             reseller_price_cents bigint,\
-             tier_name text,\
-             billing_period text\
-             )",
-        );
-        stmt.set_consistency(Consistency::Quorum);
-        let _ = session.query_unpaged(stmt, ()).await;
-        let _ = session
-            .query_unpaged("ALTER TABLE crypto_payments ADD user_id uuid", ())
-            .await;
-        let _ = session
-            .query_unpaged("ALTER TABLE crypto_payments ADD user_email text", ())
-            .await;
-        let _ = session
-            .query_unpaged("ALTER TABLE crypto_payments ADD user_username text", ())
-            .await;
-        let _ = session
-            .query_unpaged("ALTER TABLE crypto_payments ADD reseller_id text", ())
-            .await;
-        let _ = session
-            .query_unpaged("ALTER TABLE crypto_payments ADD reseller_link_id text", ())
-            .await;
-        let _ = session
-            .query_unpaged("ALTER TABLE crypto_payments ADD reseller_price_cents bigint", ())
-            .await;
-        let _ = session
-            .query_unpaged("ALTER TABLE crypto_payments ADD amount_cents bigint", ())
-            .await;
-        let _ = session
-            .query_unpaged("ALTER TABLE crypto_payments ADD tier_name text", ())
-            .await;
-        let _ = session
-            .query_unpaged("ALTER TABLE crypto_payments ADD billing_period text", ())
-            .await;
+        sqlx::query(
+            r#"
+            CREATE TABLE IF NOT EXISTS crypto_payments (
+                invoice_id UUID PRIMARY KEY,
+                chain TEXT NOT NULL,
+                chain_id BIGINT NOT NULL,
+                token_symbol TEXT NOT NULL,
+                token_address TEXT,
+                recipient TEXT NOT NULL,
+                amount_cents BIGINT NOT NULL DEFAULT 0,
+                amount_expected TEXT NOT NULL,
+                amount_minimum TEXT NOT NULL,
+                tx_hash TEXT,
+                status TEXT NOT NULL,
+                created_at TIMESTAMPTZ NOT NULL,
+                confirmed_at TIMESTAMPTZ,
+                user_id UUID,
+                user_email TEXT,
+                user_username TEXT,
+                reseller_id TEXT,
+                reseller_link_id TEXT,
+                reseller_price_cents BIGINT,
+                tier_name TEXT,
+                billing_period TEXT
+            )
+            "#,
+        )
+        .execute(&pool)
+        .await?;
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS crypto_payments_status_created_idx ON crypto_payments(status, created_at DESC)",
+        )
+        .execute(&pool)
+        .await?;
+        sqlx::query(
+            "CREATE INDEX IF NOT EXISTS crypto_payments_user_email_idx ON crypto_payments(user_email)",
+        )
+        .execute(&pool)
+        .await?;
+        sqlx::query(
+            "CREATE UNIQUE INDEX IF NOT EXISTS crypto_payments_tx_hash_unique ON crypto_payments(tx_hash) WHERE tx_hash IS NOT NULL AND tx_hash <> ''",
+        )
+        .execute(&pool)
+        .await?;
 
-        Ok(Self { session })
+        Ok(Self { pool })
     }
 
     async fn upsert_payment(&self, intent: &PaymentIntent) -> Result<(), CryptoGatewayError> {
-        let mut stmt = Statement::new(
-            "INSERT INTO crypto_payments (invoice_id, chain, chain_id, token_symbol, token_address, recipient, amount_cents, amount_expected, amount_minimum, tx_hash, status, created_at, confirmed_at, user_id, user_email, user_username, reseller_id, reseller_link_id, reseller_price_cents, tier_name, billing_period) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        );
-        stmt.set_consistency(Consistency::Quorum);
         let status = format!("{:?}", intent.status);
-        let values: Vec<Option<CqlValue>> = vec![
-            Some(CqlValue::Uuid(intent.id)),
-            Some(CqlValue::Text(intent.chain.clone())),
-            Some(CqlValue::BigInt(intent.chain_id as i64)),
-            Some(CqlValue::Text(intent.token_symbol.clone())),
-            Some(CqlValue::Text(intent.token_address.clone().unwrap_or_default())),
-            Some(CqlValue::Text(intent.recipient.clone())),
-            Some(CqlValue::BigInt(intent.amount_cents)),
-            Some(CqlValue::Text(intent.amount_expected.to_string())),
-            Some(CqlValue::Text(intent.amount_minimum.to_string())),
-            Some(CqlValue::Text(intent.tx_hash.clone().unwrap_or_default())),
-            Some(CqlValue::Text(status)),
-            Some(CqlValue::Timestamp(CqlTimestamp::from(intent.created_at))),
-            intent
-                .confirmed_at
-                .map(|ts| CqlValue::Timestamp(CqlTimestamp::from(ts))),
-            intent.user_id.map(CqlValue::Uuid),
-            Some(CqlValue::Text(intent.user_email.clone().unwrap_or_default())),
-            Some(CqlValue::Text(intent.user_username.clone().unwrap_or_default())),
-            Some(CqlValue::Text(intent.reseller_id.clone().unwrap_or_default())),
-            Some(CqlValue::Text(
-                intent.reseller_link_id.clone().unwrap_or_default(),
-            )),
-            Some(CqlValue::BigInt(
-                intent.reseller_price_cents.unwrap_or_default(),
-            )),
-            Some(CqlValue::Text(intent.tier_name.clone().unwrap_or_default())),
-            Some(CqlValue::Text(
-                intent.billing_period.clone().unwrap_or_default(),
-            )),
-        ];
-        self.session
-            .query_unpaged(stmt, values)
+        sqlx::query(
+            r#"
+            INSERT INTO crypto_payments (
+                invoice_id, chain, chain_id, token_symbol, token_address, recipient,
+                amount_cents, amount_expected, amount_minimum, tx_hash, status,
+                created_at, confirmed_at, user_id, user_email, user_username,
+                reseller_id, reseller_link_id, reseller_price_cents, tier_name, billing_period
+            ) VALUES (
+                $1, $2, $3, $4, $5, $6,
+                $7, $8, $9, $10, $11,
+                $12, $13, $14, $15, $16,
+                $17, $18, $19, $20, $21
+            )
+            ON CONFLICT (invoice_id) DO UPDATE
+            SET chain = EXCLUDED.chain,
+                chain_id = EXCLUDED.chain_id,
+                token_symbol = EXCLUDED.token_symbol,
+                token_address = EXCLUDED.token_address,
+                recipient = EXCLUDED.recipient,
+                amount_cents = EXCLUDED.amount_cents,
+                amount_expected = EXCLUDED.amount_expected,
+                amount_minimum = EXCLUDED.amount_minimum,
+                tx_hash = EXCLUDED.tx_hash,
+                status = EXCLUDED.status,
+                created_at = EXCLUDED.created_at,
+                confirmed_at = EXCLUDED.confirmed_at,
+                user_id = EXCLUDED.user_id,
+                user_email = EXCLUDED.user_email,
+                user_username = EXCLUDED.user_username,
+                reseller_id = EXCLUDED.reseller_id,
+                reseller_link_id = EXCLUDED.reseller_link_id,
+                reseller_price_cents = EXCLUDED.reseller_price_cents,
+                tier_name = EXCLUDED.tier_name,
+                billing_period = EXCLUDED.billing_period
+            "#,
+        )
+        .bind(intent.id)
+        .bind(&intent.chain)
+        .bind(intent.chain_id as i64)
+        .bind(&intent.token_symbol)
+        .bind(intent.token_address.clone())
+        .bind(&intent.recipient)
+        .bind(intent.amount_cents)
+        .bind(intent.amount_expected.to_string())
+        .bind(intent.amount_minimum.to_string())
+        .bind(intent.tx_hash.clone())
+        .bind(status)
+        .bind(intent.created_at)
+        .bind(intent.confirmed_at)
+        .bind(intent.user_id)
+        .bind(intent.user_email.clone())
+        .bind(intent.user_username.clone())
+        .bind(intent.reseller_id.clone())
+        .bind(intent.reseller_link_id.clone())
+        .bind(intent.reseller_price_cents)
+        .bind(intent.tier_name.clone())
+        .bind(intent.billing_period.clone())
+        .execute(&self.pool)
             .await
-            .map_err(|e| CryptoGatewayError::internal(format!("Failed to write payment record: {e}")))?;
+            .map_err(|e| {
+                CryptoGatewayError::internal(format!("Failed to write payment record: {e}"))
+            })?;
         Ok(())
     }
-}
-
-fn validate_keyspace(keyspace: &str) -> Result<(), NewSessionError> {
-    let invalid = keyspace
-        .chars()
-        .any(|c| !(c.is_ascii_alphanumeric() || c == '_'));
-    if invalid || keyspace.is_empty() {
-        let error = if keyspace.is_empty() {
-            scylla::errors::BadKeyspaceName::Empty
-        } else {
-            let bad_char = keyspace
-                .chars()
-                .find(|c| !(c.is_ascii_alphanumeric() || *c == '_'))
-                .unwrap_or('_');
-            scylla::errors::BadKeyspaceName::IllegalCharacter(keyspace.to_string(), bad_char)
-        };
-        return Err(NewSessionError::UseKeyspaceError(
-            scylla::errors::UseKeyspaceError::BadKeyspaceName(error),
-        ));
-    }
-    Ok(())
-}
-
-async fn build_session(contact_points: &str, keyspace: &str) -> Result<Session, NewSessionError> {
-    let mut builder = SessionBuilder::new();
-    for node in contact_points.split(',').map(|s| s.trim()).filter(|s| !s.is_empty()) {
-        builder = builder.known_node(node);
-    }
-    builder.use_keyspace(keyspace, true).build().await
 }
 
 fn month_from_datetime(dt: &DateTime<Utc>) -> String {
@@ -1416,7 +1495,9 @@ fn parse_hex_u64(input: &str) -> Result<u64, String> {
 fn parse_amount_override(input: &str) -> Result<u128, CryptoGatewayError> {
     let trimmed = input.trim();
     if trimmed.is_empty() {
-        return Err(CryptoGatewayError::bad_request("Invalid crypto_amount_atomic"));
+        return Err(CryptoGatewayError::bad_request(
+            "Invalid crypto_amount_atomic",
+        ));
     }
     trimmed
         .parse::<u128>()
@@ -1481,7 +1562,11 @@ fn cents_to_token_units(amount_cents: i64, decimals: u8) -> Result<u128, CryptoG
     Ok((amount_cents as u128).saturating_mul(scale))
 }
 
-fn usd_cents_to_token_units(amount_cents: i64, usd_price: f64, decimals: u8) -> Result<u128, CryptoGatewayError> {
+fn usd_cents_to_token_units(
+    amount_cents: i64,
+    usd_price: f64,
+    decimals: u8,
+) -> Result<u128, CryptoGatewayError> {
     if usd_price <= 0.0 {
         return Err(CryptoGatewayError::bad_request("usd_price must be > 0"));
     }
@@ -1489,7 +1574,8 @@ fn usd_cents_to_token_units(amount_cents: i64, usd_price: f64, decimals: u8) -> 
     let tokens = amount_usd / usd_price;
     let scale = 10u128
         .checked_pow(decimals as u32)
-        .ok_or_else(|| CryptoGatewayError::bad_request("Token decimals too large"))? as f64;
+        .ok_or_else(|| CryptoGatewayError::bad_request("Token decimals too large"))?
+        as f64;
     let atomic = (tokens * scale).ceil();
     if atomic.is_finite() && atomic > 0.0 {
         Ok(atomic as u128)
@@ -1530,25 +1616,17 @@ fn build_payment_uri(intent: &PaymentIntent, chain_config: &ChainConfig) -> Stri
                 intent.recipient, amount_display, token_address
             )
         } else {
-            format!(
-                "solana:{}?amount={}",
-                intent.recipient, amount_display
-            )
+            format!("solana:{}?amount={}", intent.recipient, amount_display)
         }
     } else if let Some(token_address) = &intent.token_address {
         format!(
             "ethereum:{}@{}/transfer?address={}&uint256={}",
-            token_address,
-            intent.chain_id,
-            intent.recipient,
-            intent.amount_expected
+            token_address, intent.chain_id, intent.recipient, intent.amount_expected
         )
     } else {
         format!(
             "ethereum:{}@{}?value={}",
-            intent.recipient,
-            intent.chain_id,
-            intent.amount_expected
+            intent.recipient, intent.chain_id, intent.amount_expected
         )
     }
 }
@@ -1557,11 +1635,9 @@ fn status_response(intent: &PaymentIntent) -> CryptoStatusResponse {
     let (status, reason, confirmations) = match &intent.status {
         PaymentStatus::AwaitingPayment => ("awaiting_payment".to_string(), None, None),
         PaymentStatus::TxSubmitted => ("tx_submitted".to_string(), None, None),
-        PaymentStatus::Confirming { confirmations } => (
-            "confirming".to_string(),
-            None,
-            Some(*confirmations),
-        ),
+        PaymentStatus::Confirming { confirmations } => {
+            ("confirming".to_string(), None, Some(*confirmations))
+        }
         PaymentStatus::Confirmed => ("confirmed".to_string(), None, None),
         PaymentStatus::Failed { reason } => ("failed".to_string(), Some(reason.clone()), None),
         PaymentStatus::Expired => ("expired".to_string(), None, None),
@@ -1594,12 +1670,18 @@ async fn estimate_gas(
     to: Option<&str>,
 ) -> Result<u128, String> {
     let mut obj = serde_json::Map::new();
-    obj.insert("from".to_string(), serde_json::Value::String(from.to_string()));
+    obj.insert(
+        "from".to_string(),
+        serde_json::Value::String(from.to_string()),
+    );
     if let Some(to) = to {
         obj.insert("to".to_string(), serde_json::Value::String(to.to_string()));
     }
     if let Some(value) = &tx.value {
-        obj.insert("value".to_string(), serde_json::Value::String(value.clone()));
+        obj.insert(
+            "value".to_string(),
+            serde_json::Value::String(value.clone()),
+        );
     }
     if let Some(input) = &tx.input {
         if !input.is_empty() && input != "0x" {
@@ -1608,12 +1690,8 @@ async fn estimate_gas(
     }
     let params = vec![serde_json::Value::Object(obj)];
 
-    let payload: Result<String, CryptoGatewayError> = rpc_call_with_fallback_static(
-        rpc_urls,
-        "eth_estimateGas",
-        params,
-    )
-    .await;
+    let payload: Result<String, CryptoGatewayError> =
+        rpc_call_with_fallback_static(rpc_urls, "eth_estimateGas", params).await;
 
     match payload {
         Ok(hex) => parse_hex_u128(&hex).map_err(|e| e.to_string()),
@@ -1643,10 +1721,15 @@ async fn erc20_balance_of(
     let data = encode_erc20_balance_of(holder)?;
     let params = vec![
         serde_json::Value::Object(
-            [("to".to_string(), serde_json::Value::String(token_address.to_string())),
-             ("data".to_string(), serde_json::Value::String(data))]
-                .into_iter()
-                .collect(),
+            [
+                (
+                    "to".to_string(),
+                    serde_json::Value::String(token_address.to_string()),
+                ),
+                ("data".to_string(), serde_json::Value::String(data)),
+            ]
+            .into_iter()
+            .collect(),
         ),
         serde_json::Value::String(block.to_string()),
     ];
@@ -1664,10 +1747,7 @@ fn encode_erc20_balance_of(holder: &str) -> Result<String, String> {
     if addr.len() != 40 {
         return Err("Invalid holder address".to_string());
     }
-    Ok(format!(
-        "0x70a08231{:0>64}",
-        addr
-    ))
+    Ok(format!("0x70a08231{:0>64}", addr))
 }
 
 fn tx_gas_price(tx: &RpcTransaction) -> Option<u128> {
@@ -1702,22 +1782,29 @@ async fn rpc_call_with_fallback_static<T: for<'de> Deserialize<'de>>(
         match resp {
             Ok(resp) => {
                 let status = resp.status();
-                let payload: RpcResponse<T> = resp
-                    .json()
-                    .await
-                    .map_err(|e| CryptoGatewayError::internal(format!("Invalid RPC response: {e}")))?;
+                let payload: RpcResponse<T> = resp.json().await.map_err(|e| {
+                    CryptoGatewayError::internal(format!("Invalid RPC response: {e}"))
+                })?;
                 if let Some(error) = payload.error {
-                    last_err = Some(CryptoGatewayError::internal(format!("RPC error: {}", error.message)));
+                    last_err = Some(CryptoGatewayError::internal(format!(
+                        "RPC error: {}",
+                        error.message
+                    )));
                     continue;
                 }
                 if !status.is_success() {
-                    last_err = Some(CryptoGatewayError::internal(format!("RPC HTTP error: {}", status)));
+                    last_err = Some(CryptoGatewayError::internal(format!(
+                        "RPC HTTP error: {}",
+                        status
+                    )));
                     continue;
                 }
                 return Ok(payload.result);
             }
             Err(e) => {
-                last_err = Some(CryptoGatewayError::internal(format!("RPC call failed: {e}")));
+                last_err = Some(CryptoGatewayError::internal(format!(
+                    "RPC call failed: {e}"
+                )));
             }
         }
     }
@@ -1740,13 +1827,10 @@ async fn verify_solana_transaction(
             "maxSupportedTransactionVersion": 0
         }),
     ];
-    let tx_opt: Option<SolanaGetTransactionResult> = rpc_call_with_fallback_static(
-        rpc_urls,
-        "getTransaction",
-        tx_params,
-    )
-    .await
-    .map_err(|e| e.message)?;
+    let tx_opt: Option<SolanaGetTransactionResult> =
+        rpc_call_with_fallback_static(rpc_urls, "getTransaction", tx_params)
+            .await
+            .map_err(|e| e.message)?;
 
     let tx = match tx_opt {
         Some(tx) => tx,
@@ -1772,16 +1856,8 @@ async fn verify_solana_transaction(
         }
     } else {
         let mint = intent.token_address.as_ref().unwrap().clone();
-        let pre = token_balance_delta(
-            tx.meta.preTokenBalances.as_ref(),
-            &recipient,
-            &mint,
-        );
-        let post = token_balance_delta(
-            tx.meta.postTokenBalances.as_ref(),
-            &recipient,
-            &mint,
-        );
+        let pre = token_balance_delta(tx.meta.preTokenBalances.as_ref(), &recipient, &mint);
+        let post = token_balance_delta(tx.meta.postTokenBalances.as_ref(), &recipient, &mint);
         let delta = post.saturating_sub(pre);
         if delta < intent.amount_minimum && strict_balance_check {
             return Err("Recipient token balance did not increase enough".to_string());
@@ -1792,9 +1868,7 @@ async fn verify_solana_transaction(
         .await
         .map_err(|e| e.message)?;
     let confirmations = current_slot.saturating_sub(tx.slot) + 1;
-    let min_confirmations = chain_config
-        .confirmations
-        .unwrap_or(1);
+    let min_confirmations = chain_config.confirmations.unwrap_or(1);
     if confirmations < min_confirmations {
         intent.status = PaymentStatus::Confirming { confirmations };
     } else {
@@ -1824,7 +1898,10 @@ impl CryptoPaymentService {
 
         let mut by_chain: HashMap<String, Vec<PaymentIntent>> = HashMap::new();
         for intent in pending {
-            by_chain.entry(intent.chain.clone()).or_default().push(intent);
+            by_chain
+                .entry(intent.chain.clone())
+                .or_default()
+                .push(intent);
         }
 
         for (chain_key, intents) in by_chain {
@@ -1841,11 +1918,17 @@ impl CryptoPaymentService {
         Ok(())
     }
 
-    async fn scan_evm(&self, chain_key: &str, chain_config: &ChainConfig, intents: &[PaymentIntent]) -> Result<(), CryptoGatewayError> {
+    async fn scan_evm(
+        &self,
+        chain_key: &str,
+        chain_config: &ChainConfig,
+        intents: &[PaymentIntent],
+    ) -> Result<(), CryptoGatewayError> {
         let current_block_hex: String = self
             .rpc_call_with_fallback(&chain_config.rpc.http, "eth_blockNumber", vec![])
             .await?;
-        let current_block = parse_hex_u64(&current_block_hex).map_err(|e| CryptoGatewayError::internal(e))?;
+        let current_block =
+            parse_hex_u64(&current_block_hex).map_err(|e| CryptoGatewayError::internal(e))?;
         let max_back = self.config.defaults.auto_detect_max_blocks;
         let floor = current_block.saturating_sub(max_back);
         let earliest_created = intents
@@ -1856,7 +1939,13 @@ impl CryptoPaymentService {
 
         let mut cursor = self.scan_cursors.write().await;
         let entry = cursor.entry(chain_key.to_string()).or_default();
-        let start = std::cmp::max(floor, std::cmp::max(earliest_created, entry.last_scanned_block.unwrap_or(floor).saturating_add(1)));
+        let start = std::cmp::max(
+            floor,
+            std::cmp::max(
+                earliest_created,
+                entry.last_scanned_block.unwrap_or(floor).saturating_add(1),
+            ),
+        );
         let end = current_block;
         if start > end {
             return Ok(());
@@ -1877,14 +1966,12 @@ impl CryptoPaymentService {
                 .map(|i| i.recipient.clone())
                 .unwrap_or_default();
             let recipient_topic = format_topic_address(&recipient);
-            let params = vec![
-                serde_json::json!({
-                    "fromBlock": format!("0x{:x}", start),
-                    "toBlock": format!("0x{:x}", end),
-                    "address": token_address,
-                    "topics": [ERC20_TRANSFER_TOPIC, null, recipient_topic]
-                }),
-            ];
+            let params = vec![serde_json::json!({
+                "fromBlock": format!("0x{:x}", start),
+                "toBlock": format!("0x{:x}", end),
+                "address": token_address,
+                "topics": [ERC20_TRANSFER_TOPIC, null, recipient_topic]
+            })];
             let logs: Vec<RpcLogWithHash> = self
                 .rpc_call_with_fallback(&chain_config.rpc.http, "eth_getLogs", params)
                 .await
@@ -1892,7 +1979,10 @@ impl CryptoPaymentService {
 
             let mut by_amount: HashMap<u128, Vec<&PaymentIntent>> = HashMap::new();
             for intent in &token_intents {
-                by_amount.entry(intent.amount_expected).or_default().push(*intent);
+                by_amount
+                    .entry(intent.amount_expected)
+                    .or_default()
+                    .push(*intent);
             }
 
             for log in logs {
@@ -1907,20 +1997,30 @@ impl CryptoPaymentService {
                         continue;
                     }
                     if let Some(created_block) = intent.created_block {
-                        if block_number < created_block || block_number > created_block.saturating_add(max_back) {
+                        if block_number < created_block
+                            || block_number > created_block.saturating_add(max_back)
+                        {
                             continue;
                         }
                     }
-                    let _ = self.submit_tx_hash(&intent.id.to_string(), &log.transaction_hash).await;
+                    let _ = self
+                        .submit_tx_hash(&intent.id.to_string(), &log.transaction_hash)
+                        .await;
                 }
             }
         }
 
-        let native_intents: Vec<&PaymentIntent> = intents.iter().filter(|i| i.token_address.is_none()).collect();
+        let native_intents: Vec<&PaymentIntent> = intents
+            .iter()
+            .filter(|i| i.token_address.is_none())
+            .collect();
         if !native_intents.is_empty() {
             for block in start..=end {
                 let block_hex = format!("0x{:x}", block);
-                let params = vec![serde_json::Value::String(block_hex), serde_json::Value::Bool(true)];
+                let params = vec![
+                    serde_json::Value::String(block_hex),
+                    serde_json::Value::Bool(true),
+                ];
                 let block_data: Option<RpcBlock> = self
                     .rpc_call_with_fallback(&chain_config.rpc.http, "eth_getBlockByNumber", params)
                     .await
@@ -1930,7 +2030,9 @@ impl CryptoPaymentService {
                     None => continue,
                 };
                 for tx in block_data.transactions {
-                    if let (Some(to), Some(value), Some(hash)) = (tx.to.as_deref(), tx.value.as_deref(), tx.hash.as_deref()) {
+                    if let (Some(to), Some(value), Some(hash)) =
+                        (tx.to.as_deref(), tx.value.as_deref(), tx.hash.as_deref())
+                    {
                         if let Some(recipient) = normalize_address(to) {
                             for intent in &native_intents {
                                 if recipient != intent.recipient {
@@ -1941,7 +2043,9 @@ impl CryptoPaymentService {
                                     continue;
                                 }
                                 if let Some(created_block) = intent.created_block {
-                                    if block < created_block || block > created_block.saturating_add(max_back) {
+                                    if block < created_block
+                                        || block > created_block.saturating_add(max_back)
+                                    {
                                         continue;
                                     }
                                 }
@@ -1959,7 +2063,12 @@ impl CryptoPaymentService {
         Ok(())
     }
 
-    async fn scan_solana(&self, chain_key: &str, chain_config: &ChainConfig, intents: &[PaymentIntent]) -> Result<(), CryptoGatewayError> {
+    async fn scan_solana(
+        &self,
+        chain_key: &str,
+        chain_config: &ChainConfig,
+        intents: &[PaymentIntent],
+    ) -> Result<(), CryptoGatewayError> {
         let current_slot: u64 = self
             .rpc_call_with_fallback(&chain_config.rpc.http, "getSlot", vec![])
             .await?;
@@ -1973,7 +2082,13 @@ impl CryptoPaymentService {
 
         let mut cursor = self.scan_cursors.write().await;
         let entry = cursor.entry(chain_key.to_string()).or_default();
-        let start = std::cmp::max(floor, std::cmp::max(earliest_created, entry.last_scanned_slot.unwrap_or(floor).saturating_add(1)));
+        let start = std::cmp::max(
+            floor,
+            std::cmp::max(
+                earliest_created,
+                entry.last_scanned_slot.unwrap_or(floor).saturating_add(1),
+            ),
+        );
         let end = current_slot;
         if start > end {
             return Ok(());
@@ -2032,10 +2147,16 @@ impl CryptoPaymentService {
         let mut token_by_amount: HashMap<(String, u128), Vec<&PaymentIntent>> = HashMap::new();
         for intent in intents {
             if intent.token_address.is_none() {
-                native_by_amount.entry(intent.amount_expected).or_default().push(intent);
+                native_by_amount
+                    .entry(intent.amount_expected)
+                    .or_default()
+                    .push(intent);
             } else {
                 let mint = intent.token_address.as_ref().unwrap().clone();
-                token_by_amount.entry((mint, intent.amount_expected)).or_default().push(intent);
+                token_by_amount
+                    .entry((mint, intent.amount_expected))
+                    .or_default()
+                    .push(intent);
             }
         }
 
@@ -2051,13 +2172,10 @@ impl CryptoPaymentService {
                     "maxSupportedTransactionVersion": 0
                 }),
             ];
-            let tx_opt: Option<SolanaGetTransactionResult> = rpc_call_with_fallback_static(
-                &chain_config.rpc.http,
-                "getTransaction",
-                tx_params,
-            )
-            .await
-            .map_err(|e| CryptoGatewayError::internal(e.message))?;
+            let tx_opt: Option<SolanaGetTransactionResult> =
+                rpc_call_with_fallback_static(&chain_config.rpc.http, "getTransaction", tx_params)
+                    .await
+                    .map_err(|e| CryptoGatewayError::internal(e.message))?;
             let tx = match tx_opt {
                 Some(tx) => tx,
                 None => continue,
@@ -2065,7 +2183,9 @@ impl CryptoPaymentService {
             if tx.meta.err.is_some() {
                 continue;
             }
-            if let Some(index) = find_account_index(&tx.transaction.message.account_keys, &recipient) {
+            if let Some(index) =
+                find_account_index(&tx.transaction.message.account_keys, &recipient)
+            {
                 let pre = tx.meta.preBalances.get(index).copied().unwrap_or(0) as u128;
                 let post = tx.meta.postBalances.get(index).copied().unwrap_or(0) as u128;
                 let delta = post.saturating_sub(pre);
@@ -2076,7 +2196,9 @@ impl CryptoPaymentService {
                                 continue;
                             }
                         }
-                        let _ = self.submit_tx_hash(&intent.id.to_string(), &signature).await;
+                        let _ = self
+                            .submit_tx_hash(&intent.id.to_string(), &signature)
+                            .await;
                     }
                 }
             }
@@ -2094,7 +2216,9 @@ impl CryptoPaymentService {
                                 continue;
                             }
                         }
-                        let _ = self.submit_tx_hash(&intent.id.to_string(), &signature).await;
+                        let _ = self
+                            .submit_tx_hash(&intent.id.to_string(), &signature)
+                            .await;
                     }
                 }
             }
@@ -2135,9 +2259,7 @@ fn token_balance_delta(
     };
     balances
         .iter()
-        .find(|b| {
-            b.owner.as_deref() == Some(owner) && b.mint == mint
-        })
+        .find(|b| b.owner.as_deref() == Some(owner) && b.mint == mint)
         .and_then(|b| b.ui_token_amount.amount.parse::<u128>().ok())
         .unwrap_or(0)
 }

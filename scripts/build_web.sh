@@ -2,6 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$ROOT_DIR/.." && pwd)"
 cd "$ROOT_DIR"
 
 # Check if rustup is available (needed for wasm32 target)
@@ -118,5 +119,22 @@ fi
 
 echo "Rendering static HTML for landing and blog..."
 SSG_OUT_DIR="$ROOT_DIR/web-dist" cargo run -p epochalquant_frontend --bin ssg --release --no-default-features --features ssg
+
+# Keep the non-localized vault route aligned with the default locale output.
+# Without this, an older prebuilt /vault-*/index.html can remain in web-dist
+# and serve stale admin UI even after the localized pages are rebuilt.
+DEFAULT_VAULT_DIR="$(find "$ROOT_DIR/web-dist/en-us" -maxdepth 1 -type d -name 'vault-*' | head -n 1)"
+if [ -n "$DEFAULT_VAULT_DIR" ] && [ -f "$DEFAULT_VAULT_DIR/index.html" ]; then
+  ROOT_VAULT_DIR="$ROOT_DIR/web-dist/$(basename "$DEFAULT_VAULT_DIR")"
+  mkdir -p "$ROOT_VAULT_DIR"
+  cp "$DEFAULT_VAULT_DIR/index.html" "$ROOT_VAULT_DIR/index.html"
+fi
+
+if [ "$REPO_ROOT" != "$ROOT_DIR" ]; then
+  echo "Mirroring web-dist to repo root..."
+  rm -rf "$REPO_ROOT/web-dist"
+  mkdir -p "$REPO_ROOT"
+  cp -a "$ROOT_DIR/web-dist" "$REPO_ROOT/web-dist"
+fi
 
 echo "Build complete. Output written to web-dist/"

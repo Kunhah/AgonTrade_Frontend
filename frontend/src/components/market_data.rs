@@ -1,6 +1,12 @@
 use dioxus::prelude::*;
 
 use crate::i18n::{t, Language};
+#[cfg(target_arch = "wasm32")]
+use crate::utils::grpc_proxy::grpc_json;
+#[cfg(target_arch = "wasm32")]
+use serde_json::Value;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::spawn_local;
 
 #[component]
 pub fn MarketDataWidget() -> Element {
@@ -8,9 +14,25 @@ pub fn MarketDataWidget() -> Element {
     let language = *language_ctx.read();
     let market_data = use_signal(|| get_mock_market_data());
     let last_updated = use_signal(|| t(language, "market.updated_now").to_string());
+    let mut _attempted_load = use_signal(|| false);
     
-    // Real-time update simulation removed to avoid a tokio dependency in the frontend.
-    // TODO: reintroduce a compatibility timer (gloo_timers or desktop timer) if needed.
+    use_effect(move || {
+        #[cfg(target_arch = "wasm32")]
+        {
+            if *_attempted_load.read() {
+                return;
+            }
+            _attempted_load.set(true);
+            let mut market_data = market_data.clone();
+            let mut last_updated = last_updated.clone();
+            spawn_local(async move {
+                if let Some(live_data) = fetch_market_data().await {
+                    market_data.set(live_data);
+                    last_updated.set("live".to_string());
+                }
+            });
+        }
+    });
     
     rsx! {
         div { class: "card",
@@ -148,4 +170,49 @@ fn get_mock_market_data() -> Vec<MarketAsset> {
             volume_24h: 234.1,
         },
     ]
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_market_data() -> Option<Vec<MarketAsset>> {
+    let value: Value = grpc_json("GET", "/api/public/prices", None).await.ok()?;
+    let arr = value.as_array()?;
+    let mut assets: Vec<MarketAsset> = arr
+        .iter()
+        .filter_map(|entry| Some(MarketAsset {
+            symbol: format_market_symbol(entry.get("symbol")?.as_str()?),
+            price: entry
+                .get("price")
+                .and_then(|v| v.as_f64())
+                .or_else(|| entry.get("current_price").and_then(|v| v.as_f64()))?,
+            change_24h: entry
+                .get("change_24h_percent")
+                .and_then(|v| v.as_f64())
+                .or_else(|| entry.get("price_change_percent_24h").and_then(|v| v.as_f64()))
+                .unwrap_or(0.0),
+            volume_24h: entry
+                .get("quote_volume_24h")
+                .and_then(|v| v.as_f64())
+                .map(|v| v / 1_000_000.0)
+                .unwrap_or(0.0),
+        }))
+        .collect();
+
+    if assets.is_empty() {
+        return None;
+    }
+
+    assets.sort_by(|a, b| b.volume_24h.total_cmp(&a.volume_24h));
+    assets.truncate(5);
+    Some(assets)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn format_market_symbol(raw: &str) -> String {
+    let symbol = raw.to_ascii_uppercase();
+    for quote in ["USDT", "USDC", "BUSD", "BTC", "ETH"] {
+        if let Some(base) = symbol.strip_suffix(quote) {
+            return format!("{base}/{quote}");
+        }
+    }
+    symbol
 }

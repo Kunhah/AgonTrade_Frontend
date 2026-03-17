@@ -26,6 +26,13 @@ fn debug_transport(message: &str) {
 }
 
 #[cfg(target_arch = "wasm32")]
+fn synthetic_500_comm_failure(method: &str, path: &str, reason: &str) -> String {
+    format!(
+        "HTTP 500: backend communication failure ({method} {path}) | reason={reason}"
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
 pub async fn grpc_json<T: DeserializeOwned>(
     method: &str,
     path: &str,
@@ -105,14 +112,28 @@ async fn proxy_with_refresh(
     body: Option<Vec<u8>>,
     headers: Vec<(String, String)>,
 ) -> Result<crate::grpc::epochalquant_frontend::ProxyResponse, String> {
-    let response = proxy_request(method, path, body.clone(), headers.clone()).await?;
+    let response = match proxy_request(method, path, body.clone(), headers.clone()).await {
+        Ok(response) => response,
+        Err(err) => {
+            let wrapped = synthetic_500_comm_failure(method, path, &err);
+            debug_transport(&format!("transport failure: {wrapped}"));
+            return Err(wrapped);
+        }
+    };
     if response.status == 401 {
         debug_transport(&format!(
             "received 401 path={}, attempting refresh and retry",
             path
         ));
         let _ = proxy_request("POST", "/api/auth/refresh", None, build_headers(false)).await;
-        return proxy_request(method, path, body, headers).await;
+        return match proxy_request(method, path, body, headers).await {
+            Ok(response) => Ok(response),
+            Err(err) => {
+                let wrapped = synthetic_500_comm_failure(method, path, &err);
+                debug_transport(&format!("transport failure after refresh retry: {wrapped}"));
+                Err(wrapped)
+            }
+        };
     }
     Ok(response)
 }

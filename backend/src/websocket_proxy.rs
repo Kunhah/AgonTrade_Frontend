@@ -7,13 +7,16 @@ use axum::{
     response::Response,
 };
 use futures::{sink::SinkExt, stream::StreamExt};
+use serde::Deserialize;
 use serde_json::Value;
-use tokio_tungstenite::{connect_async, tungstenite::Message as TungsteniteMessage};
+use tokio_tungstenite::{
+    connect_async,
+    tungstenite::{client::IntoClientRequest, Message as TungsteniteMessage},
+};
 use tracing::{error, info};
 use uuid::Uuid;
-use serde::Deserialize;
 
-use crate::auth::validate_jwt_token;
+use crate::auth::validate_access_token;
 
 #[derive(Debug, Deserialize)]
 pub struct WsQuery {
@@ -40,7 +43,10 @@ fn origin_allowed(headers: &HeaderMap, allowed: &[String]) -> bool {
     }
 }
 
-fn extract_auth_token(headers: &HeaderMap, token_query: Option<String>) -> Result<String, StatusCode> {
+fn extract_auth_token(
+    headers: &HeaderMap,
+    token_query: Option<String>,
+) -> Result<String, StatusCode> {
     if token_query.is_some() {
         return Err(StatusCode::UNAUTHORIZED);
     }
@@ -73,21 +79,21 @@ pub async fn websocket_handler(
     }
 
     let token = extract_auth_token(&headers, params.token)?;
-    validate_jwt_token(&token).map_err(|_| StatusCode::UNAUTHORIZED)?;
+    validate_access_token(&token).map_err(|_| StatusCode::UNAUTHORIZED)?;
 
     Ok(ws.on_upgrade(move |socket| handle_websocket(socket, bot_id, token)))
 }
 
-async fn handle_websocket(socket: WebSocket, bot_id: Uuid, _token: String) {
+async fn handle_websocket(socket: WebSocket, bot_id: Uuid, token: String) {
     info!("WebSocket connection established for bot {}", bot_id);
 
     // Get backend WebSocket URL from environment or default
     let backend_ws_url = std::env::var("EPOCHALQUANT_BACKEND_WS_URL")
         .unwrap_or_else(|_| "ws://localhost:8080".to_string());
-    
+
     let backend_url = format!("{}/ws/{}?external=true", backend_ws_url, bot_id);
-    
-    match connect_to_backend(backend_url, socket).await {
+
+    match connect_to_backend(backend_url, socket, token).await {
         Ok(_) => info!("WebSocket proxy session completed for bot {}", bot_id),
         Err(e) => error!("WebSocket proxy error for bot {}: {}", bot_id, e),
     }
@@ -96,10 +102,16 @@ async fn handle_websocket(socket: WebSocket, bot_id: Uuid, _token: String) {
 async fn connect_to_backend(
     backend_url: String,
     frontend_socket: WebSocket,
+    token: String,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    // Connect to backend WebSocket
-    let (backend_ws, _) = connect_async(&backend_url).await?;
-    
+    // Preserve the authenticated user context so the bot backend can enforce ownership.
+    let mut request = backend_url.into_client_request()?;
+    request.headers_mut().insert(
+        "Authorization",
+        format!("Bearer {}", token).parse()?,
+    );
+    let (backend_ws, _) = connect_async(request).await?;
+
     // Split both sockets for bidirectional communication
     let (mut frontend_sender, mut frontend_receiver) = frontend_socket.split();
     let (mut backend_sender, mut backend_receiver) = backend_ws.split();
@@ -109,7 +121,10 @@ async fn connect_to_backend(
         while let Some(Ok(msg)) = frontend_receiver.next().await {
             match msg {
                 Message::Text(text) => {
-                    if let Err(e) = backend_sender.send(TungsteniteMessage::Text(text.to_string().into())).await {
+                    if let Err(e) = backend_sender
+                        .send(TungsteniteMessage::Text(text.to_string().into()))
+                        .await
+                    {
                         error!("Error forwarding message to backend: {}", e);
                         break;
                     }
@@ -147,7 +162,10 @@ async fn connect_to_backend(
                 TungsteniteMessage::Text(text) => {
                     // Process and potentially modify the message here
                     let processed_text = process_backend_message(&text);
-                    if let Err(e) = frontend_sender.send(Message::Text(processed_text.into())).await {
+                    if let Err(e) = frontend_sender
+                        .send(Message::Text(processed_text.into()))
+                        .await
+                    {
                         error!("Error forwarding message to frontend: {}", e);
                         break;
                     }
@@ -205,7 +223,7 @@ fn process_backend_message(message: &str) -> String {
             if data.get("timestamp").is_none() {
                 data["timestamp"] = Value::String(chrono::Utc::now().to_rfc3339());
             }
-            
+
             // Add any frontend-specific processing here
             match data.get("type").and_then(|t| t.as_str()) {
                 Some("technical_indicators") => {
@@ -214,12 +232,16 @@ fn process_backend_message(message: &str) -> String {
                         // Calculate trend based on EMA values
                         if let (Some(short_ema), Some(long_ema)) = (
                             indicators.get("ema_short").and_then(|v| v.as_f64()),
-                            indicators.get("ema_long").and_then(|v| v.as_f64())
+                            indicators.get("ema_long").and_then(|v| v.as_f64()),
                         ) {
-                            let trend = if short_ema > long_ema { "bullish" } else { "bearish" };
+                            let trend = if short_ema > long_ema {
+                                "bullish"
+                            } else {
+                                "bearish"
+                            };
                             indicators["trend"] = Value::String(trend.to_string());
                         }
-                        
+
                         // Calculate RSI signal
                         if let Some(rsi) = indicators.get("rsi").and_then(|v| v.as_f64()) {
                             let signal = if rsi > 70.0 {
@@ -237,14 +259,17 @@ fn process_backend_message(message: &str) -> String {
                     // Add profit/loss calculation or other trade-specific processing
                     if let Some(trade_data) = data.get_mut("data") {
                         // Add formatted values for display
-                        if let Some(profit_loss) = trade_data.get("profit_loss").and_then(|v| v.as_f64()) {
-                            trade_data["profit_loss_formatted"] = Value::String(format!("${:.2}", profit_loss));
+                        if let Some(profit_loss) =
+                            trade_data.get("profit_loss").and_then(|v| v.as_f64())
+                        {
+                            trade_data["profit_loss_formatted"] =
+                                Value::String(format!("${:.2}", profit_loss));
                         }
                     }
                 }
                 _ => {}
             }
-            
+
             serde_json::to_string(&data).unwrap_or_else(|_| message.to_string())
         }
         Err(_) => {

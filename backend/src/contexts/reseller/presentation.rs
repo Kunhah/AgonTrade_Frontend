@@ -13,6 +13,7 @@ use crate::{
     reseller::{
         ResellerPerformanceEntry, ResellerPricingConfig, ResellerPricingConfigUpdateRequest,
         ResellerPurchaseQuote, ResellerPurchaseRequest, ResellerRegisterRequest, ResellerSale,
+        ResellerWhitelistDeleteRequest, ResellerWhitelistEntry, ResellerWhitelistUpsertRequest,
         ResellerService,
     },
     stripe_payment::StripeService,
@@ -28,7 +29,10 @@ pub fn public_routes() -> Router {
         .route("/register", post(reseller_register_handler))
         .route("/me", get(reseller_me_handler))
         .route("/purchase/quote", post(reseller_purchase_quote_handler))
-        .route("/purchase/checkout", post(reseller_purchase_checkout_handler))
+        .route(
+            "/purchase/checkout",
+            post(reseller_purchase_checkout_handler),
+        )
         .route("/link", post(reseller_link_handler))
         .route("/sales", get(reseller_sales_handler))
         .route("/decode", get(reseller_decode_handler))
@@ -38,10 +42,25 @@ pub fn admin_routes() -> Router {
     Router::new()
         .route("/resellers/approve", post(reseller_admin_approve_handler))
         .route("/resellers/credits", post(reseller_admin_credits_handler))
-        .route("/resellers/performance", get(reseller_admin_performance_handler))
+        .route(
+            "/resellers/performance",
+            get(reseller_admin_performance_handler),
+        )
         .route("/resellers/sales", get(reseller_admin_sales_handler))
-        .route("/resellers/pricing-config", get(reseller_admin_pricing_get_handler))
-        .route("/resellers/pricing-config", put(reseller_admin_pricing_put_handler))
+        .route(
+            "/resellers/pricing-config",
+            get(reseller_admin_pricing_get_handler),
+        )
+        .route(
+            "/resellers/pricing-config",
+            put(reseller_admin_pricing_put_handler),
+        )
+        .route("/resellers/whitelist", get(reseller_admin_whitelist_list_handler))
+        .route("/resellers/whitelist", post(reseller_admin_whitelist_upsert_handler))
+        .route(
+            "/resellers/whitelist/delete",
+            post(reseller_admin_whitelist_delete_handler),
+        )
 }
 
 #[derive(Deserialize)]
@@ -219,6 +238,36 @@ async fn reseller_admin_pricing_put_handler(
     let application = app(auth_service, reseller_service, stripe_service);
     let updated = application.update_pricing_config(payload).await?;
     Ok(Json(updated))
+}
+
+async fn reseller_admin_whitelist_list_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
+) -> Result<Json<Vec<ResellerWhitelistEntry>>, (StatusCode, String)> {
+    let application = app(auth_service, reseller_service, stripe_service);
+    Ok(Json(application.list_whitelist().await))
+}
+
+async fn reseller_admin_whitelist_upsert_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
+    Json(payload): Json<ResellerWhitelistUpsertRequest>,
+) -> Result<Json<ResellerWhitelistEntry>, (StatusCode, String)> {
+    let application = app(auth_service, reseller_service, stripe_service);
+    Ok(Json(application.upsert_whitelist(payload).await?))
+}
+
+async fn reseller_admin_whitelist_delete_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
+    Json(payload): Json<ResellerWhitelistDeleteRequest>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let application = app(auth_service, reseller_service, stripe_service);
+    application.delete_whitelist(&payload.email).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn reseller_decode_handler(

@@ -1,18 +1,16 @@
 use std::{env, sync::Arc};
 
 use ammonia::Builder;
-use axum::{extract::{Json, Path}, http::StatusCode, Extension};
+use axum::{
+    Extension,
+    extract::{Json, Path},
+    http::StatusCode,
+};
 use chrono::{DateTime, Utc};
-use scylla::client::session::Session;
-use scylla::client::session_builder::SessionBuilder;
-use scylla::errors::NewSessionError;
-use scylla::response::query_result::QueryResult;
-use scylla::statement::{Consistency, Statement};
 use serde::{Deserialize, Serialize};
+use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use thiserror::Error;
 use url::Url;
-
-const BLOG_CONSISTENCY: Consistency = Consistency::Quorum;
 
 #[derive(Debug, Error)]
 pub enum BlogError {
@@ -26,7 +24,7 @@ pub enum BlogError {
 
 #[derive(Clone)]
 pub struct BlogService {
-    session: Arc<Session>,
+    pool: PgPool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -66,10 +64,7 @@ pub struct BlogPostUpdateRequest {
 pub async fn list_public_posts(
     Extension(blog_service): Extension<Arc<BlogService>>,
 ) -> Result<Json<Vec<BlogPost>>, StatusCode> {
-    let posts = blog_service
-        .list_published()
-        .await
-        .map_err(map_blog_error)?;
+    let posts = blog_service.list_published().await.map_err(map_blog_error)?;
     Ok(Json(posts))
 }
 
@@ -84,10 +79,7 @@ pub async fn create_admin_post(
     Extension(blog_service): Extension<Arc<BlogService>>,
     Json(payload): Json<BlogPostCreateRequest>,
 ) -> Result<Json<BlogPost>, StatusCode> {
-    let post = blog_service
-        .create_post(payload)
-        .await
-        .map_err(map_blog_error)?;
+    let post = blog_service.create_post(payload).await.map_err(map_blog_error)?;
     Ok(Json(post))
 }
 
@@ -107,10 +99,7 @@ pub async fn delete_admin_post(
     Extension(blog_service): Extension<Arc<BlogService>>,
     Path(slug): Path<String>,
 ) -> Result<StatusCode, StatusCode> {
-    blog_service
-        .delete_post(&slug)
-        .await
-        .map_err(map_blog_error)?;
+    blog_service.delete_post(&slug).await.map_err(map_blog_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -124,144 +113,91 @@ fn map_blog_error(err: BlogError) -> StatusCode {
 
 impl BlogService {
     pub async fn new_from_env() -> Result<Self, BlogError> {
-        let contact_points = env::var("CASSANDRA_CONTACT_POINTS")
-            .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
-        let keyspace = env::var("CASSANDRA_KEYSPACE")
-            .unwrap_or_else(|_| "epochalquant_auth".to_string());
-
-        validate_keyspace(&keyspace).map_err(BlogError::Validation)?;
-        
-        let session = Arc::new(
-            build_session(&contact_points, &keyspace)
-                .await
-                .map_err(|e| BlogError::Database(e.to_string()))?,
-        );
-
-        Ok(Self { session })
+        dotenvy::dotenv().ok();
+        let database_url = env::var("POSTGRES_DATABASE_URL")
+            .or_else(|_| env::var("DATABASE_URL"))
+            .map_err(|_| BlogError::Database("POSTGRES_DATABASE_URL is required".into()))?;
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .connect(&database_url)
+            .await
+            .map_err(|e| BlogError::Database(e.to_string()))?;
+        initialize_schema(&pool).await?;
+        Ok(Self { pool })
     }
 
     pub async fn list_published(&self) -> Result<Vec<BlogPost>, BlogError> {
-        let mut query = Statement::new(
-            "SELECT slug, title, excerpt, content, image_url, tags, published, created_at, updated_at \
-             FROM blog_posts_by_published WHERE published = ?",
-        );
-        query.set_consistency(BLOG_CONSISTENCY);
-
-        let result = self
-            .session
-            .query_unpaged(query, (true,))
-            .await
-            .map_err(|e| BlogError::Database(e.to_string()))?;
-
-        rows_to_posts(result)
+        let rows = sqlx::query(
+            r#"
+            SELECT slug, title, excerpt, content, image_url, tags, published, created_at, updated_at
+            FROM blog_posts
+            WHERE published = TRUE
+            ORDER BY created_at DESC, slug ASC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| BlogError::Database(e.to_string()))?;
+        Ok(rows.into_iter().map(blog_post_from_row).collect())
     }
 
     pub async fn list_all(&self) -> Result<Vec<BlogPost>, BlogError> {
-        let mut query = Statement::new(
-            "SELECT slug, title, excerpt, content, image_url, tags, published, created_at, updated_at \
-             FROM blog_posts_all WHERE bucket = ?",
-        );
-        query.set_consistency(BLOG_CONSISTENCY);
-
-        let result = self
-            .session
-            .query_unpaged(query, ("all",))
-            .await
-            .map_err(|e| BlogError::Database(e.to_string()))?;
-
-        rows_to_posts(result)
+        let rows = sqlx::query(
+            r#"
+            SELECT slug, title, excerpt, content, image_url, tags, published, created_at, updated_at
+            FROM blog_posts
+            ORDER BY created_at DESC, slug ASC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| BlogError::Database(e.to_string()))?;
+        Ok(rows.into_iter().map(blog_post_from_row).collect())
     }
 
-    pub async fn create_post(
-        &self,
-        payload: BlogPostCreateRequest,
-    ) -> Result<BlogPost, BlogError> {
+    pub async fn create_post(&self, payload: BlogPostCreateRequest) -> Result<BlogPost, BlogError> {
         validate_post_fields(&payload.slug, &payload.title, &payload.excerpt)?;
-        let now = Utc::now();
-
-        let slug = payload.slug;
-        let title = payload.title;
-        let excerpt = payload.excerpt;
+        let slug = payload.slug.trim().to_string();
+        let title = payload.title.trim().to_string();
+        let excerpt = payload.excerpt.trim().to_string();
         let content = sanitize_html(&payload.content);
-        let tags = payload.tags;
-        let published = payload.published;
         let image_url = sanitize_image_url(payload.image_url)?;
-        let mut query = Statement::new(
-            "INSERT INTO blog_posts (slug, title, excerpt, content, image_url, tags, published, created_at, updated_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        );
-        query.set_consistency(BLOG_CONSISTENCY);
+        let tags = payload
+            .tags
+            .into_iter()
+            .map(|tag| tag.trim().to_string())
+            .filter(|tag| !tag.is_empty())
+            .collect::<Vec<_>>();
 
-        self.session
-            .query_unpaged(
-                query,
-                (
-                    slug.clone(),
-                    title.clone(),
-                    excerpt.clone(),
-                    content.clone(),
-                    image_url.clone(),
-                    tags.clone(),
-                    published,
-                    now,
-                    now,
-                ),
-            )
-            .await
-            .map_err(|e| BlogError::Database(e.to_string()))?;
-
-        let mut published_query = Statement::new(
-            "INSERT INTO blog_posts_by_published \
-             (published, created_at, slug, title, excerpt, content, image_url, tags, updated_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        );
-        published_query.set_consistency(BLOG_CONSISTENCY);
-        self.session
-            .query_unpaged(
-                published_query,
-                (
-                    published,
-                    now,
-                    slug.clone(),
-                    title.clone(),
-                    excerpt.clone(),
-                    content.clone(),
-                    image_url.clone(),
-                    tags.clone(),
-                    now,
-                ),
-            )
-            .await
-            .map_err(|e| BlogError::Database(e.to_string()))?;
-
-        let mut all_query = Statement::new(
-            "INSERT INTO blog_posts_all \
-             (bucket, created_at, slug, title, excerpt, content, image_url, tags, published, updated_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        );
-        all_query.set_consistency(BLOG_CONSISTENCY);
-        self.session
-            .query_unpaged(
-                all_query,
-                (
-                    "all",
-                    now,
-                    slug.clone(),
-                    title,
-                    excerpt,
-                    content,
-                    image_url,
-                    tags,
-                    published,
-                    now,
-                ),
-            )
-            .await
-            .map_err(|e| BlogError::Database(e.to_string()))?;
+        sqlx::query(
+            r#"
+            INSERT INTO blog_posts (slug, title, excerpt, content, image_url, tags, published, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, NOW(), NOW())
+            ON CONFLICT (slug)
+            DO UPDATE SET
+                title = EXCLUDED.title,
+                excerpt = EXCLUDED.excerpt,
+                content = EXCLUDED.content,
+                image_url = EXCLUDED.image_url,
+                tags = EXCLUDED.tags,
+                published = EXCLUDED.published,
+                updated_at = NOW()
+            "#,
+        )
+        .bind(&slug)
+        .bind(title)
+        .bind(excerpt)
+        .bind(content)
+        .bind(image_url)
+        .bind(tags)
+        .bind(payload.published)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| BlogError::Database(e.to_string()))?;
 
         self.get_post(&slug)
             .await?
-            .ok_or(BlogError::Database("blog post write failed".into()))
+            .ok_or_else(|| BlogError::Database("blog post write failed".into()))
     }
 
     pub async fn update_post(
@@ -269,11 +205,7 @@ impl BlogService {
         slug: &str,
         payload: BlogPostUpdateRequest,
     ) -> Result<BlogPost, BlogError> {
-        let current = self
-            .get_post(slug)
-            .await?
-            .ok_or(BlogError::NotFound)?;
-
+        let current = self.get_post(slug).await?.ok_or(BlogError::NotFound)?;
         let title = payload.title.unwrap_or(current.title);
         let excerpt = payload.excerpt.unwrap_or(current.excerpt);
         let content = sanitize_html(&payload.content.unwrap_or(current.content));
@@ -284,218 +216,79 @@ impl BlogService {
         };
         let tags = payload.tags.unwrap_or(current.tags);
         let published = payload.published.unwrap_or(current.published);
-        let created_at = current.created_at.unwrap_or_else(Utc::now);
-        let updated_at = Utc::now();
 
         validate_post_fields(slug, &title, &excerpt)?;
 
-        let mut query = Statement::new(
-            "UPDATE blog_posts SET title = ?, excerpt = ?, content = ?, image_url = ?, tags = ?, published = ?, updated_at = ? WHERE slug = ?",
-        );
-        query.set_consistency(BLOG_CONSISTENCY);
+        let updated = sqlx::query(
+            r#"
+            UPDATE blog_posts
+            SET title = $1,
+                excerpt = $2,
+                content = $3,
+                image_url = $4,
+                tags = $5,
+                published = $6,
+                updated_at = NOW()
+            WHERE slug = $7
+            "#,
+        )
+        .bind(title.trim())
+        .bind(excerpt.trim())
+        .bind(content)
+        .bind(image_url)
+        .bind(tags)
+        .bind(published)
+        .bind(slug)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| BlogError::Database(e.to_string()))?;
 
-        self.session
-            .query_unpaged(
-                query,
-                (
-                    title.clone(),
-                    excerpt.clone(),
-                    content.clone(),
-                    image_url.clone(),
-                    tags.clone(),
-                    published,
-                    updated_at,
-                    slug,
-                ),
-            )
-            .await
-            .map_err(|e| BlogError::Database(e.to_string()))?;
-
-        if current.published != published {
-            let mut delete_query = Statement::new(
-                "DELETE FROM blog_posts_by_published WHERE published = ? AND created_at = ? AND slug = ?",
-            );
-            delete_query.set_consistency(BLOG_CONSISTENCY);
-            self.session
-                .query_unpaged(delete_query, (current.published, created_at, slug))
-                .await
-                .map_err(|e| BlogError::Database(e.to_string()))?;
+        if updated.rows_affected() == 0 {
+            return Err(BlogError::NotFound);
         }
-
-        let mut published_query = Statement::new(
-            "UPDATE blog_posts_by_published SET title = ?, excerpt = ?, content = ?, image_url = ?, tags = ?, updated_at = ? \
-             WHERE published = ? AND created_at = ? AND slug = ?",
-        );
-        published_query.set_consistency(BLOG_CONSISTENCY);
-        self.session
-            .query_unpaged(
-                published_query,
-                (
-                    title.clone(),
-                    excerpt.clone(),
-                    content.clone(),
-                    image_url.clone(),
-                    tags.clone(),
-                    updated_at,
-                    published,
-                    created_at,
-                    slug,
-                ),
-            )
-            .await
-            .map_err(|e| BlogError::Database(e.to_string()))?;
-
-        let mut all_query = Statement::new(
-            "UPDATE blog_posts_all SET title = ?, excerpt = ?, content = ?, image_url = ?, tags = ?, published = ?, updated_at = ? \
-             WHERE bucket = ? AND created_at = ? AND slug = ?",
-        );
-        all_query.set_consistency(BLOG_CONSISTENCY);
-        self.session
-            .query_unpaged(
-                all_query,
-                (
-                    title,
-                    excerpt,
-                    content,
-                    image_url,
-                    tags,
-                    published,
-                    updated_at,
-                    "all",
-                    created_at,
-                    slug,
-                ),
-            )
-            .await
-            .map_err(|e| BlogError::Database(e.to_string()))?;
 
         self.get_post(slug)
             .await?
-            .ok_or(BlogError::Database("blog post update failed".into()))
+            .ok_or_else(|| BlogError::Database("blog post update failed".into()))
     }
 
     pub async fn delete_post(&self, slug: &str) -> Result<(), BlogError> {
-        let current = self.get_post(slug).await?;
-        let mut query = Statement::new("DELETE FROM blog_posts WHERE slug = ?");
-        query.set_consistency(BLOG_CONSISTENCY);
-
-        self.session
-            .query_unpaged(query, (slug,))
+        let _deleted = sqlx::query("DELETE FROM blog_posts WHERE slug = $1")
+            .bind(slug)
+            .execute(&self.pool)
             .await
             .map_err(|e| BlogError::Database(e.to_string()))?;
-
-        if let Some(post) = current {
-            if let Some(created_at) = post.created_at {
-                let mut delete_published = Statement::new(
-                    "DELETE FROM blog_posts_by_published WHERE published = ? AND created_at = ? AND slug = ?",
-                );
-                delete_published.set_consistency(BLOG_CONSISTENCY);
-                self.session
-                    .query_unpaged(delete_published, (post.published, created_at, slug))
-                    .await
-                    .map_err(|e| BlogError::Database(e.to_string()))?;
-
-                let mut delete_all = Statement::new(
-                    "DELETE FROM blog_posts_all WHERE bucket = ? AND created_at = ? AND slug = ?",
-                );
-                delete_all.set_consistency(BLOG_CONSISTENCY);
-                self.session
-                    .query_unpaged(delete_all, ("all", created_at, slug))
-                    .await
-                    .map_err(|e| BlogError::Database(e.to_string()))?;
-            }
-        }
-
         Ok(())
     }
 
     pub async fn get_post(&self, slug: &str) -> Result<Option<BlogPost>, BlogError> {
-        let mut query = Statement::new(
-            "SELECT slug, title, excerpt, content, image_url, tags, published, created_at, updated_at FROM blog_posts WHERE slug = ?",
-        );
-        query.set_consistency(BLOG_CONSISTENCY);
-
-        let result = self
-            .session
-            .query_unpaged(query, (slug,))
-            .await
-            .map_err(|e| BlogError::Database(e.to_string()))?;
-
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| BlogError::Database(e.to_string()))?;
-        let mut iter = rows_result
-            .rows::<(
-                String,
-                String,
-                String,
-                String,
-                Option<String>,
-                Vec<String>,
-                bool,
-                Option<DateTime<Utc>>,
-                Option<DateTime<Utc>>,
-            )>()
-            .map_err(|e| BlogError::Database(e.to_string()))?;
-
-        if let Some(row) = iter.next().transpose().map_err(|e| BlogError::Database(e.to_string()))?
-        {
-            let (slug, title, excerpt, content, image_url, tags, published, created_at, updated_at) =
-                row;
-            return Ok(Some(BlogPost {
-                slug,
-                title,
-                excerpt,
-                content,
-                image_url,
-                tags,
-                published,
-                created_at,
-                updated_at,
-            }));
-        }
-
-        Ok(None)
+        let row = sqlx::query(
+            r#"
+            SELECT slug, title, excerpt, content, image_url, tags, published, created_at, updated_at
+            FROM blog_posts
+            WHERE slug = $1
+            "#,
+        )
+        .bind(slug)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| BlogError::Database(e.to_string()))?;
+        Ok(row.map(|row| blog_post_from_row(row)))
     }
 }
 
-fn rows_to_posts(result: QueryResult) -> Result<Vec<BlogPost>, BlogError> {
-    let rows_result = result
-        .into_rows_result()
-        .map_err(|e| BlogError::Database(e.to_string()))?;
-    let mut rows = rows_result
-        .rows::<(
-            String,
-            String,
-            String,
-            String,
-            Option<String>,
-            Vec<String>,
-            bool,
-            Option<DateTime<Utc>>,
-            Option<DateTime<Utc>>,
-        )>()
-        .map_err(|e| BlogError::Database(e.to_string()))?;
-    let mut posts = Vec::new();
-
-    while let Some(row) = rows.next().transpose().map_err(|e| BlogError::Database(e.to_string()))?
-    {
-        let (slug, title, excerpt, content, image_url, tags, published, created_at, updated_at) =
-            row;
-        posts.push(BlogPost {
-            slug,
-            title,
-            excerpt,
-            content,
-            image_url,
-            tags,
-            published,
-            created_at,
-            updated_at,
-        });
+fn blog_post_from_row(row: sqlx::postgres::PgRow) -> BlogPost {
+    BlogPost {
+        slug: row.try_get("slug").unwrap_or_default(),
+        title: row.try_get("title").unwrap_or_default(),
+        excerpt: row.try_get("excerpt").unwrap_or_default(),
+        content: row.try_get("content").unwrap_or_default(),
+        image_url: row.try_get("image_url").unwrap_or(None),
+        tags: row.try_get("tags").unwrap_or_default(),
+        published: row.try_get("published").unwrap_or(false),
+        created_at: row.try_get("created_at").unwrap_or(None),
+        updated_at: row.try_get("updated_at").unwrap_or(None),
     }
-
-    Ok(posts)
 }
 
 fn validate_post_fields(slug: &str, title: &str, excerpt: &str) -> Result<(), BlogError> {
@@ -510,11 +303,7 @@ fn validate_post_fields(slug: &str, title: &str, excerpt: &str) -> Result<(), Bl
 fn normalize_optional(value: Option<String>) -> Option<String> {
     value.and_then(|v| {
         let trimmed = v.trim().to_string();
-        if trimmed.is_empty() {
-            None
-        } else {
-            Some(trimmed)
-        }
+        if trimmed.is_empty() { None } else { Some(trimmed) }
     })
 }
 
@@ -525,8 +314,8 @@ fn sanitize_html(value: &str) -> String {
 fn sanitize_image_url(value: Option<String>) -> Result<Option<String>, BlogError> {
     let value = normalize_optional(value);
     if let Some(raw) = value {
-        let parsed = Url::parse(&raw)
-            .map_err(|_| BlogError::Validation("Invalid image URL".into()))?;
+        let parsed =
+            Url::parse(&raw).map_err(|_| BlogError::Validation("Invalid image URL".into()))?;
         let scheme = parsed.scheme().to_lowercase();
         if scheme != "http" && scheme != "https" {
             return Err(BlogError::Validation("Invalid image URL scheme".into()));
@@ -536,73 +325,123 @@ fn sanitize_image_url(value: Option<String>) -> Result<Option<String>, BlogError
     Ok(None)
 }
 
-async fn build_session(
-    contact_points: &str,
-    keyspace: &str,
-) -> Result<Session, NewSessionError> {
-    let mut builder = SessionBuilder::new();
-    for point in contact_points
-        .split(',')
-        .map(|p| p.trim())
-        .filter(|p| !p.is_empty())
-    {
-        builder = builder.known_node(point);
-    }
-
-    let session = builder.build().await?;
-
-    let _ = session
-        .query_unpaged(
-            format!(
-                "CREATE KEYSPACE IF NOT EXISTS {} WITH REPLICATION = {{ 'class' : 'SimpleStrategy', 'replication_factor' : 1 }}",
-                keyspace
-            ),
-            &[],
+async fn initialize_schema(pool: &PgPool) -> Result<(), BlogError> {
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS blog_posts (
+            slug TEXT PRIMARY KEY,
+            title TEXT NOT NULL,
+            excerpt TEXT NOT NULL,
+            content TEXT NOT NULL,
+            image_url TEXT,
+            tags TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
+            published BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
-        .await;
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| BlogError::Database(e.to_string()))?;
 
-    session.use_keyspace(keyspace, true).await.ok();
+    sqlx::query("CREATE INDEX IF NOT EXISTS blog_posts_published_created_idx ON blog_posts(published, created_at DESC)")
+        .execute(pool)
+        .await
+        .map_err(|e| BlogError::Database(e.to_string()))?;
 
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS blog_posts (slug text PRIMARY KEY, title text, excerpt text, content text, image_url text, tags list<text>, published boolean, created_at timestamp, updated_at timestamp)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS blog_posts_by_published (published boolean, created_at timestamp, slug text, title text, excerpt text, content text, image_url text, tags list<text>, updated_at timestamp, PRIMARY KEY (published, created_at, slug)) WITH CLUSTERING ORDER BY (created_at DESC, slug ASC)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS blog_posts_all (bucket text, created_at timestamp, slug text, title text, excerpt text, content text, image_url text, tags list<text>, published boolean, updated_at timestamp, PRIMARY KEY (bucket, created_at, slug)) WITH CLUSTERING ORDER BY (created_at DESC, slug ASC)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE INDEX IF NOT EXISTS blog_posts_published_idx ON blog_posts (published)",
-            &[],
-        )
-        .await;
-
-    Ok(session)
+    seed_default_posts(pool).await?;
+    Ok(())
 }
 
-fn validate_keyspace(keyspace: &str) -> Result<(), String> {
-    let mut chars = keyspace.chars();
-    let first = chars.next().ok_or_else(|| "Keyspace name is empty".to_string())?;
-    if !(first.is_ascii_alphabetic() || first == '_') {
-        return Err("Invalid keyspace name: must start with a letter or underscore".to_string());
+#[derive(Clone, Copy)]
+struct SeedBlogPost {
+    slug: &'static str,
+    title: &'static str,
+    excerpt: &'static str,
+    content: &'static str,
+    tags: &'static [&'static str],
+}
+
+const DEFAULT_BLOG_POSTS: &[SeedBlogPost] = &[
+    SeedBlogPost {
+        slug: "understanding-market-volatility",
+        title: "Understanding Market Volatility: How EpochalQuant Adapts to Rapid Price Changes",
+        excerpt: "Cryptocurrency markets are known for their volatility. Learn how EpochalQuant trading bots automatically adjust strategies to capitalize on market movements while managing risk.",
+        content: "",
+        tags: &["Market Analysis", "Risk Management"],
+    },
+    SeedBlogPost {
+        slug: "monte-carlo-simulations",
+        title: "The Power of Monte Carlo Simulations in Trading Strategy Optimization",
+        excerpt: "Discover how Monte Carlo simulations help validate trading strategies and assess potential risks before deploying capital in live markets.",
+        content: "",
+        tags: &["Strategy", "Analytics"],
+    },
+    SeedBlogPost {
+        slug: "multi-exchange-trading",
+        title: "Multi-Exchange Trading: Maximizing Opportunities Across Platforms",
+        excerpt: "Learn how to leverage multiple cryptocurrency exchanges simultaneously to access better liquidity, pricing, and trading opportunities.",
+        content: "",
+        tags: &["Trading", "Exchanges"],
+    },
+    SeedBlogPost {
+        slug: "first-automated-strategy",
+        title: "Building Your First Automated Trading Strategy with EpochalQuant",
+        excerpt: "A step-by-step guide to creating your first automated trading strategy, from setting up technical indicators to implementing risk management rules.",
+        content: "",
+        tags: &["Tutorial", "Beginner"],
+    },
+    SeedBlogPost {
+        slug: "real-time-analytics",
+        title: "Real-time Analytics: Making Data-Driven Trading Decisions",
+        excerpt: "Explore how real-time market data analysis and performance metrics can improve your trading decisions and overall portfolio performance.",
+        content: "",
+        tags: &["Analytics", "Data Science"],
+    },
+    SeedBlogPost {
+        slug: "security-best-practices",
+        title: "Security Best Practices for Cryptocurrency Trading Bots",
+        excerpt: "Learn essential security measures to protect your trading bots, API keys, and funds while maintaining optimal trading performance.",
+        content: "",
+        tags: &["Security", "Best Practices"],
+    },
+];
+
+async fn seed_default_posts(pool: &PgPool) -> Result<(), BlogError> {
+    let existing_count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM blog_posts")
+        .fetch_one(pool)
+        .await
+        .map_err(|e| BlogError::Database(e.to_string()))?;
+
+    if existing_count > 0 {
+        return Ok(());
     }
-    for ch in chars {
-        if !(ch.is_ascii_alphanumeric() || ch == '_') {
-            return Err(
-                "Invalid keyspace name: only letters, numbers, and underscores allowed".to_string(),
-            );
-        }
+
+    for (idx, post) in DEFAULT_BLOG_POSTS.iter().enumerate() {
+        let offset_days = (DEFAULT_BLOG_POSTS.len() - idx) as i64;
+        let tags = post
+            .tags
+            .iter()
+            .map(|tag| (*tag).to_string())
+            .collect::<Vec<_>>();
+        sqlx::query(
+            r#"
+            INSERT INTO blog_posts (slug, title, excerpt, content, image_url, tags, published, created_at, updated_at)
+            VALUES ($1, $2, $3, $4, NULL, $5, TRUE, NOW() - ($6 * INTERVAL '1 day'), NOW() - ($6 * INTERVAL '1 day'))
+            ON CONFLICT (slug) DO NOTHING
+            "#,
+        )
+        .bind(post.slug)
+        .bind(post.title)
+        .bind(post.excerpt)
+        .bind(post.content)
+        .bind(tags)
+        .bind(offset_days)
+        .execute(pool)
+        .await
+        .map_err(|e| BlogError::Database(e.to_string()))?;
     }
+
     Ok(())
 }

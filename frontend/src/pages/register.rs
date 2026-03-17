@@ -18,6 +18,15 @@ use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_text;
 
+#[derive(Clone, Copy)]
+struct RegisterTierOption {
+    id: &'static str,
+    name: &'static str,
+    price: &'static str,
+    summary: &'static str,
+    featured: bool,
+}
+
 #[component]
 pub fn RegisterPage(lang: Language) -> Element {
     let language = lang;
@@ -32,6 +41,9 @@ pub fn RegisterPage(lang: Language) -> Element {
     let mut email = use_signal(String::new);
     let mut password = use_signal(String::new);
     let mut confirm_password = use_signal(String::new);
+    let mut selected_tier = use_signal(initial_selected_tier);
+    let mut selected_billing = use_signal(initial_selected_billing);
+    let mut selected_payment_method = use_signal(initial_selected_payment_method);
     let mut accept_legal = use_signal(|| false);
     let affiliate = use_signal(affiliate_from_query);
     let status_message = use_signal(|| Option::<String>::None);
@@ -39,14 +51,18 @@ pub fn RegisterPage(lang: Language) -> Element {
     let error_message = use_signal(|| Option::<String>::None);
     let debug_trace = use_signal(String::new);
     let loading = use_signal(|| false);
+    let tier_options = register_tier_options();
 
-    let on_submit = {
+    let mut submit_register = {
         to_owned![
             username,
             email,
             password,
             confirm_password,
             affiliate,
+            selected_tier,
+            selected_billing,
+            selected_payment_method,
             status_message,
             trial_message,
             error_message,
@@ -55,8 +71,7 @@ pub fn RegisterPage(lang: Language) -> Element {
             accept_legal,
             language
         ];
-        move |evt: FormEvent| {
-            evt.prevent_default();
+        move || {
             #[cfg(target_arch = "wasm32")]
             {
                 let navigator = navigator.clone();
@@ -65,11 +80,16 @@ pub fn RegisterPage(lang: Language) -> Element {
                 let password_val = password.read().clone();
                 let confirm_password_val = confirm_password.read().clone();
                 let affiliate_val = affiliate.read().clone();
+                let selected_tier_val = selected_tier.read().clone();
+                let selected_billing_val = selected_billing.read().clone();
+                let selected_payment_method_val = selected_payment_method.read().clone();
                 log_register(&format!(
-                    "register:submit username_len={} email={} affiliate_present={} legal_accepted={}",
+                    "register:submit username_len={} email={} affiliate_present={} tier={} billing={} legal_accepted={}",
                     username_val.trim().len(),
                     email_val.trim(),
                     affiliate_val.is_some(),
+                    selected_tier_val,
+                    selected_billing_val,
                     *accept_legal.read()
                 ));
                 debug_trace.set(format!(
@@ -201,11 +221,13 @@ pub fn RegisterPage(lang: Language) -> Element {
                             )
                             .await;
                             status_message.set(Some(msg));
-                            let redirect = if let Some(ref_addr) = affiliate_val.clone() {
-                                format!("/{}/register/success?ref={}", language.as_path(), ref_addr)
-                            } else {
-                                format!("/{}/register/success", language.as_path())
-                            };
+                            let redirect = register_success_redirect(
+                                language.as_path(),
+                                affiliate_val.clone(),
+                                selected_tier_val.clone(),
+                                selected_billing_val.clone(),
+                                selected_payment_method_val.clone(),
+                            );
                             log_register(&format!("register:redirect_success_page {}", redirect));
                             send_frontend_log(
                                 "register",
@@ -232,8 +254,10 @@ pub fn RegisterPage(lang: Language) -> Element {
                         }
                     }
 
-                    if let Ok(msg) = activate_trial(&email_val).await {
-                        trial_message.set(Some(msg));
+                    if selected_tier_val == "free" {
+                        if let Ok(msg) = activate_trial(&email_val).await {
+                            trial_message.set(Some(msg));
+                        }
                     }
 
                     loading.set(false);
@@ -245,6 +269,20 @@ pub fn RegisterPage(lang: Language) -> Element {
             }
         }
     };
+    let on_submit = {
+        let mut submit_register = submit_register.clone();
+        move |evt: FormEvent| {
+            evt.prevent_default();
+            submit_register();
+        }
+    };
+    let on_click_submit = {
+        let mut submit_register = submit_register.clone();
+        move |evt: MouseEvent| {
+            evt.prevent_default();
+            submit_register();
+        }
+    };
 
     rsx! {
         div { class: "dashboard-page",
@@ -254,10 +292,11 @@ pub fn RegisterPage(lang: Language) -> Element {
                         h2 { style: "color: var(--text-light); font-weight: 700; margin-bottom: 0.5rem;", { t(language, "register.title") } }
                         p { style: "color: var(--text-muted); margin-bottom: 1.25rem;", { t(language, "register.subtitle") } }
 
-                        form { onsubmit: on_submit, novalidate: true,
+                        form { id: "register-form", onsubmit: on_submit, novalidate: true,
                             div { class: "form-group",
                                 label { class: "form-label", { t(language, "register.username") } }
                                 input {
+                                    id: "register-username",
                                     class: "form-input",
                                     value: "{username.read()}",
                                     oninput: move |evt| username.set(evt.value().clone()),
@@ -267,6 +306,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                             div { class: "form-group",
                                 label { class: "form-label", { t(language, "register.email") } }
                                 input {
+                                    id: "register-email",
                                     class: "form-input",
                                     r#type: "email",
                                     value: "{email.read()}",
@@ -277,6 +317,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                             div { class: "form-group",
                                 label { class: "form-label", { t(language, "register.password") } }
                                 input {
+                                    id: "register-password",
                                     class: "form-input",
                                     r#type: "password",
                                     value: "{password.read()}",
@@ -287,11 +328,62 @@ pub fn RegisterPage(lang: Language) -> Element {
                             div { class: "form-group",
                                 label { class: "form-label", "Confirm password" }
                                 input {
+                                    id: "register-confirm-password",
                                     class: "form-input",
                                     r#type: "password",
                                     value: "{confirm_password.read()}",
                                     oninput: move |evt| confirm_password.set(evt.value().clone()),
                                     placeholder: "••••••••",
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "form-label", "Choose your plan" }
+                                p { style: "color: var(--text-muted); margin: 0 0 0.85rem; font-size: 0.94rem;",
+                                    "Accounts are created on the free tier first. If you pick a paid plan, checkout continues right after login."
+                                }
+                                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.8rem;",
+                                    for option in tier_options {
+                                        button {
+                                            r#type: "button",
+                                            class: "btn",
+                                            style: format!(
+                                                "text-align: left; border-radius: 18px; padding: 0.95rem 1rem; min-height: 152px; border: 1px solid {}; background: {}; color: var(--text-light); display: flex; flex-direction: column; gap: 0.35rem; position: relative;",
+                                                if *selected_tier.read() == option.id { "rgba(0, 182, 133, 0.55)" } else { "rgba(255,255,255,0.08)" },
+                                                if *selected_tier.read() == option.id { "rgba(10, 64, 55, 0.88)" } else { "rgba(13, 16, 22, 0.85)" },
+                                            ),
+                                            onclick: move |_| selected_tier.set(option.id.to_string()),
+                                            if option.featured {
+                                                span { style: "position: absolute; top: 0.8rem; right: 0.8rem; font-size: 0.68rem; letter-spacing: 0.08em; font-weight: 700; color: #04140f; background: #33d69f; border: 1px solid rgba(255,255,255,0.24); border-radius: 999px; padding: 0.18rem 0.55rem;", "MOST POPULAR" }
+                                            }
+                                            strong { style: "font-size: 1rem; padding-right: 5.8rem;", "{option.name}" }
+                                            div { style: "font-size: 1.15rem; font-weight: 700; color: var(--accent-green);", "{option.price}" }
+                                            div { style: "font-size: 0.86rem; color: var(--text-muted); line-height: 1.45;", "{option.summary}" }
+                                        }
+                                    }
+                                }
+                            }
+                            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem;" ,
+                                div { class: "form-group", style: "margin-bottom: 0;",
+                                    label { class: "form-label", "Billing cycle" }
+                                    select {
+                                        class: "form-input",
+                                        value: "{selected_billing.read()}",
+                                        onchange: move |evt| selected_billing.set(evt.value()),
+                                        option { value: "monthly", "Monthly" }
+                                        option { value: "annual", "Annual" }
+                                    }
+                                }
+                                div { class: "form-group", style: "margin-bottom: 0;",
+                                    label { class: "form-label", "Payment method" }
+                                    select {
+                                        class: "form-input",
+                                        value: "{selected_payment_method.read()}",
+                                        onchange: move |evt| selected_payment_method.set(evt.value()),
+                                        option { value: "card", "Card / wallets" }
+                                        option { value: "link", "Link" }
+                                        option { value: "paypal", "PayPal" }
+                                        option { value: "crypto", "Crypto" }
+                                    }
                                 }
                             }
                             div { class: "form-group",
@@ -327,6 +419,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                             button {
                                 class: "btn btn-primary",
                                 r#type: "submit",
+                                onclick: on_click_submit,
                                 disabled: *loading.read(),
                                 style: "margin-top: 0.5rem; width: 100%;",
                                 { if *loading.read() { "Submitting..." } else { t(language, "register.submit") } }
@@ -377,6 +470,123 @@ fn affiliate_from_query() -> Option<String> {
     None
 }
 
+#[cfg(target_arch = "wasm32")]
+fn register_success_redirect(
+    lang_path: &str,
+    affiliate: Option<String>,
+    selected_tier: String,
+    selected_billing: String,
+    selected_payment_method: String,
+) -> String {
+    let mut params: Vec<(String, String)> = Vec::new();
+    if let Some(ref_addr) = affiliate.filter(|value| !value.trim().is_empty()) {
+        params.push(("ref".to_string(), ref_addr));
+    }
+    if !selected_tier.trim().is_empty() && selected_tier != "free" {
+        params.push(("tier".to_string(), selected_tier));
+        if !selected_billing.trim().is_empty() {
+            params.push(("billing".to_string(), selected_billing));
+        }
+        if !selected_payment_method.trim().is_empty() {
+            params.push(("payment_method".to_string(), selected_payment_method));
+        }
+    }
+    for key in ["coupon", "reseller"] {
+        if let Some(value) = query_param(key).filter(|value| !value.trim().is_empty()) {
+            params.push((key.to_string(), value));
+        }
+    }
+    if params.is_empty() {
+        return format!("/{}/register/success", lang_path);
+    }
+    let query = params
+        .into_iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join("&");
+    format!("/{}/register/success?{}", lang_path, query)
+}
+
+fn register_tier_options() -> Vec<RegisterTierOption> {
+    vec![
+        RegisterTierOption {
+            id: "free",
+            name: "Starter",
+            price: "$0",
+            summary: "Open your account with the free workspace and one bot slot.",
+            featured: false,
+        },
+        RegisterTierOption {
+            id: "basic",
+            name: "Basic",
+            price: "$29/mo",
+            summary: "More bots, more backtests, and a cleaner step up from Starter.",
+            featured: false,
+        },
+        RegisterTierOption {
+            id: "pro",
+            name: "Pro",
+            price: "$79/mo",
+            summary: "Best balance of bot capacity, simulations, and execution features.",
+            featured: true,
+        },
+        RegisterTierOption {
+            id: "advanced",
+            name: "Advanced",
+            price: "$149/mo",
+            summary: "Higher limits and stronger research depth for active operators.",
+            featured: false,
+        },
+        RegisterTierOption {
+            id: "vip",
+            name: "VIP",
+            price: "$299/mo",
+            summary: "Large-scale retail setup with premium limits and support.",
+            featured: false,
+        },
+    ]
+}
+
+fn initial_selected_tier() -> String {
+    query_param("tier")
+        .filter(|value| matches!(value.as_str(), "free" | "basic" | "pro" | "advanced" | "vip"))
+        .unwrap_or_else(|| "pro".to_string())
+}
+
+fn initial_selected_billing() -> String {
+    query_param("billing")
+        .filter(|value| matches!(value.as_str(), "monthly" | "annual"))
+        .unwrap_or_else(|| "monthly".to_string())
+}
+
+fn initial_selected_payment_method() -> String {
+    query_param("payment_method")
+        .filter(|value| matches!(value.as_str(), "card" | "link" | "paypal" | "crypto"))
+        .unwrap_or_else(|| "card".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn query_param(name: &str) -> Option<String> {
+    let window = web_sys::window()?;
+    let location = window.location();
+    let search = location.search().ok()?;
+    let trimmed = search.trim_start_matches('?');
+    for pair in trimmed.split('&') {
+        let mut parts = pair.splitn(2, '=');
+        if let (Some(key), Some(value)) = (parts.next(), parts.next()) {
+            if key == name {
+                return Some(value.to_string());
+            }
+        }
+    }
+    None
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn query_param(_name: &str) -> Option<String> {
+    None
+}
+
 fn looks_like_email(email: &str) -> bool {
     let trimmed = email.trim();
     let (local, domain) = match trimmed.split_once('@') {
@@ -413,6 +623,18 @@ fn friendly_register_error(message: &str) -> String {
         return "Registration failed. Please try again.".to_string();
     }
     let lower = normalized.to_lowercase();
+    if lower.contains("http 500")
+        || lower.contains("backend communication failure")
+        || lower.contains("all request targets failed")
+        || lower.contains("request build error")
+    {
+        log_register(&format!(
+            "register:cause synthetic_http_500_transport reason={normalized}"
+        ));
+        return format!(
+            "HTTP 500: Registration failed because frontend could not communicate with backend. Reason: {normalized}"
+        );
+    }
     if lower.contains("already exists") {
         log_register("register:cause account already exists");
         return "This e-mail is already registered.".to_string();
@@ -470,8 +692,12 @@ fn friendly_register_error(message: &str) -> String {
         || lower.contains("network error")
         || lower.contains("cors")
     {
-        log_register("register:cause backend unreachable or CORS");
-        return "Registration failed: cannot reach backend (check backend is running on port 5000 and ALLOWED_ORIGINS includes http://localhost:8080 and http://72.62.107.127:8080).".to_string();
+        log_register(&format!(
+            "register:cause backend unreachable or CORS reason={normalized}"
+        ));
+        return format!(
+            "HTTP 500: Registration failed because frontend could not communicate with backend. Reason: {normalized}"
+        );
     }
     log_register(&format!("register:cause backend_response {}", normalized));
     format!("Registration failed: {normalized}")

@@ -1,13 +1,9 @@
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
-use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
-use scylla::client::session::Session;
-use scylla::client::session_builder::SessionBuilder;
-use scylla::errors::NewSessionError;
-use scylla::response::query_result::QueryResult;
-use scylla::statement::{Consistency, Statement};
-use scylla::value::{CqlValue, Row};
+use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use sqlx::{PgPool, Row, postgres::PgPoolOptions, types::Json as SqlxJson};
 use uuid::Uuid;
 
 const RESELLER_PRICING_CONFIG_ID: &str = "default";
@@ -28,7 +24,15 @@ pub struct ResellerCredits {
     pub reseller_id: String,
     pub available_licenses: i32,
     pub used_licenses: i32,
+    pub tier_credits: Vec<ResellerTierCredits>,
     pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ResellerTierCredits {
+    pub tier: String,
+    pub available_licenses: i32,
+    pub used_licenses: i32,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -82,6 +86,7 @@ pub struct ResellerStats {
 pub struct ResellerPurchase {
     pub id: Uuid,
     pub reseller_id: String,
+    pub tier: String,
     pub quantity: i32,
     pub unit_price_cents: i64,
     pub discount_percent: i32,
@@ -93,6 +98,7 @@ pub struct ResellerPurchase {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ResellerPurchaseQuote {
+    pub tier: String,
     pub quantity: i32,
     pub unit_price_cents: i64,
     pub discount_percent: i32,
@@ -109,9 +115,15 @@ pub struct ResellerDiscountTier {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct ResellerPricingConfig {
+    pub tier_pricing: Vec<ResellerTierPricing>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ResellerTierPricing {
+    pub tier: String,
     pub base_license_price_cents: i64,
     pub discount_tiers: Vec<ResellerDiscountTier>,
-    pub updated_at: DateTime<Utc>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -127,6 +139,16 @@ pub struct ResellerPerformanceEntry {
     pub total_payout_cents: i64,
     pub total_licenses_purchased: i32,
     pub total_license_purchase_cents: i64,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct ResellerWhitelistEntry {
+    pub email: String,
+    pub crypto_wallet: Option<String>,
+    pub email_verified: bool,
+    pub wallet_verified: bool,
+    pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
 }
 
@@ -149,12 +171,25 @@ pub struct ResellerLinkRequest {
 #[derive(Debug, Clone, Deserialize)]
 pub struct ResellerPurchaseRequest {
     pub quantity: i32,
+    pub tier: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct ResellerPricingConfigUpdateRequest {
-    pub base_license_price_cents: i64,
-    pub discount_tiers: Vec<ResellerDiscountTier>,
+    pub tier_pricing: Vec<ResellerTierPricing>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ResellerWhitelistUpsertRequest {
+    pub email: String,
+    pub crypto_wallet: Option<String>,
+    pub email_verified: bool,
+    pub wallet_verified: bool,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct ResellerWhitelistDeleteRequest {
+    pub email: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -186,24 +221,22 @@ pub struct ResellerLinkClaims {
 
 #[derive(Clone)]
 pub struct ResellerService {
-    session: Arc<Session>,
+    pool: PgPool,
 }
 
 impl ResellerService {
     pub async fn new_from_env() -> Result<Self, String> {
-        let contact_points = std::env::var("CASSANDRA_CONTACT_POINTS")
-            .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
-        let keyspace = std::env::var("CASSANDRA_KEYSPACE")
-            .unwrap_or_else(|_| "epochalquant_auth".to_string());
-        validate_keyspace(&keyspace)?;
-
-        let session = Arc::new(
-            build_session(&contact_points, &keyspace)
-                .await
-                .map_err(|e| format!("Failed to connect to Cassandra: {e}"))?,
-        );
-
-        Ok(Self { session })
+        dotenvy::dotenv().ok();
+        let database_url = std::env::var("POSTGRES_DATABASE_URL")
+            .or_else(|_| std::env::var("DATABASE_URL"))
+            .map_err(|_| "POSTGRES_DATABASE_URL is required".to_string())?;
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .connect(&database_url)
+            .await
+            .map_err(|e| format!("Failed to connect to Postgres: {e}"))?;
+        initialize_schema(&pool).await?;
+        Ok(Self { pool })
     }
 
     pub async fn register_reseller(
@@ -214,150 +247,272 @@ impl ResellerService {
         let username = payload.username.trim().to_string();
         let email = payload.email.trim().to_lowercase();
         let now = Utc::now();
+        let whitelist_entry = self.get_whitelist_entry(&email).await;
+        let approved = whitelist_entry
+            .as_ref()
+            .map(|entry| entry.email_verified || entry.wallet_verified)
+            .unwrap_or(false);
+        if self.get_reseller_by_id(&reseller_id).await.is_some()
+            || self.get_reseller_by_email(&email).await.is_some()
+        {
+            return Err("Reseller already exists".to_string());
+        }
+        let mut tx = self.pool.begin().await.map_err(db_err)?;
 
-        let mut query = Statement::new(
-            "INSERT INTO reseller_accounts \
-             (reseller_id, email, username, approved, created_at, approved_at, notes) \
-             VALUES (?, ?, ?, false, ?, ?, ?) IF NOT EXISTS",
-        );
-        query.set_consistency(Consistency::Quorum);
-        let result = self
-            .session
-            .query_unpaged(
-                query,
-                (
-                    &reseller_id,
-                    &email,
-                    &username,
-                    now,
-                    Option::<DateTime<Utc>>::None,
-                    Option::<String>::None,
-                ),
-            )
-            .await
-            .map_err(|e| format!("Failed to register reseller: {e}"))?;
-
-        if lwt_was_applied(result)? {
-            let mut email_query = Statement::new(
-                "INSERT INTO reseller_accounts_by_email (email, reseller_id) VALUES (?, ?) IF NOT EXISTS",
-            );
-            email_query.set_consistency(Consistency::Quorum);
-            let _ = self
-                .session
-                .query_unpaged(email_query, (&email, &reseller_id))
-                .await;
-
-            let mut credits_query = Statement::new(
-                "INSERT INTO reseller_credits (reseller_id, available_licenses, used_licenses, updated_at) \
-                 VALUES (?, 0, 0, ?) IF NOT EXISTS",
-            );
-            credits_query.set_consistency(Consistency::Quorum);
-            let _ = self
-                .session
-                .query_unpaged(credits_query, (&reseller_id, now))
-                .await;
-
-            let mut stats_query = Statement::new(
-                "INSERT INTO reseller_stats \
-                 (reseller_id, username, conversion_score, total_sales_count, initial_sales_count, renewal_sales_count, total_conversions, total_sold_cents, total_payout_cents, total_licenses_purchased, total_license_purchase_cents, updated_at, last_sale_at) \
-                 VALUES (?, ?, 0, 0, 0, 0, 0, 0, 0, 0, 0, ?, ?) IF NOT EXISTS",
-            );
-            stats_query.set_consistency(Consistency::Quorum);
-            let _ = self
-                .session
-                .query_unpaged(
-                    stats_query,
-                    (
-                        &reseller_id,
-                        &username,
-                        now,
-                        Option::<DateTime<Utc>>::None,
-                    ),
+        let inserted = sqlx::query(
+            r#"
+            INSERT INTO reseller_accounts (reseller_id, email, username, approved, created_at, approved_at, notes)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            ON CONFLICT (reseller_id) DO NOTHING
+            "#,
+        )
+        .bind(&reseller_id)
+        .bind(&email)
+        .bind(&username)
+        .bind(approved)
+        .bind(now)
+        .bind(if approved { Some(now) } else { None })
+        .bind(
+            whitelist_entry.as_ref().map(|entry| {
+                format!(
+                    "whitelisted email_verified={} wallet_verified={}",
+                    entry.email_verified, entry.wallet_verified
                 )
-                .await;
-
-            return Ok(ResellerAccount {
-                reseller_id,
-                username,
-                email,
-                approved: false,
-                created_at: now,
-                approved_at: None,
-                notes: None,
-            });
+            }),
+        )
+        .execute(&mut *tx)
+        .await
+        .map_err(|err| {
+            let message = err.to_string();
+            if message.contains("duplicate key") || message.contains("unique constraint") {
+                "Reseller already exists".to_string()
+            } else {
+                message
+            }
+        })?
+        .rows_affected();
+        if inserted == 0 {
+            tx.rollback().await.map_err(db_err)?;
+            return Err("Reseller already exists".to_string());
         }
 
-        Err("Reseller already exists".to_string())
-    }
+        sqlx::query(
+            r#"
+            INSERT INTO reseller_credits (reseller_id, available_licenses, used_licenses, tier_credits, updated_at)
+            VALUES ($1, 0, 0, $2, $3)
+            ON CONFLICT (reseller_id) DO NOTHING
+            "#,
+        )
+        .bind(&reseller_id)
+        .bind(SqlxJson(HashMap::<String, TierCreditBalance>::new()))
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
 
-    pub async fn get_reseller_by_id(&self, reseller_id: &str) -> Option<ResellerAccount> {
-        let mut query = Statement::new(
-            "SELECT reseller_id, email, username, approved, created_at, approved_at, notes \
-             FROM reseller_accounts WHERE reseller_id = ?",
-        );
-        query.set_consistency(Consistency::Quorum);
-        let result = self
-            .session
-            .query_unpaged(query, (reseller_id,))
-            .await
-            .ok()?;
-        let rows_result = result.into_rows_result().ok()?;
-        let mut rows = rows_result
-            .rows::<(String, String, String, bool, DateTime<Utc>, Option<DateTime<Utc>>, Option<String>)>()
-            .ok()?;
-        let (reseller_id, email, username, approved, created_at, approved_at, notes) =
-            rows.next().transpose().ok()??;
+        sqlx::query(
+            r#"
+            INSERT INTO reseller_stats (
+                reseller_id, username, conversion_score, total_sales_count, initial_sales_count,
+                renewal_sales_count, total_conversions, total_sold_cents, total_payout_cents,
+                total_licenses_purchased, total_license_purchase_cents, updated_at, last_sale_at
+            )
+            VALUES ($1, $2, 0, 0, 0, 0, 0, 0, 0, 0, 0, $3, NULL)
+            ON CONFLICT (reseller_id) DO NOTHING
+            "#,
+        )
+        .bind(&reseller_id)
+        .bind(&username)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
 
-        Some(ResellerAccount {
+        tx.commit().await.map_err(db_err)?;
+        Ok(ResellerAccount {
             reseller_id,
             username,
             email,
             approved,
-            created_at,
-            approved_at,
-            notes,
+            created_at: now,
+            approved_at: if approved { Some(now) } else { None },
+            notes: whitelist_entry.map(|entry| {
+                format!(
+                    "whitelisted email_verified={} wallet_verified={}",
+                    entry.email_verified, entry.wallet_verified
+                )
+            }),
         })
     }
 
-    pub async fn get_reseller_by_email(&self, email: &str) -> Option<ResellerAccount> {
-        let email = email.trim().to_lowercase();
-        let mut query = Statement::new(
-            "SELECT reseller_id FROM reseller_accounts_by_email WHERE email = ?",
-        );
-        query.set_consistency(Consistency::Quorum);
-        let result = self
-            .session
-            .query_unpaged(query, (email,))
+    pub async fn list_whitelist(&self) -> Vec<ResellerWhitelistEntry> {
+        sqlx::query(
+            r#"
+            SELECT email, crypto_wallet, email_verified, wallet_verified, created_at, updated_at
+            FROM reseller_whitelist
+            ORDER BY updated_at DESC, email ASC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|row| {
+            Some(ResellerWhitelistEntry {
+                email: row.try_get("email").ok()?,
+                crypto_wallet: row.try_get("crypto_wallet").ok(),
+                email_verified: row.try_get("email_verified").unwrap_or(false),
+                wallet_verified: row.try_get("wallet_verified").unwrap_or(false),
+                created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),
+                updated_at: row.try_get("updated_at").unwrap_or_else(|_| Utc::now()),
+            })
+        })
+        .collect()
+    }
+
+    pub async fn get_whitelist_entry(&self, email: &str) -> Option<ResellerWhitelistEntry> {
+        let normalized = email.trim().to_lowercase();
+        sqlx::query(
+            r#"
+            SELECT email, crypto_wallet, email_verified, wallet_verified, created_at, updated_at
+            FROM reseller_whitelist
+            WHERE email = $1
+            "#,
+        )
+        .bind(normalized)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten()
+        .and_then(|row| {
+            Some(ResellerWhitelistEntry {
+                email: row.try_get("email").ok()?,
+                crypto_wallet: row.try_get("crypto_wallet").ok(),
+                email_verified: row.try_get("email_verified").unwrap_or(false),
+                wallet_verified: row.try_get("wallet_verified").unwrap_or(false),
+                created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),
+                updated_at: row.try_get("updated_at").unwrap_or_else(|_| Utc::now()),
+            })
+        })
+    }
+
+    pub async fn upsert_whitelist(
+        &self,
+        request: ResellerWhitelistUpsertRequest,
+    ) -> Result<ResellerWhitelistEntry, String> {
+        let email = request.email.trim().to_lowercase();
+        if !is_valid_email(&email) {
+            return Err("Invalid email format".to_string());
+        }
+        let crypto_wallet = normalize_optional_wallet(request.crypto_wallet);
+        let now = Utc::now();
+        sqlx::query(
+            r#"
+            INSERT INTO reseller_whitelist (
+                email, crypto_wallet, email_verified, wallet_verified, created_at, updated_at
+            )
+            VALUES ($1, $2, $3, $4, $5, $6)
+            ON CONFLICT (email)
+            DO UPDATE SET
+                crypto_wallet = EXCLUDED.crypto_wallet,
+                email_verified = EXCLUDED.email_verified,
+                wallet_verified = EXCLUDED.wallet_verified,
+                updated_at = EXCLUDED.updated_at
+            "#,
+        )
+        .bind(&email)
+        .bind(crypto_wallet.clone())
+        .bind(request.email_verified)
+        .bind(request.wallet_verified)
+        .bind(now)
+        .bind(now)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to upsert reseller whitelist entry: {e}"))?;
+        let approved = request.email_verified || request.wallet_verified;
+        sqlx::query("UPDATE reseller_accounts SET approved = $1, approved_at = $2 WHERE email = $3")
+        .bind(approved)
+        .bind(if approved { Some(now) } else { None })
+        .bind(&email)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to sync reseller approval from whitelist: {e}"))?;
+        Ok(ResellerWhitelistEntry {
+            email,
+            crypto_wallet,
+            email_verified: request.email_verified,
+            wallet_verified: request.wallet_verified,
+            created_at: now,
+            updated_at: now,
+        })
+    }
+
+    pub async fn delete_whitelist(&self, email: &str) -> Result<(), String> {
+        let normalized = email.trim().to_lowercase();
+        let deleted = sqlx::query("DELETE FROM reseller_whitelist WHERE email = $1")
+            .bind(&normalized)
+            .execute(&self.pool)
             .await
-            .ok()?;
-        let rows_result = result.into_rows_result().ok()?;
-        let mut rows = rows_result.rows::<(String,)>().ok()?;
-        let (reseller_id,) = rows.next().transpose().ok()??;
-        self.get_reseller_by_id(&reseller_id).await
+            .map_err(|e| format!("Failed to delete reseller whitelist entry: {e}"))?;
+        if deleted.rows_affected() == 0 {
+            return Err("Reseller whitelist entry not found".to_string());
+        }
+        sqlx::query("UPDATE reseller_accounts SET approved = FALSE, approved_at = NULL WHERE email = $1")
+        .bind(&normalized)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to sync reseller approval after whitelist delete: {e}"))?;
+        Ok(())
+    }
+
+    pub async fn get_reseller_by_id(&self, reseller_id: &str) -> Option<ResellerAccount> {
+        let row = sqlx::query(
+            "SELECT reseller_id, username, email, approved, created_at, approved_at, notes FROM reseller_accounts WHERE reseller_id = $1",
+        )
+        .bind(reseller_id)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()??;
+        Some(account_from_row(&row))
+    }
+
+    pub async fn get_reseller_by_email(&self, email: &str) -> Option<ResellerAccount> {
+        let row = sqlx::query(
+            "SELECT reseller_id, username, email, approved, created_at, approved_at, notes FROM reseller_accounts WHERE email = $1",
+        )
+        .bind(email.trim().to_lowercase())
+        .fetch_optional(&self.pool)
+        .await
+        .ok()??;
+        Some(account_from_row(&row))
     }
 
     pub async fn get_credits(&self, reseller_id: &str) -> Option<ResellerCredits> {
-        let mut query = Statement::new(
-            "SELECT reseller_id, available_licenses, used_licenses, updated_at \
-             FROM reseller_credits WHERE reseller_id = ?",
-        );
-        query.set_consistency(Consistency::Quorum);
-        let result = self
-            .session
-            .query_unpaged(query, (reseller_id,))
-            .await
-            .ok()?;
-        let rows_result = result.into_rows_result().ok()?;
-        let mut rows = rows_result
-            .rows::<(String, i32, i32, DateTime<Utc>)>()
-            .ok()?;
-        let (reseller_id, available_licenses, used_licenses, updated_at) =
-            rows.next().transpose().ok()??;
+        let row = sqlx::query(
+            "SELECT reseller_id, available_licenses, used_licenses, tier_credits, updated_at FROM reseller_credits WHERE reseller_id = $1",
+        )
+        .bind(reseller_id)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()??;
+        let tier_credits_map = row
+            .try_get::<Option<SqlxJson<HashMap<String, TierCreditBalance>>>, _>("tier_credits")
+            .ok()
+            .flatten()
+            .map(|value| value.0)
+            .unwrap_or_else(|| {
+                fallback_tier_credits_map(
+                    row.try_get("available_licenses").unwrap_or(0),
+                    row.try_get("used_licenses").unwrap_or(0),
+                )
+            });
+        let (available_licenses, used_licenses) = summarize_tier_credits(&tier_credits_map);
         Some(ResellerCredits {
-            reseller_id,
+            reseller_id: row.try_get("reseller_id").ok()?,
             available_licenses,
             used_licenses,
-            updated_at,
+            tier_credits: tier_credit_rows_from_map(&tier_credits_map),
+            updated_at: row.try_get("updated_at").ok()?,
         })
     }
 
@@ -367,15 +522,19 @@ impl ResellerService {
         approved: bool,
         notes: Option<String>,
     ) -> Result<(), String> {
-        let now = Utc::now();
-        let mut query = Statement::new(
-            "UPDATE reseller_accounts SET approved = ?, approved_at = ?, notes = ? WHERE reseller_id = ?",
-        );
-        query.set_consistency(Consistency::Quorum);
-        self.session
-            .query_unpaged(query, (approved, Some(now), notes, reseller_id))
-            .await
-            .map_err(|e| format!("Failed to update reseller approval: {e}"))?;
+        let updated = sqlx::query(
+            "UPDATE reseller_accounts SET approved = $1, approved_at = $2, notes = $3 WHERE reseller_id = $4",
+        )
+        .bind(approved)
+        .bind(Some(Utc::now()))
+        .bind(notes)
+        .bind(reseller_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to update reseller approval: {e}"))?;
+        if updated.rows_affected() == 0 {
+            return Err("Reseller not found".to_string());
+        }
         Ok(())
     }
 
@@ -384,50 +543,64 @@ impl ResellerService {
         reseller_id: &str,
         available_licenses: i32,
     ) -> Result<(), String> {
-        let now = Utc::now();
-        let mut query = Statement::new(
-            "UPDATE reseller_credits SET available_licenses = ?, updated_at = ? WHERE reseller_id = ?",
-        );
-        query.set_consistency(Consistency::Quorum);
-        self.session
-            .query_unpaged(query, (available_licenses, now, reseller_id))
+        let credits = self
+            .get_credits(reseller_id)
             .await
-            .map_err(|e| format!("Failed to update reseller credits: {e}"))?;
+            .ok_or_else(|| "Reseller not found".to_string())?;
+        let mut tier_credits = tier_credits_map_from_rows(&credits.tier_credits);
+        let pro_balance = tier_credits.entry("pro".to_string()).or_default();
+        pro_balance.available_licenses = available_licenses.max(0);
+        let (total_available, total_used) = summarize_tier_credits(&tier_credits);
+        let updated = sqlx::query(
+            "UPDATE reseller_credits SET available_licenses = $1, used_licenses = $2, tier_credits = $3, updated_at = $4 WHERE reseller_id = $5",
+        )
+        .bind(total_available)
+        .bind(total_used)
+        .bind(SqlxJson(tier_credits))
+        .bind(Utc::now())
+        .bind(reseller_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to update reseller credits: {e}"))?;
+        if updated.rows_affected() == 0 {
+            return Err("Reseller not found".to_string());
+        }
         Ok(())
     }
 
     pub async fn get_pricing_config(&self) -> ResellerPricingConfig {
-        let mut query = Statement::new(
-            "SELECT base_license_price_cents, discount_tiers_json, updated_at \
-             FROM reseller_pricing_config WHERE config_id = ?",
-        );
-        query.set_consistency(Consistency::Quorum);
-        if let Ok(result) = self
-            .session
-            .query_unpaged(query, (RESELLER_PRICING_CONFIG_ID,))
-            .await
-        {
-            if let Ok(rows_result) = result.into_rows_result() {
-                if let Ok(mut rows) = rows_result
-                    .rows::<(Option<i64>, Option<String>, Option<DateTime<Utc>>)>() {
-                    if let Some(Ok((base, tiers_json, updated_at))) = rows.next() {
-                        let tiers = tiers_json
-                            .as_deref()
-                            .and_then(parse_discount_tiers_json)
-                            .unwrap_or_else(default_discount_tiers);
-                        return ResellerPricingConfig {
-                            base_license_price_cents: base.unwrap_or_else(default_base_license_price_cents),
-                            discount_tiers: tiers,
-                            updated_at: updated_at.unwrap_or_else(Utc::now),
-                        };
-                    }
-                }
-            }
+        let row = sqlx::query(
+            "SELECT base_license_price_cents, discount_tiers, tier_pricing, updated_at FROM reseller_pricing_config WHERE config_id = $1",
+        )
+        .bind(RESELLER_PRICING_CONFIG_ID)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten();
+        if let Some(row) = row {
+            let discount_tiers = row
+                .try_get::<SqlxJson<Vec<ResellerDiscountTier>>, _>("discount_tiers")
+                .map(|value| value.0)
+                .unwrap_or_else(|_| default_discount_tiers());
+            let tier_pricing = row
+                .try_get::<Option<SqlxJson<Vec<ResellerTierPricing>>>, _>("tier_pricing")
+                .ok()
+                .flatten()
+                .map(|value| value.0)
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| {
+                    let legacy_base_price = row
+                        .try_get("base_license_price_cents")
+                        .unwrap_or_else(|_| default_base_license_price_cents());
+                    legacy_tier_pricing_from_base(legacy_base_price, &discount_tiers)
+                });
+            return ResellerPricingConfig {
+                tier_pricing,
+                updated_at: row.try_get("updated_at").unwrap_or_else(|_| Utc::now()),
+            };
         }
-
         ResellerPricingConfig {
-            base_license_price_cents: default_base_license_price_cents(),
-            discount_tiers: default_discount_tiers(),
+            tier_pricing: default_tier_pricing(),
             updated_at: Utc::now(),
         }
     }
@@ -436,51 +609,56 @@ impl ResellerService {
         &self,
         request: ResellerPricingConfigUpdateRequest,
     ) -> Result<ResellerPricingConfig, String> {
-        if request.base_license_price_cents <= 0 {
-            return Err("base_license_price_cents must be greater than zero".to_string());
-        }
-        validate_discount_tiers(&request.discount_tiers)?;
+        validate_tier_pricing(&request.tier_pricing)?;
         let now = Utc::now();
-        let tiers_json = serde_json::to_string(&request.discount_tiers)
-            .map_err(|e| format!("Failed to encode discount tiers: {e}"))?;
-
-        let mut query = Statement::new(
-            "INSERT INTO reseller_pricing_config (config_id, base_license_price_cents, discount_tiers_json, updated_at) \
-             VALUES (?, ?, ?, ?)",
-        );
-        query.set_consistency(Consistency::Quorum);
-        self.session
-            .query_unpaged(
-                query,
-                (
-                    RESELLER_PRICING_CONFIG_ID,
-                    request.base_license_price_cents,
-                    tiers_json,
-                    now,
-                ),
-            )
-            .await
-            .map_err(|e| format!("Failed to update reseller pricing config: {e}"))?;
-
+        sqlx::query(
+            r#"
+            INSERT INTO reseller_pricing_config (config_id, base_license_price_cents, discount_tiers, tier_pricing, updated_at)
+            VALUES ($1, $2, $3, $4, $5)
+            ON CONFLICT (config_id)
+            DO UPDATE SET
+                base_license_price_cents = EXCLUDED.base_license_price_cents,
+                discount_tiers = EXCLUDED.discount_tiers,
+                tier_pricing = EXCLUDED.tier_pricing,
+                updated_at = EXCLUDED.updated_at
+            "#,
+        )
+        .bind(RESELLER_PRICING_CONFIG_ID)
+        .bind(default_base_license_price_cents())
+        .bind(SqlxJson(default_discount_tiers()))
+        .bind(SqlxJson(request.tier_pricing.clone()))
+        .bind(now)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to update reseller pricing config: {e}"))?;
         Ok(ResellerPricingConfig {
-            base_license_price_cents: request.base_license_price_cents,
-            discount_tiers: request.discount_tiers,
+            tier_pricing: request.tier_pricing,
             updated_at: now,
         })
     }
 
-    pub async fn quote_purchase(&self, quantity: i32) -> Result<ResellerPurchaseQuote, String> {
+    pub async fn quote_purchase(
+        &self,
+        quantity: i32,
+        tier: &str,
+    ) -> Result<ResellerPurchaseQuote, String> {
         if quantity <= 0 {
             return Err("Quantity must be greater than zero".to_string());
         }
+        let tier = normalize_reseller_tier(tier)?;
         let config = self.get_pricing_config().await;
-        let unit_price_cents = config.base_license_price_cents;
+        let pricing = config
+            .tier_pricing
+            .iter()
+            .find(|pricing| pricing.tier == tier)
+            .ok_or_else(|| "Reseller pricing tier not found".to_string())?;
+        let unit_price_cents = pricing.base_license_price_cents;
         let subtotal_cents = unit_price_cents.saturating_mul(quantity as i64);
-        let discount_percent = discount_percent_for_quantity(quantity, &config.discount_tiers);
+        let discount_percent = discount_percent_for_quantity(quantity, &pricing.discount_tiers);
         let discount_cents = subtotal_cents.saturating_mul(discount_percent as i64) / 100;
         let total_cents = subtotal_cents.saturating_sub(discount_cents);
-
         Ok(ResellerPurchaseQuote {
+            tier,
             quantity,
             unit_price_cents,
             discount_percent,
@@ -494,10 +672,12 @@ impl ResellerService {
         &self,
         reseller_id: &str,
         quantity: i32,
+        tier: &str,
     ) -> Result<ResellerPurchase, String> {
-        let quote = self.quote_purchase(quantity).await?;
+        let quote = self.quote_purchase(quantity, tier).await?;
         self.apply_paid_purchase(
             reseller_id,
+            &quote.tier,
             quantity,
             quote.unit_price_cents,
             quote.discount_percent,
@@ -509,63 +689,20 @@ impl ResellerService {
     }
 
     pub async fn get_stats(&self, reseller_id: &str) -> Option<ResellerStats> {
-        let mut query = Statement::new(
-            "SELECT reseller_id, username, conversion_score, total_sales_count, initial_sales_count, renewal_sales_count, total_conversions, total_sold_cents, total_payout_cents, total_licenses_purchased, total_license_purchase_cents, updated_at, last_sale_at \
-             FROM reseller_stats WHERE reseller_id = ?",
-        );
-        query.set_consistency(Consistency::Quorum);
-        let result = self
-            .session
-            .query_unpaged(query, (reseller_id,))
-            .await
-            .ok()?;
-        let rows_result = result.into_rows_result().ok()?;
-        let mut rows = rows_result.rows::<(
-            String,
-            Option<String>,
-            Option<i32>,
-            Option<i64>,
-            Option<i64>,
-            Option<i64>,
-            Option<i64>,
-            Option<i64>,
-            Option<i64>,
-            Option<i32>,
-            Option<i64>,
-            Option<DateTime<Utc>>,
-            Option<DateTime<Utc>>,
-        )>().ok()?;
-        let (
-            reseller_id,
-            username,
-            conversion_score,
-            total_sales_count,
-            initial_sales_count,
-            renewal_sales_count,
-            total_conversions,
-            total_sold_cents,
-            total_payout_cents,
-            total_licenses_purchased,
-            total_license_purchase_cents,
-            updated_at,
-            last_sale_at,
-        ) = rows.next().transpose().ok()??;
-
-        Some(ResellerStats {
-            reseller_id,
-            username: username.unwrap_or_default(),
-            conversion_score: conversion_score.unwrap_or(0),
-            total_sales_count: total_sales_count.unwrap_or(0),
-            initial_sales_count: initial_sales_count.unwrap_or(0),
-            renewal_sales_count: renewal_sales_count.unwrap_or(0),
-            total_conversions: total_conversions.unwrap_or(0),
-            total_sold_cents: total_sold_cents.unwrap_or(0),
-            total_payout_cents: total_payout_cents.unwrap_or(0),
-            total_licenses_purchased: total_licenses_purchased.unwrap_or(0),
-            total_license_purchase_cents: total_license_purchase_cents.unwrap_or(0),
-            updated_at: updated_at.unwrap_or_else(Utc::now),
-            last_sale_at,
-        })
+        let row = sqlx::query(
+            r#"
+            SELECT reseller_id, username, conversion_score, total_sales_count, initial_sales_count,
+                   renewal_sales_count, total_conversions, total_sold_cents, total_payout_cents,
+                   total_licenses_purchased, total_license_purchase_cents, updated_at, last_sale_at
+            FROM reseller_stats
+            WHERE reseller_id = $1
+            "#,
+        )
+        .bind(reseller_id)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()??;
+        Some(stats_from_row(&row))
     }
 
     pub async fn list_reseller_performance(
@@ -574,74 +711,44 @@ impl ResellerService {
         sort_order: &str,
         limit: usize,
     ) -> Vec<ResellerPerformanceEntry> {
-        let mut query = Statement::new(
-            "SELECT reseller_id, username, conversion_score, total_sales_count, initial_sales_count, renewal_sales_count, total_conversions, total_sold_cents, total_payout_cents, total_licenses_purchased, total_license_purchase_cents, updated_at, last_sale_at FROM reseller_stats",
-        );
-        query.set_consistency(Consistency::Quorum);
-        let result = match self.session.query_unpaged(query, ()).await {
-            Ok(result) => result,
-            Err(_) => return Vec::new(),
-        };
-        let rows_result = match result.into_rows_result() {
-            Ok(rows_result) => rows_result,
-            Err(_) => return Vec::new(),
-        };
-        let mut rows = match rows_result.rows::<(
-            String,
-            Option<String>,
-            Option<i32>,
-            Option<i64>,
-            Option<i64>,
-            Option<i64>,
-            Option<i64>,
-            Option<i64>,
-            Option<i64>,
-            Option<i32>,
-            Option<i64>,
-            Option<DateTime<Utc>>,
-            Option<DateTime<Utc>>,
-        )>() {
-            Ok(rows) => rows,
-            Err(_) => return Vec::new(),
-        };
+        let rows = sqlx::query(
+            r#"
+            SELECT
+                s.reseller_id, s.username, a.email, a.approved, s.conversion_score,
+                s.total_sales_count, s.total_conversions, s.total_sold_cents,
+                s.total_payout_cents, s.total_licenses_purchased,
+                s.total_license_purchase_cents, s.updated_at
+            FROM reseller_stats s
+            LEFT JOIN reseller_accounts a ON a.reseller_id = s.reseller_id
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default();
 
-        let mut rows_out = Vec::new();
-        while let Some(row) = rows.next().transpose().ok().flatten() {
-            let (
-                reseller_id,
-                username,
-                conversion_score,
-                total_sales_count,
-                initial_sales_count,
-                renewal_sales_count,
-                total_conversions,
-                total_sold_cents,
-                total_payout_cents,
-                total_licenses_purchased,
-                total_license_purchase_cents,
-                updated_at,
-                _last_sale_at,
-            ) = row;
-            let account = self.get_reseller_by_id(&reseller_id).await;
-            rows_out.push(ResellerPerformanceEntry {
-                reseller_id,
-                username: username.unwrap_or_default(),
-                email: account.as_ref().map(|a| a.email.clone()).unwrap_or_default(),
-                approved: account.as_ref().map(|a| a.approved).unwrap_or(false),
-                conversion_score: conversion_score.unwrap_or(0),
-                total_sales_count: total_sales_count.unwrap_or(0),
-                total_conversions: total_conversions.unwrap_or(0),
-                total_sold_cents: total_sold_cents.unwrap_or(0),
-                total_payout_cents: total_payout_cents.unwrap_or(0),
-                total_licenses_purchased: total_licenses_purchased.unwrap_or(0),
-                total_license_purchase_cents: total_license_purchase_cents.unwrap_or(0),
-                updated_at: updated_at.unwrap_or_else(Utc::now),
-            });
-            let _ = initial_sales_count;
-            let _ = renewal_sales_count;
-        }
+        let mut out = rows
+            .into_iter()
+            .filter_map(|row| {
+                Some(ResellerPerformanceEntry {
+                    reseller_id: row.try_get("reseller_id").ok()?,
+                    username: row.try_get("username").unwrap_or_default(),
+                    email: row.try_get("email").unwrap_or_default(),
+                    approved: row.try_get("approved").unwrap_or(false),
+                    conversion_score: row.try_get("conversion_score").unwrap_or(0),
+                    total_sales_count: row.try_get("total_sales_count").unwrap_or(0),
+                    total_conversions: row.try_get("total_conversions").unwrap_or(0),
+                    total_sold_cents: row.try_get("total_sold_cents").unwrap_or(0),
+                    total_payout_cents: row.try_get("total_payout_cents").unwrap_or(0),
+                    total_licenses_purchased: row.try_get("total_licenses_purchased").unwrap_or(0),
+                    total_license_purchase_cents: row
+                        .try_get("total_license_purchase_cents")
+                        .unwrap_or(0),
+                    updated_at: row.try_get("updated_at").unwrap_or_else(|_| Utc::now()),
+                })
+            })
+            .collect::<Vec<_>>();
 
-        rows_out.sort_by(|a, b| {
+        out.sort_by(|a, b| {
             let ord = match sort_by {
                 "sold" => a.total_sold_cents.cmp(&b.total_sold_cents),
                 "conversions" => a.total_conversions.cmp(&b.total_conversions),
@@ -658,10 +765,10 @@ impl ResellerService {
             .then_with(|| b.total_sold_cents.cmp(&a.total_sold_cents))
             .then_with(|| b.total_conversions.cmp(&a.total_conversions))
         });
-        if rows_out.len() > limit {
-            rows_out.truncate(limit);
+        if out.len() > limit {
+            out.truncate(limit);
         }
-        rows_out
+        out
     }
 
     pub async fn create_pending_purchase_session(
@@ -671,30 +778,41 @@ impl ResellerService {
         quote: &ResellerPurchaseQuote,
     ) -> Result<(), String> {
         let now = Utc::now();
-        let mut query = Statement::new(
-            "INSERT INTO reseller_purchase_sessions \
-             (session_id, reseller_id, quantity, unit_price_cents, discount_percent, subtotal_cents, discount_cents, total_cents, status, created_at, updated_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)",
-        );
-        query.set_consistency(Consistency::Quorum);
-        self.session
-            .query_unpaged(
-                query,
-                (
-                    session_id,
-                    reseller_id,
-                    quote.quantity,
-                    quote.unit_price_cents,
-                    quote.discount_percent,
-                    quote.subtotal_cents,
-                    quote.discount_cents,
-                    quote.total_cents,
-                    now,
-                    now,
-                ),
+        sqlx::query(
+            r#"
+            INSERT INTO reseller_purchase_sessions (
+                session_id, reseller_id, tier, quantity, unit_price_cents, discount_percent,
+                subtotal_cents, discount_cents, total_cents, status, created_at, updated_at
             )
-            .await
-            .map_err(|e| format!("Failed to create reseller purchase session: {e}"))?;
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'pending', $10, $11)
+            ON CONFLICT (session_id)
+            DO UPDATE SET
+                reseller_id = EXCLUDED.reseller_id,
+                tier = EXCLUDED.tier,
+                quantity = EXCLUDED.quantity,
+                unit_price_cents = EXCLUDED.unit_price_cents,
+                discount_percent = EXCLUDED.discount_percent,
+                subtotal_cents = EXCLUDED.subtotal_cents,
+                discount_cents = EXCLUDED.discount_cents,
+                total_cents = EXCLUDED.total_cents,
+                status = 'pending',
+                updated_at = EXCLUDED.updated_at
+            "#,
+        )
+        .bind(session_id)
+        .bind(reseller_id)
+        .bind(&quote.tier)
+        .bind(quote.quantity)
+        .bind(quote.unit_price_cents)
+        .bind(quote.discount_percent)
+        .bind(quote.subtotal_cents)
+        .bind(quote.discount_cents)
+        .bind(quote.total_cents)
+        .bind(now)
+        .bind(now)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to create reseller purchase session: {e}"))?;
         Ok(())
     }
 
@@ -703,66 +821,65 @@ impl ResellerService {
         session_id: &str,
         amount_paid_cents: i64,
     ) -> Result<Option<ResellerPurchase>, String> {
-        let mut load_query = Statement::new(
-            "SELECT reseller_id, quantity, unit_price_cents, discount_percent, subtotal_cents, discount_cents, total_cents, status \
-             FROM reseller_purchase_sessions WHERE session_id = ?",
-        );
-        load_query.set_consistency(Consistency::Quorum);
-        let result = self
-            .session
-            .query_unpaged(load_query, (session_id,))
-            .await
-            .map_err(|e| format!("Failed to load reseller purchase session: {e}"))?;
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| format!("Failed to decode reseller purchase session: {e}"))?;
-        let mut rows = rows_result
-            .rows::<(String, i32, i64, i32, i64, i64, i64, Option<String>)>()
-            .map_err(|e| format!("Failed to parse reseller purchase session row: {e}"))?;
-        let Some(Ok((reseller_id, quantity, unit_price_cents, discount_percent, subtotal_cents, discount_cents, total_cents, status))) = rows.next() else {
-            return Err("Reseller purchase session not found".to_string());
-        };
+        let row = sqlx::query(
+            r#"
+            SELECT reseller_id, tier, quantity, unit_price_cents, discount_percent, subtotal_cents,
+                   discount_cents, total_cents, status
+            FROM reseller_purchase_sessions
+            WHERE session_id = $1
+            "#,
+        )
+        .bind(session_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| "Reseller purchase session not found".to_string())?;
+
+        let status: Option<String> = row.try_get("status").ok();
         if status.as_deref() == Some("completed") {
             return Ok(None);
         }
+        let total_cents: i64 = row.try_get("total_cents").map_err(db_err)?;
         if amount_paid_cents > 0 && amount_paid_cents != total_cents {
             return Err("Reseller purchase amount mismatch".to_string());
         }
 
-        let mut marker_query = Statement::new(
-            "INSERT INTO reseller_processed_checkout_sessions (session_id, processed_at) VALUES (?, ?) IF NOT EXISTS",
-        );
-        marker_query.set_consistency(Consistency::Quorum);
-        let marker = self
-            .session
-            .query_unpaged(marker_query, (session_id, Utc::now()))
-            .await
-            .map_err(|e| format!("Failed to mark purchase session processed: {e}"))?;
-        if !lwt_was_applied(marker)? {
+        let marked = sqlx::query(
+            "INSERT INTO reseller_processed_checkout_sessions (session_id, processed_at) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+        )
+        .bind(session_id)
+        .bind(Utc::now())
+        .execute(&self.pool)
+        .await
+        .map_err(db_err)?
+        .rows_affected();
+        if marked == 0 {
             return Ok(None);
         }
 
         let purchase = self
             .apply_paid_purchase(
-                &reseller_id,
-                quantity,
-                unit_price_cents,
-                discount_percent,
-                subtotal_cents,
-                discount_cents,
+                row.try_get::<String, _>("reseller_id").map_err(db_err)?.as_str(),
+                row.try_get::<String, _>("tier")
+                    .unwrap_or_else(|_| "pro".to_string())
+                    .as_str(),
+                row.try_get("quantity").map_err(db_err)?,
+                row.try_get("unit_price_cents").map_err(db_err)?,
+                row.try_get("discount_percent").map_err(db_err)?,
+                row.try_get("subtotal_cents").map_err(db_err)?,
+                row.try_get("discount_cents").map_err(db_err)?,
                 total_cents,
             )
             .await?;
 
-        let now = Utc::now();
-        let mut update_query = Statement::new(
-            "UPDATE reseller_purchase_sessions SET status = 'completed', updated_at = ? WHERE session_id = ?",
-        );
-        update_query.set_consistency(Consistency::Quorum);
-        let _ = self
-            .session
-            .query_unpaged(update_query, (now, session_id))
-            .await;
+        sqlx::query(
+            "UPDATE reseller_purchase_sessions SET status = 'completed', updated_at = $1 WHERE session_id = $2",
+        )
+        .bind(Utc::now())
+        .bind(session_id)
+        .execute(&self.pool)
+        .await
+        .map_err(db_err)?;
 
         Ok(Some(purchase))
     }
@@ -770,6 +887,7 @@ impl ResellerService {
     async fn apply_paid_purchase(
         &self,
         reseller_id: &str,
+        tier: &str,
         quantity: i32,
         unit_price_cents: i64,
         discount_percent: i32,
@@ -787,46 +905,66 @@ impl ResellerService {
         if quantity <= 0 {
             return Err("Quantity must be greater than zero".to_string());
         }
-        let credits = self
-            .get_credits(reseller_id)
-            .await
-            .ok_or_else(|| "Reseller credits missing".to_string())?;
 
+        let mut tx = self.pool.begin().await.map_err(db_err)?;
+        let credits_row = sqlx::query(
+            "SELECT available_licenses, used_licenses, tier_credits FROM reseller_credits WHERE reseller_id = $1 FOR UPDATE",
+        )
+        .bind(reseller_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| "Reseller credits missing".to_string())?;
+        let mut tier_credits = credits_row
+            .try_get::<Option<SqlxJson<HashMap<String, TierCreditBalance>>>, _>("tier_credits")
+            .ok()
+            .flatten()
+            .map(|value| value.0)
+            .unwrap_or_else(|| {
+                fallback_tier_credits_map(
+                    credits_row.try_get("available_licenses").unwrap_or(0),
+                    credits_row.try_get("used_licenses").unwrap_or(0),
+                )
+            });
+        let tier_balance = tier_credits.entry(tier.to_string()).or_default();
+        tier_balance.available_licenses = tier_balance.available_licenses.saturating_add(quantity);
+        let (available_licenses, used_licenses) = summarize_tier_credits(&tier_credits);
         let now = Utc::now();
-        let new_available = credits.available_licenses.saturating_add(quantity);
-        let mut credit_query = Statement::new(
-            "UPDATE reseller_credits SET available_licenses = ?, updated_at = ? WHERE reseller_id = ?",
-        );
-        credit_query.set_consistency(Consistency::Quorum);
-        self.session
-            .query_unpaged(credit_query, (new_available, now, reseller_id))
-            .await
-            .map_err(|e| format!("Failed to update reseller credits: {e}"))?;
+        sqlx::query(
+            "UPDATE reseller_credits SET available_licenses = $1, used_licenses = $2, tier_credits = $3, updated_at = $4 WHERE reseller_id = $5",
+        )
+        .bind(available_licenses)
+        .bind(used_licenses)
+        .bind(SqlxJson(tier_credits))
+        .bind(now)
+        .bind(reseller_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
 
         let purchase_id = Uuid::new_v4();
-        let mut purchase_query = Statement::new(
-            "INSERT INTO reseller_purchases \
-             (reseller_id, created_at, id, quantity, unit_price_cents, discount_percent, subtotal_cents, discount_cents, total_cents) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        );
-        purchase_query.set_consistency(Consistency::Quorum);
-        self.session
-            .query_unpaged(
-                purchase_query,
-                (
-                    reseller_id,
-                    now,
-                    purchase_id,
-                    quantity,
-                    unit_price_cents,
-                    discount_percent,
-                    subtotal_cents,
-                    discount_cents,
-                    total_cents,
-                ),
+        sqlx::query(
+            r#"
+            INSERT INTO reseller_purchases (
+                id, reseller_id, tier, quantity, unit_price_cents, discount_percent,
+                subtotal_cents, discount_cents, total_cents, created_at
             )
-            .await
-            .map_err(|e| format!("Failed to record reseller purchase: {e}"))?;
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+            "#,
+        )
+        .bind(purchase_id)
+        .bind(reseller_id)
+        .bind(tier)
+        .bind(quantity)
+        .bind(unit_price_cents)
+        .bind(discount_percent)
+        .bind(subtotal_cents)
+        .bind(discount_cents)
+        .bind(total_cents)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
 
         let current_stats = self.get_stats(reseller_id).await.unwrap_or(ResellerStats {
             reseller_id: reseller_id.to_string(),
@@ -844,29 +982,30 @@ impl ResellerService {
             last_sale_at: None,
         });
 
-        let mut stats_query = Statement::new(
-            "UPDATE reseller_stats SET username = ?, total_licenses_purchased = ?, total_license_purchase_cents = ?, updated_at = ? WHERE reseller_id = ?",
-        );
-        stats_query.set_consistency(Consistency::Quorum);
-        self.session
-            .query_unpaged(
-                stats_query,
-                (
-                    account.username,
-                    current_stats.total_licenses_purchased.saturating_add(quantity),
-                    current_stats
-                        .total_license_purchase_cents
-                        .saturating_add(total_cents),
-                    now,
-                    reseller_id,
-                ),
-            )
-            .await
-            .map_err(|e| format!("Failed to update reseller stats: {e}"))?;
+        sqlx::query(
+            r#"
+            UPDATE reseller_stats
+            SET username = $1,
+                total_licenses_purchased = $2,
+                total_license_purchase_cents = $3,
+                updated_at = $4
+            WHERE reseller_id = $5
+            "#,
+        )
+        .bind(account.username)
+        .bind(current_stats.total_licenses_purchased.saturating_add(quantity))
+        .bind(current_stats.total_license_purchase_cents.saturating_add(total_cents))
+        .bind(now)
+        .bind(reseller_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
 
+        tx.commit().await.map_err(db_err)?;
         Ok(ResellerPurchase {
             id: purchase_id,
             reseller_id: reseller_id.to_string(),
+            tier: tier.to_string(),
             quantity,
             unit_price_cents,
             discount_percent,
@@ -878,35 +1017,19 @@ impl ResellerService {
     }
 
     pub async fn get_link(&self, reseller_id: &str) -> Option<ResellerLink> {
-        let mut query = Statement::new(
-            "SELECT reseller_id, link_id, token, url, price_cents, tier, billing_period, max_uses, uses, created_at, expires_at \
-             FROM reseller_links WHERE reseller_id = ?",
-        );
-        query.set_consistency(Consistency::Quorum);
-        let result = self
-            .session
-            .query_unpaged(query, (reseller_id,))
-            .await
-            .ok()?;
-        let rows_result = result.into_rows_result().ok()?;
-        let mut rows = rows_result
-            .rows::<(String, Uuid, Option<String>, Option<String>, i64, String, String, i32, i32, DateTime<Utc>, Option<DateTime<Utc>>,)>()
-            .ok()?;
-        let (reseller_id, link_id, token, url, price_cents, tier, billing_period, max_uses, uses, created_at, expires_at) =
-            rows.next().transpose().ok()??;
-        Some(ResellerLink {
-            reseller_id,
-            link_id,
-            token: token.unwrap_or_default(),
-            url: url.unwrap_or_default(),
-            price_cents,
-            tier,
-            billing_period,
-            max_uses,
-            uses,
-            created_at,
-            expires_at,
-        })
+        let row = sqlx::query(
+            r#"
+            SELECT reseller_id, link_id, token, url, price_cents, tier, billing_period,
+                   max_uses, uses, created_at, expires_at
+            FROM reseller_links
+            WHERE reseller_id = $1
+            "#,
+        )
+        .bind(reseller_id)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()??;
+        Some(link_from_row(&row))
     }
 
     pub async fn create_link(
@@ -926,15 +1049,20 @@ impl ResellerService {
             .get_credits(reseller_id)
             .await
             .ok_or_else(|| "Reseller credits missing".to_string())?;
-        if credits.available_licenses <= 0 {
+        let tier = normalize_reseller_tier(&request.tier)?;
+        let available_tier_licenses = credits
+            .tier_credits
+            .iter()
+            .find(|entry| entry.tier == tier)
+            .map(|entry| entry.available_licenses)
+            .unwrap_or(0);
+        if available_tier_licenses <= 0 {
             return Err("No reseller licenses available".to_string());
         }
-
         let max_uses = request
             .max_uses
-            .unwrap_or(credits.available_licenses)
-            .clamp(1, credits.available_licenses);
-
+            .unwrap_or(available_tier_licenses)
+            .clamp(1, available_tier_licenses);
         if request.price_cents <= 0 {
             return Err("Invalid reseller price".to_string());
         }
@@ -945,17 +1073,17 @@ impl ResellerService {
             .expires_days
             .filter(|days| *days > 0)
             .map(|days| now + chrono::Duration::days(days));
-
         let token = sign_link_token(ResellerLinkClaims {
             sub: reseller_id.to_string(),
             link_id: link_id.to_string(),
             price_cents: request.price_cents,
-            tier: request.tier.clone(),
+            tier: tier.clone(),
             billing_period: request.billing_period.clone(),
             max_uses,
             iss: link_issuer(),
             iat: now.timestamp() as usize,
-            exp: (expires_at.unwrap_or_else(|| now + chrono::Duration::days(365))).timestamp() as usize,
+            exp: (expires_at.unwrap_or_else(|| now + chrono::Duration::days(365))).timestamp()
+                as usize,
         })?;
 
         let lang_path = std::env::var("DEFAULT_LANG_PATH").unwrap_or_else(|_| "en-us".to_string());
@@ -966,30 +1094,40 @@ impl ResellerService {
             token
         );
 
-        let mut query = Statement::new(
-            "INSERT INTO reseller_links \
-             (reseller_id, link_id, token, url, price_cents, tier, billing_period, max_uses, uses, created_at, expires_at) \
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)",
-        );
-        query.set_consistency(Consistency::Quorum);
-        self.session
-            .query_unpaged(
-                query,
-                (
-                    reseller_id,
-                    link_id,
-                    token.clone(),
-                    url.clone(),
-                    request.price_cents,
-                    request.tier.clone(),
-                    request.billing_period.clone(),
-                    max_uses,
-                    now,
-                    expires_at,
-                ),
+        sqlx::query(
+            r#"
+            INSERT INTO reseller_links (
+                reseller_id, link_id, token, url, price_cents, tier,
+                billing_period, max_uses, uses, created_at, expires_at
             )
-            .await
-            .map_err(|e| format!("Failed to create reseller link: {e}"))?;
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 0, $9, $10)
+            ON CONFLICT (reseller_id)
+            DO UPDATE SET
+                link_id = EXCLUDED.link_id,
+                token = EXCLUDED.token,
+                url = EXCLUDED.url,
+                price_cents = EXCLUDED.price_cents,
+                tier = EXCLUDED.tier,
+                billing_period = EXCLUDED.billing_period,
+                max_uses = EXCLUDED.max_uses,
+                uses = 0,
+                created_at = EXCLUDED.created_at,
+                expires_at = EXCLUDED.expires_at
+            "#,
+        )
+        .bind(reseller_id)
+        .bind(link_id)
+        .bind(&token)
+        .bind(&url)
+        .bind(request.price_cents)
+        .bind(&tier)
+        .bind(&request.billing_period)
+        .bind(max_uses)
+        .bind(now)
+        .bind(expires_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to create reseller link: {e}"))?;
 
         Ok(ResellerLinkResponse {
             reseller_id: reseller_id.to_string(),
@@ -997,7 +1135,7 @@ impl ResellerService {
             token,
             url,
             price_cents: request.price_cents,
-            tier: request.tier,
+            tier,
             billing_period: request.billing_period,
             max_uses,
             uses: 0,
@@ -1005,10 +1143,7 @@ impl ResellerService {
         })
     }
 
-    pub async fn validate_link_token(
-        &self,
-        token: &str,
-    ) -> Result<ResellerLinkClaims, String> {
+    pub async fn validate_link_token(&self, token: &str) -> Result<ResellerLinkClaims, String> {
         let claims = decode_link_token(token)?;
         let account = self
             .get_reseller_by_id(&claims.sub)
@@ -1036,93 +1171,50 @@ impl ResellerService {
             .get_credits(&claims.sub)
             .await
             .ok_or_else(|| "Reseller credits missing".to_string())?;
-        if credits.available_licenses <= 0 {
+        let available_tier_licenses = credits
+            .tier_credits
+            .iter()
+            .find(|entry| entry.tier == link.tier)
+            .map(|entry| entry.available_licenses)
+            .unwrap_or(0);
+        if available_tier_licenses <= 0 {
             return Err("No reseller licenses available".to_string());
         }
         Ok(claims)
     }
 
     pub async fn list_sales(&self, reseller_id: &str) -> Vec<ResellerSale> {
-        let mut query = Statement::new(
-            "SELECT id, reseller_id, link_id, user_email, amount_cents, currency, sale_type, payout_percent, payout_cents, subscription_id, created_at \
-             FROM reseller_sales WHERE reseller_id = ?",
-        );
-        query.set_consistency(Consistency::Quorum);
-        let result = match self
-            .session
-            .query_unpaged(query, (reseller_id,))
-            .await
-        {
-            Ok(result) => result,
-            Err(_) => return Vec::new(),
-        };
-        let rows_result = match result.into_rows_result() {
-            Ok(rows_result) => rows_result,
-            Err(_) => return Vec::new(),
-        };
-        let mut rows = match rows_result.rows::<(Uuid, String, Option<Uuid>, Option<String>, i64, String, String, i32, i64, Option<String>, DateTime<Utc>)>() {
-            Ok(rows) => rows,
-            Err(_) => return Vec::new(),
-        };
-        let mut sales = Vec::new();
-        while let Some(row) = rows.next().transpose().ok().flatten() {
-            let (id, reseller_id, link_id, user_email, amount_cents, currency, sale_type, payout_percent, payout_cents, subscription_id, created_at) = row;
-            sales.push(ResellerSale {
-                id,
-                reseller_id,
-                link_id,
-                user_email,
-                amount_cents,
-                currency,
-                sale_type,
-                payout_percent,
-                payout_cents,
-                subscription_id,
-                created_at,
-            });
-        }
-        sales
+        let rows = sqlx::query(
+            r#"
+            SELECT id, reseller_id, link_id, user_email, amount_cents, currency, sale_type,
+                   payout_percent, payout_cents, subscription_id, created_at
+            FROM reseller_sales
+            WHERE reseller_id = $1
+            ORDER BY created_at DESC, id ASC
+            "#,
+        )
+        .bind(reseller_id)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default();
+        rows.into_iter().map(|row| sale_from_row(&row)).collect()
     }
 
     pub async fn list_all_sales(&self, limit: usize) -> Vec<ResellerSale> {
-        let mut query = Statement::new(
-            "SELECT id, reseller_id, link_id, user_email, amount_cents, currency, sale_type, payout_percent, payout_cents, subscription_id, created_at \
-             FROM reseller_sales_by_created WHERE bucket = ?",
-        );
-        query.set_consistency(Consistency::Quorum);
-        let result = match self.session.query_unpaged(query, ("all",)).await {
-            Ok(result) => result,
-            Err(_) => return Vec::new(),
-        };
-        let rows_result = match result.into_rows_result() {
-            Ok(rows_result) => rows_result,
-            Err(_) => return Vec::new(),
-        };
-        let mut rows = match rows_result.rows::<(Uuid, String, Option<Uuid>, Option<String>, i64, String, String, i32, i64, Option<String>, DateTime<Utc>)>() {
-            Ok(rows) => rows,
-            Err(_) => return Vec::new(),
-        };
-        let mut sales = Vec::new();
-        while let Some(row) = rows.next().transpose().ok().flatten() {
-            let (id, reseller_id, link_id, user_email, amount_cents, currency, sale_type, payout_percent, payout_cents, subscription_id, created_at) = row;
-            sales.push(ResellerSale {
-                id,
-                reseller_id,
-                link_id,
-                user_email,
-                amount_cents,
-                currency,
-                sale_type,
-                payout_percent,
-                payout_cents,
-                subscription_id,
-                created_at,
-            });
-            if sales.len() >= limit {
-                break;
-            }
-        }
-        sales
+        let rows = sqlx::query(
+            r#"
+            SELECT id, reseller_id, link_id, user_email, amount_cents, currency, sale_type,
+                   payout_percent, payout_cents, subscription_id, created_at
+            FROM reseller_sales
+            ORDER BY created_at DESC, id ASC
+            LIMIT $1
+            "#,
+        )
+        .bind(limit as i64)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default();
+        rows.into_iter().map(|row| sale_from_row(&row)).collect()
     }
 
     pub async fn record_subscription_payment(
@@ -1138,7 +1230,6 @@ impl ResellerService {
         } else {
             true
         };
-
         if is_initial {
             self.consume_credit(reseller_id, link_id).await?;
             self.record_sale(
@@ -1164,7 +1255,6 @@ impl ResellerService {
             )
             .await?;
         }
-
         Ok(())
     }
 
@@ -1176,9 +1266,7 @@ impl ResellerService {
         user_email: Option<String>,
         reference_id: &str,
     ) -> Result<(), String> {
-        let inserted = self
-            .mark_subscription_if_new(reference_id, reseller_id)
-            .await?;
+        let inserted = self.mark_subscription_if_new(reference_id, reseller_id).await?;
         if !inserted {
             return Ok(());
         }
@@ -1192,8 +1280,7 @@ impl ResellerService {
             "initial",
             100,
         )
-        .await?;
-        Ok(())
+        .await
     }
 
     async fn record_sale(
@@ -1209,106 +1296,114 @@ impl ResellerService {
         let id = Uuid::new_v4();
         let now = Utc::now();
         let payout_cents = amount_cents.saturating_mul(payout_percent as i64) / 100;
-        let mut query = Statement::new(
-            "INSERT INTO reseller_sales \
-             (reseller_id, created_at, id, link_id, user_email, amount_cents, currency, sale_type, payout_percent, payout_cents, subscription_id) \
-             VALUES (?, ?, ?, ?, ?, ?, 'usd', ?, ?, ?, ?)",
-        );
-        query.set_consistency(Consistency::Quorum);
-        self.session
-            .query_unpaged(
-                query,
-                (
-                    reseller_id,
-                    now,
-                    id,
-                    link_id,
-                    user_email.clone(),
-                    amount_cents,
-                    sale_type,
-                    payout_percent,
-                    payout_cents,
-                    subscription_id.clone(),
-                ),
+        sqlx::query(
+            r#"
+            INSERT INTO reseller_sales (
+                id, reseller_id, link_id, user_email, amount_cents, currency,
+                sale_type, payout_percent, payout_cents, subscription_id, created_at
             )
-            .await
-            .map_err(|e| format!("Failed to record reseller sale: {e}"))?;
-        let mut query_all = Statement::new(
-            "INSERT INTO reseller_sales_by_created \
-             (bucket, created_at, id, reseller_id, link_id, user_email, amount_cents, currency, sale_type, payout_percent, payout_cents, subscription_id) \
-             VALUES ('all', ?, ?, ?, ?, ?, ?, 'usd', ?, ?, ?, ?)",
-        );
-        query_all.set_consistency(Consistency::Quorum);
-        self.session
-            .query_unpaged(
-                query_all,
-                (
-                    now,
-                    id,
-                    reseller_id,
-                    link_id,
-                    user_email,
-                    amount_cents,
-                    sale_type,
-                    payout_percent,
-                    payout_cents,
-                    subscription_id,
-                ),
-            )
-            .await
-            .map_err(|e| format!("Failed to record global reseller sale: {e}"))?;
-        self
-            .update_stats_after_sale(
-                reseller_id,
-                amount_cents,
-                payout_cents,
-                sale_type,
-                now,
-            )
+            VALUES ($1, $2, $3, $4, $5, 'usd', $6, $7, $8, $9, $10)
+            "#,
+        )
+        .bind(id)
+        .bind(reseller_id)
+        .bind(link_id)
+        .bind(user_email.clone())
+        .bind(amount_cents)
+        .bind(sale_type)
+        .bind(payout_percent)
+        .bind(payout_cents)
+        .bind(subscription_id)
+        .bind(now)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to record reseller sale: {e}"))?;
+        self.update_stats_after_sale(reseller_id, amount_cents, payout_cents, sale_type, now)
             .await?;
         Ok(())
     }
 
     async fn consume_credit(&self, reseller_id: &str, link_id: Option<Uuid>) -> Result<(), String> {
-        let credits = self
-            .get_credits(reseller_id)
-            .await
-            .ok_or_else(|| "Reseller credits missing".to_string())?;
-        if credits.available_licenses <= 0 {
-            return Err("No reseller licenses available".to_string());
-        }
-        let now = Utc::now();
-        let new_available = credits.available_licenses - 1;
-        let new_used = credits.used_licenses + 1;
+        let mut tx = self.pool.begin().await.map_err(db_err)?;
+        let credits_row = sqlx::query(
+            "SELECT available_licenses, used_licenses, tier_credits FROM reseller_credits WHERE reseller_id = $1 FOR UPDATE",
+        )
+        .bind(reseller_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(db_err)?
+        .ok_or_else(|| "Reseller credits missing".to_string())?;
+        let mut tier_credits = credits_row
+            .try_get::<Option<SqlxJson<HashMap<String, TierCreditBalance>>>, _>("tier_credits")
+            .ok()
+            .flatten()
+            .map(|value| value.0)
+            .unwrap_or_else(|| {
+                fallback_tier_credits_map(
+                    credits_row.try_get("available_licenses").unwrap_or(0),
+                    credits_row.try_get("used_licenses").unwrap_or(0),
+                )
+            });
+        let mut consumed_tier: Option<String> = None;
 
-        let mut credit_query = Statement::new(
-            "UPDATE reseller_credits SET available_licenses = ?, used_licenses = ?, updated_at = ? WHERE reseller_id = ?",
-        );
-        credit_query.set_consistency(Consistency::Quorum);
-        self.session
-            .query_unpaged(credit_query, (new_available, new_used, now, reseller_id))
+        if let Some(link_id) = link_id {
+            let link_row = sqlx::query(
+                "SELECT uses, max_uses, tier FROM reseller_links WHERE reseller_id = $1 FOR UPDATE",
+            )
+            .bind(reseller_id)
+            .fetch_optional(&mut *tx)
             .await
-            .map_err(|e| format!("Failed to update reseller credits: {e}"))?;
-
-        if let Some(_link_id) = link_id {
-            let link = self
-                .get_link(reseller_id)
-                .await
-                .ok_or_else(|| "Reseller link not found".to_string())?;
-            if link.uses >= link.max_uses {
+            .map_err(db_err)?
+            .ok_or_else(|| "Reseller link not found".to_string())?;
+            let uses: i32 = link_row.try_get("uses").map_err(db_err)?;
+            let max_uses: i32 = link_row.try_get("max_uses").map_err(db_err)?;
+            consumed_tier = Some(normalize_reseller_tier(
+                &link_row.try_get::<String, _>("tier").map_err(db_err)?,
+            )?);
+            if uses >= max_uses {
+                tx.rollback().await.map_err(db_err)?;
                 return Err("Reseller link has no remaining uses".to_string());
             }
-            let new_uses = link.uses + 1;
-            let mut link_query = Statement::new(
-                "UPDATE reseller_links SET uses = ? WHERE reseller_id = ?",
-            );
-            link_query.set_consistency(Consistency::Quorum);
-            self.session
-                .query_unpaged(link_query, (new_uses, reseller_id))
+            let current_link_id: Uuid = sqlx::query_scalar(
+                "SELECT link_id FROM reseller_links WHERE reseller_id = $1",
+            )
+            .bind(reseller_id)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(db_err)?;
+            if current_link_id != link_id {
+                tx.rollback().await.map_err(db_err)?;
+                return Err("Reseller link mismatch".to_string());
+            }
+            sqlx::query("UPDATE reseller_links SET uses = $1 WHERE reseller_id = $2")
+                .bind(uses + 1)
+                .bind(reseller_id)
+                .execute(&mut *tx)
                 .await
-                .map_err(|e| format!("Failed to update reseller link usage: {e}"))?;
+                .map_err(db_err)?;
         }
+        let tier = consumed_tier.unwrap_or_else(|| "pro".to_string());
+        let tier_balance = tier_credits.entry(tier).or_default();
+        if tier_balance.available_licenses <= 0 {
+            tx.rollback().await.map_err(db_err)?;
+            return Err("No reseller licenses available".to_string());
+        }
+        tier_balance.available_licenses -= 1;
+        tier_balance.used_licenses += 1;
+        let (available_licenses, used_licenses) = summarize_tier_credits(&tier_credits);
 
+        sqlx::query(
+            "UPDATE reseller_credits SET available_licenses = $1, used_licenses = $2, tier_credits = $3, updated_at = $4 WHERE reseller_id = $5",
+        )
+        .bind(available_licenses)
+        .bind(used_licenses)
+        .bind(SqlxJson(tier_credits))
+        .bind(Utc::now())
+        .bind(reseller_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(db_err)?;
+        tx.commit().await.map_err(db_err)?;
         Ok(())
     }
 
@@ -1317,17 +1412,17 @@ impl ResellerService {
         subscription_id: &str,
         reseller_id: &str,
     ) -> Result<bool, String> {
-        let mut query = Statement::new(
-            "INSERT INTO reseller_subscriptions (subscription_id, reseller_id, created_at) \
-             VALUES (?, ?, ?) IF NOT EXISTS",
-        );
-        query.set_consistency(Consistency::Quorum);
-        let result = self
-            .session
-            .query_unpaged(query, (subscription_id, reseller_id, Utc::now()))
-            .await
-            .map_err(|e| format!("Failed to record reseller subscription: {e}"))?;
-        lwt_was_applied(result)
+        let rows = sqlx::query(
+            "INSERT INTO reseller_subscriptions (subscription_id, reseller_id, created_at) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING",
+        )
+        .bind(subscription_id)
+        .bind(reseller_id)
+        .bind(Utc::now())
+        .execute(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to record reseller subscription: {e}"))?
+        .rows_affected();
+        Ok(rows > 0)
     }
 
     async fn update_stats_after_sale(
@@ -1360,49 +1455,110 @@ impl ResellerService {
 
         let is_initial = sale_type == "initial";
         let new_total_sales = current.total_sales_count.saturating_add(1);
-        let new_initial_sales = current
-            .initial_sales_count
-            .saturating_add(if is_initial { 1 } else { 0 });
-        let new_renewal_sales = current
-            .renewal_sales_count
-            .saturating_add(if is_initial { 0 } else { 1 });
-        let new_total_conversions = current
-            .total_conversions
-            .saturating_add(if is_initial { 1 } else { 0 });
+        let new_initial_sales = current.initial_sales_count.saturating_add(if is_initial { 1 } else { 0 });
+        let new_renewal_sales = current.renewal_sales_count.saturating_add(if is_initial { 0 } else { 1 });
+        let new_total_conversions = current.total_conversions.saturating_add(if is_initial { 1 } else { 0 });
         let new_total_sold = current.total_sold_cents.saturating_add(amount_cents);
         let new_total_payout = current.total_payout_cents.saturating_add(payout_cents);
-        let new_score = calculate_conversion_score(
-            new_total_conversions,
-            new_renewal_sales,
-            new_total_sold,
-        );
+        let new_score = calculate_conversion_score(new_total_conversions, new_renewal_sales, new_total_sold);
 
-        let mut query = Statement::new(
-            "UPDATE reseller_stats \
-             SET username = ?, conversion_score = ?, total_sales_count = ?, initial_sales_count = ?, renewal_sales_count = ?, total_conversions = ?, total_sold_cents = ?, total_payout_cents = ?, updated_at = ?, last_sale_at = ? \
-             WHERE reseller_id = ?",
-        );
-        query.set_consistency(Consistency::Quorum);
-        self.session
-            .query_unpaged(
-                query,
-                (
-                    account.username,
-                    new_score,
-                    new_total_sales,
-                    new_initial_sales,
-                    new_renewal_sales,
-                    new_total_conversions,
-                    new_total_sold,
-                    new_total_payout,
-                    sale_time,
-                    Some(sale_time),
-                    reseller_id,
-                ),
-            )
-            .await
-            .map_err(|e| format!("Failed to update reseller stats: {e}"))?;
+        sqlx::query(
+            r#"
+            UPDATE reseller_stats
+            SET username = $1,
+                conversion_score = $2,
+                total_sales_count = $3,
+                initial_sales_count = $4,
+                renewal_sales_count = $5,
+                total_conversions = $6,
+                total_sold_cents = $7,
+                total_payout_cents = $8,
+                updated_at = $9,
+                last_sale_at = $10
+            WHERE reseller_id = $11
+            "#,
+        )
+        .bind(account.username)
+        .bind(new_score)
+        .bind(new_total_sales)
+        .bind(new_initial_sales)
+        .bind(new_renewal_sales)
+        .bind(new_total_conversions)
+        .bind(new_total_sold)
+        .bind(new_total_payout)
+        .bind(sale_time)
+        .bind(Some(sale_time))
+        .bind(reseller_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to update reseller stats: {e}"))?;
         Ok(())
+    }
+}
+
+fn db_err<E: std::fmt::Display>(err: E) -> String {
+    err.to_string()
+}
+
+fn account_from_row(row: &sqlx::postgres::PgRow) -> ResellerAccount {
+    ResellerAccount {
+        reseller_id: row.try_get("reseller_id").unwrap_or_default(),
+        username: row.try_get("username").unwrap_or_default(),
+        email: row.try_get("email").unwrap_or_default(),
+        approved: row.try_get("approved").unwrap_or(false),
+        created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),
+        approved_at: row.try_get("approved_at").ok(),
+        notes: row.try_get("notes").ok(),
+    }
+}
+
+fn stats_from_row(row: &sqlx::postgres::PgRow) -> ResellerStats {
+    ResellerStats {
+        reseller_id: row.try_get("reseller_id").unwrap_or_default(),
+        username: row.try_get("username").unwrap_or_default(),
+        conversion_score: row.try_get("conversion_score").unwrap_or(0),
+        total_sales_count: row.try_get("total_sales_count").unwrap_or(0),
+        initial_sales_count: row.try_get("initial_sales_count").unwrap_or(0),
+        renewal_sales_count: row.try_get("renewal_sales_count").unwrap_or(0),
+        total_conversions: row.try_get("total_conversions").unwrap_or(0),
+        total_sold_cents: row.try_get("total_sold_cents").unwrap_or(0),
+        total_payout_cents: row.try_get("total_payout_cents").unwrap_or(0),
+        total_licenses_purchased: row.try_get("total_licenses_purchased").unwrap_or(0),
+        total_license_purchase_cents: row.try_get("total_license_purchase_cents").unwrap_or(0),
+        updated_at: row.try_get("updated_at").unwrap_or_else(|_| Utc::now()),
+        last_sale_at: row.try_get("last_sale_at").ok(),
+    }
+}
+
+fn link_from_row(row: &sqlx::postgres::PgRow) -> ResellerLink {
+    ResellerLink {
+        reseller_id: row.try_get("reseller_id").unwrap_or_default(),
+        link_id: row.try_get("link_id").unwrap_or_else(|_| Uuid::nil()),
+        token: row.try_get("token").unwrap_or_default(),
+        url: row.try_get("url").unwrap_or_default(),
+        price_cents: row.try_get("price_cents").unwrap_or(0),
+        tier: row.try_get("tier").unwrap_or_default(),
+        billing_period: row.try_get("billing_period").unwrap_or_default(),
+        max_uses: row.try_get("max_uses").unwrap_or(0),
+        uses: row.try_get("uses").unwrap_or(0),
+        created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),
+        expires_at: row.try_get("expires_at").ok(),
+    }
+}
+
+fn sale_from_row(row: &sqlx::postgres::PgRow) -> ResellerSale {
+    ResellerSale {
+        id: row.try_get("id").unwrap_or_else(|_| Uuid::nil()),
+        reseller_id: row.try_get("reseller_id").unwrap_or_default(),
+        link_id: row.try_get("link_id").ok(),
+        user_email: row.try_get("user_email").ok(),
+        amount_cents: row.try_get("amount_cents").unwrap_or(0),
+        currency: row.try_get("currency").unwrap_or_else(|_| "usd".to_string()),
+        sale_type: row.try_get("sale_type").unwrap_or_default(),
+        payout_percent: row.try_get("payout_percent").unwrap_or(0),
+        payout_cents: row.try_get("payout_cents").unwrap_or(0),
+        subscription_id: row.try_get("subscription_id").ok(),
+        created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),
     }
 }
 
@@ -1450,6 +1606,16 @@ fn renewal_percent() -> i32 {
         .unwrap_or(60)
 }
 
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+struct TierCreditBalance {
+    available_licenses: i32,
+    used_licenses: i32,
+}
+
+fn reseller_license_tiers() -> &'static [&'static str] {
+    &["basic", "pro", "advanced", "vip", "enterprise"]
+}
+
 fn default_base_license_price_cents() -> i64 {
     std::env::var("RESELLER_LICENSE_PRICE_CENTS")
         .ok()
@@ -1461,7 +1627,6 @@ fn default_base_license_price_cents() -> i64 {
 fn default_discount_tiers() -> Vec<ResellerDiscountTier> {
     let tiers = std::env::var("RESELLER_BULK_DISCOUNT_TIERS")
         .unwrap_or_else(|_| "5:5,10:10,25:15,50:20".to_string());
-
     let mut parsed = Vec::new();
     for entry in tiers.split(',') {
         let mut parts = entry.trim().split(':');
@@ -1478,33 +1643,15 @@ fn default_discount_tiers() -> Vec<ResellerDiscountTier> {
     }
     if parsed.is_empty() {
         vec![
-            ResellerDiscountTier {
-                min_quantity: 5,
-                discount_percent: 5,
-            },
-            ResellerDiscountTier {
-                min_quantity: 10,
-                discount_percent: 10,
-            },
-            ResellerDiscountTier {
-                min_quantity: 25,
-                discount_percent: 15,
-            },
-            ResellerDiscountTier {
-                min_quantity: 50,
-                discount_percent: 20,
-            },
+            ResellerDiscountTier { min_quantity: 5, discount_percent: 5 },
+            ResellerDiscountTier { min_quantity: 10, discount_percent: 10 },
+            ResellerDiscountTier { min_quantity: 25, discount_percent: 15 },
+            ResellerDiscountTier { min_quantity: 50, discount_percent: 20 },
         ]
     } else {
         parsed.sort_by_key(|tier| tier.min_quantity);
         parsed
     }
-}
-
-fn parse_discount_tiers_json(raw: &str) -> Option<Vec<ResellerDiscountTier>> {
-    let tiers: Vec<ResellerDiscountTier> = serde_json::from_str(raw).ok()?;
-    validate_discount_tiers(&tiers).ok()?;
-    Some(tiers)
 }
 
 fn validate_discount_tiers(tiers: &[ResellerDiscountTier]) -> Result<(), String> {
@@ -1520,6 +1667,165 @@ fn validate_discount_tiers(tiers: &[ResellerDiscountTier]) -> Result<(), String>
         }
     }
     Ok(())
+}
+
+fn default_tier_pricing() -> Vec<ResellerTierPricing> {
+    let default_discounts = default_discount_tiers();
+    reseller_license_tiers()
+        .iter()
+        .map(|tier| ResellerTierPricing {
+            tier: (*tier).to_string(),
+            base_license_price_cents: default_base_price_for_tier(tier),
+            discount_tiers: default_discounts.clone(),
+        })
+        .collect()
+}
+
+fn legacy_tier_pricing_from_base(
+    legacy_base_license_price_cents: i64,
+    discount_tiers: &[ResellerDiscountTier],
+) -> Vec<ResellerTierPricing> {
+    reseller_license_tiers()
+        .iter()
+        .map(|tier| ResellerTierPricing {
+            tier: (*tier).to_string(),
+            base_license_price_cents: if *tier == "pro" {
+                legacy_base_license_price_cents
+            } else {
+                default_base_price_for_tier(tier)
+            },
+            discount_tiers: discount_tiers.to_vec(),
+        })
+        .collect()
+}
+
+fn default_base_price_for_tier(tier: &str) -> i64 {
+    match tier {
+        "basic" => 2900,
+        "pro" => 7900,
+        "advanced" => 14900,
+        "vip" => 29900,
+        "enterprise" => 49900,
+        _ => default_base_license_price_cents(),
+    }
+}
+
+fn validate_tier_pricing(tier_pricing: &[ResellerTierPricing]) -> Result<(), String> {
+    if tier_pricing.is_empty() {
+        return Err("tier_pricing cannot be empty".to_string());
+    }
+    for entry in tier_pricing {
+        normalize_reseller_tier(&entry.tier)?;
+        if entry.base_license_price_cents <= 0 {
+            return Err(format!(
+                "base_license_price_cents must be greater than zero for tier {}",
+                entry.tier
+            ));
+        }
+        validate_discount_tiers(&entry.discount_tiers)?;
+    }
+    Ok(())
+}
+
+fn normalize_reseller_tier(raw: &str) -> Result<String, String> {
+    let tier = raw.trim().to_lowercase();
+    if reseller_license_tiers()
+        .iter()
+        .any(|known| *known == tier.as_str())
+    {
+        Ok(tier)
+    } else {
+        Err(format!("Unsupported reseller tier '{}'", raw.trim()))
+    }
+}
+
+fn fallback_tier_credits_map(
+    available_licenses: i32,
+    used_licenses: i32,
+) -> HashMap<String, TierCreditBalance> {
+    let mut map = HashMap::new();
+    if available_licenses > 0 || used_licenses > 0 {
+        map.insert(
+            "pro".to_string(),
+            TierCreditBalance {
+                available_licenses,
+                used_licenses,
+            },
+        );
+    }
+    map
+}
+
+fn tier_credit_rows_from_map(
+    balances: &HashMap<String, TierCreditBalance>,
+) -> Vec<ResellerTierCredits> {
+    let mut rows = balances
+        .iter()
+        .map(|(tier, balance)| ResellerTierCredits {
+            tier: tier.clone(),
+            available_licenses: balance.available_licenses,
+            used_licenses: balance.used_licenses,
+        })
+        .collect::<Vec<_>>();
+    rows.sort_by(|a, b| a.tier.cmp(&b.tier));
+    rows
+}
+
+fn tier_credits_map_from_rows(
+    rows: &[ResellerTierCredits],
+) -> HashMap<String, TierCreditBalance> {
+    rows.iter()
+        .map(|row| {
+            (
+                row.tier.clone(),
+                TierCreditBalance {
+                    available_licenses: row.available_licenses,
+                    used_licenses: row.used_licenses,
+                },
+            )
+        })
+        .collect()
+}
+
+fn summarize_tier_credits(balances: &HashMap<String, TierCreditBalance>) -> (i32, i32) {
+    balances.values().fold((0, 0), |(available, used), balance| {
+        (
+            available.saturating_add(balance.available_licenses),
+            used.saturating_add(balance.used_licenses),
+        )
+    })
+}
+
+fn normalize_optional_wallet(value: Option<String>) -> Option<String> {
+    value
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+fn is_valid_email(email: &str) -> bool {
+    let email = email.trim();
+    if email.len() > 254 {
+        return false;
+    }
+    let mut parts = email.split('@');
+    let local = match parts.next() {
+        Some(part) if !part.is_empty() && part.len() <= 64 => part,
+        _ => return false,
+    };
+    let domain = match parts.next() {
+        Some(part) if !part.is_empty() => part,
+        _ => return false,
+    };
+    if parts.next().is_some() {
+        return false;
+    }
+    if local.starts_with('.') || local.ends_with('.') || local.contains("..") {
+        return false;
+    }
+    if !domain.contains('.') || domain.starts_with('.') || domain.ends_with('.') {
+        return false;
+    }
+    !email.chars().any(|c| c.is_whitespace())
 }
 
 fn discount_percent_for_quantity(quantity: i32, tiers: &[ResellerDiscountTier]) -> i32 {
@@ -1552,323 +1858,241 @@ fn calculate_conversion_score(
     }
 }
 
-fn lwt_was_applied(result: QueryResult) -> Result<bool, String> {
-    let rows_result = result
-        .into_rows_result()
-        .map_err(|e| format!("LWT response missing rows: {e}"))?;
-    let applied_idx = rows_result
-        .column_specs()
-        .get_by_name("[applied]")
-        .map(|(idx, _)| idx)
-        .ok_or_else(|| "LWT result missing [applied] column".to_string())?;
-    let row = rows_result
-        .maybe_first_row::<Row>()
-        .map_err(|e| format!("LWT response decode failed: {e}"))?
-        .ok_or_else(|| "LWT result missing row".to_string())?;
-    match row.columns.get(applied_idx).and_then(|value| value.as_ref()) {
-        Some(CqlValue::Boolean(applied)) => Ok(*applied),
-        Some(other) => Err(format!(
-            "LWT result returned unexpected [applied] value: {other}"
-        )),
-        None => Ok(false),
-    }
-}
-
-async fn build_session(
-    contact_points: &str,
-    keyspace: &str,
-) -> Result<Session, NewSessionError> {
-    let mut builder = SessionBuilder::new();
-    for point in contact_points
-        .split(',')
-        .map(|p| p.trim())
-        .filter(|p| !p.is_empty())
-    {
-        builder = builder.known_node(point);
-    }
-
-    let session = builder.build().await?;
-    let replication_factor = std::env::var("CASSANDRA_REPLICATION_FACTOR")
-        .ok()
-        .and_then(|v| v.parse::<u32>().ok())
-        .unwrap_or(1);
-    let create_keyspace = format!(
-        "CREATE KEYSPACE IF NOT EXISTS {} WITH replication = {{'class': 'SimpleStrategy', 'replication_factor': {}}}",
-        keyspace, replication_factor
-    );
-    let _ = session.query_unpaged(create_keyspace, ()).await;
-    session.use_keyspace(keyspace, false).await.ok();
-
-    let _ = session
-        .query_unpaged(
-            r#"
-            CREATE TABLE IF NOT EXISTS reseller_accounts (
-                reseller_id text PRIMARY KEY,
-                email text,
-                username text,
-                approved boolean,
-                created_at timestamp,
-                approved_at timestamp,
-                notes text
-            )
-            "#,
-            (),
+async fn initialize_schema(pool: &PgPool) -> Result<(), String> {
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS reseller_accounts (
+            reseller_id TEXT PRIMARY KEY,
+            email TEXT NOT NULL UNIQUE,
+            username TEXT NOT NULL,
+            approved BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at TIMESTAMPTZ NOT NULL,
+            approved_at TIMESTAMPTZ,
+            notes TEXT
         )
-        .await;
-
-    let _ = session
-        .query_unpaged(
-            r#"
-            CREATE TABLE IF NOT EXISTS reseller_purchases (
-                reseller_id text,
-                created_at timestamp,
-                id uuid,
-                quantity int,
-                unit_price_cents bigint,
-                discount_percent int,
-                subtotal_cents bigint,
-                discount_cents bigint,
-                total_cents bigint,
-                PRIMARY KEY (reseller_id, created_at, id)
-            ) WITH CLUSTERING ORDER BY (created_at DESC, id ASC)
-            "#,
-            (),
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS reseller_credits (
+            reseller_id TEXT PRIMARY KEY REFERENCES reseller_accounts(reseller_id) ON DELETE CASCADE,
+            available_licenses INTEGER NOT NULL DEFAULT 0,
+            used_licenses INTEGER NOT NULL DEFAULT 0,
+            tier_credits JSONB NOT NULL DEFAULT '{}'::jsonb,
+            updated_at TIMESTAMPTZ NOT NULL
         )
-        .await;
-
-    let _ = session
-        .query_unpaged(
-            r#"
-            CREATE TABLE IF NOT EXISTS reseller_stats (
-                reseller_id text PRIMARY KEY,
-                username text,
-                conversion_score int,
-                total_sales_count bigint,
-                initial_sales_count bigint,
-                renewal_sales_count bigint,
-                total_conversions bigint,
-                total_sold_cents bigint,
-                total_payout_cents bigint,
-                total_licenses_purchased int,
-                total_license_purchase_cents bigint,
-                updated_at timestamp,
-                last_sale_at timestamp
-            )
-            "#,
-            (),
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS reseller_stats (
+            reseller_id TEXT PRIMARY KEY REFERENCES reseller_accounts(reseller_id) ON DELETE CASCADE,
+            username TEXT NOT NULL,
+            conversion_score INTEGER NOT NULL DEFAULT 0,
+            total_sales_count BIGINT NOT NULL DEFAULT 0,
+            initial_sales_count BIGINT NOT NULL DEFAULT 0,
+            renewal_sales_count BIGINT NOT NULL DEFAULT 0,
+            total_conversions BIGINT NOT NULL DEFAULT 0,
+            total_sold_cents BIGINT NOT NULL DEFAULT 0,
+            total_payout_cents BIGINT NOT NULL DEFAULT 0,
+            total_licenses_purchased INTEGER NOT NULL DEFAULT 0,
+            total_license_purchase_cents BIGINT NOT NULL DEFAULT 0,
+            updated_at TIMESTAMPTZ NOT NULL,
+            last_sale_at TIMESTAMPTZ
         )
-        .await;
-
-    let _ = session
-        .query_unpaged("ALTER TABLE reseller_stats ADD username text", ())
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE reseller_stats ADD conversion_score int", ())
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE reseller_stats ADD total_sales_count bigint", ())
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE reseller_stats ADD initial_sales_count bigint", ())
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE reseller_stats ADD renewal_sales_count bigint", ())
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE reseller_stats ADD total_conversions bigint", ())
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE reseller_stats ADD total_sold_cents bigint", ())
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE reseller_stats ADD total_payout_cents bigint", ())
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE reseller_stats ADD total_licenses_purchased int", ())
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE reseller_stats ADD total_license_purchase_cents bigint", ())
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE reseller_stats ADD updated_at timestamp", ())
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE reseller_stats ADD last_sale_at timestamp", ())
-        .await;
-
-    let _ = session
-        .query_unpaged(
-            r#"
-            CREATE TABLE IF NOT EXISTS reseller_accounts_by_email (
-                email text PRIMARY KEY,
-                reseller_id text
-            )
-            "#,
-            (),
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS reseller_whitelist (
+            email TEXT PRIMARY KEY,
+            crypto_wallet TEXT,
+            email_verified BOOLEAN NOT NULL DEFAULT FALSE,
+            wallet_verified BOOLEAN NOT NULL DEFAULT FALSE,
+            created_at TIMESTAMPTZ NOT NULL,
+            updated_at TIMESTAMPTZ NOT NULL
         )
-        .await;
-
-    let _ = session
-        .query_unpaged(
-            r#"
-            CREATE TABLE IF NOT EXISTS reseller_credits (
-                reseller_id text PRIMARY KEY,
-                available_licenses int,
-                used_licenses int,
-                updated_at timestamp
-            )
-            "#,
-            (),
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS reseller_pricing_config (
+            config_id TEXT PRIMARY KEY,
+            base_license_price_cents BIGINT NOT NULL,
+            discount_tiers JSONB NOT NULL,
+            tier_pricing JSONB,
+            updated_at TIMESTAMPTZ NOT NULL
         )
-        .await;
-
-    let _ = session
-        .query_unpaged(
-            r#"
-            CREATE TABLE IF NOT EXISTS reseller_links (
-                reseller_id text PRIMARY KEY,
-                link_id uuid,
-                token text,
-                url text,
-                price_cents bigint,
-                tier text,
-                billing_period text,
-                max_uses int,
-                uses int,
-                created_at timestamp,
-                expires_at timestamp
-            )
-            "#,
-            (),
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS reseller_purchases (
+            id UUID PRIMARY KEY,
+            reseller_id TEXT NOT NULL REFERENCES reseller_accounts(reseller_id) ON DELETE CASCADE,
+            tier TEXT NOT NULL DEFAULT 'pro',
+            quantity INTEGER NOT NULL,
+            unit_price_cents BIGINT NOT NULL,
+            discount_percent INTEGER NOT NULL,
+            subtotal_cents BIGINT NOT NULL,
+            discount_cents BIGINT NOT NULL,
+            total_cents BIGINT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL
         )
-        .await;
-
-    let _ = session
-        .query_unpaged("ALTER TABLE reseller_links ADD token text", ())
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE reseller_links ADD url text", ())
-        .await;
-
-    let _ = session
-        .query_unpaged(
-            r#"
-            CREATE TABLE IF NOT EXISTS reseller_sales (
-                reseller_id text,
-                created_at timestamp,
-                id uuid,
-                link_id uuid,
-                user_email text,
-                amount_cents bigint,
-                currency text,
-                sale_type text,
-                payout_percent int,
-                payout_cents bigint,
-                subscription_id text,
-                PRIMARY KEY (reseller_id, created_at, id)
-            ) WITH CLUSTERING ORDER BY (created_at DESC, id ASC)
-            "#,
-            (),
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS reseller_purchase_sessions (
+            session_id TEXT PRIMARY KEY,
+            reseller_id TEXT NOT NULL REFERENCES reseller_accounts(reseller_id) ON DELETE CASCADE,
+            tier TEXT NOT NULL DEFAULT 'pro',
+            quantity INTEGER NOT NULL,
+            unit_price_cents BIGINT NOT NULL,
+            discount_percent INTEGER NOT NULL,
+            subtotal_cents BIGINT NOT NULL,
+            discount_cents BIGINT NOT NULL,
+            total_cents BIGINT NOT NULL,
+            status TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL,
+            updated_at TIMESTAMPTZ NOT NULL
         )
-        .await;
-    let _ = session
-        .query_unpaged(
-            r#"
-            CREATE TABLE IF NOT EXISTS reseller_sales_by_created (
-                bucket text,
-                created_at timestamp,
-                id uuid,
-                reseller_id text,
-                link_id uuid,
-                user_email text,
-                amount_cents bigint,
-                currency text,
-                sale_type text,
-                payout_percent int,
-                payout_cents bigint,
-                subscription_id text,
-                PRIMARY KEY (bucket, created_at, id)
-            ) WITH CLUSTERING ORDER BY (created_at DESC, id ASC)
-            "#,
-            (),
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS reseller_processed_checkout_sessions (
+            session_id TEXT PRIMARY KEY,
+            processed_at TIMESTAMPTZ NOT NULL
         )
-        .await;
-
-    let _ = session
-        .query_unpaged(
-            r#"
-            CREATE TABLE IF NOT EXISTS reseller_subscriptions (
-                subscription_id text PRIMARY KEY,
-                reseller_id text,
-                created_at timestamp
-            )
-            "#,
-            (),
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS reseller_links (
+            reseller_id TEXT PRIMARY KEY REFERENCES reseller_accounts(reseller_id) ON DELETE CASCADE,
+            link_id UUID NOT NULL,
+            token TEXT NOT NULL,
+            url TEXT NOT NULL,
+            price_cents BIGINT NOT NULL,
+            tier TEXT NOT NULL,
+            billing_period TEXT NOT NULL,
+            max_uses INTEGER NOT NULL,
+            uses INTEGER NOT NULL DEFAULT 0,
+            created_at TIMESTAMPTZ NOT NULL,
+            expires_at TIMESTAMPTZ
         )
-        .await;
-
-    let _ = session
-        .query_unpaged(
-            r#"
-            CREATE TABLE IF NOT EXISTS reseller_pricing_config (
-                config_id text PRIMARY KEY,
-                base_license_price_cents bigint,
-                discount_tiers_json text,
-                updated_at timestamp
-            )
-            "#,
-            (),
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS reseller_sales (
+            id UUID PRIMARY KEY,
+            reseller_id TEXT NOT NULL REFERENCES reseller_accounts(reseller_id) ON DELETE CASCADE,
+            link_id UUID,
+            user_email TEXT,
+            amount_cents BIGINT NOT NULL,
+            currency TEXT NOT NULL,
+            sale_type TEXT NOT NULL,
+            payout_percent INTEGER NOT NULL,
+            payout_cents BIGINT NOT NULL,
+            subscription_id TEXT,
+            created_at TIMESTAMPTZ NOT NULL
         )
-        .await;
-
-    let _ = session
-        .query_unpaged(
-            r#"
-            CREATE TABLE IF NOT EXISTS reseller_purchase_sessions (
-                session_id text PRIMARY KEY,
-                reseller_id text,
-                quantity int,
-                unit_price_cents bigint,
-                discount_percent int,
-                subtotal_cents bigint,
-                discount_cents bigint,
-                total_cents bigint,
-                status text,
-                created_at timestamp,
-                updated_at timestamp
-            )
-            "#,
-            (),
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS reseller_subscriptions (
+            subscription_id TEXT PRIMARY KEY,
+            reseller_id TEXT NOT NULL REFERENCES reseller_accounts(reseller_id) ON DELETE CASCADE,
+            created_at TIMESTAMPTZ NOT NULL
         )
-        .await;
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        "ALTER TABLE reseller_credits ADD COLUMN IF NOT EXISTS tier_credits JSONB NOT NULL DEFAULT '{}'::jsonb",
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    sqlx::query(
+        "ALTER TABLE reseller_pricing_config ADD COLUMN IF NOT EXISTS tier_pricing JSONB",
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
+    sqlx::query("ALTER TABLE reseller_purchases ADD COLUMN IF NOT EXISTS tier TEXT NOT NULL DEFAULT 'pro'")
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    sqlx::query(
+        "ALTER TABLE reseller_purchase_sessions ADD COLUMN IF NOT EXISTS tier TEXT NOT NULL DEFAULT 'pro'",
+    )
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
 
-    let _ = session
-        .query_unpaged(
-            r#"
-            CREATE TABLE IF NOT EXISTS reseller_processed_checkout_sessions (
-                session_id text PRIMARY KEY,
-                processed_at timestamp
-            )
-            "#,
-            (),
-        )
-        .await;
+    sqlx::query("CREATE INDEX IF NOT EXISTS reseller_sales_reseller_created_idx ON reseller_sales(reseller_id, created_at DESC)")
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
+    sqlx::query("CREATE INDEX IF NOT EXISTS reseller_sales_created_idx ON reseller_sales(created_at DESC)")
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
 
-    Ok(session)
-}
-
-fn validate_keyspace(keyspace: &str) -> Result<(), String> {
-    let mut chars = keyspace.chars();
-    let first = chars.next().ok_or_else(|| "Keyspace name is empty".to_string())?;
-    if !(first.is_ascii_alphabetic() || first == '_') {
-        return Err("Invalid keyspace name: must start with a letter or underscore".to_string());
-    }
-    for ch in chars {
-        if !(ch.is_ascii_alphanumeric() || ch == '_') {
-            return Err(
-                "Invalid keyspace name: only letters, numbers, and underscores allowed".to_string(),
-            );
-        }
-    }
+    let default_config = ResellerPricingConfig {
+        tier_pricing: default_tier_pricing(),
+        updated_at: Utc::now(),
+    };
+    sqlx::query(
+        r#"
+        INSERT INTO reseller_pricing_config (config_id, base_license_price_cents, discount_tiers, tier_pricing, updated_at)
+        VALUES ($1, $2, $3, $4, $5)
+        ON CONFLICT (config_id) DO NOTHING
+        "#,
+    )
+    .bind(RESELLER_PRICING_CONFIG_ID)
+    .bind(default_base_license_price_cents())
+    .bind(SqlxJson(default_discount_tiers()))
+    .bind(SqlxJson(default_config.tier_pricing.clone()))
+    .bind(default_config.updated_at)
+    .execute(pool)
+    .await
+    .map_err(db_err)?;
     Ok(())
 }

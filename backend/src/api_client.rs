@@ -1,11 +1,11 @@
+use chrono::{DateTime, Utc};
 use reqwest::Client;
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use uuid::Uuid;
-use chrono::{DateTime, Utc};
-use rust_decimal::Decimal;
 use std::collections::HashMap;
 use tonic::Request as GrpcRequest;
+use uuid::Uuid;
 
 pub mod epochalquant_bot {
     tonic::include_proto!("epochalquant.bot");
@@ -31,6 +31,8 @@ pub struct LoginResponse {
     pub user_id: Uuid,
     pub username: String,
     pub tier: i32,
+    pub is_admin: bool,
+    pub post_login_path: String,
     pub access_token: String,
     pub refresh_token: String,
     pub expires_in: i64,
@@ -73,6 +75,8 @@ pub struct CreateTradingBot {
     pub name: String,
     pub broker: String,
     pub symbol: String,
+    pub watchlist: Option<Vec<String>>,
+    pub only_best_signal: Option<bool>,
     pub is_minimal: Option<bool>,
     pub simulation_mode: Option<bool>,
     pub sensitivity_buy: Option<Decimal>,
@@ -107,6 +111,9 @@ pub struct CreateTradingBot {
     pub api_key: Option<String>,
     pub secret_key: Option<String>,
     pub passphrase: Option<String>,
+    pub credential_id: Option<Uuid>,
+    pub strategy_id: Option<Uuid>,
+    pub org_id: Option<Uuid>,
     pub leverage: Option<i32>,
     pub margin_type: Option<String>,
     pub position_side: Option<String>,
@@ -325,17 +332,42 @@ pub struct ApiClient {
     client: Client,
     base_url: String,
     grpc_base_url: String,
+    internal_admin_secret: Option<String>,
 }
 
 impl ApiClient {
     pub fn new(base_url: String) -> Self {
         let grpc_base_url = std::env::var("EPOCHALQUANT_BACKEND_GRPC_URL")
             .unwrap_or_else(|_| "http://127.0.0.1:5001".to_string());
+        let internal_admin_secret = std::env::var("BOT_INTERNAL_ADMIN_SECRET")
+            .ok()
+            .or_else(|| std::env::var("INTERNAL_SYNC_SECRET").ok())
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty());
         Self {
             client: Client::new(),
             base_url,
             grpc_base_url,
+            internal_admin_secret,
         }
+    }
+
+    fn auth_headers(&self, token: &str) -> HashMap<String, String> {
+        let mut headers = HashMap::new();
+        if !token.is_empty() {
+            headers.insert("authorization".to_string(), format!("Bearer {}", token));
+        }
+        headers
+    }
+
+    fn internal_admin_headers(&self, token: &str) -> Result<HashMap<String, String>, String> {
+        let mut headers = self.auth_headers(token);
+        let secret = self
+            .internal_admin_secret
+            .as_ref()
+            .ok_or_else(|| "BOT_INTERNAL_ADMIN_SECRET is not configured".to_string())?;
+        headers.insert("x-internal-admin-secret".to_string(), secret.clone());
+        Ok(headers)
     }
 
     async fn grpc_proxy(
@@ -378,9 +410,53 @@ impl ApiClient {
         serde_json::from_slice::<Value>(&bytes).map_err(|e| e.to_string())
     }
 
-    pub async fn post_public_json_value<T: Serialize + ?Sized>(&self, path: &str, body: &T) -> Result<Value, String> {
+    async fn http_json(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<Vec<u8>>,
+        headers: HashMap<String, String>,
+    ) -> Result<Value, String> {
+        let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
+        let url = format!("{}{}", self.base_url.trim_end_matches('/'), path);
+        let mut request = self.client.request(method, url);
+        for (key, value) in headers {
+            request = request.header(&key, &value);
+        }
+        if let Some(payload) = body {
+            if !payload.is_empty() {
+                request = request
+                    .header(reqwest::header::CONTENT_TYPE, "application/json")
+                    .body(payload);
+            }
+        }
+        let response = request.send().await.map_err(|e| e.to_string())?;
+        let status = response.status();
+        let text = response.text().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            let detail = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|value| {
+                    value
+                        .get("message")
+                        .and_then(|msg| msg.as_str())
+                        .map(str::to_string)
+                        .or_else(|| value.get("error").and_then(|msg| msg.as_str()).map(str::to_string))
+                })
+                .unwrap_or_else(|| text.clone());
+            return Err(format!("HTTP {}: {}", status.as_u16(), detail));
+        }
+        serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())
+    }
+
+    pub async fn post_public_json_value<T: Serialize + ?Sized>(
+        &self,
+        path: &str,
+        body: &T,
+    ) -> Result<Value, String> {
         let payload = serde_json::to_vec(body).map_err(|e| e.to_string())?;
-        self.grpc_json("POST", path, Some(payload), HashMap::new()).await
+        self.grpc_json("POST", path, Some(payload), HashMap::new())
+            .await
     }
 
     pub async fn get_json_with_api_key(&self, api_key: &str, path: &str) -> Result<Value, String> {
@@ -389,7 +465,12 @@ impl ApiClient {
         self.grpc_json("GET", path, None, headers).await
     }
 
-    pub async fn post_json_with_api_key(&self, api_key: &str, path: &str, payload: &Value) -> Result<Value, String> {
+    pub async fn post_json_with_api_key(
+        &self,
+        api_key: &str,
+        path: &str,
+        payload: &Value,
+    ) -> Result<Value, String> {
         let mut headers = HashMap::new();
         headers.insert("x-api-key".to_string(), api_key.to_string());
         self.grpc_json(
@@ -444,7 +525,9 @@ impl ApiClient {
     }
 
     pub async fn get_bot(&self, token: &str, bot_id: Uuid) -> Result<TradingBot, String> {
-        let raw = self.get_json(token, &format!("/api/bots/{}", bot_id)).await?;
+        let raw = self
+            .get_json(token, &format!("/api/bots/{}", bot_id))
+            .await?;
         serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
@@ -453,10 +536,13 @@ impl ApiClient {
         serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
-    pub async fn create_bot(&self, token: &str, bot_data: CreateTradingBot) -> Result<TradingBot, String> {
+    pub async fn create_bot(
+        &self,
+        token: &str,
+        bot_data: CreateTradingBot,
+    ) -> Result<Value, String> {
         let payload = serde_json::to_value(bot_data).map_err(|e| e.to_string())?;
-        let raw = self.post_json(token, "/api/bots", &payload).await?;
-        serde_json::from_value(raw).map_err(|e| e.to_string())
+        self.post_json(token, "/api/bots", &payload).await
     }
 
     pub async fn start_bot(&self, token: &str, bot_id: Uuid) -> Result<Value, String> {
@@ -470,18 +556,32 @@ impl ApiClient {
     }
 
     pub async fn get_bot_performance(&self, token: &str, bot_id: Uuid) -> Result<Value, String> {
-        self.get_json(token, &format!("/api/bots/{}/performance", bot_id)).await
+        self.get_json(token, &format!("/api/bots/{}/performance", bot_id))
+            .await
     }
 
     // Trading data
     pub async fn get_trading_history(&self, token: &str, bot_id: Uuid) -> Result<Value, String> {
-        self.get_json(token, &format!("/api/trading/history/{}", bot_id)).await
+        self.get_json(token, &format!("/api/trading/history/{}", bot_id))
+            .await
     }
 
     // Market data
-    pub async fn get_market_data(&self, token: &str, symbol: &str) -> Result<MarketData, String> {
+    pub async fn get_market_data(
+        &self,
+        token: &str,
+        symbol: &str,
+        broker_type: &str,
+        is_testnet: bool,
+    ) -> Result<MarketData, String> {
         let raw = self
-            .get_json(token, &format!("/api/brokers/market-data?symbol={}", symbol))
+            .get_json(
+                token,
+                &format!(
+                    "/api/brokers/market-data?symbol={}&broker_type={}&is_testnet={}",
+                    symbol, broker_type, is_testnet
+                ),
+            )
             .await?;
         serde_json::from_value(raw).map_err(|e| e.to_string())
     }
@@ -493,47 +593,92 @@ impl ApiClient {
 
     // Generic authed endpoints returning Value
     pub async fn get_json(&self, token: &str, path: &str) -> Result<Value, String> {
-        let mut headers = HashMap::new();
-        if !token.is_empty() {
-            headers.insert("authorization".to_string(), format!("Bearer {}", token));
-        }
-        self.grpc_json("GET", path, None, headers).await
+        self.grpc_json("GET", path, None, self.auth_headers(token)).await
     }
 
-    pub async fn post_json(&self, token: &str, path: &str, payload: &Value) -> Result<Value, String> {
-        let mut headers = HashMap::new();
-        if !token.is_empty() {
-            headers.insert("authorization".to_string(), format!("Bearer {}", token));
+    pub async fn get_admin_json(&self, token: &str, path: &str) -> Result<Value, String> {
+        let headers = self.internal_admin_headers(token)?;
+        match self.grpc_json("GET", path, None, headers.clone()).await {
+            Ok(value) => Ok(value),
+            Err(_) => self.http_json("GET", path, None, headers).await,
         }
+    }
+
+    pub async fn post_json(
+        &self,
+        token: &str,
+        path: &str,
+        payload: &Value,
+    ) -> Result<Value, String> {
         self.grpc_json(
             "POST",
             path,
             Some(serde_json::to_vec(payload).map_err(|e| e.to_string())?),
-            headers,
+            self.auth_headers(token),
         )
         .await
     }
 
-    pub async fn put_json(&self, token: &str, path: &str, payload: &Value) -> Result<Value, String> {
-        let mut headers = HashMap::new();
-        if !token.is_empty() {
-            headers.insert("authorization".to_string(), format!("Bearer {}", token));
+    pub async fn post_admin_json(
+        &self,
+        token: &str,
+        path: &str,
+        payload: &Value,
+    ) -> Result<Value, String> {
+        let body = serde_json::to_vec(payload).map_err(|e| e.to_string())?;
+        let headers = self.internal_admin_headers(token)?;
+        match self
+            .grpc_json("POST", path, Some(body.clone()), headers.clone())
+            .await
+        {
+            Ok(value) => Ok(value),
+            Err(_) => self.http_json("POST", path, Some(body), headers).await,
         }
+    }
+
+    pub async fn put_json(
+        &self,
+        token: &str,
+        path: &str,
+        payload: &Value,
+    ) -> Result<Value, String> {
         self.grpc_json(
             "PUT",
             path,
             Some(serde_json::to_vec(payload).map_err(|e| e.to_string())?),
-            headers,
+            self.auth_headers(token),
         )
         .await
     }
 
-    pub async fn delete_json(&self, token: &str, path: &str) -> Result<Value, String> {
-        let mut headers = HashMap::new();
-        if !token.is_empty() {
-            headers.insert("authorization".to_string(), format!("Bearer {}", token));
+    pub async fn put_admin_json(
+        &self,
+        token: &str,
+        path: &str,
+        payload: &Value,
+    ) -> Result<Value, String> {
+        let body = serde_json::to_vec(payload).map_err(|e| e.to_string())?;
+        let headers = self.internal_admin_headers(token)?;
+        match self
+            .grpc_json("PUT", path, Some(body.clone()), headers.clone())
+            .await
+        {
+            Ok(value) => Ok(value),
+            Err(_) => self.http_json("PUT", path, Some(body), headers).await,
         }
-        self.grpc_json("DELETE", path, None, headers).await
+    }
+
+    pub async fn delete_json(&self, token: &str, path: &str) -> Result<Value, String> {
+        self.grpc_json("DELETE", path, None, self.auth_headers(token))
+            .await
+    }
+
+    pub async fn delete_admin_json(&self, token: &str, path: &str) -> Result<Value, String> {
+        let headers = self.internal_admin_headers(token)?;
+        match self.grpc_json("DELETE", path, None, headers.clone()).await {
+            Ok(value) => Ok(value),
+            Err(_) => self.http_json("DELETE", path, None, headers).await,
+        }
     }
 
     pub async fn get_raw(&self, token: &str, path: &str) -> Result<reqwest::Response, String> {
@@ -545,7 +690,11 @@ impl ApiClient {
         Err("get_raw is deprecated for gRPC transport; use get_raw_proxy".to_string())
     }
 
-    pub async fn get_raw_proxy(&self, token: &str, path: &str) -> Result<(u16, Vec<u8>, String), String> {
+    pub async fn get_raw_proxy(
+        &self,
+        token: &str,
+        path: &str,
+    ) -> Result<(u16, Vec<u8>, String), String> {
         let mut headers = HashMap::new();
         if !token.is_empty() {
             headers.insert("authorization".to_string(), format!("Bearer {}", token));
@@ -554,7 +703,11 @@ impl ApiClient {
     }
 
     // Limit orders
-    pub async fn create_limit_order(&self, token: &str, payload: CreateLimitOrder) -> Result<LimitOrderResponse, String> {
+    pub async fn create_limit_order(
+        &self,
+        token: &str,
+        payload: CreateLimitOrder,
+    ) -> Result<LimitOrderResponse, String> {
         let raw = self
             .post_json(
                 token,
@@ -571,11 +724,18 @@ impl ApiClient {
     }
 
     pub async fn get_limit_order(&self, token: &str, order_id: Uuid) -> Result<LimitOrder, String> {
-        let raw = self.get_json(token, &format!("/api/limit-orders/{}", order_id)).await?;
+        let raw = self
+            .get_json(token, &format!("/api/limit-orders/{}", order_id))
+            .await?;
         serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
-    pub async fn update_limit_order(&self, token: &str, order_id: Uuid, payload: UpdateLimitOrder) -> Result<LimitOrderResponse, String> {
+    pub async fn update_limit_order(
+        &self,
+        token: &str,
+        order_id: Uuid,
+        payload: UpdateLimitOrder,
+    ) -> Result<LimitOrderResponse, String> {
         let raw = self
             .put_json(
                 token,
@@ -586,7 +746,11 @@ impl ApiClient {
         serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
-    pub async fn delete_limit_order(&self, token: &str, order_id: Uuid) -> Result<LimitOrderResponse, String> {
+    pub async fn delete_limit_order(
+        &self,
+        token: &str,
+        order_id: Uuid,
+    ) -> Result<LimitOrderResponse, String> {
         let raw = self
             .delete_json(token, &format!("/api/limit-orders/{}", order_id))
             .await?;
@@ -594,7 +758,11 @@ impl ApiClient {
     }
 
     // DCA strategies
-    pub async fn create_dca_strategy(&self, token: &str, payload: CreateDCAStrategy) -> Result<DCAStrategyResponse, String> {
+    pub async fn create_dca_strategy(
+        &self,
+        token: &str,
+        payload: CreateDCAStrategy,
+    ) -> Result<DCAStrategyResponse, String> {
         let raw = self
             .post_json(
                 token,
@@ -610,12 +778,23 @@ impl ApiClient {
         serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
-    pub async fn get_dca_strategy(&self, token: &str, strategy_id: Uuid) -> Result<DCAStrategy, String> {
-        let raw = self.get_json(token, &format!("/api/dca/{}", strategy_id)).await?;
+    pub async fn get_dca_strategy(
+        &self,
+        token: &str,
+        strategy_id: Uuid,
+    ) -> Result<DCAStrategy, String> {
+        let raw = self
+            .get_json(token, &format!("/api/dca/{}", strategy_id))
+            .await?;
         serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
-    pub async fn update_dca_strategy(&self, token: &str, strategy_id: Uuid, payload: UpdateDCAStrategy) -> Result<DCAStrategyResponse, String> {
+    pub async fn update_dca_strategy(
+        &self,
+        token: &str,
+        strategy_id: Uuid,
+        payload: UpdateDCAStrategy,
+    ) -> Result<DCAStrategyResponse, String> {
         let raw = self
             .put_json(
                 token,
@@ -626,8 +805,14 @@ impl ApiClient {
         serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 
-    pub async fn delete_dca_strategy(&self, token: &str, strategy_id: Uuid) -> Result<DCAStrategyResponse, String> {
-        let raw = self.delete_json(token, &format!("/api/dca/{}", strategy_id)).await?;
+    pub async fn delete_dca_strategy(
+        &self,
+        token: &str,
+        strategy_id: Uuid,
+    ) -> Result<DCAStrategyResponse, String> {
+        let raw = self
+            .delete_json(token, &format!("/api/dca/{}", strategy_id))
+            .await?;
         serde_json::from_value(raw).map_err(|e| e.to_string())
     }
 }

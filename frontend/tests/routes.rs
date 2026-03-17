@@ -26,50 +26,50 @@ fn routes_match_expected_paths() {
     );
     assert_eq!(
         Route::from_str("/en-us/dashboard").unwrap(),
-        Route::DashboardPage {
+        Route::DashboardRoute {
             lang: Language::EnUs
         }
     );
     assert_eq!(
         Route::from_str("/en-us/analytics").unwrap(),
-        Route::AnalyticsPage {
+        Route::AnalyticsRoute {
             lang: Language::EnUs
         }
     );
     assert_eq!(
         Route::from_str("/en-us/blog").unwrap(),
-        Route::BlogPage {
+        Route::BlogRoute {
             lang: Language::EnUs
         }
     );
     assert_eq!(
         Route::from_str("/en-us/affiliate").unwrap(),
-        Route::AffiliatePage {
+        Route::AffiliateRoute {
             lang: Language::EnUs
         }
     );
     assert_eq!(
         Route::from_str("/en-us/reseller").unwrap(),
-        Route::ResellerPage {
+        Route::ResellerRoute {
             lang: Language::EnUs
         }
     );
     assert_eq!(
         Route::from_str("/en-us/profile").unwrap(),
-        Route::ProfilePage {
+        Route::ProfileRoute {
             lang: Language::EnUs
         }
     );
     assert_eq!(
         Route::from_str("/en-us").unwrap(),
-        Route::HomePage {
+        Route::HomeRoute {
             lang: Language::EnUs
         }
     );
     assert_eq!(Route::from_str("/dashboard/").unwrap(), Route::DashboardAuto {});
     assert_eq!(
         Route::from_str("/en-us/dashboard/").unwrap(),
-        Route::DashboardPage {
+        Route::DashboardRoute {
             lang: Language::EnUs
         }
     );

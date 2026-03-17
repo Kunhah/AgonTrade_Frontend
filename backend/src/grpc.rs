@@ -2,8 +2,8 @@ use std::collections::HashMap;
 use std::str::FromStr;
 
 use reqwest::Client;
-use tonic::{Request, Response, Status};
 use tonic::metadata::MetadataValue;
+use tonic::{Request, Response, Status};
 
 pub mod epochalquant_frontend {
     tonic::include_proto!("epochalquant.frontend");
@@ -78,7 +78,10 @@ impl FrontendService for FrontendGrpcService {
             builder = builder.body(payload.body);
         }
 
-        let response = builder.send().await.map_err(|e| Status::unavailable(e.to_string()))?;
+        let response = builder
+            .send()
+            .await
+            .map_err(|e| Status::unavailable(e.to_string()))?;
         let status = response.status().as_u16() as u32;
         let headers = response.headers().clone();
         let content_type = headers

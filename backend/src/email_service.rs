@@ -1,10 +1,14 @@
-use axum::{extract::Json, http::StatusCode, response::IntoResponse, Extension};
+use axum::{extract::{Json, Path}, http::StatusCode, response::IntoResponse, Extension};
 use chrono::{DateTime, Utc};
+use lettre::message::{header::ContentType, Mailbox, Message};
+use lettre::transport::smtp::authentication::Credentials;
+use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
 use scylla::client::session::Session;
 use scylla::client::session_builder::SessionBuilder;
 use scylla::errors::NewSessionError;
 use scylla::statement::{Consistency, Statement};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{env, sync::Arc};
 use thiserror::Error;
 use uuid::Uuid;
@@ -26,10 +30,19 @@ pub enum EmailError {
 #[derive(Clone)]
 pub struct EmailService {
     session: Arc<Session>,
+    email_provider: EmailProvider,
     resend_api_key: String,
     from_email: String,
     app_base_url: String,
+    allow_confirmation_fallback: bool,
+    smtp_mailer: Option<AsyncSmtpTransport<Tokio1Executor>>,
     client: reqwest::Client,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EmailProvider {
+    Smtp,
+    Resend,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -49,6 +62,25 @@ pub struct EmailCampaignSummary {
     pub sent_at: Option<DateTime<Utc>>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub struct EmailCampaignVariantSummary {
+    pub campaign_id: Uuid,
+    pub label: String,
+    pub subject: String,
+    pub allocation_percent: i32,
+    pub recipient_count: i32,
+    pub status: String,
+    pub sent_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct EmailCampaignVariantReport {
+    pub campaign_id: Uuid,
+    pub winner_label: Option<String>,
+    pub winner_basis: String,
+    pub variants: Vec<EmailCampaignVariantSummary>,
+}
+
 #[derive(Debug, Deserialize)]
 pub struct NewsletterSubscribeRequest {
     pub email: String,
@@ -66,6 +98,20 @@ pub struct CampaignRequest {
     pub html: String,
     pub recipients: Option<Vec<String>>,
     pub send_to_newsletter: Option<bool>,
+    pub ab_test: Option<CampaignAbTestRequest>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CampaignAbTestRequest {
+    pub variants: Vec<CampaignVariantRequest>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct CampaignVariantRequest {
+    pub label: String,
+    pub subject: String,
+    pub html: String,
+    pub allocation_percent: Option<u8>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -109,19 +155,26 @@ impl EmailService {
     pub async fn new_from_env() -> Result<Self, EmailError> {
         dotenvy::dotenv().ok();
 
-        let contact_points = env::var("CASSANDRA_CONTACT_POINTS")
-            .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
-        let keyspace = env::var("CASSANDRA_KEYSPACE")
-            .unwrap_or_else(|_| "epochalquant_auth".to_string());
+        let contact_points =
+            env::var("CASSANDRA_CONTACT_POINTS").unwrap_or_else(|_| "127.0.0.1:9042".to_string());
+        let keyspace =
+            env::var("CASSANDRA_KEYSPACE").unwrap_or_else(|_| "epochalquant_auth".to_string());
 
         validate_keyspace(&keyspace).map_err(EmailError::Configuration)?;
 
-        let resend_api_key =
-            env::var("RESEND_API_KEY").unwrap_or_else(|_| "".to_string());
-        let from_email =
-            env::var("RESEND_FROM_EMAIL").unwrap_or_else(|_| "EpochalQuant <no-reply@epochalquant.trading>".to_string());
+        let email_provider = EmailProvider::from_env()?;
+        let resend_api_key = env::var("RESEND_API_KEY").unwrap_or_else(|_| "".to_string());
+        let from_email = env::var("RESEND_FROM_EMAIL")
+            .unwrap_or_else(|_| "EpochalQuant <no-reply@epochalquant.trading>".to_string());
         let app_base_url =
             env::var("APP_BASE_URL").unwrap_or_else(|_| "http://localhost:5000".to_string());
+        let allow_confirmation_fallback = env::var("ALLOW_EMAIL_DELIVERY_FALLBACK")
+            .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+            .unwrap_or(false);
+        let smtp_mailer = match email_provider {
+            EmailProvider::Smtp => Some(build_smtp_mailer_from_env()?),
+            EmailProvider::Resend => None,
+        };
 
         let session = Arc::new(
             build_session(&contact_points, &keyspace)
@@ -133,9 +186,12 @@ impl EmailService {
 
         Ok(Self {
             session,
+            email_provider,
             resend_api_key,
             from_email,
             app_base_url,
+            allow_confirmation_fallback,
+            smtp_mailer,
             client: reqwest::Client::new(),
         })
     }
@@ -146,15 +202,29 @@ impl EmailService {
         username: &str,
         token: &str,
     ) -> Result<(), EmailError> {
-        let confirmation_link =
-            format!("{}/api/auth/confirm/{}", self.app_base_url, token);
+        let confirmation_link = format!("{}/api/auth/confirm/{}", self.app_base_url, token);
         let html = confirmation_email_html(username, &confirmation_link);
-        self.send_email(
+        match self
+            .send_email(
             &[email.to_string()],
             "Confirm your EpochalQuant login",
             &html,
         )
         .await
+        {
+            Ok(()) => Ok(()),
+            Err(err) if self.allow_confirmation_fallback && can_fallback_confirmation_email(&err) => {
+                tracing::warn!(
+                    email = %email,
+                    username = %username,
+                    confirmation_link = %confirmation_link,
+                    error = %err,
+                    "confirmation email delivery failed; using logged-link fallback"
+                );
+                Ok(())
+            }
+            Err(err) => Err(err),
+        }
     }
 
     pub async fn send_two_factor_code_email(
@@ -169,30 +239,24 @@ impl EmailService {
             "device_change" => "We detected a login from a new IP and machine fingerprint.",
             _ => "Two-factor verification is required for this login.",
         };
-        let html = format!(
-            r#"<!doctype html>
-<html>
-<body style="font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; padding: 24px;">
-  <div style="max-width: 640px; margin: 0 auto; background: #0f1a2f; padding: 24px; border-radius: 12px;">
-    <h2 style="margin-top: 0;">EpochalQuant security code</h2>
-    <p>Hi {username},</p>
-    <p>{reason_text}</p>
-    <p style="font-size: 24px; font-weight: bold; letter-spacing: 4px; margin: 18px 0;">{code}</p>
-    <p>This code expires in 10 minutes.</p>
-    <p style="color: #9fb3c8; font-size: 12px;">If you did not request this login, reset your password immediately.</p>
-  </div>
-</body>
-</html>"#,
-            username = username,
-            reason_text = reason_text,
-            code = code
+        let html = brand_email_document(
+            "EpochalQuant security code",
+            &format!(
+                r#"<div class="hero">
+  <h1>Security code</h1>
+  <p>Hi {username},</p>
+  <p>{reason_text}</p>
+  <p class="code-block">{code}</p>
+  <p>This code expires in 10 minutes.</p>
+  <p class="subtle">If you did not request this login, reset your password immediately.</p>
+</div>"#,
+                username = username,
+                reason_text = reason_text,
+                code = code
+            ),
         );
-        self.send_email(
-            &[email.to_string()],
-            "Your EpochalQuant 2FA code",
-            &html,
-        )
-        .await
+        self.send_email(&[email.to_string()], "Your EpochalQuant 2FA code", &html)
+            .await
     }
 
     pub async fn send_admin_login_approval_alert(
@@ -209,26 +273,24 @@ impl EmailService {
         }
         let ip_value = ip.unwrap_or("unknown");
         let fp_value = machine_fingerprint.unwrap_or("unknown");
-        let html = format!(
-            r#"<!doctype html>
-<html>
-<body style="font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; padding: 24px;">
-  <div style="max-width: 680px; margin: 0 auto; background: #0f1a2f; padding: 24px; border-radius: 12px;">
-    <h2 style="margin-top: 0;">Admin login blocked pending approval</h2>
-    <p>An admin login attempt was blocked because both IP and machine fingerprint changed.</p>
-    <p><strong>Admin:</strong> {target_username} ({target_email})</p>
-    <p><strong>IP:</strong> {ip_value}</p>
-    <p><strong>Machine fingerprint:</strong> {fp_value}</p>
-    <p><strong>Request ID:</strong> {request_id}</p>
-    <p>Approve this request from the admin security endpoint to allow login.</p>
-  </div>
-</body>
-</html>"#,
-            target_username = target_username,
-            target_email = target_email,
-            ip_value = ip_value,
-            fp_value = fp_value,
-            request_id = request_id
+        let html = brand_email_document(
+            "Admin login blocked pending approval",
+            &format!(
+                r#"<div class="hero">
+  <h1>Admin login blocked pending approval</h1>
+  <p>An admin login attempt was blocked because both IP and machine fingerprint changed.</p>
+  <p><strong>Admin:</strong> {target_username} ({target_email})</p>
+  <p><strong>IP:</strong> {ip_value}</p>
+  <p><strong>Machine fingerprint:</strong> {fp_value}</p>
+  <p><strong>Request ID:</strong> {request_id}</p>
+  <p>Approve this request from the admin security endpoint to allow login.</p>
+</div>"#,
+                target_username = target_username,
+                target_email = target_email,
+                ip_value = ip_value,
+                fp_value = fp_value,
+                request_id = request_id
+            ),
         );
         self.send_email(
             recipients,
@@ -238,24 +300,13 @@ impl EmailService {
         .await
     }
 
-    pub async fn send_welcome_email(
-        &self,
-        email: &str,
-        username: &str,
-    ) -> Result<(), EmailError> {
+    pub async fn send_welcome_email(&self, email: &str, username: &str) -> Result<(), EmailError> {
         let html = welcome_email_html(username);
-        self.send_email(
-            &[email.to_string()],
-            "Welcome to EpochalQuant",
-            &html,
-        )
-        .await
+        self.send_email(&[email.to_string()], "Welcome to EpochalQuant", &html)
+            .await
     }
 
-    pub async fn send_newsletter_welcome_email(
-        &self,
-        email: &str,
-    ) -> Result<(), EmailError> {
+    pub async fn send_newsletter_welcome_email(&self, email: &str) -> Result<(), EmailError> {
         let html = newsletter_welcome_html();
         self.send_email(
             &[email.to_string()],
@@ -297,8 +348,7 @@ impl EmailService {
     ) -> Result<(), EmailError> {
         let subject = trial_email_subject(day);
         let html = trial_sequence_html(day, username, &self.app_base_url);
-        self.send_email(&[email.to_string()], subject, &html)
-            .await
+        self.send_email(&[email.to_string()], subject, &html).await
     }
 
     pub async fn send_freebies_email(
@@ -320,10 +370,7 @@ impl EmailService {
         &self,
         payload: AbandonedCartRequest,
     ) -> Result<(), EmailError> {
-        let name = payload
-            .name
-            .clone()
-            .unwrap_or_else(|| "trader".to_string());
+        let name = payload.name.clone().unwrap_or_else(|| "trader".to_string());
         let items = payload
             .items
             .unwrap_or_default()
@@ -334,28 +381,24 @@ impl EmailService {
         let items_block = if items.is_empty() {
             "".to_string()
         } else {
-            format!("<ul>{}</ul>", items)
+            format!("<ul class=\"list\">{}</ul>", items)
         };
 
-        let html = format!(
-            r#"<!doctype html>
-<html>
-<body style="font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; padding: 24px;">
-  <div style="max-width: 640px; margin: 0 auto; background: #0f1a2f; padding: 24px; border-radius: 12px;">
-    <h2 style="margin-top: 0;">Finish your EpochalQuant checkout</h2>
-    <p>Hi {name},</p>
-    <p>You left a subscription checkout in progress. Your plan is still reserved.</p>
-    {items_block}
-    <p style="margin-top: 24px;">
-      <a href="{checkout_url}" style="background: #4ade80; color: #0b1324; padding: 12px 18px; border-radius: 8px; text-decoration: none;">Resume checkout</a>
-    </p>
-    <p style="color: #9fb3c8; font-size: 12px;">If you didn't start this checkout, you can ignore this email.</p>
-  </div>
-</body>
-</html>"#,
-            name = name,
-            checkout_url = payload.checkout_url,
-            items_block = items_block
+        let html = brand_email_document(
+            "Finish your EpochalQuant checkout",
+            &format!(
+                r#"<div class="hero">
+  <h1>Finish your checkout</h1>
+  <p>Hi {name},</p>
+  <p>You left a subscription checkout in progress. Your plan is still reserved.</p>
+  {items_block}
+  <a class="cta" href="{checkout_url}">Resume checkout</a>
+  <p class="subtle">If you did not start this checkout, you can ignore this email.</p>
+</div>"#,
+                name = name,
+                checkout_url = payload.checkout_url,
+                items_block = items_block
+            ),
         );
 
         self.send_email(
@@ -366,10 +409,7 @@ impl EmailService {
         .await
     }
 
-    pub async fn subscribe_newsletter(
-        &self,
-        email: &str,
-    ) -> Result<(), EmailError> {
+    pub async fn subscribe_newsletter(&self, email: &str) -> Result<(), EmailError> {
         validate_email(email)?;
         let email = email.trim().to_lowercase();
 
@@ -417,10 +457,7 @@ impl EmailService {
         self.send_newsletter_welcome_email(&email).await
     }
 
-    pub async fn unsubscribe_newsletter(
-        &self,
-        email: &str,
-    ) -> Result<(), EmailError> {
+    pub async fn unsubscribe_newsletter(&self, email: &str) -> Result<(), EmailError> {
         validate_email(email)?;
         let email = email.trim().to_lowercase();
 
@@ -450,10 +487,7 @@ impl EmailService {
         );
         update.set_consistency(EMAIL_CONSISTENCY);
         self.session
-            .query_unpaged(
-                update,
-                (email.as_str(), false, subscribed_at, Some(now)),
-            )
+            .query_unpaged(update, (email.as_str(), false, subscribed_at, Some(now)))
             .await
             .map_err(|e| EmailError::Database(e.to_string()))?;
 
@@ -501,13 +535,17 @@ impl EmailService {
         &self,
         payload: CampaignRequest,
     ) -> Result<EmailCampaignSummary, EmailError> {
-        if payload.name.trim().is_empty() || payload.subject.trim().is_empty() {
-            return Err(EmailError::Validation(
-                "name and subject are required".into(),
-            ));
+        if payload.name.trim().is_empty() {
+            return Err(EmailError::Validation("name is required".into()));
         }
-        if payload.html.trim().is_empty() {
-            return Err(EmailError::Validation("html is required".into()));
+        let ab_test = normalize_ab_test(payload.ab_test.clone())?;
+        if ab_test.is_none() {
+            if payload.subject.trim().is_empty() {
+                return Err(EmailError::Validation("subject is required".into()));
+            }
+            if payload.html.trim().is_empty() {
+                return Err(EmailError::Validation("html is required".into()));
+            }
         }
 
         let mut recipients = payload.recipients.unwrap_or_default();
@@ -523,13 +561,29 @@ impl EmailService {
         recipients.dedup();
 
         if recipients.is_empty() {
-            return Err(EmailError::Validation(
-                "no recipients available".into(),
-            ));
+            return Err(EmailError::Validation("no recipients available".into()));
         }
 
         let campaign_id = Uuid::new_v4();
         let created_at = Utc::now();
+        let campaign_subject = ab_test
+            .as_ref()
+            .map(|variants| {
+                format!(
+                    "A/B test: {}",
+                    variants
+                        .iter()
+                        .map(|variant| variant.label.as_str())
+                        .collect::<Vec<_>>()
+                        .join(" vs ")
+                )
+            })
+            .unwrap_or_else(|| payload.subject.clone());
+        let campaign_html = if ab_test.is_some() {
+            "<p>A/B test campaign variants stored separately.</p>".to_string()
+        } else {
+            payload.html.clone()
+        };
 
         let mut insert = Statement::new(
             "INSERT INTO email_campaigns (id, name, subject, html, status, recipient_count, created_at, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
@@ -541,8 +595,8 @@ impl EmailService {
                 (
                     campaign_id,
                     &payload.name,
-                    &payload.subject,
-                    &payload.html,
+                    &campaign_subject,
+                    &campaign_html,
                     "sending",
                     recipients.len() as i32,
                     created_at,
@@ -564,7 +618,7 @@ impl EmailService {
                     created_at,
                     campaign_id,
                     &payload.name,
-                    &payload.subject,
+                    &campaign_subject,
                     "sending",
                     recipients.len() as i32,
                     Option::<DateTime<Utc>>::None,
@@ -573,18 +627,21 @@ impl EmailService {
             .await
             .map_err(|e| EmailError::Database(e.to_string()))?;
 
-        let send_result = self
-            .send_email(&recipients, &payload.subject, &payload.html)
-            .await;
+        let send_result = if let Some(variants) = ab_test {
+            self.send_ab_test_campaign(campaign_id, created_at, &recipients, &variants)
+                .await
+        } else {
+            self.send_email(&recipients, &payload.subject, &payload.html)
+                .await
+        };
 
         let (status, sent_at) = match send_result {
             Ok(_) => ("sent", Some(Utc::now())),
             Err(_) => ("failed", None),
         };
 
-        let mut update = Statement::new(
-            "UPDATE email_campaigns SET status = ?, sent_at = ? WHERE id = ?",
-        );
+        let mut update =
+            Statement::new("UPDATE email_campaigns SET status = ?, sent_at = ? WHERE id = ?");
         update.set_consistency(EMAIL_CONSISTENCY);
         let _ = self
             .session
@@ -597,7 +654,10 @@ impl EmailService {
         update_index.set_consistency(EMAIL_CONSISTENCY);
         let _ = self
             .session
-            .query_unpaged(update_index, (status, sent_at, "all", created_at, campaign_id))
+            .query_unpaged(
+                update_index,
+                (status, sent_at, "all", created_at, campaign_id),
+            )
             .await;
 
         send_result?;
@@ -605,7 +665,7 @@ impl EmailService {
         Ok(EmailCampaignSummary {
             id: campaign_id,
             name: payload.name,
-            subject: payload.subject,
+            subject: campaign_subject,
             status: status.to_string(),
             recipient_count: recipients.len() as i32,
             created_at,
@@ -613,9 +673,94 @@ impl EmailService {
         })
     }
 
-    pub async fn list_campaigns(
+    async fn send_ab_test_campaign(
         &self,
-    ) -> Result<Vec<EmailCampaignSummary>, EmailError> {
+        campaign_id: Uuid,
+        created_at: DateTime<Utc>,
+        recipients: &[String],
+        variants: &[CampaignVariant],
+    ) -> Result<(), EmailError> {
+        let recipient_groups = assign_recipients_to_variants(recipients, variants);
+        for (variant, assigned) in variants.iter().zip(recipient_groups.iter()) {
+            self.persist_campaign_variant(
+                campaign_id,
+                created_at,
+                variant,
+                assigned.len() as i32,
+                "sending",
+                None,
+            )
+            .await?;
+        }
+
+        let mut first_err: Option<EmailError> = None;
+        for (variant, assigned) in variants.iter().zip(recipient_groups.iter()) {
+            let send_outcome = if assigned.is_empty() {
+                Ok(())
+            } else {
+                self.send_email(assigned, &variant.subject, &variant.html).await
+            };
+            let (status, sent_at) = match send_outcome {
+                Ok(()) => ("sent", Some(Utc::now())),
+                Err(err) => {
+                    if first_err.is_none() {
+                        first_err = Some(err);
+                    }
+                    ("failed", None)
+                }
+            };
+            let _ = self
+                .persist_campaign_variant(
+                    campaign_id,
+                    created_at,
+                    variant,
+                    assigned.len() as i32,
+                    status,
+                    sent_at,
+                )
+                .await;
+        }
+
+        if let Some(err) = first_err {
+            return Err(err);
+        }
+        Ok(())
+    }
+
+    async fn persist_campaign_variant(
+        &self,
+        campaign_id: Uuid,
+        created_at: DateTime<Utc>,
+        variant: &CampaignVariant,
+        recipient_count: i32,
+        status: &str,
+        sent_at: Option<DateTime<Utc>>,
+    ) -> Result<(), EmailError> {
+        let mut insert = Statement::new(
+            "INSERT INTO email_campaign_variants (campaign_id, label, subject, html, allocation_percent, recipient_count, status, created_at, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        );
+        insert.set_consistency(EMAIL_CONSISTENCY);
+        self.session
+            .query_unpaged(
+                insert,
+                (
+                    campaign_id,
+                    &variant.label,
+                    &variant.subject,
+                    &variant.html,
+                    variant.allocation_percent as i32,
+                    recipient_count,
+                    status,
+                    created_at,
+                    sent_at,
+                ),
+            )
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub async fn list_campaigns(&self) -> Result<Vec<EmailCampaignSummary>, EmailError> {
         let mut query = Statement::new(
             "SELECT id, name, subject, status, recipient_count, created_at, sent_at FROM email_campaigns_by_created WHERE bucket = ?",
         );
@@ -661,16 +806,133 @@ impl EmailService {
         Ok(campaigns)
     }
 
+    pub async fn campaign_variant_report(
+        &self,
+        campaign_id: Uuid,
+    ) -> Result<EmailCampaignVariantReport, EmailError> {
+        let mut query = Statement::new(
+            "SELECT label, subject, allocation_percent, recipient_count, status, sent_at FROM email_campaign_variants WHERE campaign_id = ?",
+        );
+        query.set_consistency(EMAIL_CONSISTENCY);
+        let result = self
+            .session
+            .query_unpaged(query, (campaign_id,))
+            .await
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+        let rows_result = result
+            .into_rows_result()
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+        let mut rows = rows_result
+            .rows::<(
+                String,
+                String,
+                i32,
+                i32,
+                String,
+                Option<DateTime<Utc>>,
+            )>()
+            .map_err(|e| EmailError::Database(e.to_string()))?;
+
+        let mut variants = Vec::new();
+        while let Some(row) = rows
+            .next()
+            .transpose()
+            .map_err(|e| EmailError::Database(e.to_string()))?
+        {
+            let (label, subject, allocation_percent, recipient_count, status, sent_at) = row;
+            variants.push(EmailCampaignVariantSummary {
+                campaign_id,
+                label,
+                subject,
+                allocation_percent,
+                recipient_count,
+                status,
+                sent_at,
+            });
+        }
+
+        variants.sort_by(|left, right| left.label.cmp(&right.label));
+        let winner_label = variants
+            .iter()
+            .filter(|variant| variant.status == "sent")
+            .max_by(|left, right| {
+                left.recipient_count
+                    .cmp(&right.recipient_count)
+                    .then_with(|| right.allocation_percent.cmp(&left.allocation_percent))
+                    .then_with(|| left.label.cmp(&right.label))
+            })
+            .map(|variant| variant.label.clone());
+
+        Ok(EmailCampaignVariantReport {
+            campaign_id,
+            winner_label,
+            winner_basis: "delivery_count".to_string(),
+            variants,
+        })
+    }
+
     async fn send_email(
         &self,
         recipients: &[String],
         subject: &str,
         html: &str,
     ) -> Result<(), EmailError> {
+        match self.email_provider {
+            EmailProvider::Smtp => self.send_email_via_smtp(recipients, subject, html).await,
+            EmailProvider::Resend => self.send_email_via_resend(recipients, subject, html).await,
+        }
+    }
+
+    async fn send_email_via_smtp(
+        &self,
+        recipients: &[String],
+        subject: &str,
+        html: &str,
+    ) -> Result<(), EmailError> {
+        let mailer = self
+            .smtp_mailer
+            .as_ref()
+            .ok_or_else(|| EmailError::Configuration("SMTP provider selected but SMTP mailer missing".into()))?;
+        let from: Mailbox = self
+            .from_email
+            .parse()
+            .map_err(|e| EmailError::Configuration(format!("invalid RESEND_FROM_EMAIL/SMTP from address: {e}")))?;
+        let mut builder = Message::builder().from(from).subject(subject);
+        for recipient in recipients {
+            let mailbox: Mailbox = recipient
+                .parse()
+                .map_err(|e| EmailError::Validation(format!("invalid recipient email {recipient}: {e}")))?;
+            builder = builder.to(mailbox);
+        }
+        let message = builder
+            .header(ContentType::TEXT_HTML)
+            .body(html.to_string())
+            .map_err(|e| EmailError::Validation(format!("failed to build SMTP message: {e}")))?;
+        mailer.send(message).await.map_err(|e| {
+            tracing::error!(
+                recipients = ?recipients,
+                subject = %subject,
+                error = %e,
+                "email delivery via SMTP failed"
+            );
+            EmailError::Delivery(e.to_string())
+        })?;
+        Ok(())
+    }
+
+    async fn send_email_via_resend(
+        &self,
+        recipients: &[String],
+        subject: &str,
+        html: &str,
+    ) -> Result<(), EmailError> {
         if self.resend_api_key.trim().is_empty() {
-            return Err(EmailError::Configuration(
-                "RESEND_API_KEY missing".into(),
-            ));
+            tracing::error!(
+                recipients = ?recipients,
+                subject = %subject,
+                "email delivery blocked: RESEND_API_KEY missing"
+            );
+            return Err(EmailError::Configuration("RESEND_API_KEY missing".into()));
         }
         let payload = serde_json::json!({
             "from": self.from_email,
@@ -686,23 +948,36 @@ impl EmailService {
             .json(&payload)
             .send()
             .await
-            .map_err(|e| EmailError::Delivery(e.to_string()))?;
+            .map_err(|e| {
+                tracing::error!(
+                    recipients = ?recipients,
+                    subject = %subject,
+                    error = %e,
+                    "email delivery request failed"
+                );
+                EmailError::Delivery(e.to_string())
+            })?;
 
         if response.status().is_success() {
             Ok(())
         } else {
+            let status = response.status();
             let text = response
                 .text()
                 .await
                 .unwrap_or_else(|_| "Unknown error".into());
+            tracing::error!(
+                recipients = ?recipients,
+                subject = %subject,
+                status = %status,
+                body = %text,
+                "email delivery rejected by provider"
+            );
             Err(EmailError::Delivery(text))
         }
     }
 
-    async fn fetch_subscriber(
-        &self,
-        email: &str,
-    ) -> Result<Option<SubscriberRecord>, EmailError> {
+    async fn fetch_subscriber(&self, email: &str) -> Result<Option<SubscriberRecord>, EmailError> {
         let mut query = Statement::new(
             "SELECT subscribed, subscribed_at, unsubscribed_at FROM newsletter_subscribers WHERE email = ?",
         );
@@ -722,11 +997,77 @@ impl EmailService {
             .next()
             .transpose()
             .map_err(|e| EmailError::Database(e.to_string()))?;
-        Ok(row.map(|(subscribed, subscribed_at, unsubscribed_at)| SubscriberRecord {
-            subscribed,
-            subscribed_at,
-            unsubscribed_at,
-        }))
+        Ok(row.map(
+            |(subscribed, subscribed_at, unsubscribed_at)| SubscriberRecord {
+                subscribed,
+                subscribed_at,
+                unsubscribed_at,
+            },
+        ))
+    }
+}
+
+impl EmailProvider {
+    fn from_env() -> Result<Self, EmailError> {
+        let provider = env::var("EMAIL_DELIVERY_PROVIDER")
+            .unwrap_or_else(|_| "auto".to_string())
+            .trim()
+            .to_ascii_lowercase();
+        match provider.as_str() {
+            "auto" => {
+                if env::var("SMTP_HOST")
+                    .ok()
+                    .map(|value| !value.trim().is_empty())
+                    .unwrap_or(false)
+                {
+                    Ok(Self::Smtp)
+                } else {
+                    Ok(Self::Resend)
+                }
+            }
+            "smtp" => Ok(Self::Smtp),
+            "resend" => Ok(Self::Resend),
+            other => Err(EmailError::Configuration(format!(
+                "unsupported EMAIL_DELIVERY_PROVIDER: {other}"
+            ))),
+        }
+    }
+}
+
+fn build_smtp_mailer_from_env() -> Result<AsyncSmtpTransport<Tokio1Executor>, EmailError> {
+    let host = env::var("SMTP_HOST")
+        .map_err(|_| EmailError::Configuration("SMTP_HOST must be set when EMAIL_DELIVERY_PROVIDER=smtp".into()))?;
+    let port = env::var("SMTP_PORT")
+        .ok()
+        .and_then(|value| value.parse::<u16>().ok())
+        .unwrap_or(587);
+    let username = env::var("SMTP_USERNAME").ok().filter(|value| !value.trim().is_empty());
+    let password = env::var("SMTP_PASSWORD").ok().filter(|value| !value.trim().is_empty());
+    let use_starttls = env::var("SMTP_USE_STARTTLS")
+        .map(|value| !matches!(value.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no" | "off"))
+        .unwrap_or(true);
+
+    let mut builder = if use_starttls {
+        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&host)
+            .map_err(|e| EmailError::Configuration(format!("failed to configure SMTP STARTTLS relay: {e}")))?
+    } else {
+        AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&host)
+    };
+    builder = builder.port(port);
+    if let (Some(username), Some(password)) = (username, password) {
+        builder = builder.credentials(Credentials::new(username, password));
+    }
+    Ok(builder.build())
+}
+
+fn can_fallback_confirmation_email(err: &EmailError) -> bool {
+    match err {
+        EmailError::Delivery(message) => {
+            let msg = message.to_ascii_lowercase();
+            msg.contains("you can only send testing emails to your own email address")
+                || (msg.contains("verify a domain") && msg.contains("onboarding@resend.dev"))
+        }
+        _ => false,
     }
 }
 
@@ -789,6 +1130,17 @@ pub async fn list_campaigns(
     Ok(Json(campaigns))
 }
 
+pub async fn campaign_variant_report(
+    Path(campaign_id): Path<Uuid>,
+    Extension(email_service): Extension<Arc<EmailService>>,
+) -> Result<Json<EmailCampaignVariantReport>, StatusCode> {
+    let report = email_service
+        .campaign_variant_report(campaign_id)
+        .await
+        .map_err(map_email_error)?;
+    Ok(Json(report))
+}
+
 pub async fn send_abandoned_cart(
     Extension(email_service): Extension<Arc<EmailService>>,
     Json(payload): Json<AbandonedCartRequest>,
@@ -829,9 +1181,7 @@ fn map_email_error(err: EmailError) -> StatusCode {
     match err {
         EmailError::Validation(_) => StatusCode::BAD_REQUEST,
         EmailError::Configuration(_) => StatusCode::FAILED_DEPENDENCY,
-        EmailError::Database(_) | EmailError::Delivery(_) => {
-            StatusCode::INTERNAL_SERVER_ERROR
-        }
+        EmailError::Database(_) | EmailError::Delivery(_) => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }
 
@@ -842,10 +1192,7 @@ fn validate_email(email: &str) -> Result<(), EmailError> {
     Ok(())
 }
 
-async fn build_session(
-    contact_points: &str,
-    keyspace: &str,
-) -> Result<Session, NewSessionError> {
+async fn build_session(contact_points: &str, keyspace: &str) -> Result<Session, NewSessionError> {
     let mut builder = SessionBuilder::new();
     for point in contact_points
         .split(',')
@@ -893,8 +1240,107 @@ async fn build_session(
             &[],
         )
         .await;
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS email_campaign_variants (campaign_id uuid, label text, subject text, html text, allocation_percent int, recipient_count int, status text, created_at timestamp, sent_at timestamp, PRIMARY KEY (campaign_id, label))",
+            &[],
+        )
+        .await;
 
     Ok(session)
+}
+
+#[derive(Debug, Clone)]
+struct CampaignVariant {
+    label: String,
+    subject: String,
+    html: String,
+    allocation_percent: u8,
+}
+
+fn normalize_ab_test(
+    ab_test: Option<CampaignAbTestRequest>,
+) -> Result<Option<Vec<CampaignVariant>>, EmailError> {
+    let Some(ab_test) = ab_test else {
+        return Ok(None);
+    };
+    if ab_test.variants.len() != 2 {
+        return Err(EmailError::Validation(
+            "A/B testing currently requires exactly 2 variants".into(),
+        ));
+    }
+
+    let mut variants = Vec::with_capacity(2);
+    let mut total_allocation: u16 = 0;
+    for variant in ab_test.variants {
+        if variant.label.trim().is_empty()
+            || variant.subject.trim().is_empty()
+            || variant.html.trim().is_empty()
+        {
+            return Err(EmailError::Validation(
+                "A/B test variant label, subject, and html are required".into(),
+            ));
+        }
+        let allocation = variant.allocation_percent.unwrap_or(50);
+        if allocation == 0 {
+            return Err(EmailError::Validation(
+                "A/B test allocation percent must be greater than 0".into(),
+            ));
+        }
+        total_allocation += allocation as u16;
+        variants.push(CampaignVariant {
+            label: variant.label.trim().to_string(),
+            subject: variant.subject,
+            html: variant.html,
+            allocation_percent: allocation,
+        });
+    }
+
+    if total_allocation != 100 {
+        return Err(EmailError::Validation(
+            "A/B test allocation percents must sum to 100".into(),
+        ));
+    }
+    if variants[0].label == variants[1].label {
+        return Err(EmailError::Validation(
+            "A/B test variant labels must be unique".into(),
+        ));
+    }
+
+    Ok(Some(variants))
+}
+
+fn assign_recipients_to_variants(
+    recipients: &[String],
+    variants: &[CampaignVariant],
+) -> Vec<Vec<String>> {
+    let mut groups = vec![Vec::new(); variants.len()];
+    let cumulative_thresholds: Vec<u16> = variants
+        .iter()
+        .scan(0_u16, |state, variant| {
+            *state += variant.allocation_percent as u16;
+            Some(*state)
+        })
+        .collect();
+
+    for recipient in recipients {
+        let bucket = deterministic_recipient_bucket(recipient);
+        let variant_idx = cumulative_thresholds
+            .iter()
+            .position(|threshold| bucket < *threshold)
+            .unwrap_or(variants.len().saturating_sub(1));
+        groups[variant_idx].push(recipient.clone());
+    }
+
+    groups
+}
+
+fn deterministic_recipient_bucket(recipient: &str) -> u16 {
+    let mut hasher = Sha256::new();
+    hasher.update(recipient.trim().to_ascii_lowercase().as_bytes());
+    let digest = hasher.finalize();
+    let raw = u16::from_be_bytes([digest[0], digest[1]]);
+    raw % 100
 }
 
 fn validate_keyspace(keyspace: &str) -> Result<(), String> {
@@ -903,9 +1349,7 @@ fn validate_keyspace(keyspace: &str) -> Result<(), String> {
         .next()
         .ok_or_else(|| "Keyspace name is empty".to_string())?;
     if !(first.is_ascii_alphabetic() || first == '_') {
-        return Err(
-            "Invalid keyspace name: must start with a letter or underscore".to_string(),
-        );
+        return Err("Invalid keyspace name: must start with a letter or underscore".to_string());
     }
     for ch in chars {
         if !(ch.is_ascii_alphanumeric() || ch == '_') {
@@ -917,129 +1361,93 @@ fn validate_keyspace(keyspace: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn confirmation_email_html(username: &str, link: &str) -> String {
+fn brand_email_document(title: &str, content_html: &str) -> String {
     format!(
         r#"<!doctype html>
 <html>
 <head>
   <meta charset="UTF-8" />
-  <title>Confirm your EpochalQuant account</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{title}</title>
   <style>
-    body {{ margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }}
-    .wrapper {{ padding: 32px 12px; }}
-    .card {{ max-width: 640px; margin: 0 auto; background: #0f1a2f; border: 1px solid #1e2b45; border-radius: 18px; overflow: hidden; }}
-    .header {{ padding: 24px 28px 0 28px; display: flex; align-items: center; gap: 12px; }}
-    .logo {{ width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg, #60f3a6, #2dd4bf); display: grid; place-items: center; color: #0b1324; font-weight: 800; }}
-    .title {{ font-size: 1.4rem; font-weight: 700; }}
-    .hero {{ padding: 12px 28px 24px 28px; }}
-    h1 {{ margin: 14px 0 6px 0; font-size: 1.9rem; }}
-    p {{ margin: 10px 0; color: #9fb3c8; line-height: 1.6; }}
-    .cta {{ display: inline-block; margin-top: 18px; padding: 14px 22px; background: linear-gradient(135deg, #4ade80, #22c55e); color: #0b1324; font-weight: 700; text-decoration: none; border-radius: 12px; }}
-    .footer {{ padding: 18px 28px 26px 28px; border-top: 1px solid #1e2b45; color: #9fb3c8; font-size: 0.9rem; background: rgba(255, 255, 255, 0.02); }}
+    body {{ margin: 0; padding: 0; font-family: Inter, Arial, sans-serif; background: #060a10; color: #ffffff; }}
+    .wrapper {{ padding: 28px 12px; background: linear-gradient(160deg, #060a10 0%, #0f1722 45%, #0d1824 100%); }}
+    .card {{ max-width: 640px; margin: 0 auto; border-radius: 16px; overflow: hidden; background: #0f1722; border: 1px solid rgba(255,255,255,0.08); }}
+    .header {{ padding: 18px 24px; border-bottom: 1px solid rgba(255,255,255,0.08); background: linear-gradient(130deg, rgba(0,200,150,0.12), rgba(15,23,34,0.95)); }}
+    .brand {{ margin: 0; font-size: 20px; font-weight: 800; color: #00c896; letter-spacing: 0.2px; }}
+    .tag {{ margin: 6px 0 0 0; color: #8b9cb3; font-size: 13px; }}
+    .hero {{ padding: 22px 24px; }}
+    h1 {{ margin: 0 0 10px 0; font-size: 28px; line-height: 1.2; color: #ffffff; }}
+    p {{ margin: 10px 0; color: #8b9cb3; line-height: 1.6; }}
+    strong {{ color: #eafef8; }}
+    a {{ color: #00f5b4; }}
+    .highlight {{ color: #eafef8; font-weight: 700; }}
+    .cta {{ display: inline-block; margin-top: 16px; padding: 12px 18px; border-radius: 10px; text-decoration: none; font-weight: 700; color: #04130f; background: linear-gradient(135deg, #00c896, #00f5b4); }}
+    .cta-gold {{ background: linear-gradient(135deg, #f4c46b, #f59e0b); color: #1f1300; }}
+    .code-block {{ display: inline-block; margin: 8px 0; padding: 10px 14px; border-radius: 10px; letter-spacing: 5px; font-size: 22px; font-weight: 800; color: #eafef8; background: rgba(0, 200, 150, 0.14); border: 1px solid rgba(0, 200, 150, 0.4); }}
+    .list {{ margin: 14px 0; padding-left: 18px; color: #b5c4d8; }}
+    .subtle {{ color: #8b9cb3; font-size: 12px; }}
+    .footer {{ padding: 16px 24px 22px 24px; border-top: 1px solid rgba(255,255,255,0.08); color: #8b9cb3; font-size: 12px; background: rgba(255,255,255,0.02); }}
   </style>
 </head>
 <body>
   <div class="wrapper">
     <div class="card">
       <div class="header">
-        <div class="logo">K</div>
-        <div class="title">EpochalQuant</div>
+        <p class="brand">EpochalQuant</p>
+        <p class="tag">Automated trading intelligence</p>
       </div>
-      <div class="hero">
-        <h1>Hi {username}, confirm your account</h1>
-        <p>Thanks for joining EpochalQuant. Click below to activate your account and access your dashboard.</p>
-        <a class="cta" href="{link}">Confirm my account</a>
-        <p>If you did not create an account, ignore this email.</p>
-      </div>
-      <div class="footer">
-        EpochalQuant · Trading bots for a new era · https://epochalquant.trading
-      </div>
+      {content_html}
+      <div class="footer">EpochalQuant · https://epochalquant.trading</div>
     </div>
   </div>
 </body>
 </html>"#,
-        username = username,
-        link = link
+        title = title,
+        content_html = content_html
+    )
+}
+
+fn confirmation_email_html(username: &str, link: &str) -> String {
+    brand_email_document(
+        "Confirm your EpochalQuant account",
+        &format!(
+            r#"<div class="hero">
+  <h1>Hi {username}, confirm your account</h1>
+  <p>Thanks for joining EpochalQuant. Click below to activate your account and access your dashboard.</p>
+  <a class="cta" href="{link}">Confirm my account</a>
+  <p>If you did not create an account, ignore this email.</p>
+</div>"#,
+            username = username,
+            link = link
+        ),
     )
 }
 
 fn welcome_email_html(username: &str) -> String {
-    format!(
-        r#"<!doctype html>
-<html>
-<head>
-  <meta charset="UTF-8" />
-  <title>Welcome to EpochalQuant</title>
-  <style>
-    body {{ margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }}
-    .wrapper {{ padding: 32px 12px; }}
-    .card {{ max-width: 640px; margin: 0 auto; background: #0f1a2f; border: 1px solid #1e2b45; border-radius: 18px; overflow: hidden; }}
-    .header {{ padding: 24px 28px 0 28px; display: flex; align-items: center; gap: 12px; }}
-    .logo {{ width: 40px; height: 40px; border-radius: 12px; background: linear-gradient(135deg, #60f3a6, #2dd4bf); display: grid; place-items: center; color: #0b1324; font-weight: 800; }}
-    .title {{ font-size: 1.4rem; font-weight: 700; }}
-    .hero {{ padding: 12px 28px 24px 28px; }}
-    h1 {{ margin: 14px 0 6px 0; font-size: 1.9rem; }}
-    p {{ margin: 10px 0; color: #9fb3c8; line-height: 1.6; }}
-    .cta {{ display: inline-block; margin-top: 18px; padding: 14px 22px; background: linear-gradient(135deg, #4ade80, #22c55e); color: #0b1324; font-weight: 700; text-decoration: none; border-radius: 12px; }}
-    .footer {{ padding: 18px 28px 26px 28px; border-top: 1px solid #1e2b45; color: #9fb3c8; font-size: 0.9rem; background: rgba(255, 255, 255, 0.02); }}
-  </style>
-</head>
-<body>
-  <div class="wrapper">
-    <div class="card">
-      <div class="header">
-        <div class="logo">K</div>
-        <div class="title">EpochalQuant</div>
-      </div>
-      <div class="hero">
-        <h1>Welcome aboard, {username}</h1>
-        <p>Your cockpit is ready. Explore the dashboard, connect your exchange, and launch your first bot.</p>
-        <a class="cta" href="https://epochalquant.trading/dashboard">Go to dashboard</a>
-        <p>If you need anything, reply to this email and our team will help.</p>
-      </div>
-      <div class="footer">
-        EpochalQuant · Trading bots for a new era · https://epochalquant.trading
-      </div>
-    </div>
-  </div>
-</body>
-</html>"#,
-        username = username
+    brand_email_document(
+        "Welcome to EpochalQuant",
+        &format!(
+            r#"<div class="hero">
+  <h1>Welcome aboard, {username}</h1>
+  <p>Your cockpit is ready. Explore the dashboard, connect your exchange, and launch your first bot.</p>
+  <a class="cta" href="https://epochalquant.trading/dashboard">Go to dashboard</a>
+  <p>If you need anything, reply to this email and our team will help.</p>
+</div>"#,
+            username = username
+        ),
     )
 }
 
 fn newsletter_welcome_html() -> String {
-    r#"<!doctype html>
-<html>
-<head>
-  <meta charset="UTF-8" />
-  <title>Welcome to the EpochalQuant newsletter</title>
-  <style>
-    body { margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }
-    .wrapper { padding: 32px 12px; }
-    .card { max-width: 640px; margin: 0 auto; background: #0f1a2f; border: 1px solid #1e2b45; border-radius: 18px; overflow: hidden; }
-    .hero { padding: 24px 28px; }
-    h1 { margin: 0 0 10px 0; font-size: 1.9rem; }
-    p { margin: 10px 0; color: #9fb3c8; line-height: 1.6; }
-    .cta { display: inline-block; margin-top: 16px; padding: 12px 18px; background: linear-gradient(135deg, #4ade80, #22c55e); color: #0b1324; font-weight: 700; text-decoration: none; border-radius: 12px; }
-    .footer { padding: 18px 28px 26px 28px; border-top: 1px solid #1e2b45; color: #9fb3c8; font-size: 0.9rem; background: rgba(255, 255, 255, 0.02); }
-  </style>
-</head>
-<body>
-  <div class="wrapper">
-    <div class="card">
-      <div class="hero">
-        <h1>You're in.</h1>
-        <p>Thanks for subscribing. We will send product drops, market signals, and strategy guides.</p>
-        <a class="cta" href="https://epochalquant.trading/blog">Read the latest</a>
-      </div>
-      <div class="footer">
-        EpochalQuant · Trading bots for a new era · https://epochalquant.trading
-      </div>
-    </div>
-  </div>
-</body>
-</html>"#.to_string()
+    brand_email_document(
+        "Welcome to the EpochalQuant newsletter",
+        r#"<div class="hero">
+  <h1>You're in.</h1>
+  <p>Thanks for subscribing. We will send product drops, market signals, and strategy guides.</p>
+  <a class="cta" href="https://epochalquant.trading/blog">Read the latest</a>
+</div>"#,
+    )
 }
 
 fn subscription_confirmation_html(
@@ -1054,91 +1462,47 @@ fn subscription_confirmation_html(
         .unwrap_or_else(|| "N/A".to_string());
     let coupon_line = match (coupon_code, coupon_percent) {
         (Some(code), Some(percent)) => {
-            format!("<p>Coupon applied: <strong>{}</strong> ({}% off)</p>", code, percent)
+            format!(
+                "<p>Coupon applied: <strong>{}</strong> ({}% off)</p>",
+                code, percent
+            )
         }
         _ => "".to_string(),
     };
 
-    format!(
-        r#"<!doctype html>
-<html>
-<head>
-  <meta charset="UTF-8" />
-  <title>Your EpochalQuant subscription is active</title>
-  <style>
-    body {{ margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }}
-    .wrapper {{ padding: 32px 12px; }}
-    .card {{ max-width: 640px; margin: 0 auto; background: #0f1a2f; border: 1px solid #1e2b45; border-radius: 18px; overflow: hidden; }}
-    .hero {{ padding: 24px 28px; }}
-    h1 {{ margin: 0 0 10px 0; font-size: 1.9rem; }}
-    p {{ margin: 10px 0; color: #9fb3c8; line-height: 1.6; }}
-    .highlight {{ color: #e8f0ff; font-weight: 700; }}
-    .cta {{ display: inline-block; margin-top: 16px; padding: 12px 18px; background: linear-gradient(135deg, #4ade80, #22c55e); color: #0b1324; font-weight: 700; text-decoration: none; border-radius: 12px; }}
-    .footer {{ padding: 18px 28px 26px 28px; border-top: 1px solid #1e2b45; color: #9fb3c8; font-size: 0.9rem; background: rgba(255, 255, 255, 0.02); }}
-  </style>
-</head>
-<body>
-  <div class="wrapper">
-    <div class="card">
-      <div class="hero">
-        <h1>Subscription active</h1>
-        <p>Plan: <span class="highlight">{tier_name}</span></p>
-        <p>Billing: <span class="highlight">{billing_period}</span></p>
-        <p>Charged: <span class="highlight">{amount_line}</span></p>
-        {coupon_line}
-        <a class="cta" href="https://epochalquant.trading/dashboard">Open dashboard</a>
-      </div>
-      <div class="footer">
-        EpochalQuant · Trading bots for a new era · https://epochalquant.trading
-      </div>
-    </div>
-  </div>
-</body>
-</html>"#,
-        tier_name = tier_name,
-        billing_period = billing_period,
-        amount_line = amount_line,
-        coupon_line = coupon_line
+    brand_email_document(
+        "Your EpochalQuant subscription is active",
+        &format!(
+            r#"<div class="hero">
+  <h1>Subscription active</h1>
+  <p>Plan: <span class="highlight">{tier_name}</span></p>
+  <p>Billing: <span class="highlight">{billing_period}</span></p>
+  <p>Charged: <span class="highlight">{amount_line}</span></p>
+  {coupon_line}
+  <a class="cta" href="https://epochalquant.trading/dashboard">Open dashboard</a>
+</div>"#,
+            tier_name = tier_name,
+            billing_period = billing_period,
+            amount_line = amount_line,
+            coupon_line = coupon_line
+        ),
     )
 }
 
 fn freebies_email_html(name: &str, app_base_url: &str) -> String {
     let vault_url = format!("{}/freebies", app_base_url.trim_end_matches('/'));
-    format!(
-        r#"<!doctype html>
-<html>
-<head>
-  <meta charset="UTF-8" />
-  <title>Your EpochalQuant resource vault is ready</title>
-  <style>
-    body {{ margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }}
-    .wrapper {{ padding: 32px 12px; }}
-    .card {{ max-width: 640px; margin: 0 auto; background: #0f1a2f; border: 1px solid #1e2b45; border-radius: 18px; overflow: hidden; }}
-    .hero {{ padding: 24px 28px; }}
-    h1 {{ margin: 0 0 10px 0; font-size: 1.9rem; }}
-    p {{ margin: 10px 0; color: #9fb3c8; line-height: 1.6; }}
-    .cta {{ display: inline-block; margin-top: 16px; padding: 12px 18px; background: linear-gradient(135deg, #f4c46b, #f59e0b); color: #0b1324; font-weight: 700; text-decoration: none; border-radius: 12px; }}
-    .footer {{ padding: 18px 28px 26px 28px; border-top: 1px solid #1e2b45; color: #9fb3c8; font-size: 0.9rem; background: rgba(255, 255, 255, 0.02); }}
-  </style>
-</head>
-<body>
-  <div class="wrapper">
-    <div class="card">
-      <div class="hero">
-        <h1>Your resource vault is ready</h1>
-        <p>Hi {name},</p>
-        <p>Your starter library is unlocked. Grab the e-books and playbooks, then activate your free month to try EpochalQuant end-to-end.</p>
-        <a class="cta" href="{vault_url}">Open the vault</a>
-      </div>
-      <div class="footer">
-        EpochalQuant · Trading bots for a new era · https://epochalquant.trading
-      </div>
-    </div>
-  </div>
-</body>
-</html>"#,
-        name = name,
-        vault_url = vault_url
+    brand_email_document(
+        "Your EpochalQuant resource vault is ready",
+        &format!(
+            r#"<div class="hero">
+  <h1>Your resource vault is ready</h1>
+  <p>Hi {name},</p>
+  <p>Your starter library is unlocked. Grab the e-books and playbooks, then activate your free month to try EpochalQuant end-to-end.</p>
+  <a class="cta cta-gold" href="{vault_url}">Open the vault</a>
+</div>"#,
+            name = name,
+            vault_url = vault_url
+        ),
     )
 }
 
@@ -1152,12 +1516,12 @@ fn trial_email_subject(day: TrialEmailDay) -> &'static str {
     }
 }
 
-fn trial_sequence_html(
-    day: TrialEmailDay,
-    username: &str,
-    app_base_url: &str,
-) -> String {
-    let name = if username.trim().is_empty() { "there" } else { username };
+fn trial_sequence_html(day: TrialEmailDay, username: &str, app_base_url: &str) -> String {
+    let name = if username.trim().is_empty() {
+        "there"
+    } else {
+        username
+    };
     let dashboard_url = format!("{}/dashboard", app_base_url.trim_end_matches('/'));
     let (headline, body, cta_label) = match day {
         TrialEmailDay::Day0 => (
@@ -1197,43 +1561,20 @@ Upgrade before your trial ends to keep your bots running without interruption."#
         ),
     };
 
-    format!(
-        r#"<!doctype html>
-<html>
-<head>
-  <meta charset="UTF-8" />
-  <title>{headline}</title>
-  <style>
-    body {{ margin: 0; padding: 0; font-family: Arial, sans-serif; background: #0b1324; color: #e8f0ff; }}
-    .wrapper {{ padding: 32px 12px; }}
-    .card {{ max-width: 640px; margin: 0 auto; background: #0f1a2f; border: 1px solid #1e2b45; border-radius: 18px; overflow: hidden; }}
-    .hero {{ padding: 24px 28px; }}
-    h1 {{ margin: 0 0 10px 0; font-size: 1.9rem; }}
-    p {{ margin: 12px 0; color: #9fb3c8; line-height: 1.6; }}
-    .cta {{ display: inline-block; margin-top: 16px; padding: 12px 18px; background: linear-gradient(135deg, #4ade80, #22c55e); color: #0b1324; font-weight: 700; text-decoration: none; border-radius: 12px; }}
-    .footer {{ padding: 18px 28px 26px 28px; border-top: 1px solid #1e2b45; color: #9fb3c8; font-size: 0.9rem; background: rgba(255, 255, 255, 0.02); }}
-  </style>
-</head>
-<body>
-  <div class="wrapper">
-    <div class="card">
-      <div class="hero">
-        <h1>{headline}</h1>
-        <p>Hi {name},</p>
-        <p>{body}</p>
-        <a class="cta" href="{dashboard_url}">{cta_label}</a>
-      </div>
-      <div class="footer">
-        EpochalQuant · Trading bots for a new era · https://epochalquant.trading
-      </div>
-    </div>
-  </div>
-</body>
-</html>"#,
-        headline = headline,
-        name = name,
-        body = body,
-        dashboard_url = dashboard_url,
-        cta_label = cta_label
+    brand_email_document(
+        headline,
+        &format!(
+            r#"<div class="hero">
+  <h1>{headline}</h1>
+  <p>Hi {name},</p>
+  <p>{body}</p>
+  <a class="cta" href="{dashboard_url}">{cta_label}</a>
+</div>"#,
+            headline = headline,
+            name = name,
+            body = body,
+            dashboard_url = dashboard_url,
+            cta_label = cta_label
+        ),
     )
 }

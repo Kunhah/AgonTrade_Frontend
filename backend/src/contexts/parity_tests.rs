@@ -8,7 +8,10 @@ mod tests {
     };
     use tower::ServiceExt;
 
-    use crate::contexts::{billing::presentation as billing_routes, identity::presentation as identity_routes, reseller::presentation as reseller_routes};
+    use crate::contexts::{
+        billing::presentation as billing_routes, identity::presentation as identity_routes,
+        reseller::presentation as reseller_routes,
+    };
 
     async fn assert_route_exists(router: Router, method: Method, uri: &str) {
         let request = Request::builder()
@@ -47,7 +50,10 @@ mod tests {
 
         let app_routes = Router::new()
             .route("/api/users/me", get(identity_routes::current_user_handler))
-            .route("/api/trial/activate", post(identity_routes::trial_activate_handler));
+            .route(
+                "/api/trial/activate",
+                post(identity_routes::trial_activate_handler),
+            );
 
         assert_route_exists(app_routes.clone(), Method::GET, "/api/users/me").await;
         assert_route_exists(app_routes, Method::POST, "/api/trial/activate").await;
@@ -109,7 +115,12 @@ mod tests {
         assert_route_exists(admin_routes.clone(), Method::POST, "/resellers/credits").await;
         assert_route_exists(admin_routes.clone(), Method::GET, "/resellers/performance").await;
         assert_route_exists(admin_routes.clone(), Method::GET, "/resellers/sales").await;
-        assert_route_exists(admin_routes.clone(), Method::GET, "/resellers/pricing-config").await;
+        assert_route_exists(
+            admin_routes.clone(),
+            Method::GET,
+            "/resellers/pricing-config",
+        )
+        .await;
         assert_route_exists(admin_routes, Method::PUT, "/resellers/pricing-config").await;
     }
 }

@@ -11992,8 +11992,16 @@ body {
   max-width: 550px;
 }
 
+.hero-actions {
+  align-items: center;
+}
+
 .trust-badges {
   margin-top: 3rem;
+}
+
+.trust-badge-row {
+  gap: 0.5rem 0.9rem;
 }
 
 .trust-badge {
@@ -12007,6 +12015,41 @@ body {
   opacity: 1;
   filter: grayscale(0%);
   transform: scale(1.1);
+}
+
+.hero-signal-card {
+  padding: clamp(1.2rem, 2vw, 1.6rem) !important;
+}
+
+.hero-signal-header {
+  gap: 0.85rem;
+}
+
+.hero-signal-copy {
+  min-width: 0;
+}
+
+.hero-signal-kicker {
+  letter-spacing: 0.02em;
+}
+
+.hero-signal-heading {
+  font-size: clamp(1.2rem, 2vw, 1.6rem);
+  line-height: 1.15;
+}
+
+.hero-signal-change {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.hero-signal-chart {
+  overflow: hidden;
+  border-radius: 16px;
+}
+
+.hero-signal-stats {
+  row-gap: 0.4rem;
 }
 
 /* ============================================
@@ -12514,16 +12557,19 @@ body {
    ============================================ */
 @media (max-width: 768px) {
   .hero-section {
-    padding: 80px 0 40px;
+    padding: 76px 0 36px;
     min-height: auto;
   }
 
   .hero-title {
-    font-size: 2rem;
+    font-size: 2.15rem;
+    margin-bottom: 1rem;
   }
 
   .hero-description {
     font-size: 1rem;
+    line-height: 1.65;
+    margin-bottom: 1.5rem;
   }
 
   .section-title {
@@ -12547,6 +12593,56 @@ body {
     padding: 1.5rem;
   }
 
+  .hero-actions {
+    gap: 0.75rem !important;
+  }
+
+  .hero-actions .btn {
+    margin-right: 0 !important;
+  }
+
+  .trust-badges {
+    margin-top: 2rem;
+  }
+
+  .hero-signal-card {
+    margin-top: 1.5rem !important;
+  }
+
+  .hero-signal-header {
+    align-items: flex-start !important;
+  }
+
+  .hero-signal-heading {
+    font-size: 1.25rem;
+  }
+
+  .pricing-grid {
+    margin-top: 2rem !important;
+    grid-template-columns: 1fr !important;
+    gap: 1rem !important;
+  }
+
+  .pricing-cycle-shell {
+    padding: 0.95rem 1rem !important;
+  }
+
+  .pricing-selection-shell {
+    padding: 1rem !important;
+  }
+
+  .pricing-selection-header {
+    gap: 0.5rem 1rem;
+  }
+
+  .payment-method-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .cta-actions {
+    gap: 0.75rem;
+  }
+
   .market-pulse-grid {
     grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   }
@@ -12561,14 +12657,54 @@ body {
 }
 
 @media (max-width: 576px) {
+  .hero-section {
+    padding: 70px 0 30px;
+  }
+
   .hero-title {
-    font-size: 1.75rem;
+    font-size: 1.85rem;
+    line-height: 1.08;
+  }
+
+  .hero-subtitle {
+    font-size: 0.74rem;
+    letter-spacing: 0.18em;
+    margin-bottom: 0.75rem;
+  }
+
+  .hero-description {
+    font-size: 0.96rem;
+    max-width: none;
   }
 
   .btn-primary-custom,
   .btn-outline-custom {
     padding: 0.6rem 1.25rem;
     font-size: 0.9rem;
+  }
+
+  .hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .hero-actions .btn,
+  .cta-actions .btn {
+    width: 100%;
+    margin-right: 0 !important;
+  }
+
+  .trust-badge-row {
+    justify-content: space-between;
+    gap: 0.65rem;
+  }
+
+  .trust-badge {
+    margin-right: 0 !important;
+  }
+
+  .trust-badge i {
+    font-size: 1.5rem !important;
   }
 
   .stat-number {
@@ -12579,13 +12715,132 @@ body {
     font-size: 2.25rem;
   }
 
+  .pricing-card {
+    padding: 1.35rem 1rem;
+  }
+
+  .pricing-tier {
+    font-size: 1rem;
+  }
+
+  .pricing-features li {
+    font-size: 0.88rem;
+    gap: 0.55rem;
+    padding: 0.55rem 0.25rem;
+  }
+
+  .hero-signal-card {
+    padding: 1rem !important;
+  }
+
+  .hero-signal-header {
+    flex-direction: column;
+    align-items: stretch !important;
+    margin-bottom: 0.85rem !important;
+  }
+
+  .hero-signal-change {
+    align-self: flex-start;
+  }
+
+  .hero-signal-heading {
+    font-size: 1.15rem;
+  }
+
+  .hero-signal-chart {
+    margin-bottom: 0.75rem !important;
+  }
+
+  .hero-signal-stats .stat-number {
+    font-size: 1.9rem !important;
+  }
+
+  .market-pulse-section {
+    padding-left: 0.15rem;
+    padding-right: 0.15rem;
+  }
+
   .market-pulse-intro-card {
     padding: 0.9rem 0.95rem;
+  }
+
+  .market-pulse-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
   }
 
   .market-mover-card {
     min-height: 92px;
     padding: 0.72rem 0.75rem;
+  }
+
+  .feature-card,
+  .testimonial-card,
+  .cta-card {
+    padding: 1.25rem;
+  }
+
+  .success-section .glass-card {
+    padding: 1.4rem 1rem !important;
+  }
+
+  .pricing-selection-header,
+  .pricing-coupon-row {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .pricing-coupon-input {
+    max-width: none !important;
+  }
+
+  .payment-method-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .footer {
+    padding: 40px 0 20px;
+  }
+}
+
+@media (max-width: 420px) {
+  .hero-title {
+    font-size: 1.65rem;
+  }
+
+  .section-title {
+    font-size: 1.55rem;
+  }
+
+  .section-subtitle,
+  .market-pulse-caption,
+  .testimonial-text,
+  .feature-description {
+    font-size: 0.9rem;
+  }
+
+  .hero-signal-stats .col-6 {
+    margin-bottom: 0.4rem !important;
+  }
+
+  .hero-signal-stats .stat-number {
+    font-size: 1.65rem !important;
+  }
+
+  .market-pulse-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .market-mover-card {
+    min-height: 84px;
+  }
+
+  .pricing-card {
+    padding: 1.2rem 0.9rem;
+  }
+
+  .pricing-amount {
+    font-size: 2rem;
   }
 }
 
@@ -13175,7 +13430,10 @@ body {
    ============================================ */
 .dashboard-page {
   font-family: 'Inter', sans-serif;
-  background-color: var(--primary-dark);
+  background:
+    radial-gradient(circle at top left, rgba(45, 212, 191, 0.12), transparent 28%),
+    radial-gradient(circle at top right, rgba(96, 165, 250, 0.12), transparent 24%),
+    linear-gradient(180deg, #07111f 0%, #050c16 100%);
   color: var(--text-light);
   line-height: 1.6;
   min-height: 100vh;
@@ -13287,7 +13545,17 @@ body {
 }
 
 .dashboard-page .main-content {
-  padding: 2rem 0;
+  padding: 7.25rem 0 2.5rem;
+}
+
+.dashboard-page .dashboard-shell {
+  position: relative;
+  padding-bottom: 4rem;
+}
+
+.dashboard-page .dashboard-shell > * {
+  position: relative;
+  z-index: 1;
 }
 
 .dashboard-page .dashboard-grid {
@@ -13304,27 +13572,25 @@ body {
 }
 
 .dashboard-page .sidebar {
-  background: var(--glass-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-radius: 16px;
-  padding: 1.5rem;
-  border: 1px solid var(--glass-border);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
   height: fit-content;
 }
 
 .dashboard-page .card {
-  background: var(--glass-bg);
+  background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97));
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border-radius: 16px;
-  padding: 1.5rem;
-  border: 1px solid var(--glass-border);
+  border-radius: 22px;
+  padding: 1.15rem;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);
   transition: all 0.3s ease;
 }
 
 .dashboard-page .card:hover {
-  border-color: rgba(0, 200, 150, 0.2);
+  border-color: rgba(45, 212, 191, 0.22);
 }
 
 .dashboard-page .card-header {
@@ -13350,16 +13616,17 @@ body {
 }
 
 .dashboard-page .stat-card {
-  background: var(--glass-bg);
+  background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97));
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   padding: 1.25rem;
-  border-radius: 14px;
+  border-radius: 20px;
   text-align: center;
-  border: 1px solid var(--glass-border);
+  border: 1px solid rgba(148, 163, 184, 0.14);
   transition: all var(--transition-smooth);
   position: relative;
   overflow: hidden;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);
 }
 
 .dashboard-page .stat-card::after {
@@ -13405,10 +13672,10 @@ body {
 }
 
 .dashboard-page .bot-item {
-  background: rgba(6, 10, 16, 0.5);
+  background: rgba(7, 14, 27, 0.72);
   padding: 1rem 1.25rem;
-  border-radius: 12px;
-  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.12);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -13418,8 +13685,8 @@ body {
 }
 
 .dashboard-page .bot-item:hover {
-  border-color: rgba(0, 200, 150, 0.3);
-  background: rgba(0, 200, 150, 0.05);
+  border-color: rgba(45, 212, 191, 0.28);
+  background: rgba(45, 212, 191, 0.06);
 }
 
 .dashboard-page .bot-info {
@@ -13470,11 +13737,11 @@ body {
 }
 
 .dashboard-page .real-time-data {
-  background: rgba(6, 10, 16, 0.5);
+  background: rgba(7, 14, 27, 0.72);
   padding: 1rem;
-  border-radius: 12px;
+  border-radius: 16px;
   margin-bottom: 1rem;
-  border: 1px solid var(--glass-border);
+  border: 1px solid rgba(148, 163, 184, 0.12);
 }
 
 .dashboard-page .indicator-grid {
@@ -13486,9 +13753,10 @@ body {
 
 .dashboard-page .indicator {
   text-align: center;
-  padding: 0.75rem;
-  background: rgba(0, 200, 150, 0.05);
-  border-radius: 10px;
+  padding: 0.85rem;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.1);
 }
 
 .dashboard-page .indicator-label {
@@ -13503,6 +13771,104 @@ body {
   font-size: 1.1rem;
   font-weight: 700;
   color: var(--accent-green);
+}
+
+.dashboard-page .dashboard-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+  padding: 1.4rem 1.5rem;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 24px;
+  background: linear-gradient(145deg, rgba(10, 18, 34, 0.94), rgba(14, 24, 44, 0.9));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
+}
+
+.dashboard-page .dashboard-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at top left, rgba(45, 212, 191, 0.18), transparent 34%),
+    radial-gradient(circle at top right, rgba(96, 165, 250, 0.18), transparent 30%);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.dashboard-page .dashboard-eyebrow {
+  color: var(--accent-green);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dashboard-page .dashboard-hero-title {
+  margin: 0.25rem 0 0.45rem;
+  font-size: clamp(1.7rem, 2vw, 2.35rem);
+  line-height: 1.12;
+  color: var(--text-light);
+}
+
+.dashboard-page .dashboard-hero-copy {
+  margin: 0;
+  max-width: 48rem;
+  color: var(--text-muted);
+}
+
+.dashboard-page .dashboard-hero-badges,
+.dashboard-page .dashboard-jumpbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.dashboard-page .dashboard-jumpbar {
+  position: sticky;
+  top: 6rem;
+  z-index: 5;
+  margin-bottom: 1.25rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 18px;
+  background: rgba(7, 12, 24, 0.82);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18);
+}
+
+.dashboard-page .dashboard-jumpbar a {
+  color: var(--text-light);
+  font-size: 0.84rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  padding: 0.48rem 0.8rem;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.dashboard-page .dashboard-jumpbar a:hover {
+  border-color: rgba(45, 212, 191, 0.36);
+  background: rgba(45, 212, 191, 0.08);
+}
+
+.dashboard-page #dashboard-overview,
+.dashboard-page #dashboard-bots,
+.dashboard-page #dashboard-automation,
+.dashboard-page #dashboard-operations,
+.dashboard-page #dashboard-insights {
+  scroll-margin-top: 8rem;
+}
+
+.dashboard-page .dashboard-side-card {
+  padding-top: 1rem;
 }
 
 .dashboard-page .auth-form {
@@ -13638,6 +14004,14 @@ body {
   .dashboard-page .auth-form {
     margin: 1.5rem;
     padding: 1.5rem;
+  }
+
+  .dashboard-page .dashboard-hero {
+    flex-direction: column;
+  }
+
+  .dashboard-page .dashboard-jumpbar {
+    top: 5.1rem;
   }
 }
 
@@ -14650,7 +15024,369 @@ h1, h2, h3, h4, h5 {
 </head>
 <body>
     <noscript>This application requires JavaScript to run.</noscript>
-    <div id="main"><div class="app-root"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand"><i class="fas fa-chart-line"></i><span style="margin-left: 0.5rem;">EpochalQuant</span></a><button class="navbar-toggler"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav"><ul class="navbar-nav nav-primary"><li class="nav-item"><a href="/pt-br" class="nav-link">Início</a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link">Blog</a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page">Painel</a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle">Mais</summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link">Registrar</a><a href="/pt-br/freebies" class="nav-link">Guias</a><a href="/pt-br/affiliate" class="nav-link">Afiliados</a><a href="/pt-br/reseller" class="nav-link">Revendedores</a><a href="/pt-br/business" class="nav-link">Empresas</a><a href="/pt-br/profile" class="nav-link">Perfil</a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom">Entrar</a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta">Começar</a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select">Idioma</label><select class="language-select" id="language-select" value="pt-br"><option value="en-us">English</option><option value="pt-br" selected=true>Português (BR)</option><option value="es">Español</option></select></div></div></div></div></nav><div class="dashboard-page"><header class="header"><nav class="nav container"><div class="nav-brand"><img src="/images/EpochalQuantLogoV2.svg" alt="EpochalQuant Trading Bot" style="height: 40px; width: auto;"/><span style="margin-left: 12px; font-size: 1.5rem; font-weight: 700; color: var(--accent-green);">EpochalQuant</span></div><ul class="nav-links"><li><a href="/pt-br">Início</a></li><li><a class="active" href="/pt-br/dashboard">Painel</a></li><li><a href="/pt-br/analytics">Análises de Trading</a></li><li><a href="/pt-br/blog">Blog</a></li><li id="user-menu" class="hidden"><span id="username"></span><button id="logout-btn" class="btn btn-secondary">Sair</button></li><li id="login-link" class=""><a id="login-toggle" class="btn btn-primary" href="/pt-br/login">Entrar</a></li></ul></nav></header><main class="main-content"><div class="container"><div id="auth-section" class=""><div class="auth-form"><h2 style="color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;">Entrar no Painel</h2><form id="login-form" dioxus-prevent-default="onsubmit" autocomplete="off"><div class="form-group"><label class="form-label" for="identifier">Email ou usuário</label><input type="text" id="identifier" class="form-input" required=true autocomplete="off" placeholder="email@dominio.com ou usuário" value=""/></div><div class="form-group"><label class="form-label" for="password">Senha</label><input type="password" id="password" class="form-input" required=true autocomplete="off" value=""/></div><div class="form-group"><button type="submit" class="btn btn-primary" style="width: 100%;">Entrar</button></div><div class="form-group" style="text-align: center; margin-top: 0.5rem;"><a class="btn btn-secondary" style="width: 100%;" href="/pt-br/register">Registrar</a></div><div id="auth-error" class="error-message hidden"></div></form><div style="text-align: center; margin: 1rem 0 0.75rem; color: var(--text-muted); font-size: 0.9rem;">Ou continue com</div><div style="display: grid; gap: 0.6rem;"><a class="btn btn-secondary" href="/api/auth/google">Continuar com Google</a><a class="btn btn-secondary" href="/api/auth/x">Continuar com X</a></div></div></div><div id="dashboard-content" class="hidden"><div class="stats-overview"><div class="stat-card"><span class="stat-number" id="total-bots">0</span><span class="stat-label">Total de Bots</span></div><div class="stat-card"><span class="stat-number" id="active-bots">0</span><span class="stat-label">Bots Ativos</span></div><div class="stat-card"><span class="stat-number" id="total-profit">$0.00</span><span class="stat-label">Lucro Total</span></div><div class="stat-card"><span class="stat-number" id="win-rate">0.0%</span><span class="stat-label">Taxa de Acerto</span></div></div><div class="dashboard-grid"><div class="main-panel"><div class="card"><div class="card-header"><h3 class="card-title">Bots de Trading</h3><button class="btn btn-primary">+ Criar Novo Bot</button></div><div id="bot-list" class="bot-list"><div class="loading">Nenhum bot ainda</div><button class="btn btn-primary" style="margin-top: 0.75rem;">Criar primeiro bot</button></div></div><div class="card"><div class="card-header"><h3 class="card-title">Live price</h3><span style="color: var(--text-muted); font-size: 0.9rem;">Live price</span></div><div style="margin-bottom: 0.5rem;"><div class="card" style="background: radial-gradient(120% 120% at 10% 20%, #1c2b2f 0%, #0f171c 45%, #0b1114 100%); overflow: hidden;"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;"><div style="display: flex; align-items: center; gap: 0.75rem;"><div style="width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, #1dd29b 0%, #12664f 100%); display: grid; place-items: center; color: #051014; font-weight: 700; font-size: 0.9rem;">Liv</div><div><h3 style="margin: 0; color: var(--text-light);">Live price</h3><span style="color: var(--text-muted); font-size: 0.8rem;">1m | Candles</span></div></div><div style="display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted); font-size: 0.9rem;"><span>Last</span><span style="color: var(--text-muted); font-weight: 700;">--</span></div></div><div style="height: 220px; display: grid; place-items: center; color: var(--text-muted); font-size: 0.95rem;">Waiting for data...</div></div></div></div><div class="card"><div class="card-header"><h3 class="card-title">Dados de Mercado em Tempo Real</h3></div><div id="market-data" class="real-time-data"><div class="loading">Conectando aos dados de mercado...</div></div></div><div class="card"><div class="card-header"><h3 class="card-title">Automation tools</h3></div><div class="loading">Sign in to use DCA, sniper, copy trading, and portfolio tools.</div></div><div class="card"><div class="card-header"><h3 class="card-title">Risk &#38; Compliance Tools</h3></div><p style="color: var(--text-muted); margin: 0 0 0.75rem;">Configure risk limits, manage API credentials, and export reports for your bots.</p><div class="loading">Sign in to access risk, audit, and reporting tools.</div></div></div><div class="sidebar"><div class="card affiliate-card"><div class="card-header"><h3 class="card-title">Earn by referring traders</h3><span style="color: var(--text-muted);">Activate your affiliate link in one click.</span></div><p style="margin: 0 0 1rem; color: var(--text-muted);">Share your code and earn 60%, 10%, and 5% recurring commissions.</p><a class="btn btn-primary-custom" href="/pt-br/affiliate">Become an affiliate</a></div><div></div><div class="card-header"><h3 class="card-title">Supported brokers</h3></div><div class="indicator-grid"><div class="loading">Sign in to load brokers</div></div><div class="card-header"><h3 class="card-title">Indicadores ao Vivo</h3></div><div id="live-indicators"><div class="indicator-grid"><div class="indicator"><div class="indicator-label">RSI</div><div class="indicator-value" id="rsi-value">--</div></div><div class="indicator"><div class="indicator-label">MACD</div><div class="indicator-value" id="macd-value">--</div></div><div class="indicator"><div class="indicator-label">EMA</div><div class="indicator-value" id="ema-value">--</div></div><div class="indicator"><div class="indicator-label">VWAP</div><div class="indicator-value" id="vwap-value">--</div></div><div class="indicator"><div class="indicator-label">Buy strength</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">Sell strength</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">Recommendation</div><div class="indicator-value" style="color: var(--text-light);">--</div></div></div></div><div style="margin-top: 2rem;"><div class="card-header"><h3 class="card-title">Trades Recentes</h3></div><div id="recent-trades"><div class="loading">Carregando seus bots...</div></div></div></div></div></div></div></main></div></div></div>
+    <div id="main"><div class="app-root"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand"><i class="fas fa-chart-line"></i><span style="margin-left: 0.5rem;">EpochalQuant</span></a><button class="navbar-toggler"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav"><ul class="navbar-nav nav-primary"><li class="nav-item"><a href="/pt-br" class="nav-link">Início</a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link">Blog</a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page">Painel</a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle">Mais</summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link">Registrar</a><a href="/pt-br/freebies" class="nav-link">Guias</a><a href="/pt-br/affiliate" class="nav-link">Afiliados</a><a href="/pt-br/reseller" class="nav-link">Revendedores</a><a href="/pt-br/business" class="nav-link">Empresas</a><a href="/pt-br/profile" class="nav-link">Perfil</a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom">Entrar</a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta">Começar</a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select">Idioma</label><select class="language-select" id="language-select" value="pt-br"><option value="en-us">English</option><option value="pt-br" selected=true>Português (BR)</option><option value="es">Español</option></select></div></div></div></div></nav><div class="dashboard-page"><div class="container dashboard-console" style="padding: 7.5rem 0 3rem;"><style>
+                    .dashboard-console {
+                        position: relative;
+                        padding-bottom: 4rem;
+                        scroll-margin-top: 6rem;
+                    }
+
+                    .dashboard-console::before {
+                        content: "";
+                        position: absolute;
+                        inset: 0 0 auto 0;
+                        height: 22rem;
+                        border-radius: 32px;
+                        background:
+                            radial-gradient(circle at top left, rgba(45, 212, 191, 0.16), transparent 34%),
+                            radial-gradient(circle at top right, rgba(96, 165, 250, 0.14), transparent 30%);
+                        pointer-events: none;
+                        z-index: 0;
+                    }
+
+                    .dashboard-console > * {
+                        position: relative;
+                        z-index: 1;
+                    }
+
+                    .dashboard-console #dashboard-bots,
+                    .dashboard-console #dashboard-metrics,
+                    .dashboard-console #dashboard-setup,
+                    .dashboard-console #dashboard-automation,
+                    .dashboard-console #dashboard-operations,
+                    .dashboard-console #dashboard-market {
+                        scroll-margin-top: 8rem;
+                    }
+
+                    .dashboard-shell-header {
+                        display: flex;
+                        align-items: flex-start;
+                        justify-content: space-between;
+                        gap: 1rem;
+                        margin-bottom: 1rem;
+                        padding: 1.4rem 1.5rem;
+                        border: 1px solid rgba(148, 163, 184, 0.14);
+                        border-radius: 24px;
+                        background: linear-gradient(145deg, rgba(10, 18, 34, 0.94), rgba(14, 24, 44, 0.9));
+                        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
+                    }
+
+                    .dashboard-shell-badges,
+                    .dashboard-jumpbar {
+                        display: flex;
+                        flex-wrap: wrap;
+                        gap: 0.6rem;
+                    }
+
+                    .dashboard-jumpbar {
+                        position: sticky;
+                        top: 6rem;
+                        z-index: 5;
+                        margin-bottom: 1.25rem;
+                        padding: 0.85rem 1rem;
+                        border: 1px solid rgba(148, 163, 184, 0.14);
+                        border-radius: 18px;
+                        background: rgba(7, 12, 24, 0.82);
+                        backdrop-filter: blur(14px);
+                        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18);
+                    }
+
+                    .dashboard-jumpbar a {
+                        color: var(--text-light);
+                        font-size: 0.84rem;
+                        font-weight: 600;
+                        letter-spacing: 0.01em;
+                        text-decoration: none;
+                        padding: 0.48rem 0.8rem;
+                        border: 1px solid rgba(148, 163, 184, 0.16);
+                        border-radius: 999px;
+                        background: rgba(255, 255, 255, 0.03);
+                    }
+
+                    .dashboard-jumpbar a:hover {
+                        border-color: rgba(45, 212, 191, 0.36);
+                        background: rgba(45, 212, 191, 0.08);
+                    }
+
+                    .dashboard-hero {
+                        display: flex;
+                        justify-content: space-between;
+                        align-items: flex-start;
+                        gap: 1rem;
+                        padding: 1.55rem 1.6rem;
+                        border: 1px solid rgba(148, 163, 184, 0.14);
+                        border-radius: 26px;
+                        background: linear-gradient(145deg, rgba(5, 18, 20, 0.98), rgba(15, 20, 34, 0.95));
+                        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.18);
+                    }
+
+                    .dashboard-eyebrow {
+                        color: var(--accent-green);
+                        font-size: 0.78rem;
+                        font-weight: 700;
+                        letter-spacing: 0.09em;
+                        text-transform: uppercase;
+                    }
+
+                    .dashboard-hero-title {
+                        color: var(--text-light);
+                        font-size: clamp(2rem, 3vw, 2.85rem);
+                        font-weight: 800;
+                        letter-spacing: -0.03em;
+                    }
+
+                    .dashboard-section-card,
+                    .dashboard-stat-card {
+                        border: 1px solid rgba(148, 163, 184, 0.14) !important;
+                        background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97)) !important;
+                        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);
+                    }
+
+                    .dashboard-section-card {
+                        padding: 1.15rem !important;
+                        border-radius: 22px;
+                    }
+
+                    .dashboard-stat-card {
+                        min-height: 100%;
+                        padding: 1.15rem !important;
+                        border-radius: 20px;
+                    }
+
+                    .dashboard-console .card-header {
+                        display: flex;
+                        align-items: flex-start;
+                        justify-content: space-between;
+                        gap: 1rem;
+                        margin-bottom: 0.95rem;
+                    }
+
+                    .dashboard-console .card-title {
+                        color: #f8fafc;
+                        margin: 0;
+                        font-size: 1.02rem;
+                        letter-spacing: 0.01em;
+                    }
+
+                    .dashboard-console .form-control,
+                    .dashboard-console select,
+                    .dashboard-console textarea {
+                        min-height: 44px;
+                        color: var(--text-light);
+                        background: rgba(6, 11, 22, 0.94);
+                        border: 1px solid rgba(148, 163, 184, 0.18);
+                        border-radius: 12px;
+                        box-shadow: none;
+                    }
+
+                    .dashboard-console .form-control:focus,
+                    .dashboard-console select:focus,
+                    .dashboard-console textarea:focus {
+                        border-color: rgba(45, 212, 191, 0.45);
+                        box-shadow: 0 0 0 0.2rem rgba(45, 212, 191, 0.12);
+                        background: rgba(7, 14, 27, 0.98);
+                    }
+
+                    .dashboard-console .btn {
+                        border-radius: 999px;
+                        font-weight: 600;
+                        letter-spacing: 0.01em;
+                    }
+
+                    .dashboard-console .alert {
+                        border-radius: 14px;
+                        border: 1px solid rgba(148, 163, 184, 0.16);
+                        background: rgba(255, 255, 255, 0.04);
+                        color: var(--text-light);
+                    }
+
+                    .dashboard-console .stats-overview {
+                        display: grid;
+                        grid-template-columns: repeat(4, minmax(0, 1fr));
+                        gap: 0.95rem;
+                    }
+
+                    .dashboard-console .stat-number {
+                        display: block;
+                        color: #f8fafc;
+                        font-size: 1.55rem;
+                        font-weight: 800;
+                        letter-spacing: -0.03em;
+                    }
+
+                    .dashboard-console .stat-label {
+                        display: block;
+                        color: var(--text-muted);
+                        margin-top: 0.2rem;
+                        font-size: 0.82rem;
+                        text-transform: uppercase;
+                        letter-spacing: 0.08em;
+                    }
+
+                    .dashboard-console .dashboard-grid {
+                        display: grid;
+                        grid-template-columns: minmax(0, 1.6fr) minmax(300px, 0.95fr);
+                        gap: 1rem;
+                        align-items: start;
+                    }
+
+                    .dashboard-console .main-panel,
+                    .dashboard-console .sidebar {
+                        display: grid;
+                        gap: 1rem;
+                    }
+
+                    .dashboard-console .bot-item {
+                        display: flex;
+                        justify-content: space-between;
+                        align-items: center;
+                        gap: 1rem;
+                        padding: 0.95rem 1rem;
+                        margin-bottom: 0.7rem;
+                        border: 1px solid rgba(148, 163, 184, 0.12);
+                        border-radius: 16px;
+                        background: rgba(255, 255, 255, 0.025);
+                        cursor: pointer;
+                        transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
+                    }
+
+                    .dashboard-console .bot-item:hover {
+                        transform: translateY(-1px);
+                        border-color: rgba(45, 212, 191, 0.28);
+                        background: rgba(45, 212, 191, 0.06);
+                    }
+
+                    .dashboard-console .bot-name {
+                        color: #f8fafc;
+                        font-weight: 700;
+                    }
+
+                    .dashboard-console .bot-symbol {
+                        color: var(--text-muted);
+                        font-size: 0.84rem;
+                        margin-top: 0.18rem;
+                    }
+
+                    .dashboard-console .bot-status {
+                        display: flex;
+                        align-items: center;
+                        gap: 0.5rem;
+                        flex-wrap: wrap;
+                    }
+
+                    .dashboard-console .indicator {
+                        padding: 0.9rem 1rem;
+                        border: 1px solid rgba(148, 163, 184, 0.12);
+                        border-radius: 16px;
+                        background: rgba(255, 255, 255, 0.025);
+                    }
+
+                    .dashboard-console .indicator-grid {
+                        display: grid;
+                        grid-template-columns: repeat(3, minmax(0, 1fr));
+                        gap: 0.8rem;
+                    }
+
+                    .dashboard-console .indicator-label {
+                        color: var(--text-muted);
+                        font-size: 0.78rem;
+                        font-weight: 700;
+                        letter-spacing: 0.04em;
+                        text-transform: uppercase;
+                    }
+
+                    .dashboard-console .indicator-value {
+                        color: #f8fafc;
+                        font-size: 0.96rem;
+                        font-weight: 600;
+                        margin-top: 0.22rem;
+                    }
+
+                    .dashboard-console .upsell-modal {
+                        width: min(980px, calc(100vw - 2rem));
+                        max-height: calc(100vh - 4rem);
+                        overflow-y: auto;
+                        padding: 1.4rem;
+                        border: 1px solid rgba(148, 163, 184, 0.16);
+                        background: linear-gradient(180deg, rgba(13, 20, 37, 0.98), rgba(8, 14, 28, 0.99));
+                        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.28);
+                    }
+
+                    @media (max-width: 991px) {
+                        .dashboard-console .dashboard-grid,
+                        .dashboard-console .stats-overview,
+                        .dashboard-console .indicator-grid {
+                            grid-template-columns: 1fr;
+                        }
+
+                        .dashboard-shell-header,
+                        .dashboard-hero,
+                        .dashboard-console .bot-item {
+                            flex-direction: column;
+                            align-items: stretch;
+                        }
+
+                        .dashboard-jumpbar {
+                            top: 5.1rem;
+                        }
+                    }
+                </style><div class="dashboard-shell-header"><div></div></div><div class="dashboard-hero" style="margin-bottom: 1.5rem;"><div><div class="dashboard-eyebrow">Trading workspace</div><h1 class="dashboard-hero-title" style="margin: 0.2rem 0 0.4rem;">Painel</h1><p class="dashboard-hero-copy" style="margin: 0; color: var(--text-muted);">Create bots, watch metrics, run on-chain bots with allowance approval, and manage operations from one dashboard.</p></div></div><div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap;"><div><h2 style="margin: 0; color: var(--text-light);">Control center</h2><p style="margin: 0.4rem 0 0; color: var(--text-muted);">Bots, automation, credentials, risk controls, and reporting.</p></div><button class="btn btn-primary-custom">+ Criar Novo Bot</button></div><div class="dashboard-jumpbar" style="margin-bottom: 1rem;"><a href="#dashboard-bots">Bots</a><a href="#dashboard-metrics">Metrics</a><a href="#dashboard-setup">Setup</a><a href="#dashboard-automation">Automation</a><a href="#dashboard-operations">Operations</a><a href="#dashboard-market">Market</a></div><div class="stats-overview" style="margin-bottom: 1.5rem;"><div class="stat-card"><span class="stat-number">0</span><span class="stat-label">Total Bots</span></div><div class="stat-card"><span class="stat-number">0</span><span class="stat-label">Active Bots</span></div><div class="stat-card"><span class="stat-number">$0.00</span><span class="stat-label">Total Profit</span></div><div class="stat-card"><span class="stat-number">0.0%</span><span class="stat-label">Win Rate</span></div></div><div class="card dashboard-section-card" id="dashboard-setup" style="margin-bottom: 1.5rem;"><div class="card-header"><h3 class="card-title">Bot setup checklist</h3><span style="color: var(--text-muted); font-size: 0.9rem;">Everything a user needs to get from zero to a running bot</span></div><div style="display: grid; gap: 0.75rem;"><div class="indicator"><div class="indicator-label">1. Create the bot</div><div class="indicator-value">Use Create New Bot. Pick a broker, symbol, quantity, and strategy inputs.</div></div><div class="indicator"><div class="indicator-label">2. For live exchange or on-chain trading</div><div class="indicator-value">Disable simulation mode and provide stored credentials or inline keys if the broker requires them.</div></div><div class="indicator"><div class="indicator-label">3. For live on-chain bots</div><div class="indicator-value">Choose PancakeSwap or SushiSwap, create the bot, then approve token allowance for the smart contract before starting it.</div></div><div style="display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.25rem;"><button class="btn btn-primary-custom">Create bot now</button><a class="btn btn-outline-custom" href="#dashboard-metrics">Watch metrics</a><a class="btn btn-outline-custom" href="#dashboard-operations">Manage credentials</a></div></div></div><div class="dashboard-grid"><div class="main-panel"><div class="card dashboard-section-card" id="dashboard-bots"><div class="card-header"><h3 class="card-title">Bots</h3><span style="color: var(--text-muted); font-size: 0.9rem;">Create, start, stop, and inspect trading bots</span></div><p style="color: var(--text-muted); margin: 0;">Nenhum bot ainda</p></div><div class="card dashboard-section-card" id="dashboard-metrics"><div class="card-header"><h3 class="card-title">Selected bot metrics</h3></div><div class="indicator-grid"><div class="indicator"><div class="indicator-label">Price</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">RSI</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">MACD</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">EMA</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">VWAP</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">Signal</div><div class="indicator-value">--</div></div></div></div><div class="card dashboard-section-card" id="dashboard-automation"><div class="card-header"><h3 class="card-title">Automation tools</h3><span style="color: var(--text-muted); font-size: 0.9rem;">Build strategies on top of your selected bot setup</span></div><div class="card" style="margin-top: 1rem;"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Create Limit Order</h3><div class="form-grid"><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Bot ID</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Symbol</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Trigger Type</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Trigger Price</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Trigger %</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Trigger MCap</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Side</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Quantity</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Max Slippage</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Expires At (ISO)</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div></div><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;">{
+  &#34;bot_id&#34;: &#34;&#34;,
+  &#34;symbol&#34;: &#34;&#34;,
+  &#34;trigger_type&#34;: &#34;&#34;,
+  &#34;trigger_price&#34;: &#34;&#34;,
+  &#34;trigger_percentage&#34;: &#34;&#34;,
+  &#34;trigger_market_cap&#34;: &#34;&#34;,
+  &#34;side&#34;: &#34;&#34;,
+  &#34;quantity&#34;: &#34;&#34;,
+  &#34;max_slippage&#34;: &#34;&#34;,
+  &#34;expires_at&#34;: &#34;&#34;
+}</pre></div><div class="card" style="margin-top: 1rem;"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Create DCA Strategy</h3><div class="form-grid"><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Bot ID</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Symbol</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Interval Type</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Interval Value</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Amount/Exec</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Total Budget</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Expires At (ISO)</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div></div><button class="btn btn-primary">Create DCA Strategy</button><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;">{
+  &#34;bot_id&#34;: &#34;&#34;,
+  &#34;symbol&#34;: &#34;&#34;,
+  &#34;interval_type&#34;: &#34;&#34;,
+  &#34;interval_value&#34;: &#34;&#34;,
+  &#34;amount_per_execution&#34;: &#34;&#34;,
+  &#34;total_budget&#34;: &#34;&#34;,
+  &#34;expires_at&#34;: &#34;&#34;
+}</pre></div><div class="card" style="margin-top: 1rem;"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Create Copy Trading Config</h3><div class="form-grid"><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Bot ID</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Wallet Address</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Chain</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Copy %</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Max Amount/Trade</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Min Amount/Trade</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Include Tokens (csv)</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Exclude Tokens (csv)</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Slippage Tolerance</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div></div><button class="btn btn-primary">Create Copy Trading Config</button><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;">{
+  &#34;bot_id&#34;: &#34;&#34;,
+  &#34;wallet_address&#34;: &#34;&#34;,
+  &#34;chain&#34;: &#34;&#34;,
+  &#34;copy_percentage&#34;: &#34;&#34;,
+  &#34;max_amount_per_trade&#34;: &#34;&#34;,
+  &#34;min_amount_per_trade&#34;: &#34;&#34;,
+  &#34;include_tokens&#34;: &#34;&#34;,
+  &#34;exclude_tokens&#34;: &#34;&#34;,
+  &#34;slippage_tolerance&#34;: &#34;&#34;
+}</pre></div><div class="card" style="margin-top: 1rem;"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Create Sniper Config</h3><div class="form-grid"><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Bot ID</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Chain</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Dex</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Buy Amount</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Max Slippage</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Gas Price Multiplier</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Auto Sell (true/false)</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Take Profit %</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Stop Loss %</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Trailing Stop %</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Max Retries</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Retry Delay (ms)</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Snipe Delay (ms)</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Max Market Cap</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Min Liquidity</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Max Buy Tax</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Max Sell Tax</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div></div><button class="btn btn-primary">Create Sniper Config</button><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;">{
+  &#34;bot_id&#34;: &#34;&#34;,
+  &#34;chain&#34;: &#34;&#34;,
+  &#34;dex&#34;: &#34;&#34;,
+  &#34;buy_amount&#34;: &#34;&#34;,
+  &#34;max_slippage&#34;: &#34;&#34;,
+  &#34;gas_price_multiplier&#34;: &#34;&#34;,
+  &#34;auto_sell&#34;: &#34;&#34;,
+  &#34;take_profit_percentage&#34;: &#34;&#34;,
+  &#34;stop_loss_percentage&#34;: &#34;&#34;,
+  &#34;trailing_stop_percentage&#34;: &#34;&#34;,
+  &#34;max_retries&#34;: &#34;&#34;,
+  &#34;retry_delay_ms&#34;: &#34;&#34;,
+  &#34;snipe_delay_ms&#34;: &#34;&#34;,
+  &#34;max_market_cap&#34;: &#34;&#34;,
+  &#34;min_liquidity&#34;: &#34;&#34;,
+  &#34;max_buy_tax&#34;: &#34;&#34;,
+  &#34;max_sell_tax&#34;: &#34;&#34;
+}</pre></div><div class="card" style="margin-top: 1rem;"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Portfolio Sources</h3><div class="form-grid"><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Source Type</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Source ID</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Chain</label><select style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""><option value="">Auto Detect</option><option value="ethereum">Ethereum</option><option value="polygon">Polygon</option><option value="arbitrum">Arbitrum</option><option value="optimism">Optimism</option><option value="base">Base</option><option value="bsc">BNB Chain</option></select></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Wallet Address</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Exchange Name</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Protocol Name</label><select style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""><option value="">Auto / from source</option><option value="all">All Supported</option><option value="aave">Aave</option><option value="spark">Spark</option><option value="compound">Compound</option><option value="venus">Venus</option><option value="uniswap">Uniswap V3</option><option value="sushi">SushiSwap LP (V2 pair)</option><option value="pancake">PancakeSwap LP (V2 pair)</option><option value="quickswap">QuickSwap LP (V2 pair)</option><option value="radiant">Radiant (requires env address)</option></select></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">API Key</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">API Secret</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div></div><div style="display: flex; gap: 0.5rem; flex-wrap: wrap;"><button class="btn btn-primary">Add Source</button><button class="btn btn-secondary">Sync Portfolio</button><button class="btn btn-secondary">Load Summary</button><button class="btn btn-secondary">Load Holdings</button><button class="btn btn-secondary">Load On-chain Investments</button></div><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;">{
+  &#34;source_type&#34;: &#34;&#34;,
+  &#34;source_id&#34;: &#34;&#34;,
+  &#34;chain&#34;: &#34;&#34;,
+  &#34;wallet_address&#34;: &#34;&#34;,
+  &#34;exchange_name&#34;: &#34;&#34;,
+  &#34;protocol_name&#34;: &#34;&#34;,
+  &#34;api_key&#34;: &#34;&#34;,
+  &#34;api_secret&#34;: &#34;&#34;
+}</pre></div></div><div class="card dashboard-section-card" id="dashboard-operations"><div class="card-header"><h3 class="card-title">Operations workspace</h3><span style="color: var(--text-muted); font-size: 0.9rem;">Audit, lifecycle, credentials, risk, and reporting</span></div><div style="display: grid; gap: 1rem;"><div class="indicator"><div class="indicator-label" style="margin-bottom: 0.5rem;">Audit events</div><button class="btn btn-secondary">Refresh audit</button></div><div class="indicator"><div class="indicator-label" style="margin-bottom: 0.5rem;">Order lifecycle</div><input class="form-control" type="text" placeholder="Order ID" value=""/><div style="margin-top: 0.5rem;"><button class="btn btn-secondary">Load lifecycle</button></div></div><div class="indicator"><div class="indicator-label" style="margin-bottom: 0.5rem;">Bot reports</div><input class="form-control" type="text" placeholder="Bot ID" value=""/><div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;"><button class="btn btn-secondary">Preview report</button><button class="btn btn-secondary">Download CSV</button></div></div></div></div></div><div class="sidebar"><div id="dashboard-market"><div class="card"><h3 style="color: var(--accent-green); margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: center;"><span>Visão do mercado</span><span style="font-size: 0.7rem; color: var(--text-muted); font-weight: normal;">Atualizado Agora mesmo</span></h3><div style="display: flex; flex-direction: column; gap: 1rem;"><div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background-color: var(--primary-dark); border-radius: 6px; border: 1px solid var(--border-color);"><div><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">BTC/USDT</div><div style="font-size: 0.75rem; color: var(--text-muted);">$1250M vol</div></div><div style="text-align: right;"><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">$43250.75</div><div style="font-size: 0.75rem; color: var(--accent-green);">+2.34%</div></div></div><div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background-color: var(--primary-dark); border-radius: 6px; border: 1px solid var(--border-color);"><div><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">ETH/USDT</div><div style="font-size: 0.75rem; color: var(--text-muted);">$890M vol</div></div><div style="text-align: right;"><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">$2650.42</div><div style="font-size: 0.75rem; color: #ff4757;">-1.22%</div></div></div><div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background-color: var(--primary-dark); border-radius: 6px; border: 1px solid var(--border-color);"><div><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">SOL/USDT</div><div style="font-size: 0.75rem; color: var(--text-muted);">$457M vol</div></div><div style="text-align: right;"><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">$98.67</div><div style="font-size: 0.75rem; color: var(--accent-green);">+5.67%</div></div></div><div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background-color: var(--primary-dark); border-radius: 6px; border: 1px solid var(--border-color);"><div><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">ADA/USDT</div><div style="font-size: 0.75rem; color: var(--text-muted);">$123M vol</div></div><div style="text-align: right;"><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">$0.45</div><div style="font-size: 0.75rem; color: #ff4757;">-0.89%</div></div></div><div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background-color: var(--primary-dark); border-radius: 6px; border: 1px solid var(--border-color);"><div><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">DOGE/USDT</div><div style="font-size: 0.75rem; color: var(--text-muted);">$234M vol</div></div><div style="text-align: right;"><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">$0.08</div><div style="font-size: 0.75rem; color: var(--accent-green);">+3.45%</div></div></div></div><div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color);"><h4 style="color: var(--accent-green); margin-bottom: 1rem; font-size: 0.9rem;">Resumo do mercado</h4><div style="display: flex; flex-direction: column; gap: 0.5rem;"><div style="display: flex; justify-content: space-between; font-size: 0.8rem;"><span style="color: var(--text-muted);">Valor de mercado total</span><span style="color: var(--text-light);">$1.23T</span></div><div style="display: flex; justify-content: space-between; font-size: 0.8rem;"><span style="color: var(--text-muted);">Volume 24h</span><span style="color: var(--text-light);">$67.8B</span></div><div style="display: flex; justify-content: space-between; font-size: 0.8rem;"><span style="color: var(--text-muted);">Dominância do BTC</span><span style="color: var(--accent-green);">52.3%</span></div><div style="display: flex; justify-content: space-between; font-size: 0.8rem;"><span style="color: var(--text-muted);">Medo &#38; Ganância</span><span style="color: var(--accent-green);">Greed (72)</span></div></div></div><div style="margin-top: 1rem;"><button class="btn-primary" style="width: 100%; padding: 0.75rem; font-size: 0.9rem;">🚀 Trade rápido</button></div></div></div><div class="card dashboard-section-card"><div class="card-header"><h3 class="card-title">Live price</h3></div><div class="card" style="background: radial-gradient(120% 120% at 10% 20%, #1c2b2f 0%, #0f171c 45%, #0b1114 100%); overflow: hidden;"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;"><div style="display: flex; align-items: center; gap: 0.75rem;"><div style="width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, #1dd29b 0%, #12664f 100%); display: grid; place-items: center; color: #051014; font-weight: 700; font-size: 0.9rem;">Mar</div><div><h3 style="margin: 0; color: var(--text-light);">Market</h3><span style="color: var(--text-muted); font-size: 0.8rem;">1m | Candles</span></div></div><div style="display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted); font-size: 0.9rem;"><span>Last</span><span style="color: var(--text-muted); font-weight: 700;">--</span></div></div><div style="height: 220px; display: grid; place-items: center; color: var(--text-muted); font-size: 0.95rem;">Waiting for data...</div></div></div><div class="card dashboard-section-card"><div class="card-header"><h3 class="card-title">Quick actions</h3></div><div style="display: flex; flex-direction: column; gap: 0.6rem;"><a class="btn btn-primary-custom" href="/pt-br/analytics">Open analytics</a><a class="btn btn-outline-custom" href="/pt-br/business/request">Enterprise access</a><a class="btn btn-outline-custom" href="/pt-br/affiliate">Affiliate tools</a></div></div><div></div><div class="card dashboard-section-card"><div class="card-header"><h3 class="card-title">Supported brokers</h3></div></div><div class="card dashboard-section-card"><div class="card-header"><h3 class="card-title">Supported indicators</h3></div><div style="display: grid; gap: 0.55rem;"><div class="indicator"><div class="indicator-label">SMA</div><div class="indicator-value" style="font-size: 0.9rem;">Trend</div><div class="indicator-label" style="color: var(--text-muted);">Simple Moving Average</div></div><div class="indicator"><div class="indicator-label">EMA</div><div class="indicator-value" style="font-size: 0.9rem;">Trend</div><div class="indicator-label" style="color: var(--text-muted);">Exponential Moving Average</div></div><div class="indicator"><div class="indicator-label">MACD</div><div class="indicator-value" style="font-size: 0.9rem;">Trend</div><div class="indicator-label" style="color: var(--text-muted);">Momentum and crossover strength</div></div><div class="indicator"><div class="indicator-label">RSI</div><div class="indicator-value" style="font-size: 0.9rem;">Momentum</div><div class="indicator-label" style="color: var(--text-muted);">Relative Strength Index</div></div><div class="indicator"><div class="indicator-label">VWAP</div><div class="indicator-value" style="font-size: 0.9rem;">Volume</div><div class="indicator-label" style="color: var(--text-muted);">Volume Weighted Average Price</div></div><div class="indicator"><div class="indicator-label">ATR</div><div class="indicator-value" style="font-size: 0.9rem;">Volatility</div><div class="indicator-label" style="color: var(--text-muted);">Average True Range</div></div><div class="indicator"><div class="indicator-label">Bollinger Bands</div><div class="indicator-value" style="font-size: 0.9rem;">Volatility</div><div class="indicator-label" style="color: var(--text-muted);">SMA plus standard deviation bands</div></div><div class="indicator"><div class="indicator-label">Support/Resistance</div><div class="indicator-value" style="font-size: 0.9rem;">Structure</div><div class="indicator-label" style="color: var(--text-muted);">Auto-detected levels</div></div></div></div><div class="card dashboard-section-card"><div class="card-header"><h3 class="card-title">Live indicators</h3></div><div class="indicator-grid"><div class="indicator"><div class="indicator-label">RSI</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">MACD</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">EMA</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">VWAP</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">Buy strength</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">Sell strength</div><div class="indicator-value">--</div></div></div></div><div class="card"><div class="card-header"><h3 class="card-title">Trades Recentes</h3></div><div class="loading">Carregando seus bots...</div></div></div></div></div></div></div></div>
     <script src="/static/bootstrap_pre.js"></script>
     <script type="module" src="/static/bootstrap.js"></script>
 </body>

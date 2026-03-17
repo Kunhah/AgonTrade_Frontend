@@ -7,7 +7,7 @@ use crate::reseller::{
     ResellerAccount, ResellerCredits, ResellerLink, ResellerLinkClaims, ResellerLinkRequest,
     ResellerLinkResponse, ResellerPerformanceEntry, ResellerPricingConfig,
     ResellerPricingConfigUpdateRequest, ResellerPurchaseQuote, ResellerRegisterRequest,
-    ResellerSale, ResellerService,
+    ResellerSale, ResellerService, ResellerWhitelistEntry, ResellerWhitelistUpsertRequest,
 };
 use crate::stripe_payment::{self, StripeService};
 
@@ -45,14 +45,17 @@ impl ResellerRepository {
         &self,
         payload: ResellerRegisterRequest,
     ) -> Result<ResellerAccount, (StatusCode, String)> {
-        self.reseller_service.register_reseller(payload).await.map_err(|e| {
-            let status = if e.to_lowercase().contains("exists") {
-                StatusCode::CONFLICT
-            } else {
-                StatusCode::INTERNAL_SERVER_ERROR
-            };
-            (status, e)
-        })
+        self.reseller_service
+            .register_reseller(payload)
+            .await
+            .map_err(|e| {
+                let status = if e.to_lowercase().contains("exists") {
+                    StatusCode::CONFLICT
+                } else {
+                    StatusCode::INTERNAL_SERVER_ERROR
+                };
+                (status, e)
+            })
     }
 
     pub async fn get_by_email(&self, email: &str) -> Option<ResellerAccount> {
@@ -72,7 +75,7 @@ impl ResellerRepository {
         quantity: ValidatedPurchaseQuantity,
     ) -> Result<ResellerPurchaseQuote, (StatusCode, String)> {
         self.reseller_service
-            .quote_purchase(quantity.quantity)
+            .quote_purchase(quantity.quantity, &quantity.tier)
             .await
             .map_err(|e| (StatusCode::BAD_REQUEST, e))
     }
@@ -126,6 +129,27 @@ impl ResellerRepository {
             .map_err(|e| (StatusCode::BAD_REQUEST, e))
     }
 
+    pub async fn list_whitelist(&self) -> Vec<ResellerWhitelistEntry> {
+        self.reseller_service.list_whitelist().await
+    }
+
+    pub async fn upsert_whitelist(
+        &self,
+        payload: ResellerWhitelistUpsertRequest,
+    ) -> Result<ResellerWhitelistEntry, (StatusCode, String)> {
+        self.reseller_service
+            .upsert_whitelist(payload)
+            .await
+            .map_err(|e| (StatusCode::BAD_REQUEST, e))
+    }
+
+    pub async fn delete_whitelist(&self, email: &str) -> Result<(), (StatusCode, String)> {
+        self.reseller_service
+            .delete_whitelist(email)
+            .await
+            .map_err(|e| (StatusCode::BAD_REQUEST, e))
+    }
+
     pub async fn validate_link_token(
         &self,
         token: &str,
@@ -148,7 +172,11 @@ impl ResellerRepository {
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
     }
 
-    pub async fn set_credits(&self, reseller_id: &str, available_licenses: i32) -> Result<(), StatusCode> {
+    pub async fn set_credits(
+        &self,
+        reseller_id: &str,
+        available_licenses: i32,
+    ) -> Result<(), StatusCode> {
         self.reseller_service
             .set_credits(reseller_id, available_licenses)
             .await

@@ -1,10 +1,10 @@
 // Statistics and analytics engine for trading performance
+use chrono::{DateTime, Duration, Utc};
+use rust_decimal::prelude::ToPrimitive;
+use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use chrono::{DateTime, Utc, Duration};
 use uuid::Uuid;
-use rust_decimal::Decimal;
-use rust_decimal::prelude::ToPrimitive;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TradingStatistics {
@@ -136,22 +136,29 @@ impl StatisticsEngine {
         }
     }
 
-    pub fn calculate_bot_statistics(&self, _bot_id: Uuid, trades: &[TradeRecord]) -> TradingStatistics {
+    pub fn calculate_bot_statistics(
+        &self,
+        _bot_id: Uuid,
+        trades: &[TradeRecord],
+    ) -> TradingStatistics {
         if trades.is_empty() {
             return TradingStatistics::default();
         }
 
-        let closed_trades: Vec<_> = trades.iter()
+        let closed_trades: Vec<_> = trades
+            .iter()
             .filter(|t| t.status == "CLOSED" && t.profit_loss.is_some())
             .collect();
 
         let total_trades = closed_trades.len() as i32;
-        let winning_trades = closed_trades.iter()
+        let winning_trades = closed_trades
+            .iter()
             .filter(|t| t.profit_loss.unwrap_or(Decimal::ZERO) > Decimal::ZERO)
             .count() as i32;
         let losing_trades = total_trades - winning_trades;
 
-        let total_profit: Decimal = closed_trades.iter()
+        let total_profit: Decimal = closed_trades
+            .iter()
             .map(|t| t.profit_loss.unwrap_or(Decimal::ZERO))
             .sum();
 
@@ -171,16 +178,19 @@ impl StatisticsEngine {
         let now = Utc::now();
         let daily_profit = self.calculate_profit_for_period(trades, now - Duration::days(1), now);
         let weekly_profit = self.calculate_profit_for_period(trades, now - Duration::weeks(1), now);
-        let monthly_profit = self.calculate_profit_for_period(trades, now - Duration::days(30), now);
+        let monthly_profit =
+            self.calculate_profit_for_period(trades, now - Duration::days(30), now);
 
         // Calculate drawdown
         let max_drawdown = self.calculate_max_drawdown(trades);
 
         // Find best and worst trades
-        let best_trade = closed_trades.iter()
+        let best_trade = closed_trades
+            .iter()
             .map(|t| t.profit_loss.unwrap_or(Decimal::ZERO))
             .max();
-        let worst_trade = closed_trades.iter()
+        let worst_trade = closed_trades
+            .iter()
             .map(|t| t.profit_loss.unwrap_or(Decimal::ZERO))
             .min();
 
@@ -215,8 +225,14 @@ impl StatisticsEngine {
         }
     }
 
-    fn calculate_profit_for_period(&self, trades: &[TradeRecord], start: DateTime<Utc>, end: DateTime<Utc>) -> Decimal {
-        trades.iter()
+    fn calculate_profit_for_period(
+        &self,
+        trades: &[TradeRecord],
+        start: DateTime<Utc>,
+        end: DateTime<Utc>,
+    ) -> Decimal {
+        trades
+            .iter()
             .filter(|t| {
                 if let Some(closed_at) = t.closed_at {
                     closed_at >= start && closed_at <= end
@@ -273,7 +289,8 @@ impl StatisticsEngine {
     }
 
     fn calculate_average_trade_duration(&self, trades: &[TradeRecord]) -> Option<i64> {
-        let durations: Vec<i64> = trades.iter()
+        let durations: Vec<i64> = trades
+            .iter()
             .filter_map(|t| {
                 if let Some(closed_at) = t.closed_at {
                     Some((closed_at - t.timestamp).num_minutes())
@@ -291,13 +308,15 @@ impl StatisticsEngine {
     }
 
     fn calculate_profit_factor(&self, trades: &[TradeRecord]) -> Option<f64> {
-        let winning_total: Decimal = trades.iter()
+        let winning_total: Decimal = trades
+            .iter()
             .filter(|t| t.status == "CLOSED")
             .filter_map(|t| t.profit_loss)
             .filter(|&profit| profit > Decimal::ZERO)
             .sum();
 
-        let losing_total: Decimal = trades.iter()
+        let losing_total: Decimal = trades
+            .iter()
             .filter(|t| t.status == "CLOSED")
             .filter_map(|t| t.profit_loss)
             .filter(|&profit| profit < Decimal::ZERO)
@@ -311,7 +330,8 @@ impl StatisticsEngine {
     }
 
     fn calculate_sharpe_ratio(&self, trades: &[TradeRecord]) -> Option<f64> {
-        let returns: Vec<f64> = trades.iter()
+        let returns: Vec<f64> = trades
+            .iter()
             .filter(|t| t.status == "CLOSED")
             .filter_map(|t| t.profit_loss)
             .map(|profit| profit.to_f64().unwrap_or(0.0))
@@ -322,9 +342,11 @@ impl StatisticsEngine {
         }
 
         let mean_return = returns.iter().sum::<f64>() / returns.len() as f64;
-        let variance = returns.iter()
+        let variance = returns
+            .iter()
             .map(|r| (r - mean_return).powi(2))
-            .sum::<f64>() / (returns.len() - 1) as f64;
+            .sum::<f64>()
+            / (returns.len() - 1) as f64;
         let std_dev = variance.sqrt();
 
         if std_dev > 0.0 {
@@ -343,7 +365,8 @@ impl StatisticsEngine {
             let day_start = date.and_hms_opt(0, 0, 0).unwrap().and_utc();
             let day_end = date.and_hms_opt(23, 59, 59).unwrap().and_utc();
 
-            let day_trades: Vec<_> = trades.iter()
+            let day_trades: Vec<_> = trades
+                .iter()
                 .filter(|t| {
                     if let Some(closed_at) = t.closed_at {
                         closed_at >= day_start && closed_at <= day_end
@@ -353,12 +376,11 @@ impl StatisticsEngine {
                 })
                 .collect();
 
-            let profit = day_trades.iter()
-                .filter_map(|t| t.profit_loss)
-                .sum();
+            let profit = day_trades.iter().filter_map(|t| t.profit_loss).sum();
 
             let trades_count = day_trades.len() as i32;
-            let winning_trades = day_trades.iter()
+            let winning_trades = day_trades
+                .iter()
                 .filter(|t| t.profit_loss.unwrap_or(Decimal::ZERO) > Decimal::ZERO)
                 .count() as i32;
 
@@ -380,33 +402,39 @@ impl StatisticsEngine {
         daily_returns
     }
 
-    pub fn generate_portfolio_summary(&self, bot_performances: &[BotPerformance]) -> PortfolioSummary {
-        let total_profit: Decimal = bot_performances.iter()
+    pub fn generate_portfolio_summary(
+        &self,
+        bot_performances: &[BotPerformance],
+    ) -> PortfolioSummary {
+        let total_profit: Decimal = bot_performances
+            .iter()
             .map(|bp| bp.statistics.total_profit)
             .sum();
 
-        let daily_change: Decimal = bot_performances.iter()
+        let daily_change: Decimal = bot_performances
+            .iter()
             .map(|bp| bp.statistics.daily_profit)
             .sum();
 
         let total_value = total_profit + Decimal::from(10000); // Assume base investment
         let daily_change_percent = if total_value > Decimal::ZERO {
-            (daily_change / total_value * Decimal::from(100)).to_f64().unwrap_or(0.0)
+            (daily_change / total_value * Decimal::from(100))
+                .to_f64()
+                .unwrap_or(0.0)
         } else {
             0.0
         };
 
-        let active_bots = bot_performances.iter()
-            .filter(|bp| bp.is_active)
-            .count() as i32;
+        let active_bots = bot_performances.iter().filter(|bp| bp.is_active).count() as i32;
 
         let total_bots = bot_performances.len() as i32;
 
         // Get top 5 performers
         let mut sorted_bots = bot_performances.to_vec();
         sorted_bots.sort_by(|a, b| b.statistics.total_profit.cmp(&a.statistics.total_profit));
-        
-        let top_performers: Vec<TopPerformer> = sorted_bots.iter()
+
+        let top_performers: Vec<TopPerformer> = sorted_bots
+            .iter()
             .take(5)
             .map(|bp| TopPerformer {
                 bot_id: bp.bot_id,
@@ -433,7 +461,10 @@ impl StatisticsEngine {
         }
     }
 
-    fn generate_performance_alerts(&self, bot_performances: &[BotPerformance]) -> Vec<PerformanceAlert> {
+    fn generate_performance_alerts(
+        &self,
+        bot_performances: &[BotPerformance],
+    ) -> Vec<PerformanceAlert> {
         let mut alerts = Vec::new();
 
         for bp in bot_performances {

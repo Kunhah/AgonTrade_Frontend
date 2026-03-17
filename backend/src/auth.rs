@@ -1,28 +1,26 @@
 use std::{env, sync::Arc};
 
+use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use bcrypt::{hash, verify, DEFAULT_COST};
 use chrono::{DateTime, Duration, Utc};
 use dotenvy::dotenv;
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
-use scylla::client::session::Session;
-use scylla::client::session_builder::SessionBuilder;
-use scylla::errors::NewSessionError;
-use scylla::response::query_result::QueryResult;
-use scylla::value::{CqlValue, Row};
+use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use sqlx::{postgres::PgPoolOptions, PgPool, Row};
 use thiserror::Error;
 use uuid::Uuid;
-use rand::Rng;
 
 use crate::email_service::{EmailService, TrialEmailDay};
+use crate::passwords::{hash_password, verify_password, PasswordError, PasswordVerification};
 
-const DUMMY_PASSWORD_HASH: &str = "$2b$12$KIX0Vb9/b7F6el4nh9v/GOC5ARc5M2wI2oV/lraIwDvlJg6z8PIi2";
 const ROLE_USER_CODE: &str = "10001";
 const ROLE_ADMIN_CODE: &str = "941732879";
 const ROLE_ADMIN_ALIASES: &[&str] = &["warden-7f9c42"];
 const TERMS_VERSION: &str = "2026-02-ai-draft-v1";
 const PRIVACY_VERSION: &str = "2026-02-ai-draft-v1";
+const DUMMY_PASSWORD_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$5v2YvH6vJ9l6A5PoZQ3j2Q$7fJ5FhV2QZ/2qk6ju5M2s8hN0Xngf3QmAqS0QY1i4V0";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoginRequest {
@@ -51,6 +49,8 @@ pub struct LoginResponse {
     pub user_id: Uuid,
     pub email: String,
     pub tier: i32,
+    pub is_admin: bool,
+    pub post_login_path: String,
     pub access_token: String,
     pub refresh_token: String,
     pub expires_in: i64,
@@ -87,7 +87,9 @@ pub struct CurrentUserResponse {
     pub username: String,
     pub email: String,
     pub confirmed: bool,
+    pub tier: i32,
     pub is_admin: bool,
+    pub post_login_path: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -104,12 +106,20 @@ pub(crate) struct Claims {
     sub: String,
     username: String,
     tier: UserTier,
+    token_use: TokenUse,
     exp: i64,
     nbf: i64,
     iat: i64,
     jti: String,
     iss: String,
     aud: String,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum TokenUse {
+    Access,
+    Refresh,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -136,6 +146,7 @@ impl UserTier {
 
     fn from_str(value: &str) -> Self {
         match value.trim().to_lowercase().as_str() {
+            "starter" | "free" => UserTier::Free,
             "basic" => UserTier::Basic,
             "pro" => UserTier::Pro,
             "advanced" => UserTier::Advanced,
@@ -166,7 +177,10 @@ fn admin_role_code() -> String {
 }
 
 fn admin_role_aliases() -> Vec<String> {
-    ROLE_ADMIN_ALIASES.iter().map(|value| value.to_string()).collect()
+    ROLE_ADMIN_ALIASES
+        .iter()
+        .map(|value| value.to_string())
+        .collect()
 }
 
 fn normalize_roles(roles: Option<Vec<String>>) -> Vec<String> {
@@ -200,6 +214,14 @@ fn normalize_roles(roles: Option<Vec<String>>) -> Vec<String> {
 
 fn is_admin_user(user: &UserRecord) -> bool {
     is_admin_identity(&user.username, &user.email, &user.roles)
+}
+
+fn post_login_path_for_user(user: &UserRecord) -> String {
+    if is_admin_user(user) {
+        "/vault-9f3c7b".to_string()
+    } else {
+        "/dashboard".to_string()
+    }
 }
 
 fn is_admin_identity(_username: &str, _email: &str, roles: &[String]) -> bool {
@@ -256,11 +278,62 @@ struct UserRecord {
     password_hash: String,
     tier: UserTier,
     roles: Vec<String>,
+    is_active: bool,
     confirmed: bool,
     confirmation_token: Option<String>,
     two_factor_enabled: bool,
     last_login_ip: Option<String>,
     last_machine_fingerprint: Option<String>,
+    terms_accepted: bool,
+    privacy_accepted: bool,
+    risk_acknowledged: bool,
+    terms_version: Option<String>,
+    privacy_version: Option<String>,
+    consent_language: Option<String>,
+    consent_ip: Option<String>,
+    consent_user_agent: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AdminUserSyncPatch {
+    pub username: Option<String>,
+    pub email: Option<String>,
+    pub tier: Option<i32>,
+    pub roles: Option<Vec<String>>,
+    pub is_active: Option<bool>,
+    pub email_verified: Option<bool>,
+    pub two_factor_enabled: Option<bool>,
+    pub terms_accepted: Option<bool>,
+    pub privacy_accepted: Option<bool>,
+    pub risk_acknowledged: Option<bool>,
+    pub terms_version: Option<String>,
+    pub privacy_version: Option<String>,
+    pub consent_language: Option<String>,
+    pub consent_ip: Option<String>,
+    pub consent_user_agent: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct UserMirrorRecord {
+    pub username: String,
+    pub email: String,
+    pub tier: i32,
+    pub roles: Vec<String>,
+    pub is_active: bool,
+    pub email_verified: bool,
+    pub two_factor_enabled: bool,
+    pub last_login_at: Option<DateTime<Utc>>,
+    pub last_login_ip: Option<String>,
+    pub last_machine_fingerprint: Option<String>,
+    pub terms_accepted: bool,
+    pub privacy_accepted: bool,
+    pub risk_acknowledged: bool,
+    pub terms_version: Option<String>,
+    pub privacy_version: Option<String>,
+    pub consent_language: Option<String>,
+    pub consented_at: Option<DateTime<Utc>>,
+    pub consent_ip: Option<String>,
+    pub consent_user_agent: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -280,33 +353,29 @@ struct AdminLoginApprovalRecord {
 
 #[derive(Clone)]
 pub struct AuthService {
-    session: Arc<Session>,
+    pool: PgPool,
     email_service: Arc<EmailService>,
 }
 
 impl AuthService {
     pub async fn new_from_env(email_service: Arc<EmailService>) -> Result<Self, AuthError> {
         dotenv().ok();
-        let contact_points = env::var("CASSANDRA_CONTACT_POINTS")
-            .or_else(|_| env::var("CASSANDRA_NODES"))
-            .unwrap_or_else(|_| "cassandra:9042,127.0.0.1:9042".to_string());
-        let keyspace = env::var("CASSANDRA_KEYSPACE")
-            .unwrap_or_else(|_| "epochalquant".to_string());
-            
-        validate_keyspace(&keyspace).map_err(AuthError::Configuration)?;
-
-        let session = Arc::new(
-            build_session(&contact_points, &keyspace)
-                .await
-                .map_err(|e| {
-                    AuthError::Database(format!(
-                        "failed Cassandra session init (contact_points={contact_points}, keyspace={keyspace}): {e}"
-                    ))
-                })?,
-        );
-
+        let database_url = env::var("POSTGRES_DATABASE_URL")
+            .or_else(|_| env::var("DATABASE_URL"))
+            .map_err(|_| {
+                AuthError::Configuration(
+                    "POSTGRES_DATABASE_URL or DATABASE_URL must be set".to_string(),
+                )
+            })?;
+        let pool = PgPoolOptions::new()
+            .min_connections(1)
+            .max_connections(10)
+            .connect(&database_url)
+            .await
+            .map_err(|e| AuthError::Database(format!("failed Postgres auth init: {e}")))?;
+        initialize_auth_schema(&pool).await?;
         Ok(Self {
-            session,
+            pool,
             email_service,
         })
     }
@@ -319,10 +388,7 @@ impl AuthService {
     ) -> Result<RegisterResponse, AuthError> {
         let username = payload.username.trim().to_string();
         let email = payload.email.trim().to_lowercase();
-        if username.is_empty()
-            || payload.password.trim().is_empty()
-            || email.is_empty()
-        {
+        if username.is_empty() || payload.password.trim().is_empty() || email.is_empty() {
             return Err(AuthError::Validation(
                 "Username, email, and password are required".into(),
             ));
@@ -341,115 +407,78 @@ impl AuthService {
             .to_string();
 
         if self.fetch_user(&username).await?.is_some() {
-            return Err(AuthError::AlreadyExists(
-                "Username already exists".into(),
-            ));
+            return Err(AuthError::AlreadyExists("Username already exists".into()));
         }
-
         if self.email_exists(&email).await? {
             return Err(AuthError::AlreadyExists("Email already in use".into()));
         }
 
-        let password_hash = hash(payload.password, DEFAULT_COST)
-            .map_err(|e| AuthError::Validation(e.to_string()))?;
+        let password_hash = hash_password(&payload.password).map_err(map_password_error)?;
         let confirmation_token = Uuid::new_v4().to_string();
         let user_id = Uuid::new_v4();
-        let created_at = chrono::Utc::now();
-        let tier = "Free".to_string();
+        let created_at = Utc::now();
         let roles = vec![default_role_code()];
 
-        let email_result = self
-            .session
-            .query_unpaged(
-                "INSERT INTO users_by_email (email, user_id) VALUES (?, ?) IF NOT EXISTS",
-                (email.clone(), user_id),
+        let result = sqlx::query(
+            r#"
+            INSERT INTO users (
+                id, username, email, password_hash, tier, roles, is_active, email_verified,
+                confirmation_token, two_factor_enabled, created_at, updated_at,
+                terms_accepted, privacy_accepted, risk_acknowledged, terms_version,
+                privacy_version, consent_language, consented_at, consent_ip, consent_user_agent
+            ) VALUES (
+                $1, $2, $3, $4, $5, $6, TRUE, FALSE,
+                $7, FALSE, $8, $8,
+                $9, $10, $11, $12,
+                $13, $14, $8, $15, $16
             )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        if !lwt_was_applied(email_result)? {
-            return Err(AuthError::AlreadyExists("Email already in use".into()));
-        }
-
-        let user_result = self.session
-            .query_unpaged(
-                "INSERT INTO users (user_id, username, email, password_hash, tier, roles, is_active, email_verified, confirmation_token, created_at, updated_at) \
-                 VALUES (?, ?, ?, ?, ?, ?, true, false, ?, ?, ?) IF NOT EXISTS",
-                (
-                    user_id,
-                    username.clone(),
-                    email.clone(),
-                    password_hash,
-                    tier.clone(),
-                    roles.clone(),
-                    confirmation_token.clone(),
-                    created_at,
-                    created_at,
-                ),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        if !lwt_was_applied(user_result)? {
-            let _ = self
-                .session
-                .query_unpaged(
-                    "DELETE FROM users_by_email WHERE email = ?",
-                    (email.clone(),),
-                )
-                .await;
-            return Err(AuthError::AlreadyExists("Username already exists".into()));
-        }
-
-        let username_result = self
-            .session
-            .query_unpaged(
-                "INSERT INTO users_by_username (username, user_id) VALUES (?, ?) IF NOT EXISTS",
-                (username.clone(), user_id),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        if !lwt_was_applied(username_result)? {
-            let _ = self
-                .session
-                .query_unpaged(
-                    "DELETE FROM users_by_email WHERE email = ?",
-                    (email.clone(),),
-                )
-                .await;
-            let _ = self
-                .session
-                .query_unpaged(
-                    "DELETE FROM users WHERE user_id = ?",
-                    (user_id,),
-                )
-                .await;
-            return Err(AuthError::AlreadyExists("Username already exists".into()));
-        }
-
-        self.session
-            .query_unpaged(
-                "UPDATE users SET terms_accepted = ?, privacy_accepted = ?, risk_acknowledged = ?, terms_version = ?, privacy_version = ?, consent_language = ?, consented_at = ?, consent_ip = ?, consent_user_agent = ? WHERE user_id = ?",
-                (
-                    payload.terms_accepted,
-                    payload.privacy_accepted,
-                    payload.risk_acknowledged,
-                    TERMS_VERSION.to_string(),
-                    PRIVACY_VERSION.to_string(),
-                    consent_language.clone(),
-                    created_at,
-                    consent_ip.clone(),
-                    consent_user_agent.clone(),
-                    user_id,
-                ),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        self.send_confirmation_email(
-            &email,
-            &username,
-            &confirmation_token,
+            "#,
         )
-        .await?;
+        .bind(user_id)
+        .bind(&username)
+        .bind(&email)
+        .bind(password_hash)
+        .bind(0_i32)
+        .bind(&roles)
+        .bind(&confirmation_token)
+        .bind(created_at)
+        .bind(payload.terms_accepted)
+        .bind(payload.privacy_accepted)
+        .bind(payload.risk_acknowledged)
+        .bind(TERMS_VERSION)
+        .bind(PRIVACY_VERSION)
+        .bind(&consent_language)
+        .bind(consent_ip)
+        .bind(consent_user_agent)
+        .execute(&self.pool)
+        .await;
+
+        match result {
+            Ok(_) => {}
+            Err(err) if is_unique_violation(&err) => {
+                return Err(AuthError::AlreadyExists(
+                    "Username or email already exists".into(),
+                ));
+            }
+            Err(err) => return Err(AuthError::Database(err.to_string())),
+        }
+
+        if let Err(err) = self
+            .send_confirmation_email(&email, &username, &confirmation_token)
+            .await
+        {
+            if let Err(cleanup_err) = self.delete_user_by_id(user_id).await {
+                tracing::error!(
+                    user_id = %user_id,
+                    email = %email,
+                    username = %username,
+                    email_error = %err,
+                    cleanup_error = %cleanup_err,
+                    "failed to remove user after confirmation email send error"
+                );
+            }
+            return Err(err);
+        }
 
         Ok(RegisterResponse {
             success: true,
@@ -471,17 +500,21 @@ impl AuthService {
             self.fetch_user(login_id).await?
         }
         .or_else(|| {
-            let _ = verify(&password, DUMMY_PASSWORD_HASH);
+            let _ = verify_password(&password, DUMMY_PASSWORD_HASH);
             None
         })
         .ok_or(AuthError::InvalidCredentials)?;
 
-        if !verify(&password, &user.password_hash)
-            .map_err(|e| AuthError::Validation(e.to_string()))?
-        {
-            return Err(AuthError::InvalidCredentials);
+        let verification =
+            verify_password(&password, &user.password_hash).map_err(map_password_error)?;
+        match verification {
+            PasswordVerification::Invalid => return Err(AuthError::InvalidCredentials),
+            PasswordVerification::Valid => {}
         }
 
+        if !user.is_active {
+            return Err(AuthError::InvalidCredentials);
+        }
         if !user.confirmed {
             return Err(AuthError::Unconfirmed);
         }
@@ -511,6 +544,7 @@ impl AuthService {
                 )
                 .await?;
         }
+
         let requires_2fa = admin_user || user.two_factor_enabled || (ip_changed && fp_changed);
         let two_factor_verified = if requires_2fa {
             match login.otp_code.as_deref() {
@@ -547,26 +581,28 @@ impl AuthService {
         }
 
         let now = Utc::now();
-        self.session
-            .query_unpaged(
-                "UPDATE users SET last_login_at = ?, last_login_ip = ?, last_machine_fingerprint = ?, updated_at = ? WHERE user_id = ?",
-                (
-                    now,
-                    normalized_ip.clone(),
-                    normalized_fp.clone(),
-                    now,
-                    user.id,
-                ),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        sqlx::query(
+            "UPDATE users SET last_login_at = $1, last_login_ip = $2, last_machine_fingerprint = $3, updated_at = $1 WHERE id = $4",
+        )
+        .bind(now)
+        .bind(normalized_ip.clone())
+        .bind(normalized_fp.clone())
+        .bind(user.id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
         if let Some(request_id) = approved_admin_request_id {
-            self.consume_admin_login_approval_request(request_id).await?;
+            self.consume_admin_login_approval_request(request_id)
+                .await?;
         }
 
         let (access_token, refresh_token, expires_in) =
             generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
-        self.persist_refresh_session(&user, &refresh_token, None).await?;
+        self.persist_refresh_session(&user, &refresh_token, None)
+            .await?;
+        let is_admin = is_admin_user(&user);
+        let post_login_path = post_login_path_for_user(&user);
 
         Ok(LoginResponse {
             success: true,
@@ -574,6 +610,8 @@ impl AuthService {
             user_id: user.id,
             email: user.email,
             tier: user.tier.as_i32(),
+            is_admin,
+            post_login_path,
             access_token,
             refresh_token,
             expires_in,
@@ -588,109 +626,67 @@ impl AuthService {
         let email = email.trim().to_lowercase();
         let username = username.trim().to_string();
         if email.is_empty() || username.is_empty() {
-            return Err(AuthError::Validation("Email and username are required".into()));
+            return Err(AuthError::Validation(
+                "Email and username are required".into(),
+            ));
         }
 
-        let mut user = self.fetch_user_by_email(&email).await?;
-        if user.is_none() {
-            if self.fetch_user(&username).await?.is_some() {
-                return Err(AuthError::AlreadyExists("Username already exists".into()));
-            }
-
-            let user_id = Uuid::new_v4();
-            let password_hash = hash(Uuid::new_v4().to_string(), DEFAULT_COST)
-                .map_err(|e| AuthError::Validation(e.to_string()))?;
-            let created_at = chrono::Utc::now();
-            let tier = "Free".to_string();
-            let roles = vec![default_role_code()];
-
-            let email_result = self
-                .session
-                .query_unpaged(
-                    "INSERT INTO users_by_email (email, user_id) VALUES (?, ?) IF NOT EXISTS",
-                    (email.clone(), user_id),
-                )
-                .await
-                .map_err(|e| AuthError::Database(e.to_string()))?;
-            if !lwt_was_applied(email_result)? {
-                user = self.fetch_user_by_email(&email).await?;
-            } else {
-                let user_result = self
-                    .session
-                    .query_unpaged(
-                        "INSERT INTO users (user_id, username, email, password_hash, tier, roles, is_active, email_verified, confirmation_token, created_at, updated_at) \
-                         VALUES (?, ?, ?, ?, ?, ?, true, true, null, ?, ?) IF NOT EXISTS",
-                        (
-                            user_id,
-                            username.clone(),
-                            email.clone(),
-                            password_hash.clone(),
-                            tier.clone(),
-                            roles.clone(),
-                            created_at,
-                            created_at,
-                        ),
-                    )
-                    .await
-                    .map_err(|e| AuthError::Database(e.to_string()))?;
-                if !lwt_was_applied(user_result)? {
-                    let _ = self
-                        .session
-                        .query_unpaged("DELETE FROM users_by_email WHERE email = ?", (email.clone(),))
-                        .await;
+        let user = match self.fetch_user_by_email(&email).await? {
+            Some(user) => user,
+            None => {
+                if self.fetch_user(&username).await?.is_some() {
                     return Err(AuthError::AlreadyExists("Username already exists".into()));
                 }
-
-                let username_result = self
-                    .session
-                    .query_unpaged(
-                        "INSERT INTO users_by_username (username, user_id) VALUES (?, ?) IF NOT EXISTS",
-                        (username.clone(), user_id),
+                let user_id = Uuid::new_v4();
+                let password_hash =
+                    hash_password(&Uuid::new_v4().to_string()).map_err(map_password_error)?;
+                let created_at = Utc::now();
+                let roles = vec![default_role_code()];
+                let result = sqlx::query(
+                    r#"
+                    INSERT INTO users (
+                        id, username, email, password_hash, tier, roles, is_active, email_verified,
+                        confirmation_token, two_factor_enabled, created_at, updated_at
+                    ) VALUES (
+                        $1, $2, $3, $4, 0, $5, TRUE, TRUE,
+                        NULL, FALSE, $6, $6
                     )
-                    .await
-                    .map_err(|e| AuthError::Database(e.to_string()))?;
-                if !lwt_was_applied(username_result)? {
-                    let _ = self
-                        .session
-                        .query_unpaged("DELETE FROM users_by_email WHERE email = ?", (email.clone(),))
-                        .await;
-                    let _ = self
-                        .session
-                        .query_unpaged("DELETE FROM users WHERE user_id = ?", (user_id,))
-                        .await;
-                    return Err(AuthError::AlreadyExists("Username already exists".into()));
-                }
-
-                user = Some(UserRecord {
-                    username: username.clone(),
-                    id: user_id,
-                    email: email.clone(),
-                    password_hash,
-                    tier: UserTier::from_str("free"),
-                    roles,
-                    confirmed: true,
-                    confirmation_token: None,
-                    two_factor_enabled: false,
-                    last_login_ip: None,
-                    last_machine_fingerprint: None,
-                });
-            }
-        }
-
-        let user = user.ok_or(AuthError::InvalidCredentials)?;
-        if !user.confirmed {
-            let _ = self
-                .session
-                .query_unpaged(
-                    "UPDATE users SET email_verified = true, confirmation_token = null WHERE user_id = ?",
-                    (user.id,),
+                    "#,
                 )
+                .bind(user_id)
+                .bind(&username)
+                .bind(&email)
+                .bind(password_hash)
+                .bind(&roles)
+                .bind(created_at)
+                .execute(&self.pool)
                 .await;
+                match result {
+                    Ok(_) => {}
+                    Err(err) if is_unique_violation(&err) => {
+                        return self.authenticate_oauth_existing(&email, &username).await;
+                    }
+                    Err(err) => return Err(AuthError::Database(err.to_string())),
+                }
+                self.fetch_user_by_email(&email)
+                    .await?
+                    .ok_or(AuthError::InvalidCredentials)?
+            }
+        };
+
+        if !user.is_active {
+            return Err(AuthError::InvalidCredentials);
+        }
+        if !user.confirmed {
+            return Err(AuthError::Unconfirmed);
         }
 
         let (access_token, refresh_token, expires_in) =
             generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
-        self.persist_refresh_session(&user, &refresh_token, None).await?;
+        self.persist_refresh_session(&user, &refresh_token, None)
+            .await?;
+        let is_admin = is_admin_user(&user);
+        let post_login_path = post_login_path_for_user(&user);
 
         Ok(LoginResponse {
             success: true,
@@ -698,66 +694,87 @@ impl AuthService {
             user_id: user.id,
             email: user.email,
             tier: user.tier.as_i32(),
+            is_admin,
+            post_login_path,
             access_token,
             refresh_token,
             expires_in,
         })
     }
 
-    pub async fn confirm_user(
+    async fn authenticate_oauth_existing(
         &self,
-        token: &str,
-    ) -> Result<ConfirmationResponse, AuthError> {
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT user_id, username, email_verified, email FROM users WHERE confirmation_token = ? ALLOW FILTERING",
-                (token,),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        email: &str,
+        _username: &str,
+    ) -> Result<LoginResponse, AuthError> {
+        let user = self
+            .fetch_user_by_email(email)
+            .await?
+            .ok_or(AuthError::InvalidCredentials)?;
+        let (access_token, refresh_token, expires_in) =
+            generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
+        self.persist_refresh_session(&user, &refresh_token, None)
+            .await?;
+        let is_admin = is_admin_user(&user);
+        let post_login_path = post_login_path_for_user(&user);
+        Ok(LoginResponse {
+            success: true,
+            username: user.username,
+            user_id: user.id,
+            email: user.email,
+            tier: user.tier.as_i32(),
+            is_admin,
+            post_login_path,
+            access_token,
+            refresh_token,
+            expires_in,
+        })
+    }
 
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<(Uuid, String, Option<bool>, Option<String>)>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+    pub async fn confirm_user(&self, token: &str) -> Result<ConfirmationResponse, AuthError> {
+        let row = sqlx::query(
+            "SELECT id, username, email_verified, email FROM users WHERE confirmation_token = $1",
+        )
+        .bind(token)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
 
-        if let Some(row) = rows.next() {
-            let (user_id, username, confirmed, email) =
-                row.map_err(|e| AuthError::Database(e.to_string()))?;
+        let Some(row) = row else {
+            return Err(AuthError::NotFound);
+        };
+        let user_id: Uuid = row.get("id");
+        let username: String = row.get("username");
+        let confirmed: bool = row.try_get("email_verified").unwrap_or(false);
+        let email: Option<String> = row.try_get("email").ok();
 
-            if confirmed.unwrap_or(false) {
-                return Ok(ConfirmationResponse {
-                    success: true,
-                    message: "Account already confirmed. You can login.".into(),
-                });
-            }
-
-            self.session
-                .query_unpaged(
-                    "UPDATE users SET email_verified = true, confirmation_token = null WHERE user_id = ?",
-                    (user_id,),
-                )
-                .await
-                .map_err(|e| AuthError::Database(e.to_string()))?;
-
-            if let Err(err) = self
-                .email_service
-                .send_welcome_email(&email.unwrap_or_default(), &username)
-                .await
-            {
-                tracing::warn!("welcome email failed: {}", err);
-            }
-
+        if confirmed {
             return Ok(ConfirmationResponse {
                 success: true,
-                message: "Email confirmed. You can now login.".into(),
+                message: "Account already confirmed. You can login.".into(),
             });
         }
 
-        Err(AuthError::NotFound)
+        sqlx::query(
+            "UPDATE users SET email_verified = TRUE, confirmation_token = NULL, updated_at = NOW() WHERE id = $1",
+        )
+        .bind(user_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        if let Err(err) = self
+            .email_service
+            .send_welcome_email(email.as_deref().unwrap_or_default(), &username)
+            .await
+        {
+            tracing::warn!("welcome email failed: {}", err);
+        }
+
+        Ok(ConfirmationResponse {
+            success: true,
+            message: "Email confirmed. You can now login.".into(),
+        })
     }
 
     pub async fn activate_free_trial(
@@ -773,43 +790,47 @@ impl AuthService {
             .fetch_user_by_email(&email)
             .await?
             .ok_or(AuthError::NotFound)?;
-
         if user.tier.as_i32() > 0 {
             return Err(AuthError::AlreadyExists(
                 "User already has an active subscription".into(),
             ));
         }
-
         if self.trial_exists(user.id).await? {
-            return Err(AuthError::AlreadyExists(
-                "Free trial already used".into(),
-            ));
+            return Err(AuthError::AlreadyExists("Free trial already used".into()));
         }
 
         let trial_tier = normalize_tier(&trial_tier_from_env());
         let trial_days = trial_duration_days();
         let started_at = Utc::now();
         let ends_at = started_at + Duration::days(trial_days);
+        let trial_tier_i32 = UserTier::from_str(&trial_tier).as_i32();
 
-        let insert_result = self
-            .session
-            .query_unpaged(
-                "INSERT INTO user_trials (user_id, email, trial_tier, started_at, ends_at, created_at) VALUES (?, ?, ?, ?, ?, ?) IF NOT EXISTS",
-                (user.id, email.clone(), trial_tier.clone(), started_at, ends_at, started_at),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        if !lwt_was_applied(insert_result)? {
-            return Err(AuthError::AlreadyExists(
-                "Free trial already used".into(),
-            ));
+        let result = sqlx::query(
+            r#"
+            INSERT INTO user_trials (user_id, email, trial_tier, started_at, ends_at, created_at)
+            VALUES ($1, $2, $3, $4, $5, $4)
+            "#,
+        )
+        .bind(user.id)
+        .bind(&email)
+        .bind(&trial_tier)
+        .bind(started_at)
+        .bind(ends_at)
+        .execute(&self.pool)
+        .await;
+        match result {
+            Ok(_) => {}
+            Err(err) if is_unique_violation(&err) => {
+                return Err(AuthError::AlreadyExists("Free trial already used".into()));
+            }
+            Err(err) => return Err(AuthError::Database(err.to_string())),
         }
 
-        self.session
-            .query_unpaged(
-                "UPDATE users SET tier = ?, updated_at = ? WHERE user_id = ?",
-                (trial_tier.clone(), started_at, user.id),
-            )
+        sqlx::query("UPDATE users SET tier = $1, updated_at = $2 WHERE id = $3")
+            .bind(trial_tier_i32)
+            .bind(started_at)
+            .bind(user.id)
+            .execute(&self.pool)
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
 
@@ -838,52 +859,48 @@ impl AuthService {
             Some(user) => user,
             None => return Ok(false),
         };
-        if !self.trial_exists(user.id).await? {
-            return Ok(false);
-        }
         let now = Utc::now();
-        let result = self
-            .session
-            .query_unpaged(
-                "UPDATE user_trials SET converted_at = ? WHERE user_id = ? IF converted_at = null",
-                (now, user.id),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        lwt_was_applied(result)
+        let updated = sqlx::query(
+            "UPDATE user_trials SET converted_at = $1 WHERE user_id = $2 AND converted_at IS NULL",
+        )
+        .bind(now)
+        .bind(user.id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(updated.rows_affected() > 0)
     }
 
-    pub async fn get_current_user(
-        &self,
-        token: &str,
-    ) -> Result<CurrentUserResponse, AuthError> {
-        let claims = validate_jwt_token(token)?;
-        let username = claims.username;
-
+    pub async fn get_current_user(&self, token: &str) -> Result<CurrentUserResponse, AuthError> {
+        let claims = validate_access_token(token)?;
         let user = self
-            .fetch_user(&username)
+            .fetch_user(&claims.username)
             .await?
             .ok_or(AuthError::InvalidCredentials)?;
+        if !user.is_active {
+            return Err(AuthError::InvalidCredentials);
+        }
         let is_admin = is_admin_user(&user);
-
+        let post_login_path = post_login_path_for_user(&user);
         Ok(CurrentUserResponse {
             username: user.username,
             email: user.email,
             confirmed: user.confirmed,
+            tier: user.tier.as_i32(),
             is_admin,
+            post_login_path,
         })
     }
 
-    pub async fn get_user_identity(
-        &self,
-        token: &str,
-    ) -> Result<UserIdentity, AuthError> {
-        let claims = validate_jwt_token(token)?;
-        let username = claims.username;
+    pub async fn get_user_identity(&self, token: &str) -> Result<UserIdentity, AuthError> {
+        let claims = validate_access_token(token)?;
         let user = self
-            .fetch_user(&username)
+            .fetch_user(&claims.username)
             .await?
             .ok_or(AuthError::InvalidCredentials)?;
+        if !user.is_active {
+            return Err(AuthError::InvalidCredentials);
+        }
         let is_admin = is_admin_user(&user);
         Ok(UserIdentity {
             user_id: user.id,
@@ -906,17 +923,17 @@ impl AuthService {
         Ok(user.map(|record| record.tier.as_i32() > 0).unwrap_or(false))
     }
 
-    pub async fn refresh_session(
-        &self,
-        refresh_token: &str,
-    ) -> Result<LoginResponse, AuthError> {
+    pub async fn refresh_session(&self, refresh_token: &str) -> Result<LoginResponse, AuthError> {
         let claims = validate_refresh_token(refresh_token)?;
-        self.assert_refresh_session_active(&claims, refresh_token).await?;
+        self.assert_refresh_session_active(&claims, refresh_token)
+            .await?;
         let user = self
             .fetch_user(&claims.username)
             .await?
             .ok_or(AuthError::InvalidCredentials)?;
-
+        if !user.is_active {
+            return Err(AuthError::InvalidCredentials);
+        }
         if !user.confirmed {
             return Err(AuthError::Unconfirmed);
         }
@@ -927,6 +944,8 @@ impl AuthService {
         self.persist_refresh_session(&user, &refresh_token, Some(&old_jti))
             .await?;
         self.revoke_refresh_session_by_jti(&old_jti).await?;
+        let is_admin = is_admin_user(&user);
+        let post_login_path = post_login_path_for_user(&user);
 
         Ok(LoginResponse {
             success: true,
@@ -934,6 +953,8 @@ impl AuthService {
             user_id: user.id,
             email: user.email,
             tier: user.tier.as_i32(),
+            is_admin,
+            post_login_path,
             access_token,
             refresh_token,
             expires_in,
@@ -941,7 +962,10 @@ impl AuthService {
     }
 
     pub async fn logout_session(&self, refresh_token: Option<&str>) -> Result<(), AuthError> {
-        let Some(refresh_token) = refresh_token.map(str::trim).filter(|value| !value.is_empty()) else {
+        let Some(refresh_token) = refresh_token
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        else {
             return Ok(());
         };
         self.revoke_refresh_session_by_token(refresh_token).await
@@ -949,91 +973,258 @@ impl AuthService {
 
     pub async fn clear_login_device_records(&self, user_id: Uuid) -> Result<(), AuthError> {
         let now = Utc::now();
-        self.session
-            .query_unpaged(
-                "UPDATE users SET last_login_ip = ?, last_machine_fingerprint = ?, updated_at = ? WHERE user_id = ?",
-                (Option::<String>::None, Option::<String>::None, now, user_id),
-            )
+        sqlx::query(
+            "UPDATE users SET last_login_ip = NULL, last_machine_fingerprint = NULL, updated_at = $1 WHERE id = $2",
+        )
+        .bind(now)
+        .bind(user_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    pub async fn admin_sync_user(
+        &self,
+        current_email: Option<&str>,
+        current_username: Option<&str>,
+        patch: AdminUserSyncPatch,
+    ) -> Result<(), AuthError> {
+        let user = self
+            .fetch_user_for_admin(current_email, current_username)
+            .await?
+            .ok_or(AuthError::NotFound)?;
+        if is_admin_user(&user) {
+            return Err(AuthError::Validation(
+                "Admin users cannot be modified here".into(),
+            ));
+        }
+
+        let next_username = patch
+            .username
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .unwrap_or(user.username.as_str())
+            .to_string();
+        let next_email = patch
+            .email
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(|value| value.to_lowercase())
+            .unwrap_or_else(|| user.email.clone());
+        let next_tier = patch.tier.unwrap_or(user.tier.as_i32());
+        let next_roles = patch.roles.unwrap_or_else(|| user.roles.clone());
+        let next_is_active = patch.is_active.unwrap_or(user.is_active);
+        let next_email_verified = patch.email_verified.unwrap_or(user.confirmed);
+        let next_two_factor_enabled = patch.two_factor_enabled.unwrap_or(user.two_factor_enabled);
+        let next_terms_accepted = patch.terms_accepted.unwrap_or(user.terms_accepted);
+        let next_privacy_accepted = patch.privacy_accepted.unwrap_or(user.privacy_accepted);
+        let next_risk_acknowledged = patch.risk_acknowledged.unwrap_or(user.risk_acknowledged);
+        let next_terms_version = patch.terms_version.or(user.terms_version.clone());
+        let next_privacy_version = patch.privacy_version.or(user.privacy_version.clone());
+        let next_consent_language = patch.consent_language.or(user.consent_language.clone());
+        let next_consent_ip = patch.consent_ip.or(user.consent_ip.clone());
+        let next_consent_user_agent = patch.consent_user_agent.or(user.consent_user_agent.clone());
+        let now = Utc::now();
+
+        let result = sqlx::query(
+            r#"
+            UPDATE users
+            SET username = $1,
+                email = $2,
+                tier = $3,
+                roles = $4,
+                is_active = $5,
+                email_verified = $6,
+                two_factor_enabled = $7,
+                terms_accepted = $8,
+                privacy_accepted = $9,
+                risk_acknowledged = $10,
+                terms_version = $11,
+                privacy_version = $12,
+                consent_language = $13,
+                consent_ip = $14,
+                consent_user_agent = $15,
+                updated_at = $16
+            WHERE id = $17
+            "#,
+        )
+        .bind(&next_username)
+        .bind(&next_email)
+        .bind(next_tier)
+        .bind(&next_roles)
+        .bind(next_is_active)
+        .bind(next_email_verified)
+        .bind(next_two_factor_enabled)
+        .bind(next_terms_accepted)
+        .bind(next_privacy_accepted)
+        .bind(next_risk_acknowledged)
+        .bind(next_terms_version)
+        .bind(next_privacy_version)
+        .bind(next_consent_language)
+        .bind(next_consent_ip)
+        .bind(next_consent_user_agent)
+        .bind(now)
+        .bind(user.id)
+        .execute(&self.pool)
+        .await;
+
+        match result {
+            Ok(_) => Ok(()),
+            Err(err) if is_unique_violation(&err) => {
+                Err(AuthError::AlreadyExists("Username or email already exists".into()))
+            }
+            Err(err) => Err(AuthError::Database(err.to_string())),
+        }
+    }
+
+    pub async fn admin_delete_user(
+        &self,
+        current_email: Option<&str>,
+        current_username: Option<&str>,
+    ) -> Result<(), AuthError> {
+        let user = self
+            .fetch_user_for_admin(current_email, current_username)
+            .await?
+            .ok_or(AuthError::NotFound)?;
+        if is_admin_user(&user) {
+            return Err(AuthError::Validation(
+                "Admin users cannot be deleted here".into(),
+            ));
+        }
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user.id)
+            .execute(&self.pool)
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
         Ok(())
     }
 
+    pub async fn set_subscription_tier_by_email(
+        &self,
+        email: &str,
+        tier: i32,
+    ) -> Result<bool, AuthError> {
+        let user = match self.fetch_user_by_email(email).await? {
+            Some(user) => user,
+            None => return Ok(false),
+        };
+        if is_admin_user(&user) {
+            return Err(AuthError::Validation(
+                "Admin users cannot be repriced via subscriptions".into(),
+            ));
+        }
+        let now = Utc::now();
+        sqlx::query("UPDATE users SET tier = $1, is_active = TRUE, updated_at = $2 WHERE id = $3")
+            .bind(tier)
+            .bind(now)
+            .bind(user.id)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(true)
+    }
+
+    pub async fn list_users_for_mirror(&self) -> Result<Vec<UserMirrorRecord>, AuthError> {
+        let rows = sqlx::query(
+            r#"
+            SELECT
+                username,
+                email,
+                tier,
+                roles,
+                is_active,
+                email_verified,
+                two_factor_enabled,
+                last_login_at,
+                last_login_ip,
+                last_machine_fingerprint,
+                terms_accepted,
+                privacy_accepted,
+                risk_acknowledged,
+                terms_version,
+                privacy_version,
+                consent_language,
+                consented_at,
+                consent_ip,
+                consent_user_agent
+            FROM users
+            ORDER BY created_at DESC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        let mut users = Vec::new();
+        for row in rows {
+            let username: String = row.get("username");
+            let email: Option<String> = row.try_get("email").ok();
+            let email = email.unwrap_or_default().trim().to_lowercase();
+            if email.is_empty() {
+                continue;
+            }
+            users.push(UserMirrorRecord {
+                username,
+                email,
+                tier: row.try_get::<i32, _>("tier").unwrap_or_default(),
+                roles: normalize_roles(row.try_get::<Vec<String>, _>("roles").ok()),
+                is_active: row.try_get::<bool, _>("is_active").unwrap_or(true),
+                email_verified: row.try_get::<bool, _>("email_verified").unwrap_or(false),
+                two_factor_enabled: row
+                    .try_get::<bool, _>("two_factor_enabled")
+                    .unwrap_or(false),
+                last_login_at: row.try_get("last_login_at").ok(),
+                last_login_ip: row.try_get("last_login_ip").ok(),
+                last_machine_fingerprint: row.try_get("last_machine_fingerprint").ok(),
+                terms_accepted: row.try_get("terms_accepted").unwrap_or(false),
+                privacy_accepted: row.try_get("privacy_accepted").unwrap_or(false),
+                risk_acknowledged: row.try_get("risk_acknowledged").unwrap_or(false),
+                terms_version: row.try_get("terms_version").ok(),
+                privacy_version: row.try_get("privacy_version").ok(),
+                consent_language: row.try_get("consent_language").ok(),
+                consented_at: row.try_get("consented_at").ok(),
+                consent_ip: row.try_get("consent_ip").ok(),
+                consent_user_agent: row.try_get("consent_user_agent").ok(),
+            });
+        }
+        Ok(users)
+    }
+
     pub async fn list_pending_admin_login_approvals(
         &self,
     ) -> Result<Vec<AdminLoginApproval>, AuthError> {
-        let now = Utc::now();
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT request_id, target_admin_id, target_username, target_email, ip, machine_fingerprint, status, created_at, expires_at, approved_by, approved_at FROM admin_login_approval_requests",
-                &[],
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<(
-                Uuid,
-                Uuid,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                Option<DateTime<Utc>>,
-                Option<DateTime<Utc>>,
-                Option<Uuid>,
-                Option<DateTime<Utc>>,
-            )>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let rows = sqlx::query(
+            r#"
+            SELECT request_id, target_admin_id, target_username, target_email, ip,
+                   machine_fingerprint, status, created_at, expires_at, approved_by, approved_at
+            FROM admin_login_approval_requests
+            WHERE status = 'pending' AND expires_at > NOW()
+            ORDER BY created_at DESC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
 
         let mut approvals = Vec::new();
-        while let Some(row) = rows.next() {
-            let (
-                request_id,
-                target_admin_id,
-                target_username,
-                target_email,
-                ip,
-                machine_fingerprint,
-                status,
-                created_at,
-                expires_at,
-                approved_by,
-                approved_at,
-            ) = row.map_err(|e| AuthError::Database(e.to_string()))?;
-            let created_at = match created_at {
-                Some(value) => value,
-                None => continue,
-            };
-            let expires_at = match expires_at {
-                Some(value) => value,
-                None => continue,
-            };
-            if status.as_deref().unwrap_or("pending") != "pending" {
-                continue;
-            }
-            if expires_at <= now {
-                continue;
-            }
+        for row in rows {
             approvals.push(AdminLoginApproval {
-                request_id,
-                target_admin_id,
-                target_username: target_username.unwrap_or_default(),
-                target_email: target_email.unwrap_or_default(),
-                ip,
-                machine_fingerprint,
-                status: "pending".to_string(),
-                created_at,
-                expires_at,
-                approved_by,
-                approved_at,
+                request_id: row.get("request_id"),
+                target_admin_id: row.get("target_admin_id"),
+                target_username: row.try_get("target_username").unwrap_or_default(),
+                target_email: row.try_get("target_email").unwrap_or_default(),
+                ip: row.try_get("ip").ok(),
+                machine_fingerprint: row.try_get("machine_fingerprint").ok(),
+                status: row.try_get("status").unwrap_or_else(|_| "pending".to_string()),
+                created_at: row.get("created_at"),
+                expires_at: row.get("expires_at"),
+                approved_by: row.try_get("approved_by").ok(),
+                approved_at: row.try_get("approved_at").ok(),
             });
         }
-        approvals.sort_by(|a, b| b.created_at.cmp(&a.created_at));
         Ok(approvals)
     }
 
@@ -1062,92 +1253,41 @@ impl AuthService {
             ));
         }
         let approved_at = Utc::now();
-        let status = "approved".to_string();
-        self.session
-            .query_unpaged(
-                "UPDATE admin_login_approval_requests SET status = ?, approved_by = ?, approved_at = ? WHERE request_id = ?",
-                (status.clone(), approver_admin_id, approved_at, request_id),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        self.session
-            .query_unpaged(
-                "UPDATE admin_login_approval_by_target SET status = ?, approved_by = ?, approved_at = ? WHERE target_admin_id = ? AND created_at = ? AND request_id = ?",
-                (
-                    status,
-                    approver_admin_id,
-                    approved_at,
-                    request.target_admin_id,
-                    request.created_at,
-                    request_id,
-                ),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let updated = sqlx::query(
+            "UPDATE admin_login_approval_requests SET status = 'approved', approved_by = $1, approved_at = $2 WHERE request_id = $3",
+        )
+        .bind(approver_admin_id)
+        .bind(approved_at)
+        .bind(request_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        if updated.rows_affected() == 0 {
+            return Err(AuthError::NotFound);
+        }
         Ok(())
     }
 
-    async fn fetch_user(
-        &self,
-        username: &str,
-    ) -> Result<Option<UserRecord>, AuthError> {
-        let username = username.trim().to_string();
-        let id_result = self
-            .session
-            .query_unpaged(
-                "SELECT user_id FROM users_by_username WHERE username = ?",
-                (username.clone(),),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        let id_rows = id_result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut id_iter = id_rows
-            .rows::<(Uuid,)>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        let (user_id,) = match id_iter.next() {
-            Some(row) => row.map_err(|e| AuthError::Database(e.to_string()))?,
-            None => return Ok(None),
-        };
-
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT username, user_id, email, password_hash, tier, roles, email_verified, confirmation_token, two_factor_enabled, last_login_ip, last_machine_fingerprint FROM users WHERE user_id = ?",
-                (user_id,),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<(String, Uuid, Option<String>, String, Option<String>, Option<Vec<String>>, Option<bool>, Option<String>, Option<bool>, Option<String>, Option<String>)>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        if let Some(row) = rows.next() {
-            let (username, id, email, password_hash, tier, roles, confirmed, confirmation_token, two_factor_enabled, last_login_ip, last_machine_fingerprint) =
-                row.map_err(|e| AuthError::Database(e.to_string()))?;
-            return Ok(Some(UserRecord {
-                username,
-                id,
-                email: email.unwrap_or_default(),
-                password_hash,
-                tier: UserTier::from_str(tier.as_deref().unwrap_or("free")),
-                roles: normalize_roles(roles),
-                confirmed: confirmed.unwrap_or(false),
-                confirmation_token,
-                two_factor_enabled: two_factor_enabled.unwrap_or(false),
-                last_login_ip,
-                last_machine_fingerprint,
-            }));
+    async fn fetch_user(&self, username: &str) -> Result<Option<UserRecord>, AuthError> {
+        let username = username.trim();
+        if username.is_empty() {
+            return Ok(None);
         }
-
-        Ok(None)
+        let row = sqlx::query(
+            r#"
+            SELECT id, username, email, password_hash, tier, roles, is_active, email_verified,
+                   confirmation_token, two_factor_enabled, last_login_ip, last_machine_fingerprint,
+                   terms_accepted, privacy_accepted, risk_acknowledged, terms_version,
+                   privacy_version, consent_language, consent_ip, consent_user_agent
+            FROM users
+            WHERE username = $1
+            "#,
+        )
+        .bind(username)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(row.map(user_record_from_row))
     }
 
     async fn persist_refresh_session(
@@ -1164,23 +1304,33 @@ impl AuthService {
             DateTime::from_timestamp(claims.exp, 0).ok_or(AuthError::InvalidCredentials)?;
         let now = Utc::now();
         let token_hash = hash_refresh_token(refresh_token);
-        self.session
-            .query_unpaged(
-                "INSERT INTO sessions (token, username, user_id, token_hash, expires_at, revoked_at, rotated_from_jti, created_at, last_seen_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    claims.jti,
-                    user.username.clone(),
-                    user.id,
-                    token_hash,
-                    expires_at,
-                    Option::<DateTime<Utc>>::None,
-                    rotated_from_jti.map(|value| value.to_string()),
-                    now,
-                    now,
-                ),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        sqlx::query(
+            r#"
+            INSERT INTO auth_sessions (
+                token, username, user_id, token_hash, expires_at, revoked_at,
+                rotated_from_jti, created_at, last_seen_at
+            ) VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $7)
+            ON CONFLICT (token) DO UPDATE
+            SET username = EXCLUDED.username,
+                user_id = EXCLUDED.user_id,
+                token_hash = EXCLUDED.token_hash,
+                expires_at = EXCLUDED.expires_at,
+                revoked_at = NULL,
+                rotated_from_jti = EXCLUDED.rotated_from_jti,
+                created_at = EXCLUDED.created_at,
+                last_seen_at = EXCLUDED.last_seen_at
+            "#,
+        )
+        .bind(&claims.jti)
+        .bind(&user.username)
+        .bind(user.id)
+        .bind(token_hash)
+        .bind(expires_at)
+        .bind(rotated_from_jti.map(|value| value.to_string()))
+        .bind(now)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
         Ok(())
     }
 
@@ -1190,52 +1340,36 @@ impl AuthService {
         refresh_token: &str,
     ) -> Result<(), AuthError> {
         let token_hash = hash_refresh_token(refresh_token);
-        let parsed_user_id = Uuid::parse_str(&claims.sub).map_err(|_| AuthError::InvalidCredentials)?;
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT username, user_id, token_hash, expires_at, revoked_at FROM sessions WHERE token = ?",
-                (claims.jti.clone(),),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<(
-                Option<String>,
-                Option<Uuid>,
-                Option<String>,
-                Option<DateTime<Utc>>,
-                Option<DateTime<Utc>>,
-            )>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let row = rows
-            .next()
-            .ok_or(AuthError::InvalidCredentials)?
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let (username, user_id, stored_hash, expires_at, revoked_at) = row;
+        let parsed_user_id =
+            Uuid::parse_str(&claims.sub).map_err(|_| AuthError::InvalidCredentials)?;
+        let row = sqlx::query(
+            "SELECT username, user_id, token_hash, expires_at, revoked_at FROM auth_sessions WHERE token = $1",
+        )
+        .bind(&claims.jti)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?
+        .ok_or(AuthError::InvalidCredentials)?;
 
-        if revoked_at.is_some() {
-            return Err(AuthError::InvalidCredentials);
-        }
-        if expires_at.map(|value| value <= Utc::now()).unwrap_or(true) {
-            return Err(AuthError::InvalidCredentials);
-        }
-        if username.as_deref() != Some(claims.username.as_str())
-            || user_id != Some(parsed_user_id)
-            || stored_hash.as_deref() != Some(token_hash.as_str())
+        let username: String = row.get("username");
+        let user_id: Uuid = row.get("user_id");
+        let stored_hash: String = row.get("token_hash");
+        let expires_at: DateTime<Utc> = row.get("expires_at");
+        let revoked_at: Option<DateTime<Utc>> = row.try_get("revoked_at").ok();
+
+        if revoked_at.is_some()
+            || expires_at <= Utc::now()
+            || username != claims.username
+            || user_id != parsed_user_id
+            || stored_hash != token_hash
         {
             return Err(AuthError::InvalidCredentials);
         }
 
-        let now = Utc::now();
-        self.session
-            .query_unpaged(
-                "UPDATE sessions SET last_seen_at = ? WHERE token = ?",
-                (now, claims.jti.clone()),
-            )
+        sqlx::query("UPDATE auth_sessions SET last_seen_at = $1 WHERE token = $2")
+            .bind(Utc::now())
+            .bind(&claims.jti)
+            .execute(&self.pool)
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
         Ok(())
@@ -1243,11 +1377,10 @@ impl AuthService {
 
     async fn revoke_refresh_session_by_jti(&self, token_id: &str) -> Result<(), AuthError> {
         let now = Utc::now();
-        self.session
-            .query_unpaged(
-                "UPDATE sessions SET revoked_at = ?, last_seen_at = ? WHERE token = ?",
-                (Some(now), now, token_id.to_string()),
-            )
+        sqlx::query("UPDATE auth_sessions SET revoked_at = $1, last_seen_at = $1 WHERE token = $2")
+            .bind(now)
+            .bind(token_id)
+            .execute(&self.pool)
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
         Ok(())
@@ -1261,103 +1394,66 @@ impl AuthService {
         self.revoke_refresh_session_by_jti(&claims.jti).await
     }
 
-    async fn fetch_user_by_email(
-        &self,
-        email: &str,
-    ) -> Result<Option<UserRecord>, AuthError> {
+    async fn fetch_user_by_email(&self, email: &str) -> Result<Option<UserRecord>, AuthError> {
         let email = email.trim().to_lowercase();
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT user_id FROM users_by_email WHERE email = ?",
-                (email,),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<(Uuid,)>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        if let Some(row) = rows.next() {
-            let (user_id,) = row.map_err(|e| AuthError::Database(e.to_string()))?;
-            let result = self
-                .session
-                .query_unpaged(
-                "SELECT username, user_id, email, password_hash, tier, roles, email_verified, confirmation_token, two_factor_enabled, last_login_ip, last_machine_fingerprint FROM users WHERE user_id = ?",
-                (user_id,),
-            )
-                .await
-                .map_err(|e| AuthError::Database(e.to_string()))?;
-
-            let rows_result = result
-                .into_rows_result()
-                .map_err(|e| AuthError::Database(e.to_string()))?;
-            let mut rows = rows_result
-            .rows::<(String, Uuid, Option<String>, String, Option<String>, Option<Vec<String>>, Option<bool>, Option<String>, Option<bool>, Option<String>, Option<String>)>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        if let Some(row) = rows.next() {
-            let (username, id, email, password_hash, tier, roles, confirmed, confirmation_token, two_factor_enabled, last_login_ip, last_machine_fingerprint) =
-                row.map_err(|e| AuthError::Database(e.to_string()))?;
-            return Ok(Some(UserRecord {
-                username,
-                id,
-                email: email.unwrap_or_default(),
-                password_hash,
-                tier: UserTier::from_str(tier.as_deref().unwrap_or("free")),
-                roles: normalize_roles(roles),
-                confirmed: confirmed.unwrap_or(false),
-                confirmation_token,
-                two_factor_enabled: two_factor_enabled.unwrap_or(false),
-                last_login_ip,
-                last_machine_fingerprint,
-            }));
+        if email.is_empty() {
+            return Ok(None);
         }
-        }
+        let row = sqlx::query(
+            r#"
+            SELECT id, username, email, password_hash, tier, roles, is_active, email_verified,
+                   confirmation_token, two_factor_enabled, last_login_ip, last_machine_fingerprint,
+                   terms_accepted, privacy_accepted, risk_acknowledged, terms_version,
+                   privacy_version, consent_language, consent_ip, consent_user_agent
+            FROM users
+            WHERE email = $1
+            "#,
+        )
+        .bind(&email)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(row.map(user_record_from_row))
+    }
 
+    async fn fetch_user_for_admin(
+        &self,
+        current_email: Option<&str>,
+        current_username: Option<&str>,
+    ) -> Result<Option<UserRecord>, AuthError> {
+        if let Some(email) = current_email
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            if let Some(user) = self.fetch_user_by_email(email).await? {
+                return Ok(Some(user));
+            }
+        }
+        if let Some(username) = current_username
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            return self.fetch_user(username).await;
+        }
         Ok(None)
     }
 
     async fn email_exists(&self, email: &str) -> Result<bool, AuthError> {
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT email FROM users_by_email WHERE email = ?",
-                (email,),
-            )
+        let row = sqlx::query("SELECT 1 FROM users WHERE email = $1")
+            .bind(email)
+            .fetch_optional(&self.pool)
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<(String,)>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-
-        Ok(rows.next().is_some())
+        Ok(row.is_some())
     }
 
     async fn trial_exists(&self, user_id: Uuid) -> Result<bool, AuthError> {
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT user_id FROM user_trials WHERE user_id = ?",
-                (user_id,),
-            )
+        let row = sqlx::query("SELECT 1 FROM user_trials WHERE user_id = $1")
+            .bind(user_id)
+            .fetch_optional(&self.pool)
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
-        let rows = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        Ok(rows
-            .maybe_first_row::<Row>()
-            .map_err(|e| AuthError::Database(e.to_string()))?
-            .is_some())
+        Ok(row.is_some())
     }
 
     async fn issue_two_factor_code(
@@ -1369,34 +1465,35 @@ impl AuthService {
     ) -> Result<(), AuthError> {
         let challenge_id = Uuid::new_v4();
         let code = format!("{:06}", rand::thread_rng().gen_range(0..1_000_000));
-        let code_hash = hash(code.clone(), DEFAULT_COST)
-            .map_err(|e| AuthError::Validation(e.to_string()))?;
+        let code_hash =
+            hash(code.clone(), DEFAULT_COST).map_err(|e| AuthError::Validation(e.to_string()))?;
         let now = Utc::now();
         let expires_at = now + Duration::minutes(10);
 
-        self.session
-            .query_unpaged(
-                "INSERT INTO user_2fa_challenges (user_id, challenge_id, code_hash, expires_at, consumed, ip, machine_fingerprint, reason, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    user.id,
-                    challenge_id,
-                    code_hash,
-                    expires_at,
-                    false,
-                    client_ip.map(|v| v.to_string()),
-                    machine_fingerprint.map(|v| v.to_string()),
-                    reason.to_string(),
-                    now,
-                ),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        sqlx::query(
+            r#"
+            INSERT INTO user_2fa_challenges (
+                user_id, challenge_id, code_hash, expires_at, consumed, ip,
+                machine_fingerprint, reason, created_at
+            ) VALUES ($1, $2, $3, $4, FALSE, $5, $6, $7, $8)
+            "#,
+        )
+        .bind(user.id)
+        .bind(challenge_id)
+        .bind(code_hash)
+        .bind(expires_at)
+        .bind(client_ip.map(|v| v.to_string()))
+        .bind(machine_fingerprint.map(|v| v.to_string()))
+        .bind(reason)
+        .bind(now)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
 
         self.email_service
             .send_two_factor_code_email(&user.email, &user.username, &code, reason)
             .await
             .map_err(|e| AuthError::Email(e.to_string()))?;
-
         Ok(())
     }
 
@@ -1408,28 +1505,28 @@ impl AuthService {
         machine_fingerprint: Option<&str>,
     ) -> Result<bool, AuthError> {
         let now = Utc::now();
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT challenge_id, code_hash, expires_at, consumed, ip, machine_fingerprint FROM user_2fa_challenges WHERE user_id = ?",
-                (user_id,),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<(Uuid, String, Option<DateTime<Utc>>, Option<bool>, Option<String>, Option<String>)>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let rows = sqlx::query(
+            r#"
+            SELECT challenge_id, code_hash, expires_at, consumed, ip, machine_fingerprint
+            FROM user_2fa_challenges
+            WHERE user_id = $1
+            ORDER BY created_at DESC
+            "#,
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
 
-        while let Some(row) = rows.next() {
-            let (challenge_id, code_hash, expires_at, consumed, stored_ip, stored_fp) =
-                row.map_err(|e| AuthError::Database(e.to_string()))?;
-            if consumed.unwrap_or(false) {
-                continue;
-            }
-            if expires_at.map(|ts| ts < now).unwrap_or(true) {
+        for row in rows {
+            let challenge_id: Uuid = row.get("challenge_id");
+            let code_hash: String = row.get("code_hash");
+            let expires_at: DateTime<Utc> = row.get("expires_at");
+            let consumed: bool = row.try_get("consumed").unwrap_or(false);
+            let stored_ip: Option<String> = row.try_get("ip").ok();
+            let stored_fp: Option<String> = row.try_get("machine_fingerprint").ok();
+
+            if consumed || expires_at < now {
                 continue;
             }
             if let Some(ip) = client_ip {
@@ -1446,16 +1543,15 @@ impl AuthService {
                     }
                 }
             }
-            if verify(otp_code, &code_hash)
-                .map_err(|e| AuthError::Validation(e.to_string()))?
-            {
-                self.session
-                    .query_unpaged(
-                        "UPDATE user_2fa_challenges SET consumed = ? WHERE user_id = ? AND challenge_id = ?",
-                        (true, user_id, challenge_id),
-                    )
-                    .await
-                    .map_err(|e| AuthError::Database(e.to_string()))?;
+            if verify(otp_code, &code_hash).map_err(|e| AuthError::Validation(e.to_string()))? {
+                sqlx::query(
+                    "UPDATE user_2fa_challenges SET consumed = TRUE WHERE user_id = $1 AND challenge_id = $2",
+                )
+                .bind(user_id)
+                .bind(challenge_id)
+                .execute(&self.pool)
+                .await
+                .map_err(|e| AuthError::Database(e.to_string()))?;
                 return Ok(true);
             }
         }
@@ -1469,42 +1565,33 @@ impl AuthService {
         machine_fingerprint: Option<&str>,
     ) -> Result<Option<Uuid>, AuthError> {
         let now = Utc::now();
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT created_at, request_id, ip, machine_fingerprint, status, expires_at FROM admin_login_approval_by_target WHERE target_admin_id = ?",
-                (user.id,),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<(
-                Option<DateTime<Utc>>,
-                Uuid,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                Option<DateTime<Utc>>,
-            )>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let rows = sqlx::query(
+            r#"
+            SELECT request_id, ip, machine_fingerprint, status, expires_at
+            FROM admin_login_approval_requests
+            WHERE target_admin_id = $1
+            ORDER BY created_at DESC
+            "#,
+        )
+        .bind(user.id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
 
         let ip = client_ip.map(|value| value.to_string());
         let fp = machine_fingerprint.map(|value| value.to_string());
         let mut has_pending = false;
 
-        while let Some(row) = rows.next() {
-            let (_, request_id, stored_ip, stored_fp, status, expires_at) =
-                row.map_err(|e| AuthError::Database(e.to_string()))?;
-            if stored_ip != ip || stored_fp != fp {
+        for row in rows {
+            let request_id: Uuid = row.get("request_id");
+            let stored_ip: Option<String> = row.try_get("ip").ok();
+            let stored_fp: Option<String> = row.try_get("machine_fingerprint").ok();
+            let status: String = row.try_get("status").unwrap_or_else(|_| "pending".to_string());
+            let expires_at: DateTime<Utc> = row.get("expires_at");
+            if stored_ip != ip || stored_fp != fp || expires_at <= now {
                 continue;
             }
-            if expires_at.map(|ts| ts <= now).unwrap_or(true) {
-                continue;
-            }
-            match status.as_deref().unwrap_or("pending") {
+            match status.as_str() {
                 "approved" => return Ok(Some(request_id)),
                 "pending" => has_pending = true,
                 _ => {}
@@ -1547,43 +1634,31 @@ impl AuthService {
         let machine_fingerprint = machine_fingerprint.map(|value| value.to_string());
         let status = "pending".to_string();
 
-        self.session
-            .query_unpaged(
-                "INSERT INTO admin_login_approval_requests (request_id, target_admin_id, target_username, target_email, ip, machine_fingerprint, status, created_at, expires_at, approved_by, approved_at, notified_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    request_id,
-                    user.id,
-                    user.username.clone(),
-                    user.email.clone(),
-                    ip.clone(),
-                    machine_fingerprint.clone(),
-                    status.clone(),
-                    now,
-                    expires_at,
-                    Option::<Uuid>::None,
-                    Option::<DateTime<Utc>>::None,
-                    now,
-                ),
+        sqlx::query(
+            r#"
+            INSERT INTO admin_login_approval_requests (
+                request_id, target_admin_id, target_username, target_email, ip,
+                machine_fingerprint, status, created_at, expires_at, approved_by,
+                approved_at, notified_at
+            ) VALUES (
+                $1, $2, $3, $4, $5,
+                $6, $7, $8, $9, NULL,
+                NULL, $8
             )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        self.session
-            .query_unpaged(
-                "INSERT INTO admin_login_approval_by_target (target_admin_id, created_at, request_id, ip, machine_fingerprint, status, expires_at, approved_by, approved_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (
-                    user.id,
-                    now,
-                    request_id,
-                    ip.clone(),
-                    machine_fingerprint.clone(),
-                    status.clone(),
-                    expires_at,
-                    Option::<Uuid>::None,
-                    Option::<DateTime<Utc>>::None,
-                ),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+            "#,
+        )
+        .bind(request_id)
+        .bind(user.id)
+        .bind(&user.username)
+        .bind(&user.email)
+        .bind(ip.clone())
+        .bind(machine_fingerprint.clone())
+        .bind(&status)
+        .bind(now)
+        .bind(expires_at)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
 
         Ok(AdminLoginApprovalRecord {
             request_id,
@@ -1604,34 +1679,17 @@ impl AuthService {
         &self,
         blocked_admin_id: Uuid,
     ) -> Result<Vec<String>, AuthError> {
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT user_id, username, email, roles FROM users",
-                &[],
-            )
+        let rows = sqlx::query("SELECT email FROM users WHERE id <> $1 AND $2 = ANY(roles)")
+            .bind(blocked_admin_id)
+            .bind(admin_role_code())
+            .fetch_all(&self.pool)
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<(Uuid, Option<String>, Option<String>, Option<Vec<String>>)>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+
         let mut emails = Vec::new();
-        while let Some(row) = rows.next() {
-            let (user_id, username, email, roles) =
-                row.map_err(|e| AuthError::Database(e.to_string()))?;
-            if user_id == blocked_admin_id {
-                continue;
-            }
-            let username = username.unwrap_or_default();
-            let email = email.unwrap_or_default();
-            let roles = normalize_roles(roles);
-            if !is_admin_identity(&username, &email, &roles) {
-                continue;
-            }
-            let normalized_email = email.trim().to_lowercase();
+        for row in rows {
+            let email: Option<String> = row.try_get("email").ok();
+            let normalized_email = email.unwrap_or_default().trim().to_lowercase();
             if !normalized_email.is_empty() {
                 emails.push(normalized_email);
             }
@@ -1645,86 +1703,51 @@ impl AuthService {
         &self,
         request_id: Uuid,
     ) -> Result<Option<AdminLoginApprovalRecord>, AuthError> {
-        let result = self
-            .session
-            .query_unpaged(
-                "SELECT target_admin_id, target_username, target_email, ip, machine_fingerprint, status, created_at, expires_at, approved_by, approved_at FROM admin_login_approval_requests WHERE request_id = ?",
-                (request_id,),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<(
-                Uuid,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                Option<String>,
-                Option<DateTime<Utc>>,
-                Option<DateTime<Utc>>,
-                Option<Uuid>,
-                Option<DateTime<Utc>>,
-            )>()
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        if let Some(row) = rows.next() {
-            let (
-                target_admin_id,
-                target_username,
-                target_email,
-                ip,
-                machine_fingerprint,
-                status,
-                created_at,
-                expires_at,
-                approved_by,
-                approved_at,
-            ) = row.map_err(|e| AuthError::Database(e.to_string()))?;
-            let created_at = created_at.unwrap_or_else(Utc::now);
-            let expires_at = expires_at.unwrap_or(created_at);
-            return Ok(Some(AdminLoginApprovalRecord {
-                request_id,
-                target_admin_id,
-                target_username: target_username.unwrap_or_default(),
-                target_email: target_email.unwrap_or_default(),
-                ip,
-                machine_fingerprint,
-                status: status.unwrap_or_else(|| "pending".to_string()),
-                created_at,
-                expires_at,
-                approved_by,
-                approved_at,
-            }));
-        }
-        Ok(None)
+        let row = sqlx::query(
+            r#"
+            SELECT target_admin_id, target_username, target_email, ip, machine_fingerprint,
+                   status, created_at, expires_at, approved_by, approved_at
+            FROM admin_login_approval_requests
+            WHERE request_id = $1
+            "#,
+        )
+        .bind(request_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        let Some(row) = row else {
+            return Ok(None);
+        };
+        Ok(Some(AdminLoginApprovalRecord {
+            request_id,
+            target_admin_id: row.get("target_admin_id"),
+            target_username: row.try_get("target_username").unwrap_or_default(),
+            target_email: row.try_get("target_email").unwrap_or_default(),
+            ip: row.try_get("ip").ok(),
+            machine_fingerprint: row.try_get("machine_fingerprint").ok(),
+            status: row.try_get("status").unwrap_or_else(|_| "pending".to_string()),
+            created_at: row.get("created_at"),
+            expires_at: row.get("expires_at"),
+            approved_by: row.try_get("approved_by").ok(),
+            approved_at: row.try_get("approved_at").ok(),
+        }))
     }
 
     async fn consume_admin_login_approval_request(
         &self,
         request_id: Uuid,
     ) -> Result<(), AuthError> {
-        let request = self
-            .fetch_admin_login_approval_request(request_id)
-            .await?
-            .ok_or(AuthError::NotFound)?;
-        let status = "consumed".to_string();
-        self.session
-            .query_unpaged(
-                "UPDATE admin_login_approval_requests SET status = ? WHERE request_id = ?",
-                (status.clone(), request_id),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
-        self.session
-            .query_unpaged(
-                "UPDATE admin_login_approval_by_target SET status = ? WHERE target_admin_id = ? AND created_at = ? AND request_id = ?",
-                (status, request.target_admin_id, request.created_at, request_id),
-            )
-            .await
-            .map_err(|e| AuthError::Database(e.to_string()))?;
+        let updated = sqlx::query(
+            "UPDATE admin_login_approval_requests SET status = 'consumed' WHERE request_id = $1",
+        )
+        .bind(request_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        if updated.rows_affected() == 0 {
+            return Err(AuthError::NotFound);
+        }
         Ok(())
     }
 
@@ -1739,15 +1762,218 @@ impl AuthService {
             .await
             .map_err(|e| AuthError::Email(e.to_string()))
     }
+
+    async fn delete_user_by_id(&self, user_id: Uuid) -> Result<(), AuthError> {
+        sqlx::query("DELETE FROM users WHERE id = $1")
+            .bind(user_id)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(())
+    }
 }
 
-fn generate_jwt_tokens(user_id: Uuid, username: &str, tier: i32) -> Result<(String, String, i64), AuthError> {
-    let signing_private_key = read_access_private_key()?;
+fn user_record_from_row(row: sqlx::postgres::PgRow) -> UserRecord {
+    UserRecord {
+        username: row.get("username"),
+        id: row.get("id"),
+        email: row.try_get("email").unwrap_or_default(),
+        password_hash: row.get("password_hash"),
+        tier: UserTier::from_i32(row.try_get::<i32, _>("tier").unwrap_or_default()),
+        roles: normalize_roles(row.try_get::<Vec<String>, _>("roles").ok()),
+        is_active: row.try_get("is_active").unwrap_or(true),
+        confirmed: row.try_get("email_verified").unwrap_or(false),
+        confirmation_token: row.try_get("confirmation_token").ok(),
+        two_factor_enabled: row.try_get("two_factor_enabled").unwrap_or(false),
+        last_login_ip: row.try_get("last_login_ip").ok(),
+        last_machine_fingerprint: row.try_get("last_machine_fingerprint").ok(),
+        terms_accepted: row.try_get("terms_accepted").unwrap_or(false),
+        privacy_accepted: row.try_get("privacy_accepted").unwrap_or(false),
+        risk_acknowledged: row.try_get("risk_acknowledged").unwrap_or(false),
+        terms_version: row.try_get("terms_version").ok(),
+        privacy_version: row.try_get("privacy_version").ok(),
+        consent_language: row.try_get("consent_language").ok(),
+        consent_ip: row.try_get("consent_ip").ok(),
+        consent_user_agent: row.try_get("consent_user_agent").ok(),
+    }
+}
+
+async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
+    sqlx::query("CREATE EXTENSION IF NOT EXISTS pgcrypto")
+        .execute(pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS users (
+            id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+            username VARCHAR(255) UNIQUE NOT NULL,
+            password_hash TEXT NOT NULL,
+            email VARCHAR(255),
+            tier INTEGER NOT NULL DEFAULT 0,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AuthError::Database(e.to_string()))?;
+
+    for statement in [
+        "ALTER TABLE users ALTER COLUMN password_hash TYPE TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS roles TEXT[] NOT NULL DEFAULT ARRAY['10001']::TEXT[]",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS confirmation_token TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_secret TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_ip TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_machine_fingerprint TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_accepted BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS privacy_accepted BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS risk_acknowledged BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_version TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS privacy_version TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS consent_language TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS consented_at TIMESTAMPTZ",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS consent_ip TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS consent_user_agent TEXT",
+    ] {
+        sqlx::query(statement)
+            .execute(pool)
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+    }
+
+    for statement in [
+        "CREATE UNIQUE INDEX IF NOT EXISTS auth_users_email_unique ON users(email) WHERE email IS NOT NULL",
+        "CREATE UNIQUE INDEX IF NOT EXISTS auth_users_confirmation_token_unique ON users(confirmation_token) WHERE confirmation_token IS NOT NULL",
+        "CREATE INDEX IF NOT EXISTS auth_users_roles_idx ON users USING GIN (roles)",
+    ] {
+        sqlx::query(statement)
+            .execute(pool)
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+    }
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS auth_sessions (
+            token TEXT PRIMARY KEY,
+            username TEXT NOT NULL,
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            token_hash TEXT NOT NULL,
+            expires_at TIMESTAMPTZ NOT NULL,
+            revoked_at TIMESTAMPTZ,
+            rotated_from_jti TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            last_seen_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AuthError::Database(e.to_string()))?;
+    sqlx::query("CREATE INDEX IF NOT EXISTS auth_sessions_user_idx ON auth_sessions(user_id, created_at DESC)")
+        .execute(pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS user_trials (
+            user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            email TEXT NOT NULL,
+            trial_tier TEXT NOT NULL,
+            started_at TIMESTAMPTZ NOT NULL,
+            ends_at TIMESTAMPTZ NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL,
+            converted_at TIMESTAMPTZ
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AuthError::Database(e.to_string()))?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS user_2fa_challenges (
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            challenge_id UUID NOT NULL,
+            code_hash TEXT NOT NULL,
+            expires_at TIMESTAMPTZ NOT NULL,
+            consumed BOOLEAN NOT NULL DEFAULT FALSE,
+            ip TEXT,
+            machine_fingerprint TEXT,
+            reason TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            PRIMARY KEY (user_id, challenge_id)
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AuthError::Database(e.to_string()))?;
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS user_2fa_challenges_lookup_idx ON user_2fa_challenges(user_id, created_at DESC)",
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AuthError::Database(e.to_string()))?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS admin_login_approval_requests (
+            request_id UUID PRIMARY KEY,
+            target_admin_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            target_username TEXT NOT NULL,
+            target_email TEXT NOT NULL,
+            ip TEXT,
+            machine_fingerprint TEXT,
+            status TEXT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL,
+            expires_at TIMESTAMPTZ NOT NULL,
+            approved_by UUID,
+            approved_at TIMESTAMPTZ,
+            notified_at TIMESTAMPTZ
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AuthError::Database(e.to_string()))?;
+    for statement in [
+        "CREATE INDEX IF NOT EXISTS admin_login_approval_target_idx ON admin_login_approval_requests(target_admin_id, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS admin_login_approval_pending_idx ON admin_login_approval_requests(status, expires_at DESC)",
+    ] {
+        sqlx::query(statement)
+            .execute(pool)
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+    }
+
+    Ok(())
+}
+
+fn is_unique_violation(err: &sqlx::Error) -> bool {
+    matches!(err, sqlx::Error::Database(db_err) if db_err.code().as_deref() == Some("23505"))
+}
+
+fn generate_jwt_tokens(
+    user_id: Uuid,
+    username: &str,
+    tier: i32,
+) -> Result<(String, String, i64), AuthError> {
+    let access_key = read_access_private_key()?;
     let jwt_issuer = read_jwt_issuer()?;
     let jwt_audience = read_jwt_audience()?;
     let tier = UserTier::from_i32(tier);
 
-    let now = chrono::Utc::now();
+    let now = Utc::now();
     let access_exp = now + Duration::minutes(15);
     let refresh_exp = now + Duration::days(30);
     let issued_at = now.timestamp();
@@ -1756,6 +1982,7 @@ fn generate_jwt_tokens(user_id: Uuid, username: &str, tier: i32) -> Result<(Stri
         sub: user_id.to_string(),
         username: username.to_string(),
         tier: tier.clone(),
+        token_use: TokenUse::Access,
         exp: access_exp.timestamp(),
         nbf: issued_at,
         iat: issued_at,
@@ -1768,6 +1995,7 @@ fn generate_jwt_tokens(user_id: Uuid, username: &str, tier: i32) -> Result<(Stri
         sub: user_id.to_string(),
         username: username.to_string(),
         tier,
+        token_use: TokenUse::Refresh,
         exp: refresh_exp.timestamp(),
         nbf: issued_at,
         iat: issued_at,
@@ -1777,72 +2005,66 @@ fn generate_jwt_tokens(user_id: Uuid, username: &str, tier: i32) -> Result<(Stri
     };
 
     let header = Header::new(Algorithm::EdDSA);
-    let access_key = EncodingKey::from_ed_pem(signing_private_key.as_bytes())
-        .map_err(|e| AuthError::Configuration(format!("invalid JWT_ACCESS_SECRET PEM: {e}")))?;
-    let refresh_key = EncodingKey::from_ed_pem(signing_private_key.as_bytes())
-        .map_err(|e| AuthError::Configuration(format!("invalid JWT_ACCESS_SECRET PEM: {e}")))?;
+    let refresh_key = read_access_private_key()?;
 
     let access_token = encode(&header, &access_claims, &access_key)
         .map_err(|e| AuthError::Configuration(e.to_string()))?;
     let refresh_token = encode(&header, &refresh_claims, &refresh_key)
         .map_err(|e| AuthError::Configuration(e.to_string()))?;
 
-    Ok((access_token, refresh_token, Duration::minutes(15).num_seconds()))
+    Ok((
+        access_token,
+        refresh_token,
+        Duration::minutes(15).num_seconds(),
+    ))
 }
 
 pub fn validate_jwt_token(token: &str) -> Result<Claims, AuthError> {
-    let public_key = read_public_key()?;
+    let key = read_public_key()?;
     let jwt_issuer = read_jwt_issuer()?;
     let jwt_audience = read_jwt_audience()?;
-    let key = DecodingKey::from_ed_pem(public_key.as_bytes())
-        .map_err(|e| AuthError::Configuration(format!("invalid JWT_PUBLIC_SECRET PEM: {e}")))?;
     let mut validation = Validation::new(Algorithm::EdDSA);
     validation.set_issuer(&[jwt_issuer]);
     validation.set_audience(&[jwt_audience]);
     validation.leeway = 30;
     validation.validate_nbf = true;
 
-    let token_data = decode::<Claims>(token, &key, &validation)
-        .map_err(|_| AuthError::InvalidCredentials)?;
-
-    let now = chrono::Utc::now().timestamp();
+    let token_data =
+        decode::<Claims>(token, &key, &validation).map_err(|_| AuthError::InvalidCredentials)?;
+    let now = Utc::now().timestamp();
     if token_data.claims.iat > now + 30 {
         return Err(AuthError::InvalidCredentials);
     }
-
     Ok(token_data.claims)
 }
 
 fn validate_refresh_token(token: &str) -> Result<Claims, AuthError> {
-    let public_key = read_public_key()?;
-    let jwt_issuer = read_jwt_issuer()?;
-    let jwt_audience = read_jwt_audience()?;
-    let key = DecodingKey::from_ed_pem(public_key.as_bytes())
-        .map_err(|e| AuthError::Configuration(format!("invalid JWT_PUBLIC_SECRET PEM: {e}")))?;
-    let mut validation = Validation::new(Algorithm::EdDSA);
-    validation.set_issuer(&[jwt_issuer]);
-    validation.set_audience(&[jwt_audience]);
-    validation.leeway = 30;
-    validation.validate_nbf = true;
-
-    let token_data = decode::<Claims>(token, &key, &validation)
-        .map_err(|_| AuthError::InvalidCredentials)?;
-
-    let now = chrono::Utc::now().timestamp();
-    if token_data.claims.iat > now + 30 {
+    let claims = validate_jwt_token(token)?;
+    if claims.token_use != TokenUse::Refresh {
         return Err(AuthError::InvalidCredentials);
     }
-
-    Ok(token_data.claims)
+    Ok(claims)
 }
 
-pub fn generate_public_token(user_id: Uuid, username: &str, tier: i32) -> Result<(String, i64), AuthError> {
-    let signing_private_key = read_access_private_key()?;
+pub(crate) fn validate_access_token(token: &str) -> Result<Claims, AuthError> {
+    let claims = validate_jwt_token(token)?;
+    if claims.token_use != TokenUse::Access {
+        return Err(AuthError::InvalidCredentials);
+    }
+    Ok(claims)
+}
+
+pub fn generate_public_token(
+    user_id: Uuid,
+    username: &str,
+    tier: i32,
+) -> Result<(String, i64), AuthError> {
+    let key = read_access_private_key()?;
     let jwt_issuer = read_jwt_issuer()?;
     let jwt_audience = read_jwt_audience()?;
     let tier = UserTier::from_i32(tier);
 
-    let now = chrono::Utc::now();
+    let now = Utc::now();
     let access_exp = now + Duration::minutes(15);
     let issued_at = now.timestamp();
 
@@ -1850,6 +2072,7 @@ pub fn generate_public_token(user_id: Uuid, username: &str, tier: i32) -> Result
         sub: user_id.to_string(),
         username: username.to_string(),
         tier,
+        token_use: TokenUse::Access,
         exp: access_exp.timestamp(),
         nbf: issued_at,
         iat: issued_at,
@@ -1859,33 +2082,43 @@ pub fn generate_public_token(user_id: Uuid, username: &str, tier: i32) -> Result
     };
 
     let header = Header::new(Algorithm::EdDSA);
-    let key = EncodingKey::from_ed_pem(signing_private_key.as_bytes())
-        .map_err(|e| AuthError::Configuration(format!("invalid JWT_ACCESS_SECRET PEM: {e}")))?;
-    let token = encode(&header, &claims, &key)
-        .map_err(|e| AuthError::Configuration(e.to_string()))?;
+    let token =
+        encode(&header, &claims, &key).map_err(|e| AuthError::Configuration(e.to_string()))?;
     Ok((token, Duration::minutes(15).num_seconds()))
 }
 
-fn read_access_private_key() -> Result<String, AuthError> {
-    let value = read_pem_env("JWT_ACCESS_SECRET")
-        .map_err(|_| AuthError::Configuration("JWT_ACCESS_SECRET must be set as an Ed25519 private PEM key".into()))?;
-    if !value.contains("BEGIN PRIVATE KEY") {
-        return Err(AuthError::Configuration(
-            "JWT_ACCESS_SECRET must be a PEM private key".into(),
-        ));
+fn read_access_private_key() -> Result<EncodingKey, AuthError> {
+    let value = read_pem_env("JWT_ACCESS_SECRET").map_err(|_| {
+        AuthError::Configuration("JWT_ACCESS_SECRET must be set as an Ed25519 private key".into())
+    })?;
+
+    if value.contains("BEGIN PRIVATE KEY") {
+        return EncodingKey::from_ed_pem(value.as_bytes())
+            .map_err(|e| AuthError::Configuration(format!("invalid JWT_ACCESS_SECRET PEM: {e}")));
     }
-    Ok(value)
+    if let Ok(der) = BASE64_STANDARD.decode(value.as_bytes()) {
+        return Ok(EncodingKey::from_ed_der(&der));
+    }
+    Err(AuthError::Configuration(
+        "JWT_ACCESS_SECRET must be a PEM private key or base64-encoded DER private key".into(),
+    ))
 }
 
-fn read_public_key() -> Result<String, AuthError> {
-    let value = read_pem_env("JWT_PUBLIC_SECRET")
-        .map_err(|_| AuthError::Configuration("JWT_PUBLIC_SECRET must be set as an Ed25519 public PEM key".into()))?;
-    if !value.contains("BEGIN PUBLIC KEY") {
-        return Err(AuthError::Configuration(
-            "JWT_PUBLIC_SECRET must be a PEM public key".into(),
-        ));
+fn read_public_key() -> Result<DecodingKey, AuthError> {
+    let value = read_pem_env("JWT_PUBLIC_SECRET").map_err(|_| {
+        AuthError::Configuration("JWT_PUBLIC_SECRET must be set as an Ed25519 public key".into())
+    })?;
+
+    if value.contains("BEGIN PUBLIC KEY") {
+        return DecodingKey::from_ed_pem(value.as_bytes())
+            .map_err(|e| AuthError::Configuration(format!("invalid JWT_PUBLIC_SECRET PEM: {e}")));
     }
-    Ok(value)
+    if let Ok(der) = BASE64_STANDARD.decode(value.as_bytes()) {
+        return Ok(DecodingKey::from_ed_der(&der));
+    }
+    Err(AuthError::Configuration(
+        "JWT_PUBLIC_SECRET must be a PEM public key or base64-encoded DER public key".into(),
+    ))
 }
 
 fn read_pem_env(key: &str) -> Result<String, env::VarError> {
@@ -1917,205 +2150,11 @@ fn hash_refresh_token(token: &str) -> String {
     hex::encode(hasher.finalize())
 }
 
-async fn build_session(
-    contact_points: &str,
-    keyspace: &str,
-) -> Result<Session, NewSessionError> {
-    let mut builder = SessionBuilder::new();
-    for point in contact_points
-        .split(',')
-        .map(|p| p.trim())
-        .filter(|p| !p.is_empty())
-    {
-        builder = builder.known_node(point);
+fn map_password_error(err: PasswordError) -> AuthError {
+    match err {
+        PasswordError::MissingPepper => AuthError::Configuration(err.to_string()),
+        PasswordError::Hash(_) => AuthError::Validation(err.to_string()),
     }
-
-    let session = builder.build().await?;
-
-    let _ = session
-        .query_unpaged(
-            format!(
-                "CREATE KEYSPACE IF NOT EXISTS {} WITH REPLICATION = {{ 'class' : 'SimpleStrategy', 'replication_factor' : 1 }}",
-                keyspace
-            ),
-            &[],
-        )
-        .await;
-
-    session.use_keyspace(keyspace, true).await.ok();
-
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS users (user_id uuid PRIMARY KEY, username text, email text, password_hash text, tier text, roles set<text>, is_active boolean, email_verified boolean, two_factor_enabled boolean, two_factor_secret text, created_at timestamp, updated_at timestamp, last_login_at timestamp, terms_accepted boolean, privacy_accepted boolean, risk_acknowledged boolean, terms_version text, privacy_version text, consent_language text, consented_at timestamp, consent_ip text, consent_user_agent text)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "ALTER TABLE users ADD confirmation_token text",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "ALTER TABLE users ADD roles set<text>",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "ALTER TABLE users ADD last_login_ip text",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "ALTER TABLE users ADD last_machine_fingerprint text",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE users ADD terms_accepted boolean", &[])
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE users ADD privacy_accepted boolean", &[])
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE users ADD risk_acknowledged boolean", &[])
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE users ADD terms_version text", &[])
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE users ADD privacy_version text", &[])
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE users ADD consent_language text", &[])
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE users ADD consented_at timestamp", &[])
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE users ADD consent_ip text", &[])
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE users ADD consent_user_agent text", &[])
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS users_by_email (email text PRIMARY KEY, user_id uuid)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS users_by_username (username text PRIMARY KEY, user_id uuid)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE INDEX IF NOT EXISTS users_email_idx ON users (email)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE INDEX IF NOT EXISTS users_confirmation_idx ON users (confirmation_token)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS sessions (token text PRIMARY KEY, username text, created_at timestamp)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE sessions ADD user_id uuid", &[])
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE sessions ADD token_hash text", &[])
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE sessions ADD expires_at timestamp", &[])
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE sessions ADD revoked_at timestamp", &[])
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE sessions ADD rotated_from_jti text", &[])
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE sessions ADD last_seen_at timestamp", &[])
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS user_trials (user_id uuid PRIMARY KEY, email text, trial_tier text, started_at timestamp, ends_at timestamp, created_at timestamp, converted_at timestamp)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged("ALTER TABLE user_trials ADD converted_at timestamp", &[])
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS user_2fa_challenges (user_id uuid, challenge_id uuid, code_hash text, expires_at timestamp, consumed boolean, ip text, machine_fingerprint text, reason text, created_at timestamp, PRIMARY KEY (user_id, challenge_id)) WITH CLUSTERING ORDER BY (challenge_id DESC)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS admin_login_approval_requests (request_id uuid PRIMARY KEY, target_admin_id uuid, target_username text, target_email text, ip text, machine_fingerprint text, status text, created_at timestamp, expires_at timestamp, approved_by uuid, approved_at timestamp, notified_at timestamp)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS admin_login_approval_by_target (target_admin_id uuid, created_at timestamp, request_id uuid, ip text, machine_fingerprint text, status text, expires_at timestamp, approved_by uuid, approved_at timestamp, PRIMARY KEY (target_admin_id, created_at, request_id)) WITH CLUSTERING ORDER BY (created_at DESC, request_id DESC)",
-            &[],
-        )
-        .await;
-
-    Ok(session)
-}
-
-fn lwt_was_applied(result: QueryResult) -> Result<bool, AuthError> {
-    let rows_result = result
-        .into_rows_result()
-        .map_err(|e| AuthError::Database(e.to_string()))?;
-    let applied_idx = rows_result
-        .column_specs()
-        .get_by_name("[applied]")
-        .map(|(idx, _)| idx)
-        .ok_or_else(|| AuthError::Database("LWT result missing [applied] column".into()))?;
-    let row = rows_result
-        .maybe_first_row::<Row>()
-        .map_err(|e| AuthError::Database(e.to_string()))?
-        .ok_or_else(|| AuthError::Database("LWT result missing row".into()))?;
-    match row.columns.get(applied_idx).and_then(|value| value.as_ref()) {
-        Some(CqlValue::Boolean(applied)) => Ok(*applied),
-        Some(other) => Err(AuthError::Database(format!(
-            "LWT result returned unexpected [applied] value: {other}"
-        ))),
-        None => Ok(false),
-    }
-}
-
-fn validate_keyspace(keyspace: &str) -> Result<(), String> {
-    let mut chars = keyspace.chars();
-    let first = chars.next().ok_or_else(|| "Keyspace name is empty".to_string())?;
-    if !(first.is_ascii_alphabetic() || first == '_') {
-        return Err("Invalid keyspace name: must start with a letter or underscore".to_string());
-    }
-    for ch in chars {
-        if !(ch.is_ascii_alphanumeric() || ch == '_') {
-            return Err(
-                "Invalid keyspace name: only letters, numbers, and underscores allowed".to_string(),
-            );
-        }
-    }
-    Ok(())
 }
 
 fn is_email(value: &str) -> bool {
@@ -2124,27 +2163,25 @@ fn is_email(value: &str) -> bool {
 }
 
 fn normalize_ip(value: Option<String>) -> Option<String> {
-    value
-        .and_then(|v| {
-            let trimmed = v.trim();
-            if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed.to_string())
-            }
-        })
+    value.and_then(|v| {
+        let trimmed = v.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    })
 }
 
 fn normalize_fingerprint(value: Option<String>) -> Option<String> {
-    value
-        .and_then(|v| {
-            let trimmed = v.trim();
-            if trimmed.is_empty() {
-                None
-            } else {
-                Some(trimmed.chars().take(255).collect())
-            }
-        })
+    value.and_then(|v| {
+        let trimmed = v.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.chars().take(255).collect())
+        }
+    })
 }
 
 fn trial_tier_from_env() -> String {
@@ -2165,7 +2202,7 @@ fn normalize_tier(value: &str) -> String {
         return "Pro".to_string();
     }
     let mut chars = trimmed.chars();
-    let first = chars.next().unwrap();
+    let first = chars.next().unwrap_or('P');
     format!(
         "{}{}",
         first.to_ascii_uppercase(),

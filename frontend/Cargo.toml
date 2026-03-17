@@ -9,7 +9,7 @@ crate-type = ["cdylib", "rlib"]
 [features]
 default = ["desktop"]
 desktop = ["dioxus-desktop"]
-mobile = ["dioxus-mobile"]
+mobile = []
 web = ["dioxus-web"]
 ssg = ["dioxus-ssr", "dioxus-history"]
 
@@ -25,11 +25,11 @@ serde_json = "1.0.145"
 wasm-bindgen = { version = "0.2.106", features = ["serde-serialize"] }
 gloo-timers = "0.3"
 futures = "0.3"
-ammonia = "3.3"
+ammonia = "4.1.2"
 hex = "0.4"
 tiny-keccak = { version = "2", features = ["keccak"] }
-tonic = { version = "0.12.3", default-features = false, features = ["codegen", "prost"] }
-prost = "0.13.5"
+tonic = { version = "0.14.5", default-features = false, features = ["codegen", "prost"] }
+prost = "0.14.3"
 base64 = "0.22.1"
 hmac = "0.12.1"
 sha2 = "0.10.8"
@@ -41,13 +41,15 @@ required-features = ["ssg"]
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 dioxus-desktop = { version = "0.7.1", optional = true }
-dioxus-mobile = { version = "0.7.0-alpha.2", optional = true }
 async-std = { version = "1.12", features = ["attributes"] }
-reqwest = { version = "0.12.24", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+reqwest = { version = "0.13.2", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+
+[target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
+dioxus-mobile = { version = "0.7.0-alpha.2" }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # Ensure getrandom works on wasm targets.
-getrandom = { version = "0.3.3", features = ["wasm_js"] }
+getrandom = { version = "0.4.2", features = ["wasm_js"] }
 console_error_panic_hook = "0.1.7"
 js-sys = "0.3"
 wasm-bindgen-futures = "0.4.45"
@@ -81,7 +83,7 @@ web-sys = { version = "0.3", features = [
     "IntersectionObserverInit",
     "IntersectionObserverEntry",
 ] }
-tonic-web-wasm-client = "0.6.0"
+tonic-web-wasm-client = "0.9.0"
 
 [build-dependencies]
-tonic-build = "0.12.3"
+tonic-build = "0.14.5"

@@ -1,3 +1,12 @@
+#[cfg(any(
+    all(target_arch = "wasm32", feature = "web"),
+    all(not(target_arch = "wasm32"), feature = "desktop"),
+    all(
+        not(target_arch = "wasm32"),
+        feature = "mobile",
+        any(target_os = "android", target_os = "ios")
+    )
+))]
 use epochalquant_frontend::app::App;
 
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
@@ -6,7 +15,11 @@ use dioxus_web::{launch::launch_cfg, Config, WebHistory};
 #[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
 use dioxus_desktop::launch::launch;
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "mobile"))]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    feature = "mobile",
+    any(target_os = "android", target_os = "ios")
+))]
 use dioxus_mobile::launch::launch;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "web", not(feature = "desktop"), not(feature = "mobile")))]
@@ -38,7 +51,19 @@ fn main() {
 }
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "mobile"))]
+#[cfg(any(target_os = "android", target_os = "ios"))]
 fn main() {
     // Mobile renderer (use with cargo run --features mobile when targeting mobile platforms).
     launch(App, Vec::new(), Vec::new());
+}
+
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    feature = "mobile",
+    not(any(target_os = "android", target_os = "ios"))
+))]
+fn main() {
+    eprintln!(
+        "The mobile feature only launches on Android or iOS targets. For local validation on this host, use the web build or the default desktop build."
+    );
 }

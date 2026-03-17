@@ -13,12 +13,8 @@ use web_sys;
 #[component]
 pub fn RegisterSuccessPage(lang: Language) -> Element {
     let language = lang;
-    let referrer = ref_from_query();
-    let login_href = if let Some(ref_addr) = referrer {
-        format!("/{}/login?registered=1&ref={}", language.as_path(), ref_addr)
-    } else {
-        format!("/{}/login?registered=1", language.as_path())
-    };
+    let login_href = build_login_href(language);
+    let selected_tier = selected_checkout_tier();
 
     rsx! {
         div { class: "dashboard-page",
@@ -33,6 +29,13 @@ pub fn RegisterSuccessPage(lang: Language) -> Element {
                         }
                         div { class: "alert alert-success", style: "margin-bottom: 1rem;",
                             { t(language, "register.success.notice") }
+                        }
+                        if let Some(tier) = selected_tier.clone() {
+                            div { class: "alert alert-info", style: "margin-bottom: 1rem;",
+                                "Your account is ready. Log in to continue your "
+                                strong { " {tier} " }
+                                "checkout."
+                            }
                         }
                         a {
                             class: "btn btn-primary",
@@ -54,6 +57,19 @@ pub fn RegisterSuccessPage(lang: Language) -> Element {
     }
 }
 
+fn selected_checkout_tier() -> Option<String> {
+    query_param("tier")
+        .filter(|value| !value.trim().is_empty() && value != "free")
+        .map(|value| match value.as_str() {
+            "basic" => "Basic".to_string(),
+            "pro" => "Pro".to_string(),
+            "advanced" => "Advanced".to_string(),
+            "vip" => "VIP".to_string(),
+            "enterprise" => "Enterprise".to_string(),
+            _ => value,
+        })
+}
+
 fn ref_from_query() -> Option<String> {
     #[cfg(target_arch = "wasm32")]
     {
@@ -65,6 +81,43 @@ fn ref_from_query() -> Option<String> {
             let mut parts = pair.splitn(2, '=');
             if let (Some(key), Some(value)) = (parts.next(), parts.next()) {
                 if key == "ref" && !value.is_empty() {
+                    return Some(value.to_string());
+                }
+            }
+        }
+    }
+    None
+}
+
+fn build_login_href(language: Language) -> String {
+    let mut params = vec![("registered".to_string(), "1".to_string())];
+    if let Some(ref_addr) = ref_from_query() {
+        params.push(("ref".to_string(), ref_addr));
+    }
+    for key in ["tier", "billing", "payment_method", "coupon", "reseller"] {
+        if let Some(value) = query_param(key).filter(|value| !value.trim().is_empty()) {
+            params.push((key.to_string(), value));
+        }
+    }
+    let query = params
+        .into_iter()
+        .map(|(key, value)| format!("{key}={value}"))
+        .collect::<Vec<_>>()
+        .join("&");
+    format!("/{}/login?{}", language.as_path(), query)
+}
+
+fn query_param(name: &str) -> Option<String> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let window = web_sys::window()?;
+        let location = window.location();
+        let search = location.search().ok()?;
+        let trimmed = search.trim_start_matches('?');
+        for pair in trimmed.split('&') {
+            let mut parts = pair.splitn(2, '=');
+            if let (Some(key), Some(value)) = (parts.next(), parts.next()) {
+                if key == name && !value.is_empty() {
                     return Some(value.to_string());
                 }
             }

@@ -1,17 +1,10 @@
-use axum::{extract::Path, Extension, Json};
-use chrono::{DateTime, Utc};
-use scylla::client::session::Session;
-use scylla::client::session_builder::SessionBuilder;
-use scylla::errors::NewSessionError;
-use scylla::statement::{Consistency, Statement, SerialConsistency};
-use scylla::value::{CqlTimestamp, CqlValue, Row};
-use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
-use std::convert::TryInto;
-use std::sync::Arc;
-use thiserror::Error;
+use std::{collections::HashMap, env, sync::Arc};
 
-const METRICS_CONSISTENCY: Consistency = Consistency::Quorum;
+use axum::{Extension, Json, extract::Path};
+use chrono::{DateTime, Utc};
+use serde::{Deserialize, Serialize};
+use sqlx::{PgPool, Row, postgres::PgPoolOptions, types::Json as SqlxJson};
+use thiserror::Error;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BusinessMetricsMonth {
@@ -72,7 +65,7 @@ pub enum BusinessMetricsError {
 
 #[derive(Debug, Clone)]
 pub struct BusinessMetricsService {
-    session: Arc<Session>,
+    pool: PgPool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -99,23 +92,16 @@ pub struct MetricsDelta {
 impl BusinessMetricsService {
     pub async fn new_from_env() -> Result<Self, BusinessMetricsError> {
         dotenvy::dotenv().ok();
-
-        let contact_points = std::env::var("CASSANDRA_CONTACT_POINTS")
-            .unwrap_or_else(|_| "127.0.0.1:9042".to_string());
-        let keyspace = std::env::var("CASSANDRA_KEYSPACE")
-            .unwrap_or_else(|_| "epochalquant_auth".to_string());
-
-        validate_keyspace(&keyspace).map_err(BusinessMetricsError::Database)?;
-
-        let session = Arc::new(
-            build_session(&contact_points, &keyspace)
-                .await
-                .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        );
-
-        println!("📦 BusinessMetricsService initialized with Cassandra database");
-
-        Ok(Self { session })
+        let database_url = env::var("POSTGRES_DATABASE_URL")
+            .or_else(|_| env::var("DATABASE_URL"))
+            .map_err(|_| BusinessMetricsError::Database("POSTGRES_DATABASE_URL is required".into()))?;
+        let pool = PgPoolOptions::new()
+            .max_connections(5)
+            .connect(&database_url)
+            .await
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
+        initialize_schema(&pool).await?;
+        Ok(Self { pool })
     }
 
     pub async fn apply_delta(
@@ -125,41 +111,53 @@ impl BusinessMetricsService {
         delta: MetricsDelta,
     ) -> Result<bool, BusinessMetricsError> {
         validate_month(month)?;
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
 
-        if !self.insert_event_if_absent(event_id).await? {
+        let inserted = sqlx::query(
+            "INSERT INTO business_metrics_events (event_id, created_at) VALUES ($1, NOW()) ON CONFLICT DO NOTHING",
+        )
+        .bind(event_id.trim())
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| BusinessMetricsError::Database(e.to_string()))?
+        .rows_affected();
+        if inserted == 0 {
+            tx.rollback()
+                .await
+                .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
             return Ok(false);
         }
 
-        let current = self
-            .get_month(month)
-            .await?
-            .unwrap_or_else(|| BusinessMetricsMonth {
-                month: month.to_string(),
-                revenue_gross: 0.0,
-                revenue_net: 0.0,
-                refunds: 0.0,
-                chargebacks: 0.0,
-                mrr: 0.0,
-                arr: 0.0,
-                churn_rate: 0.0,
-                active_subscriptions: 0,
-                new_subscriptions: 0,
-                canceled_subscriptions: 0,
-                reactivated_subscriptions: 0,
-                trials_started: 0,
-                trials_converted: 0,
-                tier_purchases: HashMap::new(),
-                arpu: None,
-                ltv: None,
-                gross_margin: None,
-                notes: None,
-                updated_at: None,
-            });
+        let current = self.get_month_tx(&mut tx, month).await?.unwrap_or_else(|| BusinessMetricsMonth {
+            month: month.to_string(),
+            revenue_gross: 0.0,
+            revenue_net: 0.0,
+            refunds: 0.0,
+            chargebacks: 0.0,
+            mrr: 0.0,
+            arr: 0.0,
+            churn_rate: 0.0,
+            active_subscriptions: 0,
+            new_subscriptions: 0,
+            canceled_subscriptions: 0,
+            reactivated_subscriptions: 0,
+            trials_started: 0,
+            trials_converted: 0,
+            tier_purchases: HashMap::new(),
+            arpu: None,
+            ltv: None,
+            gross_margin: None,
+            notes: None,
+            updated_at: None,
+        });
 
         let mut tier_purchases = current.tier_purchases.clone();
         for (tier, count) in delta.tier_purchases {
-            let entry = tier_purchases.entry(tier).or_insert(0);
-            *entry += count;
+            *tier_purchases.entry(tier).or_insert(0) += count;
         }
 
         let resolved = BusinessMetricsMonth {
@@ -185,68 +183,49 @@ impl BusinessMetricsService {
             updated_at: Some(Utc::now()),
         };
 
-        self.upsert_resolved(resolved).await?;
-
+        self.upsert_resolved_tx(&mut tx, &resolved).await?;
+        tx.commit()
+            .await
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
         Ok(true)
     }
 
     pub async fn list_months(&self) -> Result<Vec<BusinessMetricsMonth>, BusinessMetricsError> {
-        let mut query = Statement::new(
-            "SELECT month, revenue_gross, revenue_net, refunds, chargebacks, mrr, arr, churn_rate, active_subscriptions, new_subscriptions, canceled_subscriptions, reactivated_subscriptions, trials_started, trials_converted, tier_purchases, arpu, ltv, gross_margin, notes, updated_at FROM business_metrics_monthly_by_month WHERE bucket = ?",
-        );
-        query.set_consistency(METRICS_CONSISTENCY);
-
-        let result = self
-            .session
-            .query_unpaged(query, ("all",))
-            .await
-            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<Row>()
-            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
-
-        let mut metrics = Vec::new();
-        while let Some(row) = rows
-            .next()
-            .transpose()
-            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?
-        {
-            metrics.push(row_to_metrics(row)?);
-        }
-
-        Ok(metrics)
+        let rows = sqlx::query(
+            r#"
+            SELECT month, revenue_gross, revenue_net, refunds, chargebacks, mrr, arr, churn_rate,
+                   active_subscriptions, new_subscriptions, canceled_subscriptions,
+                   reactivated_subscriptions, trials_started, trials_converted, tier_purchases,
+                   arpu, ltv, gross_margin, notes, updated_at
+            FROM business_metrics_monthly
+            ORDER BY month DESC
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
+        rows.into_iter().map(row_to_metrics).collect()
     }
 
     pub async fn get_month(
         &self,
         month: &str,
     ) -> Result<Option<BusinessMetricsMonth>, BusinessMetricsError> {
-        let mut query = Statement::new(
-            "SELECT month, revenue_gross, revenue_net, refunds, chargebacks, mrr, arr, churn_rate, active_subscriptions, new_subscriptions, canceled_subscriptions, reactivated_subscriptions, trials_started, trials_converted, tier_purchases, arpu, ltv, gross_margin, notes, updated_at FROM business_metrics_monthly WHERE month = ?",
-        );
-        query.set_consistency(METRICS_CONSISTENCY);
-
-        let result = self
-            .session
-            .query_unpaged(query, (month,))
-            .await
-            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
-        let rows_result = result
-            .into_rows_result()
-            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<Row>()
-            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
-
-        let row = rows
-            .next()
-            .transpose()
-            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
-
-        Ok(row.map(row_to_metrics).transpose()?)
+        let row = sqlx::query(
+            r#"
+            SELECT month, revenue_gross, revenue_net, refunds, chargebacks, mrr, arr, churn_rate,
+                   active_subscriptions, new_subscriptions, canceled_subscriptions,
+                   reactivated_subscriptions, trials_started, trials_converted, tier_purchases,
+                   arpu, ltv, gross_margin, notes, updated_at
+            FROM business_metrics_monthly
+            WHERE month = $1
+            "#,
+        )
+        .bind(month)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
+        row.map(row_to_metrics).transpose()
     }
 
     pub async fn upsert_month(
@@ -263,153 +242,143 @@ impl BusinessMetricsService {
         }
 
         let existing = self.get_month(&payload.month).await?;
-
         let resolved = BusinessMetricsMonth {
             month: payload.month.clone(),
-            revenue_gross: payload
-                .revenue_gross
-                .or_else(|| existing.as_ref().map(|m| m.revenue_gross))
-                .unwrap_or(0.0),
-            revenue_net: payload
-                .revenue_net
-                .or_else(|| existing.as_ref().map(|m| m.revenue_net))
-                .unwrap_or(0.0),
-            refunds: payload
-                .refunds
-                .or_else(|| existing.as_ref().map(|m| m.refunds))
-                .unwrap_or(0.0),
-            chargebacks: payload
-                .chargebacks
-                .or_else(|| existing.as_ref().map(|m| m.chargebacks))
-                .unwrap_or(0.0),
-            mrr: payload
-                .mrr
-                .or_else(|| existing.as_ref().map(|m| m.mrr))
-                .unwrap_or(0.0),
-            arr: payload
-                .arr
-                .or_else(|| existing.as_ref().map(|m| m.arr))
-                .unwrap_or(0.0),
-            churn_rate: payload
-                .churn_rate
-                .or_else(|| existing.as_ref().map(|m| m.churn_rate))
-                .unwrap_or(0.0),
-            active_subscriptions: payload
-                .active_subscriptions
-                .or_else(|| existing.as_ref().map(|m| m.active_subscriptions))
-                .unwrap_or(0),
-            new_subscriptions: payload
-                .new_subscriptions
-                .or_else(|| existing.as_ref().map(|m| m.new_subscriptions))
-                .unwrap_or(0),
-            canceled_subscriptions: payload
-                .canceled_subscriptions
-                .or_else(|| existing.as_ref().map(|m| m.canceled_subscriptions))
-                .unwrap_or(0),
-            reactivated_subscriptions: payload
-                .reactivated_subscriptions
-                .or_else(|| existing.as_ref().map(|m| m.reactivated_subscriptions))
-                .unwrap_or(0),
-            trials_started: payload
-                .trials_started
-                .or_else(|| existing.as_ref().map(|m| m.trials_started))
-                .unwrap_or(0),
-            trials_converted: payload
-                .trials_converted
-                .or_else(|| existing.as_ref().map(|m| m.trials_converted))
-                .unwrap_or(0),
-            tier_purchases: payload
-                .tier_purchases
-                .or_else(|| existing.as_ref().map(|m| m.tier_purchases.clone()))
-                .unwrap_or_default(),
+            revenue_gross: payload.revenue_gross.or_else(|| existing.as_ref().map(|m| m.revenue_gross)).unwrap_or(0.0),
+            revenue_net: payload.revenue_net.or_else(|| existing.as_ref().map(|m| m.revenue_net)).unwrap_or(0.0),
+            refunds: payload.refunds.or_else(|| existing.as_ref().map(|m| m.refunds)).unwrap_or(0.0),
+            chargebacks: payload.chargebacks.or_else(|| existing.as_ref().map(|m| m.chargebacks)).unwrap_or(0.0),
+            mrr: payload.mrr.or_else(|| existing.as_ref().map(|m| m.mrr)).unwrap_or(0.0),
+            arr: payload.arr.or_else(|| existing.as_ref().map(|m| m.arr)).unwrap_or(0.0),
+            churn_rate: payload.churn_rate.or_else(|| existing.as_ref().map(|m| m.churn_rate)).unwrap_or(0.0),
+            active_subscriptions: payload.active_subscriptions.or_else(|| existing.as_ref().map(|m| m.active_subscriptions)).unwrap_or(0),
+            new_subscriptions: payload.new_subscriptions.or_else(|| existing.as_ref().map(|m| m.new_subscriptions)).unwrap_or(0),
+            canceled_subscriptions: payload.canceled_subscriptions.or_else(|| existing.as_ref().map(|m| m.canceled_subscriptions)).unwrap_or(0),
+            reactivated_subscriptions: payload.reactivated_subscriptions.or_else(|| existing.as_ref().map(|m| m.reactivated_subscriptions)).unwrap_or(0),
+            trials_started: payload.trials_started.or_else(|| existing.as_ref().map(|m| m.trials_started)).unwrap_or(0),
+            trials_converted: payload.trials_converted.or_else(|| existing.as_ref().map(|m| m.trials_converted)).unwrap_or(0),
+            tier_purchases: payload.tier_purchases.or_else(|| existing.as_ref().map(|m| m.tier_purchases.clone())).unwrap_or_default(),
             arpu: payload.arpu.or_else(|| existing.as_ref().and_then(|m| m.arpu)),
             ltv: payload.ltv.or_else(|| existing.as_ref().and_then(|m| m.ltv)),
-            gross_margin: payload
-                .gross_margin
-                .or_else(|| existing.as_ref().and_then(|m| m.gross_margin)),
+            gross_margin: payload.gross_margin.or_else(|| existing.as_ref().and_then(|m| m.gross_margin)),
             notes: payload.notes.or_else(|| existing.as_ref().and_then(|m| m.notes.clone())),
             updated_at: Some(Utc::now()),
         };
 
-        self.upsert_resolved(resolved.clone()).await?;
-
+        self.upsert_resolved(&resolved).await?;
         Ok(resolved)
     }
 
-    async fn upsert_resolved(
-        &self,
-        resolved: BusinessMetricsMonth,
-    ) -> Result<(), BusinessMetricsError> {
-        let now = resolved.updated_at.unwrap_or_else(Utc::now);
-
-        let mut insert = Statement::new(
-            "INSERT INTO business_metrics_monthly (month, revenue_gross, revenue_net, refunds, chargebacks, mrr, arr, churn_rate, active_subscriptions, new_subscriptions, canceled_subscriptions, reactivated_subscriptions, trials_started, trials_converted, tier_purchases, arpu, ltv, gross_margin, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        );
-        insert.set_consistency(METRICS_CONSISTENCY);
-        let insert_values = build_metrics_values(&resolved, None, now);
-        self.session
-            .query_unpaged(insert, insert_values)
+    pub async fn delete_month(&self, month: &str) -> Result<(), BusinessMetricsError> {
+        let _deleted = sqlx::query("DELETE FROM business_metrics_monthly WHERE month = $1")
+            .bind(month)
+            .execute(&self.pool)
             .await
             .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
-
-        let mut index = Statement::new(
-            "INSERT INTO business_metrics_monthly_by_month (bucket, month, revenue_gross, revenue_net, refunds, chargebacks, mrr, arr, churn_rate, active_subscriptions, new_subscriptions, canceled_subscriptions, reactivated_subscriptions, trials_started, trials_converted, tier_purchases, arpu, ltv, gross_margin, notes, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        );
-        index.set_consistency(METRICS_CONSISTENCY);
-        let index_values = build_metrics_values(&resolved, Some("all"), now);
-        self.session
-            .query_unpaged(index, index_values)
-            .await
-            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
-
         Ok(())
     }
 
-    async fn insert_event_if_absent(&self, event_id: &str) -> Result<bool, BusinessMetricsError> {
-        let mut insert = Statement::new(
-            "INSERT INTO business_metrics_events (event_id, created_at) VALUES (?, ?) IF NOT EXISTS",
-        );
-        insert.set_consistency(METRICS_CONSISTENCY);
-        insert.set_serial_consistency(Some(SerialConsistency::Serial));
-        let result = self
-            .session
-            .query_unpaged(insert, (event_id, Utc::now()))
+    async fn upsert_resolved(&self, resolved: &BusinessMetricsMonth) -> Result<(), BusinessMetricsError> {
+        let mut tx = self
+            .pool
+            .begin()
             .await
             .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
-        let rows_result = result
-            .into_rows_result()
+        self.upsert_resolved_tx(&mut tx, resolved).await?;
+        tx.commit()
+            .await
             .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
-        let mut rows = rows_result
-            .rows::<(bool,)>()
-            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
-        let applied = rows
-            .next()
-            .transpose()
-            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?
-            .map(|(applied,)| applied)
-            .unwrap_or(false);
-        Ok(applied)
+        Ok(())
     }
 
-    pub async fn delete_month(&self, month: &str) -> Result<(), BusinessMetricsError> {
-        let mut delete = Statement::new(
-            "DELETE FROM business_metrics_monthly WHERE month = ?",
-        );
-        delete.set_consistency(METRICS_CONSISTENCY);
-        self.session
-            .query_unpaged(delete, (month,))
-            .await
-            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
+    async fn get_month_tx(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        month: &str,
+    ) -> Result<Option<BusinessMetricsMonth>, BusinessMetricsError> {
+        let row = sqlx::query(
+            r#"
+            SELECT month, revenue_gross, revenue_net, refunds, chargebacks, mrr, arr, churn_rate,
+                   active_subscriptions, new_subscriptions, canceled_subscriptions,
+                   reactivated_subscriptions, trials_started, trials_converted, tier_purchases,
+                   arpu, ltv, gross_margin, notes, updated_at
+            FROM business_metrics_monthly
+            WHERE month = $1
+            FOR UPDATE
+            "#,
+        )
+        .bind(month)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
+        row.map(row_to_metrics).transpose()
+    }
 
-        let mut delete_index = Statement::new(
-            "DELETE FROM business_metrics_monthly_by_month WHERE bucket = ? AND month = ?",
-        );
-        delete_index.set_consistency(METRICS_CONSISTENCY);
-        self.session
-            .query_unpaged(delete_index, ("all", month))
-            .await
-            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
-
+    async fn upsert_resolved_tx(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        resolved: &BusinessMetricsMonth,
+    ) -> Result<(), BusinessMetricsError> {
+        let tier_purchases = SqlxJson(resolved.tier_purchases.clone());
+        sqlx::query(
+            r#"
+            INSERT INTO business_metrics_monthly (
+                month, revenue_gross, revenue_net, refunds, chargebacks, mrr, arr, churn_rate,
+                active_subscriptions, new_subscriptions, canceled_subscriptions,
+                reactivated_subscriptions, trials_started, trials_converted, tier_purchases,
+                arpu, ltv, gross_margin, notes, updated_at
+            )
+            VALUES (
+                $1, $2, $3, $4, $5, $6, $7, $8,
+                $9, $10, $11, $12, $13, $14, $15,
+                $16, $17, $18, $19, $20
+            )
+            ON CONFLICT (month)
+            DO UPDATE SET
+                revenue_gross = EXCLUDED.revenue_gross,
+                revenue_net = EXCLUDED.revenue_net,
+                refunds = EXCLUDED.refunds,
+                chargebacks = EXCLUDED.chargebacks,
+                mrr = EXCLUDED.mrr,
+                arr = EXCLUDED.arr,
+                churn_rate = EXCLUDED.churn_rate,
+                active_subscriptions = EXCLUDED.active_subscriptions,
+                new_subscriptions = EXCLUDED.new_subscriptions,
+                canceled_subscriptions = EXCLUDED.canceled_subscriptions,
+                reactivated_subscriptions = EXCLUDED.reactivated_subscriptions,
+                trials_started = EXCLUDED.trials_started,
+                trials_converted = EXCLUDED.trials_converted,
+                tier_purchases = EXCLUDED.tier_purchases,
+                arpu = EXCLUDED.arpu,
+                ltv = EXCLUDED.ltv,
+                gross_margin = EXCLUDED.gross_margin,
+                notes = EXCLUDED.notes,
+                updated_at = EXCLUDED.updated_at
+            "#,
+        )
+        .bind(&resolved.month)
+        .bind(resolved.revenue_gross)
+        .bind(resolved.revenue_net)
+        .bind(resolved.refunds)
+        .bind(resolved.chargebacks)
+        .bind(resolved.mrr)
+        .bind(resolved.arr)
+        .bind(resolved.churn_rate)
+        .bind(resolved.active_subscriptions)
+        .bind(resolved.new_subscriptions)
+        .bind(resolved.canceled_subscriptions)
+        .bind(resolved.reactivated_subscriptions)
+        .bind(resolved.trials_started)
+        .bind(resolved.trials_converted)
+        .bind(tier_purchases)
+        .bind(resolved.arpu)
+        .bind(resolved.ltv)
+        .bind(resolved.gross_margin)
+        .bind(resolved.notes.clone())
+        .bind(resolved.updated_at.unwrap_or_else(Utc::now))
+        .execute(&mut **tx)
+        .await
+        .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
         Ok(())
     }
 }
@@ -417,11 +386,7 @@ impl BusinessMetricsService {
 pub async fn list_business_metrics(
     Extension(service): Extension<Arc<BusinessMetricsService>>,
 ) -> Result<Json<Vec<BusinessMetricsMonth>>, (axum::http::StatusCode, String)> {
-    service
-        .list_months()
-        .await
-        .map(Json)
-        .map_err(map_err)
+    service.list_months().await.map(Json).map_err(map_err)
 }
 
 pub async fn get_business_metric(
@@ -438,11 +403,7 @@ pub async fn upsert_business_metric(
     Extension(service): Extension<Arc<BusinessMetricsService>>,
     Json(payload): Json<BusinessMetricsUpsertRequest>,
 ) -> Result<Json<BusinessMetricsMonth>, (axum::http::StatusCode, String)> {
-    service
-        .upsert_month(payload)
-        .await
-        .map(Json)
-        .map_err(map_err)
+    service.upsert_month(payload).await.map(Json).map_err(map_err)
 }
 
 pub async fn delete_business_metric(
@@ -458,9 +419,7 @@ pub async fn delete_business_metric(
 
 fn map_err(err: BusinessMetricsError) -> (axum::http::StatusCode, String) {
     match err {
-        BusinessMetricsError::Validation(message) => {
-            (axum::http::StatusCode::BAD_REQUEST, message)
-        }
+        BusinessMetricsError::Validation(message) => (axum::http::StatusCode::BAD_REQUEST, message),
         BusinessMetricsError::NotFound => (axum::http::StatusCode::NOT_FOUND, "Not found".into()),
         BusinessMetricsError::Database(message) => {
             (axum::http::StatusCode::INTERNAL_SERVER_ERROR, message)
@@ -470,21 +429,14 @@ fn map_err(err: BusinessMetricsError) -> (axum::http::StatusCode, String) {
 
 fn validate_month(month: &str) -> Result<(), BusinessMetricsError> {
     let trimmed = month.trim();
-    if trimmed.len() != 7 {
-        return Err(BusinessMetricsError::Validation(
-            "month must be in YYYY-MM format".into(),
-        ));
-    }
-    let bytes = trimmed.as_bytes();
-    if bytes[4] != b'-' {
+    if trimmed.len() != 7 || trimmed.as_bytes().get(4) != Some(&b'-') {
         return Err(BusinessMetricsError::Validation(
             "month must be in YYYY-MM format".into(),
         ));
     }
     let year = &trimmed[0..4];
     let month_part = &trimmed[5..7];
-    if !year.chars().all(|c| c.is_ascii_digit())
-        || !month_part.chars().all(|c| c.is_ascii_digit())
+    if !year.chars().all(|c| c.is_ascii_digit()) || !month_part.chars().all(|c| c.is_ascii_digit())
     {
         return Err(BusinessMetricsError::Validation(
             "month must be in YYYY-MM format".into(),
@@ -499,286 +451,78 @@ fn validate_month(month: &str) -> Result<(), BusinessMetricsError> {
     Ok(())
 }
 
-fn row_to_metrics(row: Row) -> Result<BusinessMetricsMonth, BusinessMetricsError> {
-    let get_col = |idx: usize| {
-        row.columns
-            .get(idx)
-            .ok_or_else(|| BusinessMetricsError::Database(format!("Missing column index {idx}")))
-    };
-
-    let month = read_text(get_col(0)?, 0)?;
-    let revenue_gross = read_f64(get_col(1)?, 1)?;
-    let revenue_net = read_f64(get_col(2)?, 2)?;
-    let refunds = read_f64(get_col(3)?, 3)?;
-    let chargebacks = read_f64(get_col(4)?, 4)?;
-    let mrr = read_f64(get_col(5)?, 5)?;
-    let arr = read_f64(get_col(6)?, 6)?;
-    let churn_rate = read_f64(get_col(7)?, 7)?;
-    let active_subscriptions = read_i32(get_col(8)?, 8)?;
-    let new_subscriptions = read_i32(get_col(9)?, 9)?;
-    let canceled_subscriptions = read_i32(get_col(10)?, 10)?;
-    let reactivated_subscriptions = read_i32(get_col(11)?, 11)?;
-    let trials_started = read_i32(get_col(12)?, 12)?;
-    let trials_converted = read_i32(get_col(13)?, 13)?;
-    let tier_purchases = read_map_string_i32(get_col(14)?, 14)?;
-    let arpu = read_optional_f64(get_col(15)?, 15)?;
-    let ltv = read_optional_f64(get_col(16)?, 16)?;
-    let gross_margin = read_optional_f64(get_col(17)?, 17)?;
-    let notes = read_optional_text(get_col(18)?, 18)?;
-    let updated_at = read_optional_datetime(get_col(19)?, 19)?;
+fn row_to_metrics(row: sqlx::postgres::PgRow) -> Result<BusinessMetricsMonth, BusinessMetricsError> {
+    let tier_purchases = row
+        .try_get::<Option<SqlxJson<HashMap<String, i32>>>, _>("tier_purchases")
+        .map_err(|e| BusinessMetricsError::Database(e.to_string()))?
+        .map(|json| json.0)
+        .unwrap_or_default();
 
     Ok(BusinessMetricsMonth {
-        month,
-        revenue_gross,
-        revenue_net,
-        refunds,
-        chargebacks,
-        mrr,
-        arr,
-        churn_rate,
-        active_subscriptions,
-        new_subscriptions,
-        canceled_subscriptions,
-        reactivated_subscriptions,
-        trials_started,
-        trials_converted,
+        month: row.try_get("month").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        revenue_gross: row.try_get("revenue_gross").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        revenue_net: row.try_get("revenue_net").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        refunds: row.try_get("refunds").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        chargebacks: row.try_get("chargebacks").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        mrr: row.try_get("mrr").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        arr: row.try_get("arr").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        churn_rate: row.try_get("churn_rate").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        active_subscriptions: row.try_get("active_subscriptions").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        new_subscriptions: row.try_get("new_subscriptions").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        canceled_subscriptions: row.try_get("canceled_subscriptions").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        reactivated_subscriptions: row.try_get("reactivated_subscriptions").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        trials_started: row.try_get("trials_started").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        trials_converted: row.try_get("trials_converted").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
         tier_purchases,
-        arpu,
-        ltv,
-        gross_margin,
-        notes,
-        updated_at,
+        arpu: row.try_get("arpu").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        ltv: row.try_get("ltv").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        gross_margin: row.try_get("gross_margin").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        notes: row.try_get("notes").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        updated_at: row.try_get("updated_at").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
     })
 }
 
-fn build_metrics_values(
-    resolved: &BusinessMetricsMonth,
-    bucket: Option<&str>,
-    updated_at: DateTime<Utc>,
-) -> Vec<Option<CqlValue>> {
-    let mut values = Vec::with_capacity(21);
-    if let Some(bucket) = bucket {
-        values.push(Some(CqlValue::Text(bucket.to_string())));
-    }
-    values.push(Some(CqlValue::Text(resolved.month.clone())));
-    values.push(Some(CqlValue::Double(resolved.revenue_gross)));
-    values.push(Some(CqlValue::Double(resolved.revenue_net)));
-    values.push(Some(CqlValue::Double(resolved.refunds)));
-    values.push(Some(CqlValue::Double(resolved.chargebacks)));
-    values.push(Some(CqlValue::Double(resolved.mrr)));
-    values.push(Some(CqlValue::Double(resolved.arr)));
-    values.push(Some(CqlValue::Double(resolved.churn_rate)));
-    values.push(Some(CqlValue::Int(resolved.active_subscriptions)));
-    values.push(Some(CqlValue::Int(resolved.new_subscriptions)));
-    values.push(Some(CqlValue::Int(resolved.canceled_subscriptions)));
-    values.push(Some(CqlValue::Int(resolved.reactivated_subscriptions)));
-    values.push(Some(CqlValue::Int(resolved.trials_started)));
-    values.push(Some(CqlValue::Int(resolved.trials_converted)));
-    values.push(Some(CqlValue::Map(
-        resolved
-            .tier_purchases
-            .iter()
-            .map(|(key, value)| {
-                (
-                    CqlValue::Text(key.clone()),
-                    CqlValue::Int(*value),
-                )
-            })
-            .collect(),
-    )));
-    values.push(resolved.arpu.map(CqlValue::Double));
-    values.push(resolved.ltv.map(CqlValue::Double));
-    values.push(resolved.gross_margin.map(CqlValue::Double));
-    values.push(resolved.notes.clone().map(CqlValue::Text));
-    values.push(Some(CqlValue::Timestamp(CqlTimestamp::from(updated_at))));
-    values
-}
-
-fn read_text(value: &Option<CqlValue>, idx: usize) -> Result<String, BusinessMetricsError> {
-    match value {
-        Some(CqlValue::Text(text)) => Ok(text.clone()),
-        Some(CqlValue::Ascii(text)) => Ok(text.clone()),
-        Some(other) => Err(BusinessMetricsError::Database(format!(
-            "Unexpected type for column {idx}: {other:?}"
-        ))),
-        None => Err(BusinessMetricsError::Database(format!(
-            "Missing required value for column {idx}"
-        ))),
-    }
-}
-
-fn read_optional_text(
-    value: &Option<CqlValue>,
-    idx: usize,
-) -> Result<Option<String>, BusinessMetricsError> {
-    match value {
-        Some(CqlValue::Text(text)) => Ok(Some(text.clone())),
-        Some(CqlValue::Ascii(text)) => Ok(Some(text.clone())),
-        Some(other) => Err(BusinessMetricsError::Database(format!(
-            "Unexpected type for column {idx}: {other:?}"
-        ))),
-        None => Ok(None),
-    }
-}
-
-fn read_f64(value: &Option<CqlValue>, idx: usize) -> Result<f64, BusinessMetricsError> {
-    match value {
-        Some(CqlValue::Double(value)) => Ok(*value),
-        Some(CqlValue::Float(value)) => Ok(f64::from(*value)),
-        Some(other) => Err(BusinessMetricsError::Database(format!(
-            "Unexpected type for column {idx}: {other:?}"
-        ))),
-        None => Err(BusinessMetricsError::Database(format!(
-            "Missing required value for column {idx}"
-        ))),
-    }
-}
-
-fn read_optional_f64(
-    value: &Option<CqlValue>,
-    idx: usize,
-) -> Result<Option<f64>, BusinessMetricsError> {
-    match value {
-        Some(CqlValue::Double(value)) => Ok(Some(*value)),
-        Some(CqlValue::Float(value)) => Ok(Some(f64::from(*value))),
-        Some(other) => Err(BusinessMetricsError::Database(format!(
-            "Unexpected type for column {idx}: {other:?}"
-        ))),
-        None => Ok(None),
-    }
-}
-
-fn read_i32(value: &Option<CqlValue>, idx: usize) -> Result<i32, BusinessMetricsError> {
-    match value {
-        Some(CqlValue::Int(value)) => Ok(*value),
-        Some(CqlValue::BigInt(value)) => Ok(*value as i32),
-        Some(other) => Err(BusinessMetricsError::Database(format!(
-            "Unexpected type for column {idx}: {other:?}"
-        ))),
-        None => Err(BusinessMetricsError::Database(format!(
-            "Missing required value for column {idx}"
-        ))),
-    }
-}
-
-fn read_map_string_i32(
-    value: &Option<CqlValue>,
-    idx: usize,
-) -> Result<HashMap<String, i32>, BusinessMetricsError> {
-    match value {
-        Some(CqlValue::Map(entries)) => {
-            let mut map = HashMap::new();
-            for (key, value) in entries {
-                let key = match key {
-                    CqlValue::Text(text) | CqlValue::Ascii(text) => text.clone(),
-                    other => {
-                        return Err(BusinessMetricsError::Database(format!(
-                            "Unexpected key type for column {idx}: {other:?}"
-                        )))
-                    }
-                };
-                let value = match value {
-                    CqlValue::Int(value) => *value,
-                    CqlValue::BigInt(value) => *value as i32,
-                    other => {
-                        return Err(BusinessMetricsError::Database(format!(
-                            "Unexpected value type for column {idx}: {other:?}"
-                        )))
-                    }
-                };
-                map.insert(key, value);
-            }
-            Ok(map)
-        }
-        Some(other) => Err(BusinessMetricsError::Database(format!(
-            "Unexpected type for column {idx}: {other:?}"
-        ))),
-        None => Ok(HashMap::new()),
-    }
-}
-
-fn read_optional_datetime(
-    value: &Option<CqlValue>,
-    idx: usize,
-) -> Result<Option<DateTime<Utc>>, BusinessMetricsError> {
-    match value {
-        Some(CqlValue::Timestamp(ts)) => (*ts)
-            .try_into()
-            .map(Some)
-            .map_err(|e| BusinessMetricsError::Database(format!("Invalid timestamp {idx}: {e:?}"))),
-        Some(other) => Err(BusinessMetricsError::Database(format!(
-            "Unexpected type for column {idx}: {other:?}"
-        ))),
-        None => Ok(None),
-    }
-}
-
-async fn build_session(
-    contact_points: &str,
-    keyspace: &str,
-) -> Result<Session, NewSessionError> {
-    let mut builder = SessionBuilder::new();
-    for point in contact_points
-        .split(',')
-        .map(|p| p.trim())
-        .filter(|p| !p.is_empty())
-    {
-        builder = builder.known_node(point);
-    }
-
-    let session = builder.build().await?;
-
-    let _ = session
-        .query_unpaged(
-            format!(
-                "CREATE KEYSPACE IF NOT EXISTS {} WITH REPLICATION = {{ 'class' : 'SimpleStrategy', 'replication_factor' : 1 }}",
-                keyspace
-            ),
-            &[],
+async fn initialize_schema(pool: &PgPool) -> Result<(), BusinessMetricsError> {
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS business_metrics_monthly (
+            month TEXT PRIMARY KEY,
+            revenue_gross DOUBLE PRECISION NOT NULL DEFAULT 0,
+            revenue_net DOUBLE PRECISION NOT NULL DEFAULT 0,
+            refunds DOUBLE PRECISION NOT NULL DEFAULT 0,
+            chargebacks DOUBLE PRECISION NOT NULL DEFAULT 0,
+            mrr DOUBLE PRECISION NOT NULL DEFAULT 0,
+            arr DOUBLE PRECISION NOT NULL DEFAULT 0,
+            churn_rate DOUBLE PRECISION NOT NULL DEFAULT 0,
+            active_subscriptions INTEGER NOT NULL DEFAULT 0,
+            new_subscriptions INTEGER NOT NULL DEFAULT 0,
+            canceled_subscriptions INTEGER NOT NULL DEFAULT 0,
+            reactivated_subscriptions INTEGER NOT NULL DEFAULT 0,
+            trials_started INTEGER NOT NULL DEFAULT 0,
+            trials_converted INTEGER NOT NULL DEFAULT 0,
+            tier_purchases JSONB NOT NULL DEFAULT '{}'::jsonb,
+            arpu DOUBLE PRECISION,
+            ltv DOUBLE PRECISION,
+            gross_margin DOUBLE PRECISION,
+            notes TEXT,
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
-        .await;
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
 
-    session.use_keyspace(keyspace, true).await.ok();
-
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS business_metrics_monthly (month text PRIMARY KEY, revenue_gross double, revenue_net double, refunds double, chargebacks double, mrr double, arr double, churn_rate double, active_subscriptions int, new_subscriptions int, canceled_subscriptions int, reactivated_subscriptions int, trials_started int, trials_converted int, tier_purchases map<text, int>, arpu double, ltv double, gross_margin double, notes text, updated_at timestamp)",
-            &[],
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS business_metrics_events (
+            event_id TEXT PRIMARY KEY,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )
-        .await;
-
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS business_metrics_monthly_by_month (bucket text, month text, revenue_gross double, revenue_net double, refunds double, chargebacks double, mrr double, arr double, churn_rate double, active_subscriptions int, new_subscriptions int, canceled_subscriptions int, reactivated_subscriptions int, trials_started int, trials_converted int, tier_purchases map<text, int>, arpu double, ltv double, gross_margin double, notes text, updated_at timestamp, PRIMARY KEY (bucket, month)) WITH CLUSTERING ORDER BY (month DESC)",
-            &[],
-        )
-        .await;
-    let _ = session
-        .query_unpaged(
-            "CREATE TABLE IF NOT EXISTS business_metrics_events (event_id text PRIMARY KEY, created_at timestamp)",
-            &[],
-        )
-        .await;
-
-    Ok(session)
-}
-
-fn validate_keyspace(keyspace: &str) -> Result<(), String> {
-    let mut chars = keyspace.chars();
-    let first = chars
-        .next()
-        .ok_or_else(|| "Keyspace name is empty".to_string())?;
-    if !(first.is_ascii_alphabetic() || first == '_') {
-        return Err(
-            "Invalid keyspace name: must start with a letter or underscore".to_string(),
-        );
-    }
-    for ch in chars {
-        if !(ch.is_ascii_alphanumeric() || ch == '_') {
-            return Err(
-                "Invalid keyspace name: only letters, numbers, and underscores allowed".to_string(),
-            );
-        }
-    }
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
     Ok(())
 }

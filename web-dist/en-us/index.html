@@ -11992,8 +11992,16 @@ body {
   max-width: 550px;
 }
 
+.hero-actions {
+  align-items: center;
+}
+
 .trust-badges {
   margin-top: 3rem;
+}
+
+.trust-badge-row {
+  gap: 0.5rem 0.9rem;
 }
 
 .trust-badge {
@@ -12007,6 +12015,41 @@ body {
   opacity: 1;
   filter: grayscale(0%);
   transform: scale(1.1);
+}
+
+.hero-signal-card {
+  padding: clamp(1.2rem, 2vw, 1.6rem) !important;
+}
+
+.hero-signal-header {
+  gap: 0.85rem;
+}
+
+.hero-signal-copy {
+  min-width: 0;
+}
+
+.hero-signal-kicker {
+  letter-spacing: 0.02em;
+}
+
+.hero-signal-heading {
+  font-size: clamp(1.2rem, 2vw, 1.6rem);
+  line-height: 1.15;
+}
+
+.hero-signal-change {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.hero-signal-chart {
+  overflow: hidden;
+  border-radius: 16px;
+}
+
+.hero-signal-stats {
+  row-gap: 0.4rem;
 }
 
 /* ============================================
@@ -12514,16 +12557,19 @@ body {
    ============================================ */
 @media (max-width: 768px) {
   .hero-section {
-    padding: 80px 0 40px;
+    padding: 76px 0 36px;
     min-height: auto;
   }
 
   .hero-title {
-    font-size: 2rem;
+    font-size: 2.15rem;
+    margin-bottom: 1rem;
   }
 
   .hero-description {
     font-size: 1rem;
+    line-height: 1.65;
+    margin-bottom: 1.5rem;
   }
 
   .section-title {
@@ -12547,6 +12593,56 @@ body {
     padding: 1.5rem;
   }
 
+  .hero-actions {
+    gap: 0.75rem !important;
+  }
+
+  .hero-actions .btn {
+    margin-right: 0 !important;
+  }
+
+  .trust-badges {
+    margin-top: 2rem;
+  }
+
+  .hero-signal-card {
+    margin-top: 1.5rem !important;
+  }
+
+  .hero-signal-header {
+    align-items: flex-start !important;
+  }
+
+  .hero-signal-heading {
+    font-size: 1.25rem;
+  }
+
+  .pricing-grid {
+    margin-top: 2rem !important;
+    grid-template-columns: 1fr !important;
+    gap: 1rem !important;
+  }
+
+  .pricing-cycle-shell {
+    padding: 0.95rem 1rem !important;
+  }
+
+  .pricing-selection-shell {
+    padding: 1rem !important;
+  }
+
+  .pricing-selection-header {
+    gap: 0.5rem 1rem;
+  }
+
+  .payment-method-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  }
+
+  .cta-actions {
+    gap: 0.75rem;
+  }
+
   .market-pulse-grid {
     grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
   }
@@ -12561,14 +12657,54 @@ body {
 }
 
 @media (max-width: 576px) {
+  .hero-section {
+    padding: 70px 0 30px;
+  }
+
   .hero-title {
-    font-size: 1.75rem;
+    font-size: 1.85rem;
+    line-height: 1.08;
+  }
+
+  .hero-subtitle {
+    font-size: 0.74rem;
+    letter-spacing: 0.18em;
+    margin-bottom: 0.75rem;
+  }
+
+  .hero-description {
+    font-size: 0.96rem;
+    max-width: none;
   }
 
   .btn-primary-custom,
   .btn-outline-custom {
     padding: 0.6rem 1.25rem;
     font-size: 0.9rem;
+  }
+
+  .hero-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .hero-actions .btn,
+  .cta-actions .btn {
+    width: 100%;
+    margin-right: 0 !important;
+  }
+
+  .trust-badge-row {
+    justify-content: space-between;
+    gap: 0.65rem;
+  }
+
+  .trust-badge {
+    margin-right: 0 !important;
+  }
+
+  .trust-badge i {
+    font-size: 1.5rem !important;
   }
 
   .stat-number {
@@ -12579,13 +12715,132 @@ body {
     font-size: 2.25rem;
   }
 
+  .pricing-card {
+    padding: 1.35rem 1rem;
+  }
+
+  .pricing-tier {
+    font-size: 1rem;
+  }
+
+  .pricing-features li {
+    font-size: 0.88rem;
+    gap: 0.55rem;
+    padding: 0.55rem 0.25rem;
+  }
+
+  .hero-signal-card {
+    padding: 1rem !important;
+  }
+
+  .hero-signal-header {
+    flex-direction: column;
+    align-items: stretch !important;
+    margin-bottom: 0.85rem !important;
+  }
+
+  .hero-signal-change {
+    align-self: flex-start;
+  }
+
+  .hero-signal-heading {
+    font-size: 1.15rem;
+  }
+
+  .hero-signal-chart {
+    margin-bottom: 0.75rem !important;
+  }
+
+  .hero-signal-stats .stat-number {
+    font-size: 1.9rem !important;
+  }
+
+  .market-pulse-section {
+    padding-left: 0.15rem;
+    padding-right: 0.15rem;
+  }
+
   .market-pulse-intro-card {
     padding: 0.9rem 0.95rem;
+  }
+
+  .market-pulse-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.6rem;
   }
 
   .market-mover-card {
     min-height: 92px;
     padding: 0.72rem 0.75rem;
+  }
+
+  .feature-card,
+  .testimonial-card,
+  .cta-card {
+    padding: 1.25rem;
+  }
+
+  .success-section .glass-card {
+    padding: 1.4rem 1rem !important;
+  }
+
+  .pricing-selection-header,
+  .pricing-coupon-row {
+    flex-direction: column;
+    align-items: stretch !important;
+  }
+
+  .pricing-coupon-input {
+    max-width: none !important;
+  }
+
+  .payment-method-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .footer {
+    padding: 40px 0 20px;
+  }
+}
+
+@media (max-width: 420px) {
+  .hero-title {
+    font-size: 1.65rem;
+  }
+
+  .section-title {
+    font-size: 1.55rem;
+  }
+
+  .section-subtitle,
+  .market-pulse-caption,
+  .testimonial-text,
+  .feature-description {
+    font-size: 0.9rem;
+  }
+
+  .hero-signal-stats .col-6 {
+    margin-bottom: 0.4rem !important;
+  }
+
+  .hero-signal-stats .stat-number {
+    font-size: 1.65rem !important;
+  }
+
+  .market-pulse-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .market-mover-card {
+    min-height: 84px;
+  }
+
+  .pricing-card {
+    padding: 1.2rem 0.9rem;
+  }
+
+  .pricing-amount {
+    font-size: 2rem;
   }
 }
 
@@ -13175,7 +13430,10 @@ body {
    ============================================ */
 .dashboard-page {
   font-family: 'Inter', sans-serif;
-  background-color: var(--primary-dark);
+  background:
+    radial-gradient(circle at top left, rgba(45, 212, 191, 0.12), transparent 28%),
+    radial-gradient(circle at top right, rgba(96, 165, 250, 0.12), transparent 24%),
+    linear-gradient(180deg, #07111f 0%, #050c16 100%);
   color: var(--text-light);
   line-height: 1.6;
   min-height: 100vh;
@@ -13287,7 +13545,17 @@ body {
 }
 
 .dashboard-page .main-content {
-  padding: 2rem 0;
+  padding: 7.25rem 0 2.5rem;
+}
+
+.dashboard-page .dashboard-shell {
+  position: relative;
+  padding-bottom: 4rem;
+}
+
+.dashboard-page .dashboard-shell > * {
+  position: relative;
+  z-index: 1;
 }
 
 .dashboard-page .dashboard-grid {
@@ -13304,27 +13572,25 @@ body {
 }
 
 .dashboard-page .sidebar {
-  background: var(--glass-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border-radius: 16px;
-  padding: 1.5rem;
-  border: 1px solid var(--glass-border);
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
   height: fit-content;
 }
 
 .dashboard-page .card {
-  background: var(--glass-bg);
+  background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97));
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border-radius: 16px;
-  padding: 1.5rem;
-  border: 1px solid var(--glass-border);
+  border-radius: 22px;
+  padding: 1.15rem;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);
   transition: all 0.3s ease;
 }
 
 .dashboard-page .card:hover {
-  border-color: rgba(0, 200, 150, 0.2);
+  border-color: rgba(45, 212, 191, 0.22);
 }
 
 .dashboard-page .card-header {
@@ -13350,16 +13616,17 @@ body {
 }
 
 .dashboard-page .stat-card {
-  background: var(--glass-bg);
+  background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97));
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
   padding: 1.25rem;
-  border-radius: 14px;
+  border-radius: 20px;
   text-align: center;
-  border: 1px solid var(--glass-border);
+  border: 1px solid rgba(148, 163, 184, 0.14);
   transition: all var(--transition-smooth);
   position: relative;
   overflow: hidden;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);
 }
 
 .dashboard-page .stat-card::after {
@@ -13405,10 +13672,10 @@ body {
 }
 
 .dashboard-page .bot-item {
-  background: rgba(6, 10, 16, 0.5);
+  background: rgba(7, 14, 27, 0.72);
   padding: 1rem 1.25rem;
-  border-radius: 12px;
-  border: 1px solid var(--glass-border);
+  border-radius: 16px;
+  border: 1px solid rgba(148, 163, 184, 0.12);
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -13418,8 +13685,8 @@ body {
 }
 
 .dashboard-page .bot-item:hover {
-  border-color: rgba(0, 200, 150, 0.3);
-  background: rgba(0, 200, 150, 0.05);
+  border-color: rgba(45, 212, 191, 0.28);
+  background: rgba(45, 212, 191, 0.06);
 }
 
 .dashboard-page .bot-info {
@@ -13470,11 +13737,11 @@ body {
 }
 
 .dashboard-page .real-time-data {
-  background: rgba(6, 10, 16, 0.5);
+  background: rgba(7, 14, 27, 0.72);
   padding: 1rem;
-  border-radius: 12px;
+  border-radius: 16px;
   margin-bottom: 1rem;
-  border: 1px solid var(--glass-border);
+  border: 1px solid rgba(148, 163, 184, 0.12);
 }
 
 .dashboard-page .indicator-grid {
@@ -13486,9 +13753,10 @@ body {
 
 .dashboard-page .indicator {
   text-align: center;
-  padding: 0.75rem;
-  background: rgba(0, 200, 150, 0.05);
-  border-radius: 10px;
+  padding: 0.85rem;
+  background: rgba(255, 255, 255, 0.03);
+  border-radius: 14px;
+  border: 1px solid rgba(148, 163, 184, 0.1);
 }
 
 .dashboard-page .indicator-label {
@@ -13503,6 +13771,104 @@ body {
   font-size: 1.1rem;
   font-weight: 700;
   color: var(--accent-green);
+}
+
+.dashboard-page .dashboard-hero {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 1rem;
+  flex-wrap: wrap;
+  margin-bottom: 1rem;
+  padding: 1.4rem 1.5rem;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 24px;
+  background: linear-gradient(145deg, rgba(10, 18, 34, 0.94), rgba(14, 24, 44, 0.9));
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
+}
+
+.dashboard-page .dashboard-hero::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(circle at top left, rgba(45, 212, 191, 0.18), transparent 34%),
+    radial-gradient(circle at top right, rgba(96, 165, 250, 0.18), transparent 30%);
+  pointer-events: none;
+  z-index: -1;
+}
+
+.dashboard-page .dashboard-eyebrow {
+  color: var(--accent-green);
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.dashboard-page .dashboard-hero-title {
+  margin: 0.25rem 0 0.45rem;
+  font-size: clamp(1.7rem, 2vw, 2.35rem);
+  line-height: 1.12;
+  color: var(--text-light);
+}
+
+.dashboard-page .dashboard-hero-copy {
+  margin: 0;
+  max-width: 48rem;
+  color: var(--text-muted);
+}
+
+.dashboard-page .dashboard-hero-badges,
+.dashboard-page .dashboard-jumpbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+
+.dashboard-page .dashboard-jumpbar {
+  position: sticky;
+  top: 6rem;
+  z-index: 5;
+  margin-bottom: 1.25rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 18px;
+  background: rgba(7, 12, 24, 0.82);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18);
+}
+
+.dashboard-page .dashboard-jumpbar a {
+  color: var(--text-light);
+  font-size: 0.84rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  text-decoration: none;
+  padding: 0.48rem 0.8rem;
+  border: 1px solid rgba(148, 163, 184, 0.16);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.03);
+}
+
+.dashboard-page .dashboard-jumpbar a:hover {
+  border-color: rgba(45, 212, 191, 0.36);
+  background: rgba(45, 212, 191, 0.08);
+}
+
+.dashboard-page #dashboard-overview,
+.dashboard-page #dashboard-bots,
+.dashboard-page #dashboard-automation,
+.dashboard-page #dashboard-operations,
+.dashboard-page #dashboard-insights {
+  scroll-margin-top: 8rem;
+}
+
+.dashboard-page .dashboard-side-card {
+  padding-top: 1rem;
 }
 
 .dashboard-page .auth-form {
@@ -13638,6 +14004,14 @@ body {
   .dashboard-page .auth-form {
     margin: 1.5rem;
     padding: 1.5rem;
+  }
+
+  .dashboard-page .dashboard-hero {
+    flex-direction: column;
+  }
+
+  .dashboard-page .dashboard-jumpbar {
+    top: 5.1rem;
   }
 }
 
@@ -14650,7 +15024,7 @@ h1, h2, h3, h4, h5 {
 </head>
 <body>
     <noscript>This application requires JavaScript to run.</noscript>
-    <div id="main"><div class="app-root"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" aria-current="page"><i class="fas fa-chart-line"></i><span style="margin-left: 0.5rem;">EpochalQuant</span></a><button class="navbar-toggler"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav"><ul class="navbar-nav nav-primary"><li class="nav-item"><a class="nav-link" href="/en-us/#features">Tools</a></li><li class="nav-item"><a class="nav-link" href="/en-us/#pricing">Pricing</a></li><li class="nav-item"><a class="nav-link" href="/en-us/#testimonials">Reviews</a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link">Blog</a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link">Dashboard</a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle">More</summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link">Register</a><a href="/en-us/freebies" class="nav-link">Guides</a><a href="/en-us/affiliate" class="nav-link">Affiliates</a><a href="/en-us/reseller" class="nav-link">Resellers</a><a href="/en-us/business" class="nav-link">Business</a><a href="/en-us/profile" class="nav-link">Profile</a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom">Login</a><a href="/en-us/register" class="btn btn-primary-custom nav-cta">Start</a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select">Language</label><select class="language-select" id="language-select" value="en-us"><option value="en-us" selected=true>English</option><option value="pt-br">Português (BR)</option><option value="es">Español</option></select></div></div></div></div></nav><main class="home-page"><section class="hero-section gradient-bg reveal-on-scroll"><div class="container"><div class="row align-items-center"><div class="col-lg-6 fade-in-up reveal-item"><p class="hero-subtitle">Trading bots for a new era</p><h1 class="hero-title">Professional Crypto Trading, Automated</h1><p class="hero-description">Advanced cryptocurrency trading bot with real-time market analysis, technical indicators, and automated strategies. Trade with confidence using our enterprise-grade platform. Build, test, and launch automated strategies with real-time guidance from EpochalQuant.</p><div class="d-flex flex-wrap gap-3 mb-4"><a class="btn btn-primary-custom mr-3 mb-2" href="/en-us/dashboard">Start</a><a class="btn btn-outline-custom mb-2" href="#features">Learn More</a></div><div class="trust-badges"><p style="color: rgba(255,255,255,0.5); font-size: 0.9rem; margin-bottom: 1rem;">TRUSTED BY TRADERS WORLDWIDE</p><div class="d-flex align-items-center flex-wrap"><div class="trust-badge mr-4"><i class="fas fa-shield-alt" style="font-size: 2rem;"></i></div><div class="trust-badge mr-4"><i class="fas fa-lock" style="font-size: 2rem;"></i></div><div class="trust-badge mr-4"><i class="fas fa-chart-line" style="font-size: 2rem;"></i></div><div class="trust-badge mr-4"><i class="fas fa-robot" style="font-size: 2rem;"></i></div></div></div></div><div class="col-lg-6 reveal-item"><div class="glass-card p-4 lift-hover" style="margin-top: 2rem; border-radius: 18px;"><div class="d-flex justify-content-between align-items-center mb-3"><div><p style="margin: 0; color: rgba(255,255,255,0.6); font-size: 0.9rem;">Live signal</p><h2 style="margin: 0; color: var(--text-light);">Real-Time Market Analysis</h2></div><span style="color: var(--accent-green); font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.25); padding: 0.35rem 0.75rem; border-radius: 10px;"><i class="fas fa-bolt"></i> +3.2% today</span></div><div class="mb-3"><div class="live-candle-wrapper" style="position: relative;"><div style="position: absolute; top: 8px; right: 8px; z-index: 10; display: flex; align-items: center; gap: 6px;"><span style="width: 8px; height: 8px; border-radius: 50%; background: #ffc107;"></span><span style="font-size: 0.7rem; color: var(--text-muted);">Connecting...</span></div><div class="card" style="background: radial-gradient(120% 120% at 10% 20%, #1c2b2f 0%, #0f171c 45%, #0b1114 100%); overflow: hidden;"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;"><div style="display: flex; align-items: center; gap: 0.75rem;"><div style="width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, #1dd29b 0%, #12664f 100%); display: grid; place-items: center; color: #051014; font-weight: 700; font-size: 0.9rem;">BTC</div><div><h3 style="margin: 0; color: var(--text-light);">BTC/USDT</h3><span style="color: var(--text-muted); font-size: 0.8rem;">1m | Candles</span></div></div><div style="display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted); font-size: 0.9rem;"><span>Last</span><span style="color: var(--text-muted); font-weight: 700;">--</span></div></div><div style="height: 220px; display: grid; place-items: center; color: var(--text-muted); font-size: 0.95rem;">Waiting for data...</div></div></div></div><div class="row text-center"><div class="col-6 mb-3"><div class="stat-number" style="font-size: 2.5rem;">98%</div><div class="stat-label">Uptime</div></div><div class="col-6 mb-3"><div class="stat-number" style="font-size: 2.5rem;">24/7</div><div class="stat-label">Trading</div></div><div class="col-6 mb-3"><div class="stat-number" style="font-size: 2.5rem;">5+</div><div class="stat-label">Exchanges</div></div><div class="col-6 mb-3"><div class="stat-number" style="font-size: 2.5rem;">∞</div><div class="stat-label">Strategies</div></div></div></div></div></div></div></section><section class="features-section reveal-on-scroll"><div class="container market-pulse-section" style="padding-top: 2.5rem; padding-bottom: 0.5rem;"><p class="market-pulse-kicker">Market pulse</p><h2 class="section-title market-pulse-title">Your bot monitors dozens of crypto pairs for you, nonstop.</h2><p class="section-subtitle market-pulse-subtitle">Quickly scan where momentum is moving before launching or adjusting your strategies.</p><div class="market-pulse-intro-card glass-card reveal-item lift-hover"><div class="market-pulse-intro-row"><p class="market-pulse-caption">24h movers tracked from our live market feed.</p><span class="market-pulse-live-pill">Live market watch</span></div></div><div class="market-pulse-grid"><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);"><div class="market-mover-top"><p class="market-mover-symbol">BTC/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">+2.34%</p><p class="market-mover-price">$64200.00</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);"><div class="market-mover-top"><p class="market-mover-symbol">ETH/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">+1.62%</p><p class="market-mover-price">$3420.00</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#ff7a7a; --mover-bg:linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86)); --mover-border:rgba(255, 122, 122, 0.32);"><div class="market-mover-top"><p class="market-mover-symbol">SOL/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">-0.84%</p><p class="market-mover-price">$142.00</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);"><div class="market-mover-top"><p class="market-mover-symbol">BNB/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">+0.93%</p><p class="market-mover-price">$590.00</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#ff7a7a; --mover-bg:linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86)); --mover-border:rgba(255, 122, 122, 0.32);"><div class="market-mover-top"><p class="market-mover-symbol">XRP/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">-1.44%</p><p class="market-mover-price">$0.62</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);"><div class="market-mover-top"><p class="market-mover-symbol">ADA/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">+1.05%</p><p class="market-mover-price">$0.59</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);"><div class="market-mover-top"><p class="market-mover-symbol">DOGE/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">+2.91%</p><p class="market-mover-price">$0.16</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#ff7a7a; --mover-bg:linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86)); --mover-border:rgba(255, 122, 122, 0.32);"><div class="market-mover-top"><p class="market-mover-symbol">AVAX/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">-2.18%</p><p class="market-mover-price">$36.00</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);"><div class="market-mover-top"><p class="market-mover-symbol">DOT/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">+0.71%</p><p class="market-mover-price">$7.30</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#ff7a7a; --mover-bg:linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86)); --mover-border:rgba(255, 122, 122, 0.32);"><div class="market-mover-top"><p class="market-mover-symbol">MATIC/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">-0.56%</p><p class="market-mover-price">$0.93</p></div></div></div></section><section class="stats-section reveal-on-scroll"><div class="container" style="padding-top: 1.5rem; padding-bottom: 2rem;"><div class="row" style="row-gap: 1rem;"><div class="col-md-3 col-6 mb-3"><div class="stat-card reveal-item"><div class="stat-number">$10M+</div><div class="stat-label">Trading Volume</div></div></div><div class="col-md-3 col-6 mb-3"><div class="stat-card reveal-item"><div class="stat-number">5,000+</div><div class="stat-label">Active Traders</div></div></div><div class="col-md-3 col-6 mb-3"><div class="stat-card reveal-item"><div class="stat-number">73%</div><div class="stat-label">Avg Win Rate</div></div></div><div class="col-md-3 col-6 mb-3"><div class="stat-card reveal-item"><div class="stat-number">500K+</div><div class="stat-label">Trades Executed</div></div></div></div></div></section><section class="features-section reveal-on-scroll" id="features"><div class="container" style="padding-top: 1.5rem;"><h2 class="section-title">Why Choose EpochalQuant?</h2><p class="section-subtitle" style="margin-bottom: 2rem;">Built for professional traders who demand precision, speed, and reliability</p><div class="row" style="row-gap: 1.25rem;"><div class="col-lg-4 col-md-6"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 0ms;"><div class="feature-icon"><i class="fas fa-brain"></i></div><h3 class="feature-title">Advanced AI Algorithms</h3><p class="feature-description" style="margin-bottom: 0;">Machine learning models track market patterns and execute with precision timing.</p></div></div><div class="col-lg-4 col-md-6"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 70ms;"><div class="feature-icon"><i class="fas fa-shield-alt"></i></div><h3 class="feature-title">Bank-Grade Security</h3><p class="feature-description" style="margin-bottom: 0;">AES-256 encryption, JWT auth, and Argon2id hashing keep you protected.</p></div></div><div class="col-lg-4 col-md-6"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 140ms;"><div class="feature-icon"><i class="fas fa-bolt"></i></div><h3 class="feature-title">Lightning Fast Execution</h3><p class="feature-description" style="margin-bottom: 0;">Built with Rust for maximum performance—execute in milliseconds.</p></div></div><div class="col-lg-4 col-md-6"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 210ms;"><div class="feature-icon"><i class="fas fa-chart-bar"></i></div><h3 class="feature-title">Real-Time Analytics</h3><p class="feature-description" style="margin-bottom: 0;">Dashboards with RSI, MACD, Bollinger Bands, and more.</p></div></div><div class="col-lg-4 col-md-6"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 280ms;"><div class="feature-icon"><i class="fas fa-exchange-alt"></i></div><h3 class="feature-title">Multi-Exchange Support</h3><p class="feature-description" style="margin-bottom: 0;">Trade across Binance, Coinbase Pro, Kraken, and more from one place.</p></div></div><div class="col-lg-4 col-md-6"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 350ms;"><div class="feature-icon"><i class="fas fa-cog"></i></div><h3 class="feature-title">Open Integration Layer</h3><p class="feature-description" style="margin-bottom: 0;">Use REST, GraphQL, or gRPC to automate every workflow; our frontend speaks gRPC.</p></div></div></div></div></section><section class="success-section reveal-on-scroll" id="testimonials"><div class="container"><h2 class="section-title">Success Stories</h2><p class="section-subtitle">Real results from real traders using EpochalQuant</p><div class="row mt-5"><div class="col-md-4 mb-4"><div class="glass-card p-4 text-center reveal-item lift-hover"><div class="success-percentage">+247%</div><div class="success-label">ROI in 6 Months</div><p class="mt-3" style="color: rgba(255,255,255,0.6);">&#34;Started with $5,000, now managing over $17,000 in profitable trades.&#34;</p><p class="mb-0" style="font-weight: 600;">- Sarah M.</p></div></div><div class="col-md-4 mb-4"><div class="glass-card p-4 text-center reveal-item lift-hover"><div class="success-percentage">82%</div><div class="success-label">Win Rate Achieved</div><p class="mt-3" style="color: rgba(255,255,255,0.6);">&#34;Consistently profitable with EpochalQuant. The best trading bot I&#39;ve used.&#34;</p><p class="mb-0" style="font-weight: 600;">- Michael R.</p></div></div><div class="col-md-4 mb-4"><div class="glass-card p-4 text-center reveal-item lift-hover"><div class="success-percentage">3.5x</div><div class="success-label">Growth Achieved</div><p class="mt-3" style="color: rgba(255,255,255,0.6);">&#34;Scaled my strategies effortlessly across exchanges.&#34;</p><p class="mb-0" style="font-weight: 600;">- Priya K.</p></div></div><div class="col-md-4 mb-4"><div class="glass-card p-4 text-center reveal-item lift-hover"><div class="success-percentage">$50K</div><div class="success-label">Monthly Trading Volume</div><p class="mt-3" style="color: rgba(255,255,255,0.6);">&#34;Scaled from beginner to pro trader in just 3 months with EpochalQuant.&#34;</p><p class="mb-0" style="font-weight: 600;">- David L.</p></div></div></div></div></section><section class="pricing-section reveal-on-scroll" id="pricing"><div class="container"><h2 class="section-title">Simple, Transparent Pricing</h2><p class="section-subtitle">Choose the perfect plan for your trading needs. Save 15% with annual billing!</p><div class="d-flex justify-content-center" style="margin-top: 1.5rem;"><div class="glass-card reveal-item lift-hover" style="padding: 1rem 1.25rem; width: 100%; max-width: 520px;"><p class="mb-2 text-uppercase" style="letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);">Billing cycle</p><div class="d-flex" style="gap: 0.5rem;"><button class="btn btn-primary-custom" style="width: 118px; padding: 0.6rem 0.7rem; border-radius: 12px;">Monthly</button><button class="btn btn-outline-custom" style="width: 118px; padding: 0.6rem 0.7rem; border-radius: 12px;">Annual</button></div><p class="mt-2" style="color: rgba(255,255,255,0.65); font-size: 0.9rem;">Annual billing charges 10 months for 12 months of service (about 16.7% savings).</p></div></div><div class="mt-5" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;"><div style="width: 100%;"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;"><p class="pricing-tier">FREE</p><h3 class="pricing-amount">$0<span style="font-size: 1.5rem;">/mo</span></h3><p class="pricing-period">Perfect for beginners</p><ul class="pricing-features"><li><i class="fas fa-check"></i> 1 Trading Bot</li><li><i class="fas fa-check"></i> 2 Monte Carlo Simulations</li><li><i class="fas fa-check"></i> 2 Backtests/Day</li><li><i class="fas fa-check"></i> Community Support</li></ul><div style="margin-top: auto;"><a class="btn btn-outline-custom w-100" href="/en-us/dashboard">Start</a></div></div></div><div style="width: 100%;"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;"><p class="pricing-tier">BASIC</p><h3 class="pricing-amount">$29<span style="font-size: 1.5rem;">/mo</span></h3><p class="pricing-period">$29/mo</p><ul class="pricing-features"><li><i class="fas fa-check"></i> 3 Trading Bots</li><li><i class="fas fa-check"></i> 10 Simulations</li><li><i class="fas fa-check"></i> 10 Backtests/Day</li><li><i class="fas fa-check"></i> Email Support</li></ul><div style="margin-top: auto;"><button class="btn btn-outline-custom w-100">Get Started</button></div></div></div><div style="width: 100%;"><div class="glass-card pricing-card featured reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;"><div class="pricing-badge">POPULAR</div><p class="pricing-tier">PRO</p><h3 class="pricing-amount">$79<span style="font-size: 1.5rem;">/mo</span></h3><p class="pricing-period">$79/mo</p><ul class="pricing-features"><li><i class="fas fa-check"></i> 10 Trading Bots</li><li><i class="fas fa-check"></i> 50 Simulations</li><li><i class="fas fa-check"></i> 50 Backtests/Day</li><li><i class="fas fa-check"></i> Priority Support</li></ul><div style="margin-top: auto;"><button class="btn btn-primary-custom w-100">Get Started</button></div></div></div><div style="width: 100%;"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;"><p class="pricing-tier">ADVANCED</p><h3 class="pricing-amount">$149<span style="font-size: 1.5rem;">/mo</span></h3><p class="pricing-period">$149/mo</p><ul class="pricing-features"><li><i class="fas fa-check"></i> 25 Trading Bots</li><li><i class="fas fa-check"></i> 200 Simulations</li><li><i class="fas fa-check"></i> 200 Backtests/Day</li><li><i class="fas fa-check"></i> 24/7 Support</li></ul><div style="margin-top: auto;"><button class="btn btn-outline-custom w-100">Get Started</button></div></div></div><div style="width: 100%;"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;"><p class="pricing-tier">VIP</p><h3 class="pricing-amount">$299<span style="font-size: 1.5rem;">/mo</span></h3><p class="pricing-period">$299/mo</p><ul class="pricing-features"><li><i class="fas fa-check"></i> 50 Trading Bots</li><li><i class="fas fa-check"></i> 1000 Simulations</li><li><i class="fas fa-check"></i> 1000 Backtests/Day</li><li><i class="fas fa-check"></i> Dedicated Manager</li></ul><div style="margin-top: auto;"><button class="btn btn-outline-custom w-100">Get Started</button></div></div></div><div style="width: 100%;"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;"><p class="pricing-tier">ENTERPRISE</p><h3 class="pricing-amount">Custom<span style="font-size: 1.5rem;">/mo</span></h3><p class="pricing-period">White-label &#38; partner solution</p><ul class="pricing-features"><li><i class="fas fa-check"></i> Tailored bots for your needs</li><li><i class="fas fa-check"></i> Commercial usage rights</li><li><i class="fas fa-check"></i> Risk + compliance panels</li><li><i class="fas fa-check"></i> White-label &#38; deployment options</li></ul><div style="margin-top: auto;"><a class="btn btn-outline-custom w-100" href="/en-us/business/request">Contact Sales</a></div></div></div></div></div></section><section class="testimonials-section reveal-on-scroll" id="testimonials"><div class="container"><h2 class="section-title">What Traders Say</h2><p class="section-subtitle">Join thousands of satisfied traders worldwide</p><div class="row mt-5"><div class="col-lg-4 col-md-6 mb-4"><div class="glass-card testimonial-card reveal-item lift-hover"><div class="testimonial-rating"><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i></div><p class="testimonial-text">EpochalQuant transformed my trading completely. The automated strategies are incredibly effective, and I&#39;ve seen consistent profits every month.</p><div class="testimonial-author"><div class="author-avatar">JD</div><div class="author-info"><p class="author-name" style="margin: 0; font-weight: 600;">James Davidson</p><p>Professional Trader</p></div></div></div></div><div class="col-lg-4 col-md-6 mb-4"><div class="glass-card testimonial-card reveal-item lift-hover"><div class="testimonial-rating"><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i></div><p class="testimonial-text">The real-time analytics and multi-exchange support are game-changers. I can monitor all my trades from one dashboard.</p><div class="testimonial-author"><div class="author-avatar">EC</div><div class="author-info"><p class="author-name" style="margin: 0; font-weight: 600;">Emily Chen</p><p>Crypto Investor</p></div></div></div></div><div class="col-lg-4 col-md-6 mb-4"><div class="glass-card testimonial-card reveal-item lift-hover"><div class="testimonial-rating"><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i></div><p class="testimonial-text">As a developer, I appreciate the technical excellence behind EpochalQuant. The performance is exceptional and the security measures give me peace of mind.</p><div class="testimonial-author"><div class="author-avatar">MR</div><div class="author-info"><p class="author-name" style="margin: 0; font-weight: 600;">Marcus Rodriguez</p><p>Software Engineer &#38; Trader</p></div></div></div></div></div></div></section><section class="cta-section reveal-on-scroll"><div class="container"><div class="glass-card cta-card reveal-item lift-hover"><h2 class="section-title" style="margin-bottom: 1.5rem;">Ready to Start Trading?</h2><p class="section-subtitle" style="margin-bottom: 2.5rem;">Join thousands of traders who trust EpochalQuant for automated cryptocurrency trading</p><div class="d-flex justify-content-center flex-wrap"><a class="btn btn-primary-custom btn-lg mr-3 mb-2" href="/en-us/dashboard">Start Free Trial</a><a class="btn btn-outline-custom btn-lg mb-2" href="#pricing">View Pricing</a></div><p class="mt-4" style="color: rgba(255,255,255,0.5); font-size: 0.9rem;">No credit card required • 14-day free trial • Cancel anytime</p></div></div></section><footer class="footer reveal-on-scroll"><div class="container"><div class="row"><div class="col-lg-4 mb-4"><h3 class="mb-3" style="color: var(--accent-green); font-weight: 700;"><i class="fas fa-chart-line"></i><span style="margin-left: 0.5rem;">EpochalQuant</span></h3><p style="color: rgba(255,255,255,0.6); line-height: 1.7;">Professional cryptocurrency trading bot platform with advanced AI algorithms, real-time analytics, and enterprise-grade security.</p><div class="social-links mt-4"><a href="#" aria-label="Twitter"><i class="fab fa-twitter"></i></a><a href="#" aria-label="Discord"><i class="fab fa-discord"></i></a><a href="#" aria-label="Telegram"><i class="fab fa-telegram"></i></a><a href="#" aria-label="GitHub"><i class="fab fa-github"></i></a></div></div><div class="col-lg-2 col-md-6 mb-4"><h3 class="mb-3" style="font-weight: 600;">Product</h3><ul class="footer-links"><li><a href="#features">Tools</a></li><li><a href="#pricing">Pricing</a></li><li><a href="/en-us/dashboard">Dashboard</a></li><li><a href="#">API &#38; gRPC Docs</a></li></ul></div><div class="col-lg-2 col-md-6 mb-4"><h3 class="mb-3" style="font-weight: 600;">Company</h3><ul class="footer-links"><li><a href="#">About Us</a></li><li><a href="#">Blog</a></li><li><a href="#">Careers</a></li><li><a href="#">Contact</a></li></ul></div><div class="col-lg-2 col-md-6 mb-4"><h3 class="mb-3" style="font-weight: 600;">Resources</h3><ul class="footer-links"><li><a href="#">Help Center</a></li><li><a href="#">Community</a></li><li><a href="#">Trading Guide</a></li><li><a href="#">Security</a></li></ul></div><div class="col-lg-2 col-md-6 mb-4"><h3 class="mb-3" style="font-weight: 600;">Legal</h3><ul class="footer-links"><li><a href="/en-us/privacy">Privacy Policy</a></li><li><a href="/en-us/terms">Terms of Service</a></li><li><a href="#">Cookie Policy</a></li><li><a href="#">Compliance</a></li></ul></div></div><hr style="border-color: rgba(255,255,255,0.1); margin: 3rem 0 2rem;"/><div class="row"><div class="col-md-6 text-center text-md-left"><p style="color: rgba(255,255,255,0.5); margin: 0;">© 2024 EpochalQuant Trading Platform. All rights reserved.</p></div><div class="col-md-6 text-center text-md-right"><p style="color: rgba(255,255,255,0.5); margin: 0;">Made with <i class="fas fa-heart" style="color: var(--accent-green);"></i> for traders</p></div></div></div></footer></main></div></div>
+    <div id="main"><div class="app-root"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" aria-current="page"><i class="fas fa-chart-line"></i><span style="margin-left: 0.5rem;">EpochalQuant</span></a><button class="navbar-toggler"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav"><ul class="navbar-nav nav-primary"><li class="nav-item"><a class="nav-link" href="/en-us/#features">Tools</a></li><li class="nav-item"><a class="nav-link" href="/en-us/#pricing">Pricing</a></li><li class="nav-item"><a class="nav-link" href="/en-us/#testimonials">Reviews</a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link">Blog</a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link">Dashboard</a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle">More</summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link">Register</a><a href="/en-us/freebies" class="nav-link">Guides</a><a href="/en-us/affiliate" class="nav-link">Affiliates</a><a href="/en-us/reseller" class="nav-link">Resellers</a><a href="/en-us/business" class="nav-link">Business</a><a href="/en-us/profile" class="nav-link">Profile</a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom">Login</a><a href="/en-us/register" class="btn btn-primary-custom nav-cta">Start</a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select">Language</label><select class="language-select" id="language-select" value="en-us"><option value="en-us" selected=true>English</option><option value="pt-br">Português (BR)</option><option value="es">Español</option></select></div></div></div></div></nav><main class="home-page"><section class="hero-section gradient-bg reveal-on-scroll"><div class="container"><div class="row align-items-center"><div class="col-lg-6 fade-in-up reveal-item"><p class="hero-subtitle">Trading bots for a new era</p><h1 class="hero-title">Professional Crypto Trading, Automated</h1><p class="hero-description">Advanced cryptocurrency trading bot with real-time market analysis, technical indicators, and automated strategies. Trade with confidence using our enterprise-grade platform. Build, test, and launch automated strategies with real-time guidance from EpochalQuant.</p><div class="d-flex flex-wrap gap-3 mb-4 hero-actions"><a class="btn btn-primary-custom mr-3 mb-2" href="/en-us/dashboard">Start</a><a class="btn btn-outline-custom mb-2" href="#features">Learn More</a></div><div class="trust-badges"><p style="color: rgba(255,255,255,0.5); font-size: 0.9rem; margin-bottom: 1rem;">TRUSTED BY TRADERS WORLDWIDE</p><div class="d-flex align-items-center flex-wrap trust-badge-row"><div class="trust-badge mr-4"><i class="fas fa-shield-alt" style="font-size: 2rem;"></i></div><div class="trust-badge mr-4"><i class="fas fa-lock" style="font-size: 2rem;"></i></div><div class="trust-badge mr-4"><i class="fas fa-chart-line" style="font-size: 2rem;"></i></div><div class="trust-badge mr-4"><i class="fas fa-robot" style="font-size: 2rem;"></i></div></div></div></div><div class="col-lg-6 reveal-item"><div class="glass-card p-4 lift-hover hero-signal-card" style="margin-top: 2rem; border-radius: 18px;"><div class="d-flex justify-content-between align-items-center mb-3 hero-signal-header"><div class="hero-signal-copy"><p class="hero-signal-kicker" style="margin: 0; color: rgba(255,255,255,0.6); font-size: 0.9rem;">Live signal</p><h2 class="hero-signal-heading" style="margin: 0; color: var(--text-light);">Real-Time Market Analysis</h2></div><span class="hero-signal-change" style="color: var(--accent-green); font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.25); padding: 0.35rem 0.75rem; border-radius: 10px;"><i class="fas fa-bolt"></i> +3.2% today</span></div><div class="mb-3 hero-signal-chart"><div class="live-candle-wrapper" style="position: relative;"><div style="position: absolute; top: 8px; right: 8px; z-index: 10; display: flex; align-items: center; gap: 6px;"><span style="width: 8px; height: 8px; border-radius: 50%; background: #ffc107;"></span><span style="font-size: 0.7rem; color: var(--text-muted);">Connecting...</span></div><div class="card" style="background: radial-gradient(120% 120% at 10% 20%, #1c2b2f 0%, #0f171c 45%, #0b1114 100%); overflow: hidden;"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;"><div style="display: flex; align-items: center; gap: 0.75rem;"><div style="width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, #1dd29b 0%, #12664f 100%); display: grid; place-items: center; color: #051014; font-weight: 700; font-size: 0.9rem;">BTC</div><div><h3 style="margin: 0; color: var(--text-light);">BTC/USDT</h3><span style="color: var(--text-muted); font-size: 0.8rem;">1m | Candles</span></div></div><div style="display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted); font-size: 0.9rem;"><span>Last</span><span style="color: var(--text-muted); font-weight: 700;">--</span></div></div><div style="height: 220px; display: grid; place-items: center; color: var(--text-muted); font-size: 0.95rem;">Waiting for data...</div></div></div></div><div class="row text-center hero-signal-stats"><div class="col-6 mb-3"><div class="stat-number" style="font-size: 2.5rem;">98%</div><div class="stat-label">Uptime</div></div><div class="col-6 mb-3"><div class="stat-number" style="font-size: 2.5rem;">24/7</div><div class="stat-label">Trading</div></div><div class="col-6 mb-3"><div class="stat-number" style="font-size: 2.5rem;">5+</div><div class="stat-label">Exchanges</div></div><div class="col-6 mb-3"><div class="stat-number" style="font-size: 2.5rem;">∞</div><div class="stat-label">Strategies</div></div></div></div></div></div></div></section><section class="features-section reveal-on-scroll"><div class="container market-pulse-section" style="padding-top: 2.5rem; padding-bottom: 0.5rem;"><p class="market-pulse-kicker">Market pulse</p><h2 class="section-title market-pulse-title">Your bot monitors dozens of crypto pairs for you, nonstop.</h2><p class="section-subtitle market-pulse-subtitle">Quickly scan where momentum is moving before launching or adjusting your strategies.</p><div class="market-pulse-intro-card glass-card reveal-item lift-hover"><div class="market-pulse-intro-row"><p class="market-pulse-caption">24h movers tracked from our live market feed.</p><span class="market-pulse-live-pill">Live market watch</span></div></div><div class="market-pulse-grid"><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);"><div class="market-mover-top"><p class="market-mover-symbol">BTC/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">+2.34%</p><p class="market-mover-price">$64200.00</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);"><div class="market-mover-top"><p class="market-mover-symbol">ETH/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">+1.62%</p><p class="market-mover-price">$3420.00</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#ff7a7a; --mover-bg:linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86)); --mover-border:rgba(255, 122, 122, 0.32);"><div class="market-mover-top"><p class="market-mover-symbol">SOL/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">-0.84%</p><p class="market-mover-price">$142.00</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);"><div class="market-mover-top"><p class="market-mover-symbol">BNB/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">+0.93%</p><p class="market-mover-price">$590.00</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#ff7a7a; --mover-bg:linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86)); --mover-border:rgba(255, 122, 122, 0.32);"><div class="market-mover-top"><p class="market-mover-symbol">XRP/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">-1.44%</p><p class="market-mover-price">$0.62</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);"><div class="market-mover-top"><p class="market-mover-symbol">ADA/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">+1.05%</p><p class="market-mover-price">$0.59</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);"><div class="market-mover-top"><p class="market-mover-symbol">DOGE/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">+2.91%</p><p class="market-mover-price">$0.16</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#ff7a7a; --mover-bg:linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86)); --mover-border:rgba(255, 122, 122, 0.32);"><div class="market-mover-top"><p class="market-mover-symbol">AVAX/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">-2.18%</p><p class="market-mover-price">$36.00</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);"><div class="market-mover-top"><p class="market-mover-symbol">DOT/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">+0.71%</p><p class="market-mover-price">$7.30</p></div><div class="market-mover-card reveal-item" style="--mover-accent:#ff7a7a; --mover-bg:linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86)); --mover-border:rgba(255, 122, 122, 0.32);"><div class="market-mover-top"><p class="market-mover-symbol">MATIC/USDT</p><span class="market-mover-window">24h</span></div><p class="market-mover-change">-0.56%</p><p class="market-mover-price">$0.93</p></div></div></div></section><section class="stats-section reveal-on-scroll"><div class="container" style="padding-top: 1.5rem; padding-bottom: 2rem;"><div class="row" style="row-gap: 1rem;"><div class="col-md-3 col-6 mb-3"><div class="stat-card reveal-item"><div class="stat-number">$10M+</div><div class="stat-label">Trading Volume</div></div></div><div class="col-md-3 col-6 mb-3"><div class="stat-card reveal-item"><div class="stat-number">5,000+</div><div class="stat-label">Active Traders</div></div></div><div class="col-md-3 col-6 mb-3"><div class="stat-card reveal-item"><div class="stat-number">73%</div><div class="stat-label">Avg Win Rate</div></div></div><div class="col-md-3 col-6 mb-3"><div class="stat-card reveal-item"><div class="stat-number">500K+</div><div class="stat-label">Trades Executed</div></div></div></div></div></section><section class="features-section reveal-on-scroll" id="features"><div class="container" style="padding-top: 1.5rem;"><h2 class="section-title">Why Choose EpochalQuant?</h2><p class="section-subtitle" style="margin-bottom: 2rem;">Built for professional traders who demand precision, speed, and reliability</p><div class="row" style="row-gap: 1.25rem;"><div class="col-lg-4 col-md-6"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 0ms;"><div class="feature-icon"><i class="fas fa-brain"></i></div><h3 class="feature-title">Advanced AI Algorithms</h3><p class="feature-description" style="margin-bottom: 0;">Machine learning models track market patterns and execute with precision timing.</p></div></div><div class="col-lg-4 col-md-6"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 70ms;"><div class="feature-icon"><i class="fas fa-shield-alt"></i></div><h3 class="feature-title">Bank-Grade Security</h3><p class="feature-description" style="margin-bottom: 0;">AES-256 encryption, JWT auth, and Argon2id hashing keep you protected.</p></div></div><div class="col-lg-4 col-md-6"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 140ms;"><div class="feature-icon"><i class="fas fa-bolt"></i></div><h3 class="feature-title">Lightning Fast Execution</h3><p class="feature-description" style="margin-bottom: 0;">Built with Rust for maximum performance—execute in milliseconds.</p></div></div><div class="col-lg-4 col-md-6"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 210ms;"><div class="feature-icon"><i class="fas fa-chart-bar"></i></div><h3 class="feature-title">Real-Time Analytics</h3><p class="feature-description" style="margin-bottom: 0;">Dashboards with RSI, MACD, Bollinger Bands, and more.</p></div></div><div class="col-lg-4 col-md-6"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 280ms;"><div class="feature-icon"><i class="fas fa-exchange-alt"></i></div><h3 class="feature-title">Multi-Exchange Support</h3><p class="feature-description" style="margin-bottom: 0;">Trade across Binance, Coinbase Pro, Kraken, and more from one place.</p></div></div><div class="col-lg-4 col-md-6"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 350ms;"><div class="feature-icon"><i class="fas fa-cog"></i></div><h3 class="feature-title">Open Integration Layer</h3><p class="feature-description" style="margin-bottom: 0;">Use REST, GraphQL, or gRPC to automate every workflow; our frontend speaks gRPC.</p></div></div></div></div></section><section class="success-section reveal-on-scroll" id="testimonials"><div class="container"><h2 class="section-title">Success Stories</h2><p class="section-subtitle">Real results from real traders using EpochalQuant</p><div class="row mt-5"><div class="col-md-4 mb-4"><div class="glass-card p-4 text-center reveal-item lift-hover"><div class="success-percentage">+247%</div><div class="success-label">ROI in 6 Months</div><p class="mt-3" style="color: rgba(255,255,255,0.6);">&#34;Started with $5,000, now managing over $17,000 in profitable trades.&#34;</p><p class="mb-0" style="font-weight: 600;">- Sarah M.</p></div></div><div class="col-md-4 mb-4"><div class="glass-card p-4 text-center reveal-item lift-hover"><div class="success-percentage">82%</div><div class="success-label">Win Rate Achieved</div><p class="mt-3" style="color: rgba(255,255,255,0.6);">&#34;Consistently profitable with EpochalQuant. The best trading bot I&#39;ve used.&#34;</p><p class="mb-0" style="font-weight: 600;">- Michael R.</p></div></div><div class="col-md-4 mb-4"><div class="glass-card p-4 text-center reveal-item lift-hover"><div class="success-percentage">3.5x</div><div class="success-label">Growth Achieved</div><p class="mt-3" style="color: rgba(255,255,255,0.6);">&#34;Scaled my strategies effortlessly across exchanges.&#34;</p><p class="mb-0" style="font-weight: 600;">- Priya K.</p></div></div><div class="col-md-4 mb-4"><div class="glass-card p-4 text-center reveal-item lift-hover"><div class="success-percentage">$50K</div><div class="success-label">Monthly Trading Volume</div><p class="mt-3" style="color: rgba(255,255,255,0.6);">&#34;Scaled from beginner to pro trader in just 3 months with EpochalQuant.&#34;</p><p class="mb-0" style="font-weight: 600;">- David L.</p></div></div></div></div></section><section class="pricing-section reveal-on-scroll" id="pricing"><div class="container"><h2 class="section-title">Simple, Transparent Pricing</h2><p class="section-subtitle">Choose the perfect plan for your trading needs. Save 15% with annual billing!</p><div class="d-flex justify-content-center" style="margin-top: 1.5rem;"><div class="glass-card reveal-item lift-hover pricing-cycle-shell" style="padding: 1rem 1.25rem; width: 100%; max-width: 520px;"><p class="mb-2 text-uppercase" style="letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);">Billing cycle</p><div class="d-flex" style="gap: 0.5rem;"><button class="btn btn-primary-custom" style="width: 118px; padding: 0.6rem 0.7rem; border-radius: 12px;">Monthly</button><button class="btn btn-outline-custom" style="width: 118px; padding: 0.6rem 0.7rem; border-radius: 12px;">Annual</button></div><p class="mt-2" style="color: rgba(255,255,255,0.65); font-size: 0.9rem;">Annual billing charges 10 months for 12 months of service (about 16.7% savings).</p></div></div><div class="mt-5 pricing-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;"><div style="width: 100%;"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;"><p class="pricing-tier">FREE</p><h3 class="pricing-amount">$0<span style="font-size: 1.5rem;">/mo</span></h3><p class="pricing-period">Perfect for beginners</p><ul class="pricing-features"><li><i class="fas fa-check"></i> 1 Trading Bot</li><li><i class="fas fa-check"></i> 2 Monte Carlo Simulations</li><li><i class="fas fa-check"></i> 2 Backtests/Day</li><li><i class="fas fa-check"></i> Community Support</li></ul><div style="margin-top: auto;"><a class="btn btn-outline-custom w-100" href="/en-us/dashboard">Start</a></div></div></div><div style="width: 100%;"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;"><p class="pricing-tier">BASIC</p><h3 class="pricing-amount">$29<span style="font-size: 1.5rem;">/mo</span></h3><p class="pricing-period">$29/mo</p><ul class="pricing-features"><li><i class="fas fa-check"></i> 3 Trading Bots</li><li><i class="fas fa-check"></i> 10 Simulations</li><li><i class="fas fa-check"></i> 10 Backtests/Day</li><li><i class="fas fa-check"></i> Email Support</li></ul><div style="margin-top: auto;"><button class="btn btn-outline-custom w-100">Get Started</button></div></div></div><div style="width: 100%;"><div class="glass-card pricing-card featured reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;"><div class="pricing-badge">POPULAR</div><p class="pricing-tier">PRO</p><h3 class="pricing-amount">$79<span style="font-size: 1.5rem;">/mo</span></h3><p class="pricing-period">$79/mo</p><ul class="pricing-features"><li><i class="fas fa-check"></i> 10 Trading Bots</li><li><i class="fas fa-check"></i> 50 Simulations</li><li><i class="fas fa-check"></i> 50 Backtests/Day</li><li><i class="fas fa-check"></i> Priority Support</li></ul><div style="margin-top: auto;"><button class="btn btn-primary-custom w-100">Get Started</button></div></div></div><div style="width: 100%;"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;"><p class="pricing-tier">ADVANCED</p><h3 class="pricing-amount">$149<span style="font-size: 1.5rem;">/mo</span></h3><p class="pricing-period">$149/mo</p><ul class="pricing-features"><li><i class="fas fa-check"></i> 25 Trading Bots</li><li><i class="fas fa-check"></i> 200 Simulations</li><li><i class="fas fa-check"></i> 200 Backtests/Day</li><li><i class="fas fa-check"></i> 24/7 Support</li></ul><div style="margin-top: auto;"><button class="btn btn-outline-custom w-100">Get Started</button></div></div></div><div style="width: 100%;"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;"><p class="pricing-tier">VIP</p><h3 class="pricing-amount">$299<span style="font-size: 1.5rem;">/mo</span></h3><p class="pricing-period">$299/mo</p><ul class="pricing-features"><li><i class="fas fa-check"></i> 50 Trading Bots</li><li><i class="fas fa-check"></i> 1000 Simulations</li><li><i class="fas fa-check"></i> 1000 Backtests/Day</li><li><i class="fas fa-check"></i> Dedicated Manager</li></ul><div style="margin-top: auto;"><button class="btn btn-outline-custom w-100">Get Started</button></div></div></div><div style="width: 100%;"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;"><p class="pricing-tier">FUND</p><h3 class="pricing-amount">$499<span style="font-size: 1.5rem;">/mo</span></h3><p class="pricing-period">$499/mo</p><ul class="pricing-features"><li><i class="fas fa-check"></i> 100 Trading Bots</li><li><i class="fas fa-check"></i> 5,000 Monte Carlo Simulations</li><li><i class="fas fa-check"></i> 5,000 Backtests/Day</li><li><i class="fas fa-check"></i> Monthly volume cap $1,000,000</li></ul><div style="margin-top: auto;"><button class="btn btn-outline-custom w-100">Get Started</button></div></div></div><div style="width: 100%;"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;"><p class="pricing-tier">ENTERPRISE</p><h3 class="pricing-amount">Custom<span style="font-size: 1.5rem;">/mo</span></h3><p class="pricing-period">White-label &#38; partner solution</p><ul class="pricing-features"><li><i class="fas fa-check"></i> Tailored bots for your needs</li><li><i class="fas fa-check"></i> Commercial usage rights</li><li><i class="fas fa-check"></i> Risk + compliance panels</li><li><i class="fas fa-check"></i> White-label &#38; deployment options</li></ul><div style="margin-top: auto;"><a class="btn btn-outline-custom w-100" href="/en-us/business/request">Contact Sales</a></div></div></div></div></div></section><section class="testimonials-section reveal-on-scroll" id="testimonials"><div class="container"><h2 class="section-title">What Traders Say</h2><p class="section-subtitle">Join thousands of satisfied traders worldwide</p><div class="row mt-5"><div class="col-lg-4 col-md-6 mb-4"><div class="glass-card testimonial-card reveal-item lift-hover"><div class="testimonial-rating"><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i></div><p class="testimonial-text">EpochalQuant transformed my trading completely. The automated strategies are incredibly effective, and I&#39;ve seen consistent profits every month.</p><div class="testimonial-author"><div class="author-avatar">JD</div><div class="author-info"><p class="author-name" style="margin: 0; font-weight: 600;">James Davidson</p><p>Professional Trader</p></div></div></div></div><div class="col-lg-4 col-md-6 mb-4"><div class="glass-card testimonial-card reveal-item lift-hover"><div class="testimonial-rating"><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i></div><p class="testimonial-text">The real-time analytics and multi-exchange support are game-changers. I can monitor all my trades from one dashboard.</p><div class="testimonial-author"><div class="author-avatar">EC</div><div class="author-info"><p class="author-name" style="margin: 0; font-weight: 600;">Emily Chen</p><p>Crypto Investor</p></div></div></div></div><div class="col-lg-4 col-md-6 mb-4"><div class="glass-card testimonial-card reveal-item lift-hover"><div class="testimonial-rating"><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i><i class="fas fa-star"></i></div><p class="testimonial-text">As a developer, I appreciate the technical excellence behind EpochalQuant. The performance is exceptional and the security measures give me peace of mind.</p><div class="testimonial-author"><div class="author-avatar">MR</div><div class="author-info"><p class="author-name" style="margin: 0; font-weight: 600;">Marcus Rodriguez</p><p>Software Engineer &#38; Trader</p></div></div></div></div></div></div></section><section class="cta-section reveal-on-scroll"><div class="container"><div class="glass-card cta-card reveal-item lift-hover"><h2 class="section-title" style="margin-bottom: 1.5rem;">Ready to Start Trading?</h2><p class="section-subtitle" style="margin-bottom: 2.5rem;">Join thousands of traders who trust EpochalQuant for automated cryptocurrency trading</p><div class="d-flex justify-content-center flex-wrap cta-actions"><a class="btn btn-primary-custom btn-lg mr-3 mb-2" href="/en-us/dashboard">Start Free Trial</a><a class="btn btn-outline-custom btn-lg mb-2" href="#pricing">View Pricing</a></div><p class="mt-4" style="color: rgba(255,255,255,0.5); font-size: 0.9rem;">No credit card required • 14-day free trial • Cancel anytime</p></div></div></section><footer class="footer reveal-on-scroll"><div class="container"><div class="row"><div class="col-lg-4 mb-4"><h3 class="mb-3" style="color: var(--accent-green); font-weight: 700;"><i class="fas fa-chart-line"></i><span style="margin-left: 0.5rem;">EpochalQuant</span></h3><p style="color: rgba(255,255,255,0.6); line-height: 1.7;">Professional cryptocurrency trading bot platform with advanced AI algorithms, real-time analytics, and enterprise-grade security.</p><div class="social-links mt-4"><a href="#" aria-label="Twitter"><i class="fab fa-twitter"></i></a><a href="#" aria-label="Discord"><i class="fab fa-discord"></i></a><a href="#" aria-label="Telegram"><i class="fab fa-telegram"></i></a><a href="#" aria-label="GitHub"><i class="fab fa-github"></i></a></div></div><div class="col-lg-2 col-md-6 mb-4"><h3 class="mb-3" style="font-weight: 600;">Product</h3><ul class="footer-links"><li><a href="#features">Tools</a></li><li><a href="#pricing">Pricing</a></li><li><a href="/en-us/dashboard">Dashboard</a></li><li><a href="#">API &#38; gRPC Docs</a></li></ul></div><div class="col-lg-2 col-md-6 mb-4"><h3 class="mb-3" style="font-weight: 600;">Company</h3><ul class="footer-links"><li><a href="#">About Us</a></li><li><a href="#">Blog</a></li><li><a href="#">Careers</a></li><li><a href="#">Contact</a></li></ul></div><div class="col-lg-2 col-md-6 mb-4"><h3 class="mb-3" style="font-weight: 600;">Resources</h3><ul class="footer-links"><li><a href="#">Help Center</a></li><li><a href="#">Community</a></li><li><a href="#">Trading Guide</a></li><li><a href="#">Security</a></li></ul></div><div class="col-lg-2 col-md-6 mb-4"><h3 class="mb-3" style="font-weight: 600;">Legal</h3><ul class="footer-links"><li><a href="/en-us/privacy">Privacy Policy</a></li><li><a href="/en-us/terms">Terms of Service</a></li><li><a href="#">Cookie Policy</a></li><li><a href="#">Compliance</a></li></ul></div></div><hr style="border-color: rgba(255,255,255,0.1); margin: 3rem 0 2rem;"/><div class="row"><div class="col-md-6 text-center text-md-left"><p style="color: rgba(255,255,255,0.5); margin: 0;">© 2024 EpochalQuant Trading Platform. All rights reserved.</p></div><div class="col-md-6 text-center text-md-right"><p style="color: rgba(255,255,255,0.5); margin: 0;">Made with <i class="fas fa-heart" style="color: var(--accent-green);"></i> for traders</p></div></div></div></footer></main></div></div>
     <script src="/static/bootstrap_pre.js"></script>
     <script type="module" src="/static/bootstrap.js"></script>
 </body>

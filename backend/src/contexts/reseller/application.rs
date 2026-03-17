@@ -6,12 +6,12 @@ use crate::reseller::{
     ResellerAccount, ResellerCredits, ResellerLink, ResellerLinkClaims, ResellerLinkRequest,
     ResellerLinkResponse, ResellerPerformanceEntry, ResellerPricingConfig,
     ResellerPricingConfigUpdateRequest, ResellerPurchaseQuote, ResellerPurchaseRequest,
-    ResellerRegisterRequest, ResellerSale,
+    ResellerRegisterRequest, ResellerSale, ResellerWhitelistEntry, ResellerWhitelistUpsertRequest,
 };
 
 use super::domain::{
-    normalize_base_url, normalize_sort, validate_link_request, validate_pricing_update, DomainError,
-    ValidatedPurchaseQuantity, ValidatedRegistration,
+    normalize_base_url, normalize_sort, validate_link_request, validate_pricing_update,
+    DomainError, ValidatedPurchaseQuantity, ValidatedRegistration,
 };
 use super::infrastructure::{BillingGateway, IdentityGateway, ResellerRepository};
 
@@ -49,7 +49,11 @@ pub struct ResellerApplication {
 }
 
 impl ResellerApplication {
-    pub fn new(identity: IdentityGateway, reseller: ResellerRepository, billing: BillingGateway) -> Self {
+    pub fn new(
+        identity: IdentityGateway,
+        reseller: ResellerRepository,
+        billing: BillingGateway,
+    ) -> Self {
         Self {
             identity,
             reseller,
@@ -85,8 +89,10 @@ impl ResellerApplication {
         };
 
         let stats = if let Some(ref account) = account {
-            self.reseller.get_stats(&account.reseller_id).await.map(|stats| {
-                ResellerPublicStats {
+            self.reseller
+                .get_stats(&account.reseller_id)
+                .await
+                .map(|stats| ResellerPublicStats {
                     total_sales_count: stats.total_sales_count,
                     initial_sales_count: stats.initial_sales_count,
                     renewal_sales_count: stats.renewal_sales_count,
@@ -95,8 +101,7 @@ impl ResellerApplication {
                     total_payout_cents: stats.total_payout_cents,
                     total_licenses_purchased: stats.total_licenses_purchased,
                     total_license_purchase_cents: stats.total_license_purchase_cents,
-                }
-            })
+                })
         } else {
             None
         };
@@ -187,6 +192,21 @@ impl ResellerApplication {
         self.reseller.update_pricing_config(payload).await
     }
 
+    pub async fn list_whitelist(&self) -> Vec<ResellerWhitelistEntry> {
+        self.reseller.list_whitelist().await
+    }
+
+    pub async fn upsert_whitelist(
+        &self,
+        payload: ResellerWhitelistUpsertRequest,
+    ) -> Result<ResellerWhitelistEntry, (StatusCode, String)> {
+        self.reseller.upsert_whitelist(payload).await
+    }
+
+    pub async fn delete_whitelist(&self, email: &str) -> Result<(), (StatusCode, String)> {
+        self.reseller.delete_whitelist(email).await
+    }
+
     pub async fn decode_token(
         &self,
         token: &str,
@@ -200,11 +220,19 @@ impl ResellerApplication {
         approved: bool,
         notes: Option<String>,
     ) -> Result<(), StatusCode> {
-        self.reseller.set_approved(reseller_id, approved, notes).await
+        self.reseller
+            .set_approved(reseller_id, approved, notes)
+            .await
     }
 
-    pub async fn set_credits(&self, reseller_id: &str, available_licenses: i32) -> Result<(), StatusCode> {
-        self.reseller.set_credits(reseller_id, available_licenses).await
+    pub async fn set_credits(
+        &self,
+        reseller_id: &str,
+        available_licenses: i32,
+    ) -> Result<(), StatusCode> {
+        self.reseller
+            .set_credits(reseller_id, available_licenses)
+            .await
     }
 
     async fn get_reseller_for_identity(

@@ -1,6 +1,8 @@
 use std::sync::Arc;
 
-use crate::{affiliate::AffiliateService, auth::AuthService, business_metrics::BusinessMetricsService};
+use crate::{
+    affiliate::AffiliateService, auth::AuthService, business_metrics::BusinessMetricsService,
+};
 
 #[derive(Clone)]
 pub struct IdentityInfrastructure {

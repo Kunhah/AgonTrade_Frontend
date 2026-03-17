@@ -24,6 +24,9 @@ pub struct CreateBotRequest {
     pub symbol: String,
     pub simulation_mode: bool,
     pub quantity: f64,
+    pub position_sizing_mode: Option<String>,
+    pub balance_allocation_pct: Option<f64>,
+    pub risk_per_trade_pct: Option<f64>,
     // Trading parameters
     pub sensitivity_buy: f64,
     pub sensitivity_sell: f64,

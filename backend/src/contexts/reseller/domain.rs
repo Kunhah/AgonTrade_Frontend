@@ -54,9 +54,10 @@ impl TryFrom<ResellerRegisterRequest> for ValidatedRegistration {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub struct ValidatedPurchaseQuantity {
     pub quantity: i32,
+    pub tier: String,
 }
 
 impl TryFrom<ResellerPurchaseRequest> for ValidatedPurchaseQuantity {
@@ -65,6 +66,7 @@ impl TryFrom<ResellerPurchaseRequest> for ValidatedPurchaseQuantity {
     fn try_from(payload: ResellerPurchaseRequest) -> Result<Self, Self::Error> {
         Ok(Self {
             quantity: payload.quantity,
+            tier: payload.tier.trim().to_lowercase(),
         })
     }
 }
