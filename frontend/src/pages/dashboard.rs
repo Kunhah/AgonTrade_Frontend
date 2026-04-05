@@ -263,6 +263,11 @@ pub fn DashboardPage(lang: Language) -> Element {
     let report_json = use_signal(|| Option::<String>::None);
     let mut active_strategy = use_signal(|| "limit".to_string());
     let mut active_operations = use_signal(|| "reports".to_string());
+    let mut active_bot_tab = use_signal(|| "chart".to_string());
+    let mut buy_amount = use_signal(String::new);
+    let mut sell_amount = use_signal(String::new);
+    let buy_status = use_signal(|| Option::<String>::None);
+    let sell_status = use_signal(|| Option::<String>::None);
 
     let mut credential_broker = use_signal(String::new);
     let mut credential_label = use_signal(String::new);
@@ -732,6 +737,56 @@ pub fn DashboardPage(lang: Language) -> Element {
                 clear_auth_storage();
                 navigator.replace(Route::LoginRoute { lang: language });
             }
+        }
+    };
+
+    let execute_buy = {
+        to_owned![buy_amount, buy_status, selected_bot_id];
+        move |_| {
+            let bot_id = selected_bot_id.read().clone().unwrap_or_default();
+            let amount = buy_amount.read().trim().to_string();
+            if bot_id.is_empty() {
+                buy_status.set(Some("No bot selected.".to_string()));
+                return;
+            }
+            if amount.is_empty() {
+                buy_status.set(Some("Enter an amount to buy.".to_string()));
+                return;
+            }
+            buy_status.set(Some(format!("Buy order submitted: {} units", amount)));
+            #[cfg(target_arch = "wasm32")]
+            spawn_local(async move {
+                let body = format!(r#"{{"bot_id":"{}","side":"buy","quantity":"{}"}}"#, bot_id, amount);
+                match grpc_text("POST", "/api/bots/manual-order", Some(body)).await {
+                    Ok(_) => buy_status.set(Some(format!("Buy order placed: {} units.", amount))),
+                    Err(err) => buy_status.set(Some(format!("Buy error: {}", err))),
+                }
+            });
+        }
+    };
+
+    let execute_sell = {
+        to_owned![sell_amount, sell_status, selected_bot_id];
+        move |_| {
+            let bot_id = selected_bot_id.read().clone().unwrap_or_default();
+            let amount = sell_amount.read().trim().to_string();
+            if bot_id.is_empty() {
+                sell_status.set(Some("No bot selected.".to_string()));
+                return;
+            }
+            if amount.is_empty() {
+                sell_status.set(Some("Enter an amount to sell.".to_string()));
+                return;
+            }
+            sell_status.set(Some(format!("Sell order submitted: {} units", amount)));
+            #[cfg(target_arch = "wasm32")]
+            spawn_local(async move {
+                let body = format!(r#"{{"bot_id":"{}","side":"sell","quantity":"{}"}}"#, bot_id, amount);
+                match grpc_text("POST", "/api/bots/manual-order", Some(body)).await {
+                    Ok(_) => sell_status.set(Some(format!("Sell order placed: {} units.", amount))),
+                    Err(err) => sell_status.set(Some(format!("Sell error: {}", err))),
+                }
+            });
         }
     };
 
