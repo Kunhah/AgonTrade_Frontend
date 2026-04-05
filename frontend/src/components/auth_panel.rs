@@ -82,6 +82,15 @@ struct LoginState {
     error: Option<String>,
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+struct ResetRequestState {
+    email_input: String,
+    loading: bool,
+    error: Option<String>,
+    status: Option<String>,
+    open: bool,
+}
+
 #[cfg(target_arch = "wasm32")]
 #[derive(Clone, Debug)]
 struct LoginFailure {
@@ -111,6 +120,7 @@ pub struct AuthPanelProps {
 pub fn AuthPanel(props: AuthPanelProps) -> Element {
     let language = props.lang;
     let mut login = use_signal(LoginState::default);
+    let mut reset_request = use_signal(ResetRequestState::default);
     let did_restore = use_signal(|| false);
 
     use_effect({
@@ -289,8 +299,50 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
         }
     };
 
+    let mut request_reset = {
+        move || {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let email_value = reset_request.read().email_input.trim().to_string();
+                if email_value.is_empty() {
+                    reset_request.write().error =
+                        Some("Enter the e-mail address linked to your account.".to_string());
+                    return;
+                }
+                reset_request.write().loading = true;
+                reset_request.write().error = None;
+                reset_request.write().status = None;
+                spawn_local({
+                    to_owned![reset_request];
+                    async move {
+                        match request_password_reset(&email_value).await {
+                            Ok(message) => {
+                                let mut state = reset_request.write();
+                                state.loading = false;
+                                state.status = Some(message);
+                                state.error = None;
+                            }
+                            Err(message) => {
+                                let mut state = reset_request.write();
+                                state.loading = false;
+                                state.error = Some(message);
+                                state.status = None;
+                            }
+                        }
+                    }
+                });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                reset_request.write().error =
+                    Some("Password reset is only available in the web app.".to_string());
+            }
+        }
+    };
+
     let show_register = props.allow_register;
     let register_href = format!("/{}/register", language.as_path());
+    let reset_href = format!("/{}/reset-password", language.as_path());
 
     rsx! {
         div { class: "auth-form",
@@ -319,6 +371,79 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                         autocomplete: "off",
                         value: "{login.read().password_input}",
                         oninput: move |e| login.write().password_input = e.value(),
+                    }
+                }
+                div { class: "form-group", style: "margin-top: -0.35rem; text-align: right;",
+                    button {
+                        r#type: "button",
+                        class: "btn btn-link",
+                        style: "padding: 0; font-size: 0.92rem;",
+                        onclick: move |_| {
+                            let next_open = !reset_request.read().open;
+                            let identifier = login.read().identifier_input.trim().to_string();
+                            let mut state = reset_request.write();
+                            state.open = next_open;
+                            state.error = None;
+                            state.status = None;
+                            if next_open && state.email_input.trim().is_empty() && identifier.contains('@') {
+                                state.email_input = identifier;
+                            }
+                        },
+                        { if reset_request.read().open { "Hide password reset" } else { "Forgot password?" } }
+                    }
+                }
+                if reset_request.read().open {
+                    div {
+                        class: "form-group",
+                        style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; background: rgba(255,255,255,0.02);",
+                        label { class: "form-label", r#for: "reset-email", "Account e-mail" }
+                        input {
+                            r#type: "email",
+                            id: "reset-email",
+                            class: "form-input",
+                            autocomplete: "email",
+                            placeholder: "you@example.com",
+                            value: "{reset_request.read().email_input}",
+                            oninput: move |e| reset_request.write().email_input = e.value(),
+                        }
+                        p {
+                            style: "margin: 0.65rem 0 0; color: var(--text-muted); font-size: 0.92rem;",
+                            "We will send a secure one-time link so you can choose a new password."
+                        }
+                        div { style: "display: flex; gap: 0.75rem; margin-top: 0.9rem; flex-wrap: wrap;",
+                            button {
+                                r#type: "button",
+                                class: "btn btn-secondary",
+                                onclick: move |_| request_reset(),
+                                disabled: reset_request.read().loading,
+                                {
+                                    if reset_request.read().loading {
+                                        "Sending reset link..."
+                                    } else {
+                                        "Send reset link"
+                                    }
+                                }
+                            }
+                            a {
+                                class: "btn btn-link",
+                                href: "{reset_href}",
+                                "Open reset page"
+                            }
+                        }
+                        if let Some(msg) = &reset_request.read().status {
+                            div {
+                                class: "alert alert-success",
+                                style: "margin-top: 0.85rem;",
+                                "{msg}"
+                            }
+                        }
+                        if let Some(err) = &reset_request.read().error {
+                            div {
+                                class: "error-message",
+                                style: "margin-top: 0.85rem;",
+                                "{err}"
+                            }
+                        }
                     }
                 }
                 if login.read().requires_verification_code {
@@ -459,6 +584,22 @@ fn parse_login_error(language: Language, raw: String) -> LoginFailure {
         }
     }
     friendly_login_error(language, trimmed)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn parse_password_reset_request_error(raw: String) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return "Could not send the reset link. Please try again.".to_string();
+    }
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
+        for key in ["message", "error", "detail"] {
+            if let Some(message) = value.get(key).and_then(|v| v.as_str()) {
+                return message.to_string();
+            }
+        }
+    }
+    trimmed.to_string()
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -689,6 +830,29 @@ async fn perform_login(
         },
         requires_verification_code: false,
     })
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn request_password_reset(email: &str) -> Result<String, String> {
+    let body = serde_json::json!({
+        "email": email,
+    });
+    let response = rest_text(
+        "POST",
+        "/api/auth/password-reset/request",
+        Some(body.to_string()),
+    )
+    .await
+    .map_err(parse_password_reset_request_error)?;
+    if response.trim().is_empty() {
+        return Ok("If the email exists, a reset link has been sent.".to_string());
+    }
+    if let Ok(value) = serde_json::from_str::<Value>(&response) {
+        if let Some(message) = value.get("message").and_then(|v| v.as_str()) {
+            return Ok(message.to_string());
+        }
+    }
+    Ok("If the email exists, a reset link has been sent.".to_string())
 }
 
 #[cfg(target_arch = "wasm32")]

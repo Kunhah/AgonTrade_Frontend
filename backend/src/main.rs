@@ -489,6 +489,7 @@ fn build_grpc_cors_layer() -> CorsLayer {
 async fn main() {
     // Enable logging
     tracing_subscriber::fmt::init();
+    let _ = jsonwebtoken::crypto::rust_crypto::DEFAULT_PROVIDER.install_default();
 
     println!("🚀 Starting EpochalQuant Backend Server on 0.0.0.0:5000");
 
@@ -731,6 +732,14 @@ async fn main() {
         .route("/login", post(identity_routes::login_handler))
         .route("/refresh", post(identity_routes::refresh_handler))
         .route("/logout", post(identity_routes::logout_handler))
+        .route(
+            "/password-reset/request",
+            post(identity_routes::request_password_reset_handler),
+        )
+        .route(
+            "/password-reset/confirm",
+            post(identity_routes::reset_password_handler),
+        )
         .route(
             "/register",
             post(identity_routes::register_handler).layer(GovernorLayer::new(register_rate_limit)),
@@ -3717,7 +3726,12 @@ async fn csrf_middleware(request: Request<Body>, next: Next) -> Result<Response,
     let path = request.uri().path();
     let exempt_auth_path = matches!(
         path,
-        "/api/auth/login" | "/api/auth/register" | "/api/auth/google" | "/api/auth/x"
+        "/api/auth/login"
+            | "/api/auth/register"
+            | "/api/auth/google"
+            | "/api/auth/x"
+            | "/api/auth/password-reset/request"
+            | "/api/auth/password-reset/confirm"
     ) || path.starts_with("/api/auth/confirm/")
         || path.starts_with("/api/auth/google/")
         || path.starts_with("/api/auth/x/");

@@ -87,6 +87,9 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS confirmation_token TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_token_hash TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_sent_at TIMESTAMPTZ",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_expires_at TIMESTAMPTZ",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_ip TEXT",
@@ -110,6 +113,11 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), sqlx::Error> {
     .await?;
     sqlx::query(
         "CREATE UNIQUE INDEX IF NOT EXISTS auth_users_confirmation_token_unique ON users(confirmation_token) WHERE confirmation_token IS NOT NULL",
+    )
+    .execute(pool)
+    .await?;
+    sqlx::query(
+        "CREATE UNIQUE INDEX IF NOT EXISTS auth_users_password_reset_token_hash_unique ON users(password_reset_token_hash) WHERE password_reset_token_hash IS NOT NULL",
     )
     .execute(pool)
     .await?;

@@ -9,8 +9,8 @@ use epochalquant_frontend::{
     i18n::{available_languages, t, Language},
     pages::blog::get_blog_posts,
     seo::{
-        affiliate_seo, analytics_seo, blog_seo, dashboard_seo, home_seo, login_seo, profile_seo,
-        register_seo, SeoContent, console_seo,
+        affiliate_seo, analytics_seo, blog_seo, console_seo, dashboard_seo, home_seo, login_seo,
+        profile_seo, register_seo, reset_password_seo, SeoContent,
     },
 };
 use serde_json::json;
@@ -58,6 +58,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     render_dashboard(default_lang, "dashboard", &out_dir)?;
     render_analytics(default_lang, "analytics", &out_dir)?;
     render_login(default_lang, "login", &out_dir)?;
+    render_reset_password(default_lang, "reset-password", &out_dir)?;
     render_register(default_lang, "register", &out_dir)?;
     render_register_success(default_lang, "register/success", &out_dir)?;
     render_affiliate(default_lang, "affiliate", &out_dir)?;
@@ -79,6 +80,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         render_analytics(*lang, &format!("{}/analytics", lang_path), &out_dir)?;
         render_vault(*lang, &format!("{}/vault-9f3c7b", lang_path), &out_dir)?;
         render_login(*lang, &format!("{}/login", lang_path), &out_dir)?;
+        render_reset_password(*lang, &format!("{}/reset-password", lang_path), &out_dir)?;
         render_register(*lang, &format!("{}/register", lang_path), &out_dir)?;
         render_register_success(*lang, &format!("{}/register/success", lang_path), &out_dir)?;
         render_affiliate(*lang, &format!("{}/affiliate", lang_path), &out_dir)?;
@@ -173,6 +175,16 @@ fn render_login(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
     let seo = login_seo(lang);
+    let doc = render_document(lang, &seo, &body, None);
+    write_page(out_dir, relative_path, &doc)
+}
+
+fn render_reset_password(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}", format!("{}/reset-password", lang.as_path()));
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
+    dom.rebuild_in_place();
+    let body = render_ssg(&mut dom);
+    let seo = reset_password_seo(lang);
     let doc = render_document(lang, &seo, &body, None);
     write_page(out_dir, relative_path, &doc)
 }

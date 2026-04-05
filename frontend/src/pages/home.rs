@@ -34,6 +34,7 @@ const SUPPORTED_LIVE_DEMO_SYMBOLS: &[&str] = &[
     "DOGEUSDT",
     "XRPUSDT",
 ];
+const HOME_MARKET_PULSE_COUNT: usize = 18;
 
 #[component]
 pub fn HomePage(lang: Language) -> Element {
@@ -433,7 +434,7 @@ pub fn HomePage(lang: Language) -> Element {
                         }
                     }
                     div { class: "market-pulse-grid",
-                        for mover in market_movers.read().iter().take(15) {
+                        for mover in market_movers.read().iter().take(HOME_MARKET_PULSE_COUNT) {
                             {
                                 let positive = mover.change_pct >= 0.0;
                                 let change_color = if positive { "#28e4a4" } else { "#ff7a7a" };
@@ -973,6 +974,14 @@ fn fallback_market_movers() -> Vec<MarketMover> {
         MarketMover { symbol: "AVAX/USDT".to_string(), change_pct: -2.18, price: Some(36.0) },
         MarketMover { symbol: "DOT/USDT".to_string(), change_pct: 0.71, price: Some(7.3) },
         MarketMover { symbol: "MATIC/USDT".to_string(), change_pct: -0.56, price: Some(0.93) },
+        MarketMover { symbol: "LINK/USDT".to_string(), change_pct: 1.41, price: Some(18.4) },
+        MarketMover { symbol: "TRX/USDT".to_string(), change_pct: 0.48, price: Some(0.13) },
+        MarketMover { symbol: "LTC/USDT".to_string(), change_pct: -0.91, price: Some(82.6) },
+        MarketMover { symbol: "BCH/USDT".to_string(), change_pct: 1.18, price: Some(474.0) },
+        MarketMover { symbol: "UNI/USDT".to_string(), change_pct: -1.09, price: Some(11.2) },
+        MarketMover { symbol: "ATOM/USDT".to_string(), change_pct: 0.77, price: Some(9.4) },
+        MarketMover { symbol: "NEAR/USDT".to_string(), change_pct: 2.06, price: Some(6.8) },
+        MarketMover { symbol: "APT/USDT".to_string(), change_pct: -0.64, price: Some(10.7) },
     ]
 }
 
@@ -1003,8 +1012,34 @@ async fn fetch_market_movers() -> Option<Vec<MarketMover>> {
         .collect();
 
     movers.sort_by(|a, b| b.change_pct.abs().total_cmp(&a.change_pct.abs()));
-    movers.truncate(15);
+    movers = merge_market_movers_with_fallback(movers);
     Some(movers)
+}
+
+fn merge_market_movers_with_fallback(mut live: Vec<MarketMover>) -> Vec<MarketMover> {
+    let mut merged: Vec<MarketMover> = Vec::with_capacity(HOME_MARKET_PULSE_COUNT);
+
+    for mover in live.drain(..) {
+        if merged.iter().any(|existing| existing.symbol == mover.symbol) {
+            continue;
+        }
+        merged.push(mover);
+        if merged.len() == HOME_MARKET_PULSE_COUNT {
+            return merged;
+        }
+    }
+
+    for mover in fallback_market_movers() {
+        if merged.iter().any(|existing| existing.symbol == mover.symbol) {
+            continue;
+        }
+        merged.push(mover);
+        if merged.len() == HOME_MARKET_PULSE_COUNT {
+            break;
+        }
+    }
+
+    merged
 }
 
 #[cfg(target_arch = "wasm32")]

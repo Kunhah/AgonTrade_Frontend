@@ -207,6 +207,17 @@ pub fn login_seo(lang: Language) -> SeoContent {
     }
 }
 
+pub fn reset_password_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: "Reset Password | EpochalQuant".to_string(),
+        description: "Reset your EpochalQuant account password securely.".to_string(),
+        path: page_path(lang, "reset-password"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("reset-password"),
+    }
+}
+
 pub fn console_seo(lang: Language) -> SeoContent {
     SeoContent {
         title: t(lang, "meta.console.title").to_string(),

@@ -271,6 +271,26 @@ impl EmailService {
             .await
     }
 
+    pub async fn send_password_reset_email(
+        &self,
+        email: &str,
+        username: &str,
+        token: &str,
+    ) -> Result<(), EmailError> {
+        let reset_link = format!(
+            "{}/en-us/reset-password?token={}",
+            self.app_base_url.trim_end_matches('/'),
+            token
+        );
+        let html = password_reset_email_html(username, &reset_link);
+        self.send_email(
+            &[email.to_string()],
+            "Reset your EpochalQuant password",
+            &html,
+        )
+        .await
+    }
+
     pub async fn send_admin_login_approval_alert(
         &self,
         recipients: &[String],
@@ -1447,6 +1467,24 @@ fn welcome_email_html(username: &str) -> String {
   <p>If you need anything, reply to this email and our team will help.</p>
 </div>"#,
             username = username
+        ),
+    )
+}
+
+fn password_reset_email_html(username: &str, link: &str) -> String {
+    brand_email_document(
+        "Reset your EpochalQuant password",
+        &format!(
+            r#"<div class="hero">
+  <h1>Password reset request</h1>
+  <p>Hi {username},</p>
+  <p>Use the secure link below to choose a new password for your EpochalQuant account.</p>
+  <a class="cta" href="{link}">Reset my password</a>
+  <p>This link expires in 30 minutes and can be used only once.</p>
+  <p>If you did not request this, you can ignore this email.</p>
+</div>"#,
+            username = username,
+            link = link
         ),
     )
 }

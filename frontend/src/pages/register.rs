@@ -25,6 +25,8 @@ struct RegisterTierOption {
     price: &'static str,
     summary: &'static str,
     featured: bool,
+    accent: &'static str,
+    bullets: [&'static str; 3],
 }
 
 #[component]
@@ -41,6 +43,7 @@ pub fn RegisterPage(lang: Language) -> Element {
     let mut email = use_signal(String::new);
     let mut password = use_signal(String::new);
     let mut confirm_password = use_signal(String::new);
+    let mut current_step = use_signal(|| 1usize);
     let mut selected_tier = use_signal(initial_selected_tier);
     let mut selected_billing = use_signal(initial_selected_billing);
     let mut selected_payment_method = use_signal(initial_selected_payment_method);
@@ -52,6 +55,50 @@ pub fn RegisterPage(lang: Language) -> Element {
     let debug_trace = use_signal(String::new);
     let loading = use_signal(|| false);
     let tier_options = register_tier_options();
+
+    let mut go_to_plan_step = {
+        to_owned![username, email, password, confirm_password, error_message, current_step];
+        move |_| {
+            if username.read().trim().is_empty()
+                || email.read().trim().is_empty()
+                || password.read().trim().is_empty()
+                || confirm_password.read().trim().is_empty()
+            {
+                error_message.set(Some("All fields are required.".into()));
+                return;
+            }
+            if username.read().trim().chars().count() < 3 {
+                error_message.set(Some(
+                    "Username must have at least 3 characters.".to_string(),
+                ));
+                return;
+            }
+            if !looks_like_email(email.read().as_str()) {
+                error_message.set(Some("Please enter a valid email address.".to_string()));
+                return;
+            }
+            if password.read().chars().count() < 8 {
+                error_message.set(Some(
+                    "Password must have at least 8 characters.".to_string(),
+                ));
+                return;
+            }
+            if password.read().as_str() != confirm_password.read().as_str() {
+                error_message.set(Some("Passwords do not match.".to_string()));
+                return;
+            }
+            error_message.set(None);
+            current_step.set(2);
+        }
+    };
+
+    let mut go_to_identity_step = {
+        to_owned![current_step, error_message];
+        move |_| {
+            error_message.set(None);
+            current_step.set(1);
+        }
+    };
 
     let mut submit_register = {
         to_owned![
@@ -288,141 +335,237 @@ pub fn RegisterPage(lang: Language) -> Element {
         div { class: "dashboard-page",
             main { class: "main-content", style: "padding-top: 5.5rem;",
                 div { class: "container",
-                    div { class: "auth-form",
+                    div { class: "auth-form auth-form-register",
                         h2 { style: "color: var(--text-light); font-weight: 700; margin-bottom: 0.5rem;", { t(language, "register.title") } }
                         p { style: "color: var(--text-muted); margin-bottom: 1.25rem;", { t(language, "register.subtitle") } }
+                        div {
+                            style: "display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.75rem; margin-bottom: 1.25rem;",
+                            div {
+                                style: format!(
+                                    "padding: 0.95rem 1rem; border-radius: 18px; border: 1px solid {}; background: {};",
+                                    if *current_step.read() == 1 { "rgba(41, 212, 138, 0.45)" } else { "rgba(148, 163, 184, 0.18)" },
+                                    if *current_step.read() == 1 { "linear-gradient(135deg, rgba(13, 79, 62, 0.95), rgba(9, 20, 24, 0.95))" } else { "rgba(10, 14, 22, 0.72)" },
+                                ),
+                                div { style: "color: var(--text-muted); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700;", "Step 1" }
+                                div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.2rem;", "Account details" }
+                                p { style: "color: var(--text-muted); margin: 0.3rem 0 0; font-size: 0.92rem;", "Fill in your identity and access credentials first." }
+                            }
+                            div {
+                                style: format!(
+                                    "padding: 0.95rem 1rem; border-radius: 18px; border: 1px solid {}; background: {};",
+                                    if *current_step.read() == 2 { "rgba(41, 212, 138, 0.45)" } else { "rgba(148, 163, 184, 0.18)" },
+                                    if *current_step.read() == 2 { "linear-gradient(135deg, rgba(13, 79, 62, 0.95), rgba(9, 20, 24, 0.95))" } else { "rgba(10, 14, 22, 0.72)" },
+                                ),
+                                div { style: "color: var(--text-muted); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700;", "Step 2" }
+                                div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.2rem;", "Plan and checkout" }
+                                p { style: "color: var(--text-muted); margin: 0.3rem 0 0; font-size: 0.92rem;", "Choose the tier, billing, and payment path before creating the account." }
+                            }
+                        }
 
                         form { id: "register-form", onsubmit: on_submit, novalidate: true,
-                            div { class: "form-group",
-                                label { class: "form-label", { t(language, "register.username") } }
-                                input {
-                                    id: "register-username",
-                                    class: "form-input",
-                                    value: "{username.read()}",
-                                    oninput: move |evt| username.set(evt.value().clone()),
-                                    placeholder: "satoshi",
-                                }
-                            }
-                            div { class: "form-group",
-                                label { class: "form-label", { t(language, "register.email") } }
-                                input {
-                                    id: "register-email",
-                                    class: "form-input",
-                                    r#type: "email",
-                                    value: "{email.read()}",
-                                    oninput: move |evt| email.set(evt.value().clone()),
-                                    placeholder: "you@example.com",
-                                }
-                            }
-                            div { class: "form-group",
-                                label { class: "form-label", { t(language, "register.password") } }
-                                input {
-                                    id: "register-password",
-                                    class: "form-input",
-                                    r#type: "password",
-                                    value: "{password.read()}",
-                                    oninput: move |evt| password.set(evt.value().clone()),
-                                    placeholder: "••••••••",
-                                }
-                            }
-                            div { class: "form-group",
-                                label { class: "form-label", "Confirm password" }
-                                input {
-                                    id: "register-confirm-password",
-                                    class: "form-input",
-                                    r#type: "password",
-                                    value: "{confirm_password.read()}",
-                                    oninput: move |evt| confirm_password.set(evt.value().clone()),
-                                    placeholder: "••••••••",
-                                }
-                            }
-                            div { class: "form-group",
-                                label { class: "form-label", "Choose your plan" }
-                                p { style: "color: var(--text-muted); margin: 0 0 0.85rem; font-size: 0.94rem;",
-                                    "Accounts are created on the free tier first. If you pick a paid plan, checkout continues right after login."
-                                }
-                                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 0.8rem;",
-                                    for option in tier_options {
-                                        button {
-                                            r#type: "button",
-                                            class: "btn",
-                                            style: format!(
-                                                "text-align: left; border-radius: 18px; padding: 0.95rem 1rem; min-height: 152px; border: 1px solid {}; background: {}; color: var(--text-light); display: flex; flex-direction: column; gap: 0.35rem; position: relative;",
-                                                if *selected_tier.read() == option.id { "rgba(0, 182, 133, 0.55)" } else { "rgba(255,255,255,0.08)" },
-                                                if *selected_tier.read() == option.id { "rgba(10, 64, 55, 0.88)" } else { "rgba(13, 16, 22, 0.85)" },
-                                            ),
-                                            onclick: move |_| selected_tier.set(option.id.to_string()),
-                                            if option.featured {
-                                                span { style: "position: absolute; top: 0.8rem; right: 0.8rem; font-size: 0.68rem; letter-spacing: 0.08em; font-weight: 700; color: #04140f; background: #33d69f; border: 1px solid rgba(255,255,255,0.24); border-radius: 999px; padding: 0.18rem 0.55rem;", "MOST POPULAR" }
+                            if *current_step.read() == 1 {
+                                div {
+                                    style: "display: grid; gap: 1rem;",
+                                    div {
+                                        style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.9rem;",
+                                        div { class: "form-group",
+                                            label { class: "form-label", { t(language, "register.username") } }
+                                            input {
+                                                id: "register-username",
+                                                class: "form-input",
+                                                value: "{username.read()}",
+                                                oninput: move |evt| username.set(evt.value().clone()),
+                                                placeholder: "satoshi",
                                             }
-                                            strong { style: "font-size: 1rem; padding-right: 5.8rem;", "{option.name}" }
-                                            div { style: "font-size: 1.15rem; font-weight: 700; color: var(--accent-green);", "{option.price}" }
-                                            div { style: "font-size: 0.86rem; color: var(--text-muted); line-height: 1.45;", "{option.summary}" }
+                                        }
+                                        div { class: "form-group",
+                                            label { class: "form-label", { t(language, "register.email") } }
+                                            input {
+                                                id: "register-email",
+                                                class: "form-input",
+                                                r#type: "email",
+                                                value: "{email.read()}",
+                                                oninput: move |evt| email.set(evt.value().clone()),
+                                                placeholder: "you@example.com",
+                                            }
+                                        }
+                                    }
+                                    div {
+                                        style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.9rem;",
+                                        div { class: "form-group",
+                                            label { class: "form-label", { t(language, "register.password") } }
+                                            input {
+                                                id: "register-password",
+                                                class: "form-input",
+                                                r#type: "password",
+                                                value: "{password.read()}",
+                                                oninput: move |evt| password.set(evt.value().clone()),
+                                                placeholder: "••••••••",
+                                            }
+                                        }
+                                        div { class: "form-group",
+                                            label { class: "form-label", "Confirm password" }
+                                            input {
+                                                id: "register-confirm-password",
+                                                class: "form-input",
+                                                r#type: "password",
+                                                value: "{confirm_password.read()}",
+                                                oninput: move |evt| confirm_password.set(evt.value().clone()),
+                                                placeholder: "••••••••",
+                                            }
+                                        }
+                                    }
+                                    div {
+                                        style: "border-radius: 22px; border: 1px solid rgba(148, 163, 184, 0.16); background: linear-gradient(145deg, rgba(9, 13, 22, 0.96), rgba(10, 28, 26, 0.88)); padding: 1.2rem;",
+                                        div { style: "color: var(--text-light); font-weight: 700; font-size: 1.04rem;", "Secure onboarding" }
+                                        p { style: "color: var(--text-muted); margin: 0.45rem 0 0; line-height: 1.6;",
+                                            "This first step only captures the account identity. Tier selection and payment options appear in the next screen so the layout can stay wider and easier to scan."
+                                        }
+                                    }
+                                    button {
+                                        class: "btn btn-primary",
+                                        r#type: "button",
+                                        onclick: go_to_plan_step,
+                                        style: "width: 100%;",
+                                        "Next: choose your tier"
+                                    }
+                                }
+                            } else {
+                                div {
+                                    style: "display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(260px, 0.8fr); gap: 1rem; align-items: start;",
+                                    div {
+                                        style: "border-radius: 24px; border: 1px solid rgba(56, 189, 248, 0.18); background: linear-gradient(160deg, rgba(8, 14, 24, 0.98), rgba(7, 24, 25, 0.95)); padding: 1.1rem;",
+                                        div { class: "form-group",
+                                            label { class: "form-label", "Choose your plan" }
+                                            p { style: "color: var(--text-muted); margin: 0 0 0.9rem; font-size: 0.94rem;",
+                                                "Accounts are created on the free tier first. If you pick a paid plan, checkout continues right after login."
+                                            }
+                                            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.85rem;",
+                                                for option in tier_options.clone() {
+                                                    button {
+                                                        r#type: "button",
+                                                        class: "btn",
+                                                        style: format!(
+                                                            "text-align: left; border-radius: 22px; padding: 1rem 1rem 1.05rem; min-height: 210px; border: 1px solid {}; background: {}; color: var(--text-light); display: flex; flex-direction: column; gap: 0.45rem; position: relative; box-shadow: {}; transform: {}; transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;",
+                                                            if *selected_tier.read() == option.id { option.accent } else { "rgba(255,255,255,0.08)" },
+                                                            if *selected_tier.read() == option.id {
+                                                                format!("linear-gradient(155deg, {}, rgba(7, 18, 21, 0.96))", option.accent.replace("0.72", "0.28").replace("0.48", "0.22"))
+                                                            } else {
+                                                                "linear-gradient(155deg, rgba(12, 16, 26, 0.96), rgba(9, 12, 20, 0.92))".to_string()
+                                                            },
+                                                            if *selected_tier.read() == option.id { "0 20px 40px rgba(0,0,0,0.28)" } else { "none" },
+                                                            if *selected_tier.read() == option.id { "translateY(-3px)" } else { "translateY(0)" },
+                                                        ),
+                                                        onclick: move |_| selected_tier.set(option.id.to_string()),
+                                                        if option.featured {
+                                                            span { style: "position: absolute; top: 0.8rem; right: 0.8rem; font-size: 0.68rem; letter-spacing: 0.08em; font-weight: 700; color: #04140f; background: #33d69f; border: 1px solid rgba(255,255,255,0.24); border-radius: 999px; padding: 0.18rem 0.55rem;", "MOST POPULAR" }
+                                                        }
+                                                        if *selected_tier.read() == option.id {
+                                                            span { style: "position: absolute; top: 0.85rem; left: 0.85rem; width: 28px; height: 28px; border-radius: 999px; background: rgba(52, 211, 153, 0.18); border: 1px solid rgba(52, 211, 153, 0.7); display: inline-flex; align-items: center; justify-content: center; color: #8ff7c8; font-weight: 800;", "✓" }
+                                                        }
+                                                        strong { style: "font-size: 1.05rem; padding-right: 5.8rem; margin-top: 1.8rem;", "{option.name}" }
+                                                        div { style: "font-size: 1.2rem; font-weight: 700; color: var(--text-light);", "{option.price}" }
+                                                        div { style: "font-size: 0.89rem; color: var(--text-muted); line-height: 1.5;", "{option.summary}" }
+                                                        ul { style: "margin: 0.35rem 0 0; padding-left: 1rem; color: var(--text-muted); display: grid; gap: 0.3rem; font-size: 0.84rem;",
+                                                            for bullet in option.bullets {
+                                                                li { "{bullet}" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem;" ,
+                                            div { class: "form-group", style: "margin-bottom: 0;",
+                                                label { class: "form-label", "Billing cycle" }
+                                                select {
+                                                    class: "form-input",
+                                                    value: "{selected_billing.read()}",
+                                                    onchange: move |evt| selected_billing.set(evt.value()),
+                                                    option { value: "monthly", "Monthly" }
+                                                    option { value: "annual", "Annual" }
+                                                }
+                                            }
+                                            div { class: "form-group", style: "margin-bottom: 0;",
+                                                label { class: "form-label", "Payment method" }
+                                                select {
+                                                    class: "form-input",
+                                                    value: "{selected_payment_method.read()}",
+                                                    onchange: move |evt| selected_payment_method.set(evt.value()),
+                                                    option { value: "card", "Card / wallets" }
+                                                    option { value: "link", "Link" }
+                                                    option { value: "paypal", "PayPal" }
+                                                    option { value: "crypto", "Crypto" }
+                                                }
+                                            }
+                                        }
+                                        div { class: "form-group",
+                                            label { class: "form-label", style: "display: flex; align-items: center; gap: 0.6rem;" ,
+                                                input {
+                                                    r#type: "checkbox",
+                                                    checked: *accept_legal.read(),
+                                                    oninput: move |_| {
+                                                        let current = *accept_legal.read();
+                                                        accept_legal.set(!current);
+                                                    },
+                                                }
+                                                span { style: "color: var(--text-muted); font-size: 0.95rem;",
+                                                    { t(language, "register.legal.prefix") }
+                                                    " "
+                                                    Link {
+                                                        to: Route::TermsRoute { lang: language },
+                                                        style: "color: var(--accent-green); text-decoration: underline;",
+                                                        { t(language, "register.legal.terms") }
+                                                    }
+                                                    " "
+                                                    { t(language, "register.legal.and") }
+                                                    " "
+                                                    Link {
+                                                        to: Route::PrivacyRoute { lang: language },
+                                                        style: "color: var(--accent-green); text-decoration: underline;",
+                                                        { t(language, "register.legal.privacy") }
+                                                    }
+                                                    { t(language, "register.legal.suffix") }
+                                                }
+                                            }
+                                        }
+                                        div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.5rem;",
+                                            button {
+                                                class: "btn btn-outline-custom",
+                                                r#type: "button",
+                                                onclick: go_to_identity_step,
+                                                style: "flex: 1 1 180px;",
+                                                "Back"
+                                            }
+                                            button {
+                                                class: "btn btn-primary",
+                                                r#type: "submit",
+                                                onclick: on_click_submit,
+                                                disabled: *loading.read(),
+                                                style: "flex: 1 1 240px;",
+                                                { if *loading.read() { "Submitting..." } else { t(language, "register.submit") } }
+                                            }
+                                        }
+                                    }
+                                    div {
+                                        style: "border-radius: 24px; border: 1px solid rgba(41, 212, 138, 0.2); background: linear-gradient(180deg, rgba(10, 18, 26, 0.96), rgba(7, 24, 21, 0.94)); padding: 1.1rem; position: sticky; top: 6.5rem;",
+                                        div { style: "color: var(--text-muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700;", "Selection" }
+                                        div { style: "color: var(--text-light); font-size: 1.35rem; font-weight: 700; margin-top: 0.35rem;",
+                                            "{selected_plan_name(selected_tier.read().as_str(), &tier_options)}"
+                                        }
+                                        div { style: "color: var(--accent-green); font-size: 1rem; font-weight: 700; margin-top: 0.25rem;",
+                                            "{selected_plan_price(selected_tier.read().as_str(), &tier_options)}"
+                                        }
+                                        p { style: "color: var(--text-muted); line-height: 1.6; margin: 0.8rem 0 0;",
+                                            "{selected_plan_summary(selected_tier.read().as_str(), &tier_options)}"
+                                        }
+                                        div { style: "margin-top: 1rem; padding-top: 1rem; border-top: 1px solid rgba(148, 163, 184, 0.14); display: grid; gap: 0.55rem; color: var(--text-muted); font-size: 0.92rem;",
+                                            div { strong { style: "color: var(--text-light);", "Billing: " } "{selected_billing.read()}" }
+                                            div { strong { style: "color: var(--text-light);", "Payment: " } "{selected_payment_method.read()}" }
+                                            div { strong { style: "color: var(--text-light);", "Account: " } "{email.read()}" }
                                         }
                                     }
                                 }
-                            }
-                            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem;" ,
-                                div { class: "form-group", style: "margin-bottom: 0;",
-                                    label { class: "form-label", "Billing cycle" }
-                                    select {
-                                        class: "form-input",
-                                        value: "{selected_billing.read()}",
-                                        onchange: move |evt| selected_billing.set(evt.value()),
-                                        option { value: "monthly", "Monthly" }
-                                        option { value: "annual", "Annual" }
-                                    }
-                                }
-                                div { class: "form-group", style: "margin-bottom: 0;",
-                                    label { class: "form-label", "Payment method" }
-                                    select {
-                                        class: "form-input",
-                                        value: "{selected_payment_method.read()}",
-                                        onchange: move |evt| selected_payment_method.set(evt.value()),
-                                        option { value: "card", "Card / wallets" }
-                                        option { value: "link", "Link" }
-                                        option { value: "paypal", "PayPal" }
-                                        option { value: "crypto", "Crypto" }
-                                    }
-                                }
-                            }
-                            div { class: "form-group",
-                                label { class: "form-label", style: "display: flex; align-items: center; gap: 0.6rem;" ,
-                                    input {
-                                        r#type: "checkbox",
-                                        checked: *accept_legal.read(),
-                                        oninput: move |_| {
-                                            let current = *accept_legal.read();
-                                            accept_legal.set(!current);
-                                        },
-                                    }
-                                    span { style: "color: var(--text-muted); font-size: 0.95rem;",
-                                        { t(language, "register.legal.prefix") }
-                                        " "
-                                        Link {
-                                            to: Route::TermsRoute { lang: language },
-                                            style: "color: var(--accent-green); text-decoration: underline;",
-                                            { t(language, "register.legal.terms") }
-                                        }
-                                        " "
-                                        { t(language, "register.legal.and") }
-                                        " "
-                                        Link {
-                                            to: Route::PrivacyRoute { lang: language },
-                                            style: "color: var(--accent-green); text-decoration: underline;",
-                                            { t(language, "register.legal.privacy") }
-                                        }
-                                        { t(language, "register.legal.suffix") }
-                                    }
-                                }
-                            }
-                            button {
-                                class: "btn btn-primary",
-                                r#type: "submit",
-                                onclick: on_click_submit,
-                                disabled: *loading.read(),
-                                style: "margin-top: 0.5rem; width: 100%;",
-                                { if *loading.read() { "Submitting..." } else { t(language, "register.submit") } }
                             }
                         }
 
@@ -515,6 +658,8 @@ fn register_tier_options() -> Vec<RegisterTierOption> {
             price: "$0",
             summary: "Open your account with the free workspace and one bot slot.",
             featured: false,
+            accent: "rgba(125, 211, 252, 0.48)",
+            bullets: ["1 active bot", "Core dashboard access", "Best for trying the platform"],
         },
         RegisterTierOption {
             id: "basic",
@@ -522,6 +667,8 @@ fn register_tier_options() -> Vec<RegisterTierOption> {
             price: "$27.70/mo",
             summary: "More bots, more backtests, and a cleaner step up from Starter.",
             featured: false,
+            accent: "rgba(96, 165, 250, 0.48)",
+            bullets: ["Expanded bot capacity", "More backtests per day", "Good for solo traders"],
         },
         RegisterTierOption {
             id: "pro",
@@ -529,6 +676,8 @@ fn register_tier_options() -> Vec<RegisterTierOption> {
             price: "$77.70/mo",
             summary: "Best balance of bot capacity, simulations, and execution features.",
             featured: true,
+            accent: "rgba(52, 211, 153, 0.72)",
+            bullets: ["Balanced execution limits", "More simulation depth", "Recommended default plan"],
         },
         RegisterTierOption {
             id: "advanced",
@@ -536,6 +685,8 @@ fn register_tier_options() -> Vec<RegisterTierOption> {
             price: "$147.70/mo",
             summary: "Higher limits and stronger research depth for active operators.",
             featured: false,
+            accent: "rgba(250, 204, 21, 0.48)",
+            bullets: ["Higher execution ceilings", "Deeper research workflows", "For active daily operators"],
         },
         RegisterTierOption {
             id: "vip",
@@ -543,6 +694,8 @@ fn register_tier_options() -> Vec<RegisterTierOption> {
             price: "$277.70/mo",
             summary: "Large-scale retail setup with premium limits and support.",
             featured: false,
+            accent: "rgba(251, 146, 60, 0.48)",
+            bullets: ["Premium support tier", "Large capacity limits", "For heavy retail usage"],
         },
         RegisterTierOption {
             id: "fund",
@@ -550,8 +703,34 @@ fn register_tier_options() -> Vec<RegisterTierOption> {
             price: "$477.70/mo",
             summary: "Fund-grade plan with max capacity and support.",
             featured: false,
+            accent: "rgba(244, 114, 182, 0.48)",
+            bullets: ["Maximum platform capacity", "Top support priority", "Built for fund operations"],
         }
     ]
+}
+
+fn selected_plan_name<'a>(selected_tier: &str, options: &'a [RegisterTierOption]) -> &'a str {
+    options
+        .iter()
+        .find(|option| option.id == selected_tier)
+        .map(|option| option.name)
+        .unwrap_or("Pro")
+}
+
+fn selected_plan_price<'a>(selected_tier: &str, options: &'a [RegisterTierOption]) -> &'a str {
+    options
+        .iter()
+        .find(|option| option.id == selected_tier)
+        .map(|option| option.price)
+        .unwrap_or("$77.70/mo")
+}
+
+fn selected_plan_summary<'a>(selected_tier: &str, options: &'a [RegisterTierOption]) -> &'a str {
+    options
+        .iter()
+        .find(|option| option.id == selected_tier)
+        .map(|option| option.summary)
+        .unwrap_or("Best balance of bot capacity, simulations, and execution features.")
 }
 
 fn initial_selected_tier() -> String {
@@ -642,17 +821,21 @@ fn friendly_register_error(message: &str) -> String {
             "HTTP 500: Registration failed because frontend could not communicate with backend. Reason: {normalized}"
         );
     }
-    if lower.contains("already exists") {
-        log_register("register:cause account already exists");
-        return "This e-mail is already registered.".to_string();
-    }
     if lower.contains("email") && lower.contains("use") {
         log_register("register:cause email already in use");
+        return "This e-mail is already registered.".to_string();
+    }
+    if lower.contains("email") && lower.contains("exist") {
+        log_register("register:cause email already exists");
         return "This e-mail is already registered.".to_string();
     }
     if lower.contains("username") && lower.contains("exists") {
         log_register("register:cause username already exists");
         return "This username is already taken.".to_string();
+    }
+    if lower.contains("already exists") {
+        log_register("register:cause account already exists");
+        return "An account with these details already exists.".to_string();
     }
     if lower.contains("username, email, and password are required") {
         log_register("register:cause required_fields_missing_backend");

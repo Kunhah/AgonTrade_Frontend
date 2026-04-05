@@ -23,6 +23,8 @@ use web_sys::{Headers, Request, RequestInit, Response};
 #[cfg(target_arch = "wasm32")]
 use crate::app::Route;
 #[cfg(target_arch = "wasm32")]
+use crate::components::auth_panel::clear_auth_storage;
+#[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::{grpc_bytes, grpc_json, grpc_text};
 #[cfg(target_arch = "wasm32")]
 use crate::utils::http::{set_credentials, set_csrf_header};
@@ -1055,6 +1057,19 @@ pub fn VaultPage(lang: Language) -> Element {
             })
             .cloned()
             .collect()
+    };
+    let logout = {
+        #[cfg(target_arch = "wasm32")]
+        let navigator = navigator.clone();
+        to_owned![vault_access_error];
+        move |_| {
+            vault_access_error.set(None);
+            #[cfg(target_arch = "wasm32")]
+            {
+                clear_auth_storage();
+                navigator.replace(Route::LoginRoute { lang: language });
+            }
+        }
     };
     let published_blog_post_count = blog_posts.read().iter().filter(|post| post.published).count();
     let blog_library_revealed = *blog_loading.read()
@@ -3443,6 +3458,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 div { class: "vault-header-badges",
                     span { class: "badge badge-warning", "SOC2-ready" }
                     span { class: "badge badge-success", "SSO + MFA enforced" }
+                    button { class: "btn btn-outline-custom", onclick: logout, { t(language, "nav.logout") } }
                 }
             }
 

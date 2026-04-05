@@ -6,6 +6,7 @@ pub mod vault;
 pub mod register;
 pub mod register_success;
 pub mod login;
+pub mod reset_password;
 pub mod freebies;
 pub mod affiliate;
 pub mod reseller;

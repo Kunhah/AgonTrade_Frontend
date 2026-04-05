@@ -16,7 +16,8 @@ const AUTH_HANDLER_TIMEOUT: Duration = Duration::from_secs(12);
 use crate::affiliate::AffiliateRegisterRequest;
 use crate::auth::{
     self, AuthService, ConfirmationResponse, CurrentUserResponse, LoginRequest as AuthLoginRequest,
-    RegisterRequest, RegisterResponse, TrialActivateRequest, TrialActivateResponse,
+    PasswordResetConfirmRequest, PasswordResetRequest, PasswordResetResponse, RegisterRequest,
+    RegisterResponse, TrialActivateRequest, TrialActivateResponse,
 };
 use crate::business_metrics::MetricsDelta;
 use crate::contexts::identity::application::IdentityApplication;
@@ -235,17 +236,15 @@ pub async fn register_handler(
             );
             resp
         }
-        Err(auth::AuthError::AlreadyExists(_)) => {
+        Err(auth::AuthError::AlreadyExists(message)) => {
             IdentityApplication::auth_failure_delay().await;
             println!(
-                "[auth][register] failure username={} email={} cause=already_exists",
+                "[auth][register] failure username={} email={} cause=already_exists message={}",
                 username.trim(),
-                email.trim()
+                email.trim(),
+                message
             );
-            return Err((
-                StatusCode::CONFLICT,
-                "Email already exists in the database.".to_string(),
-            ));
+            return Err((StatusCode::CONFLICT, message));
         }
         Err(err) => {
             println!(
@@ -310,6 +309,32 @@ pub async fn confirm_handler(
                 success: true,
                 message: "If the token is valid, your account has been confirmed.".into(),
             }))
+        }
+    }
+}
+
+pub async fn request_password_reset_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Json(payload): Json<PasswordResetRequest>,
+) -> Result<Json<PasswordResetResponse>, (StatusCode, String)> {
+    match auth_service.request_password_reset(payload).await {
+        Ok(resp) => Ok(Json(resp)),
+        Err(err) => {
+            IdentityApplication::auth_failure_delay().await;
+            Err(map_auth_error_public(err))
+        }
+    }
+}
+
+pub async fn reset_password_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Json(payload): Json<PasswordResetConfirmRequest>,
+) -> Result<Json<PasswordResetResponse>, (StatusCode, String)> {
+    match auth_service.reset_password(payload).await {
+        Ok(resp) => Ok(Json(resp)),
+        Err(err) => {
+            IdentityApplication::auth_failure_delay().await;
+            Err(map_auth_error_public(err))
         }
     }
 }

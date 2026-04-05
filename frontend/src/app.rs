@@ -38,6 +38,7 @@ use crate::{
         profile::ProfilePage,
         register::RegisterPage,
         register_success::RegisterSuccessPage,
+        reset_password::ResetPasswordPage,
         privacy::PrivacyPage,
         terms::TermsPage,
         crypto_checkout::CryptoCheckoutPage,
@@ -91,6 +92,10 @@ pub enum Route {
     #[layout(AppShell)]
     #[route("/login")]
     LoginAuto {},
+
+    #[layout(AppShell)]
+    #[route("/reset-password")]
+    ResetPasswordAuto {},
 
     #[layout(AppShell)]
     #[route("/freebies")]
@@ -147,6 +152,10 @@ pub enum Route {
     #[layout(AppShell)]
     #[route("/:lang/login")]
     LoginRoute { lang: Language },
+
+    #[layout(AppShell)]
+    #[route("/:lang/reset-password")]
+    ResetPasswordRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang/freebies")]
@@ -258,6 +267,11 @@ fn RegisterSuccessRoute(lang: Language) -> Element {
 #[component]
 fn LoginRoute(lang: Language) -> Element {
     rsx!( LoginPage { lang } )
+}
+
+#[component]
+fn ResetPasswordRoute(lang: Language) -> Element {
+    rsx!( ResetPasswordPage { lang } )
 }
 
 #[component]
@@ -712,6 +726,18 @@ fn LoginAuto() -> Element {
 }
 
 #[component]
+fn ResetPasswordAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::ResetPasswordRoute { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
 fn FreebiesAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
     let navigator = use_navigator();
@@ -824,6 +850,7 @@ mod tests {
         assert!(matches!(Route::from_str("/register"), Ok(Route::RegisterAuto {})));
         assert!(matches!(Route::from_str("/register/success"), Ok(Route::RegisterSuccessAuto {})));
         assert!(matches!(Route::from_str("/login"), Ok(Route::LoginAuto {})));
+        assert!(matches!(Route::from_str("/reset-password"), Ok(Route::ResetPasswordAuto {})));
         assert!(matches!(Route::from_str("/freebies"), Ok(Route::FreebiesAuto {})));
         assert!(matches!(Route::from_str("/affiliate"), Ok(Route::AffiliateAuto {})));
         assert!(matches!(Route::from_str("/reseller"), Ok(Route::ResellerAuto {})));
@@ -863,6 +890,10 @@ mod tests {
         assert!(matches!(
             Route::from_str("/en-us/login"),
             Ok(Route::LoginRoute { lang }) if lang == Language::EnUs
+        ));
+        assert!(matches!(
+            Route::from_str("/en-us/reset-password"),
+            Ok(Route::ResetPasswordRoute { lang }) if lang == Language::EnUs
         ));
         assert!(matches!(
             Route::from_str("/en-us/freebies"),
@@ -929,6 +960,7 @@ fn current_language(route: &Route) -> Language {
         | Route::RegisterRoute { lang }
         | Route::RegisterSuccessRoute { lang }
         | Route::LoginRoute { lang }
+        | Route::ResetPasswordRoute { lang }
         | Route::FreebiesRoute { lang }
         | Route::AffiliateRoute { lang }
         | Route::ResellerRoute { lang }
@@ -946,6 +978,7 @@ fn current_language(route: &Route) -> Language {
         | Route::RegisterAuto {}
         | Route::RegisterSuccessAuto {}
         | Route::LoginAuto {}
+        | Route::ResetPasswordAuto {}
         | Route::FreebiesAuto {}
         | Route::AffiliateAuto {}
         | Route::ResellerAuto {}
@@ -980,6 +1013,9 @@ fn route_for_language(route: &Route, language: Language) -> Route {
             Route::RegisterSuccessRoute { lang: language }
         }
         Route::LoginAuto {} | Route::LoginRoute { .. } => Route::LoginRoute { lang: language },
+        Route::ResetPasswordAuto {} | Route::ResetPasswordRoute { .. } => {
+            Route::ResetPasswordRoute { lang: language }
+        }
         Route::FreebiesAuto {} | Route::FreebiesRoute { .. } => Route::FreebiesRoute { lang: language },
         Route::AffiliateAuto {} | Route::AffiliateRoute { .. } => Route::AffiliateRoute { lang: language },
         Route::ResellerAuto {} | Route::ResellerRoute { .. } => Route::ResellerRoute { lang: language },

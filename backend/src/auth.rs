@@ -70,6 +70,17 @@ pub struct TrialActivateRequest {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PasswordResetRequest {
+    pub email: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PasswordResetConfirmRequest {
+    pub token: String,
+    pub password: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrialActivateResponse {
     pub success: bool,
     pub message: String,
@@ -79,6 +90,12 @@ pub struct TrialActivateResponse {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ConfirmationResponse {
+    pub success: bool,
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PasswordResetResponse {
     pub success: bool,
     pub message: String,
 }
@@ -302,6 +319,9 @@ struct UserRecord {
     is_active: bool,
     confirmed: bool,
     confirmation_token: Option<String>,
+    password_reset_token_hash: Option<String>,
+    password_reset_sent_at: Option<DateTime<Utc>>,
+    password_reset_expires_at: Option<DateTime<Utc>>,
     two_factor_enabled: bool,
     last_login_ip: Option<String>,
     last_machine_fingerprint: Option<String>,
@@ -868,6 +888,146 @@ impl AuthService {
         })
     }
 
+    pub async fn request_password_reset(
+        &self,
+        payload: PasswordResetRequest,
+    ) -> Result<PasswordResetResponse, AuthError> {
+        let email = payload.email.trim().to_lowercase();
+        if email.is_empty() || !is_email(&email) {
+            return Err(AuthError::Validation("Valid email is required".into()));
+        }
+
+        let generic_response = PasswordResetResponse {
+            success: true,
+            message: "If the email exists, a password reset link has been sent.".into(),
+        };
+
+        let Some(user) = self.fetch_user_by_email(&email).await? else {
+            return Ok(generic_response);
+        };
+        if !user.is_active {
+            return Ok(generic_response);
+        }
+
+        let token = Uuid::new_v4().to_string();
+        let token_hash = hash_one_time_token(&token);
+        let now = Utc::now();
+        let expires_at = now + Duration::minutes(30);
+
+        sqlx::query(
+            r#"
+            UPDATE users
+            SET password_reset_token_hash = $1,
+                password_reset_sent_at = $2,
+                password_reset_expires_at = $3,
+                updated_at = $2
+            WHERE id = $4
+            "#,
+        )
+        .bind(&token_hash)
+        .bind(now)
+        .bind(expires_at)
+        .bind(user.id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        self.email_service
+            .send_password_reset_email(&user.email, &user.username, &token)
+            .await
+            .map_err(|e| AuthError::Email(e.to_string()))?;
+
+        Ok(generic_response)
+    }
+
+    pub async fn reset_password(
+        &self,
+        payload: PasswordResetConfirmRequest,
+    ) -> Result<PasswordResetResponse, AuthError> {
+        let token = payload.token.trim();
+        let password = payload.password.trim();
+        if token.is_empty() {
+            return Err(AuthError::Validation("Reset token is required".into()));
+        }
+        if password.chars().count() < 8 {
+            return Err(AuthError::Validation(
+                "Password must have at least 8 characters".into(),
+            ));
+        }
+
+        let token_hash = hash_one_time_token(token);
+        let row = sqlx::query(
+            r#"
+            SELECT id, password_reset_expires_at
+            FROM users
+            WHERE password_reset_token_hash = $1
+            "#,
+        )
+        .bind(&token_hash)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        let Some(row) = row else {
+            return Err(AuthError::Validation(
+                "This password reset link is invalid or has expired".into(),
+            ));
+        };
+
+        let user_id: Uuid = row.get("id");
+        let expires_at: Option<DateTime<Utc>> = row.try_get("password_reset_expires_at").ok();
+        if expires_at.map(|value| value <= Utc::now()).unwrap_or(true) {
+            sqlx::query(
+                r#"
+                UPDATE users
+                SET password_reset_token_hash = NULL,
+                    password_reset_sent_at = NULL,
+                    password_reset_expires_at = NULL,
+                    updated_at = NOW()
+                WHERE id = $1
+                "#,
+            )
+            .bind(user_id)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+            return Err(AuthError::Validation(
+                "This password reset link is invalid or has expired".into(),
+            ));
+        }
+
+        let next_hash = hash_password(password).map_err(map_password_error)?;
+        sqlx::query(
+            r#"
+            UPDATE users
+            SET password_hash = $1,
+                password_reset_token_hash = NULL,
+                password_reset_sent_at = NULL,
+                password_reset_expires_at = NULL,
+                updated_at = NOW()
+            WHERE id = $2
+            "#,
+        )
+        .bind(next_hash)
+        .bind(user_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        sqlx::query(
+            "UPDATE auth_sessions SET revoked_at = NOW() WHERE user_id = $1 AND revoked_at IS NULL",
+        )
+        .bind(user_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        Ok(PasswordResetResponse {
+            success: true,
+            message: "Password updated successfully. You can now log in.".into(),
+        })
+    }
+
     pub async fn mark_trial_converted_by_email(&self, email: &str) -> Result<bool, AuthError> {
         let normalized = email.trim().to_lowercase();
         if normalized.is_empty() || !is_email(&normalized) {
@@ -1370,7 +1530,8 @@ impl AuthService {
         let row = sqlx::query(
             r#"
             SELECT id, username, email, password_hash, tier, roles, is_active, email_verified,
-                   confirmation_token, two_factor_enabled, last_login_ip, last_machine_fingerprint,
+                   confirmation_token, password_reset_token_hash, password_reset_sent_at,
+                   password_reset_expires_at, two_factor_enabled, last_login_ip, last_machine_fingerprint,
                    terms_accepted, privacy_accepted, risk_acknowledged, terms_version,
                    privacy_version, consent_language, consent_ip, consent_user_agent
             FROM users
@@ -1496,7 +1657,8 @@ impl AuthService {
         let row = sqlx::query(
             r#"
             SELECT id, username, email, password_hash, tier, roles, is_active, email_verified,
-                   confirmation_token, two_factor_enabled, last_login_ip, last_machine_fingerprint,
+                   confirmation_token, password_reset_token_hash, password_reset_sent_at,
+                   password_reset_expires_at, two_factor_enabled, last_login_ip, last_machine_fingerprint,
                    terms_accepted, privacy_accepted, risk_acknowledged, terms_version,
                    privacy_version, consent_language, consent_ip, consent_user_agent
             FROM users
@@ -1564,6 +1726,19 @@ impl AuthService {
         let now = Utc::now();
         let expires_at = now + Duration::minutes(10);
 
+        tracing::warn!(
+            user_id = %user.id,
+            username = %user.username,
+            email = %user.email,
+            challenge_id = %challenge_id,
+            reason = %reason,
+            ip = ?client_ip,
+            machine_fingerprint = ?machine_fingerprint,
+            otp_code = %code,
+            expires_at = %expires_at,
+            "issuing email 2FA challenge"
+        );
+
         sqlx::query(
             r#"
             INSERT INTO user_2fa_challenges (
@@ -1616,6 +1791,15 @@ impl AuthService {
         .await
         .map_err(|e| AuthError::Database(e.to_string()))?;
 
+        tracing::warn!(
+            user_id = %user_id,
+            provided_otp = %otp_code,
+            ip = ?client_ip,
+            machine_fingerprint = ?machine_fingerprint,
+            candidate_count = rows.len(),
+            "verifying email 2FA challenge"
+        );
+
         for row in rows {
             let challenge_id: Uuid = row.get("challenge_id");
             let code_hash: String = row.get("code_hash");
@@ -1625,11 +1809,25 @@ impl AuthService {
             let stored_fp: Option<String> = row.try_get("machine_fingerprint").ok();
 
             if consumed || expires_at < now {
+                tracing::warn!(
+                    user_id = %user_id,
+                    challenge_id = %challenge_id,
+                    consumed = consumed,
+                    expires_at = %expires_at,
+                    "skipping expired or consumed 2FA challenge"
+                );
                 continue;
             }
             if let Some(ip) = client_ip {
                 if let Some(stored) = stored_ip.as_deref() {
                     if stored != ip {
+                        tracing::warn!(
+                            user_id = %user_id,
+                            challenge_id = %challenge_id,
+                            provided_ip = %ip,
+                            stored_ip = %stored,
+                            "skipping 2FA challenge due to IP mismatch"
+                        );
                         continue;
                     }
                 }
@@ -1637,11 +1835,29 @@ impl AuthService {
             if let Some(fp) = machine_fingerprint {
                 if let Some(stored) = stored_fp.as_deref() {
                     if stored != fp {
+                        tracing::warn!(
+                            user_id = %user_id,
+                            challenge_id = %challenge_id,
+                            provided_machine_fingerprint = %fp,
+                            stored_machine_fingerprint = %stored,
+                            "skipping 2FA challenge due to machine fingerprint mismatch"
+                        );
                         continue;
                     }
                 }
             }
-            if verify(otp_code, &code_hash).map_err(|e| AuthError::Validation(e.to_string()))? {
+            let matches =
+                verify(otp_code, &code_hash).map_err(|e| AuthError::Validation(e.to_string()))?;
+            tracing::warn!(
+                user_id = %user_id,
+                challenge_id = %challenge_id,
+                matches = matches,
+                expires_at = %expires_at,
+                stored_ip = ?stored_ip,
+                stored_machine_fingerprint = ?stored_fp,
+                "checked 2FA challenge candidate"
+            );
+            if matches {
                 sqlx::query(
                     "UPDATE user_2fa_challenges SET consumed = TRUE WHERE user_id = $1 AND challenge_id = $2",
                 )
@@ -1650,9 +1866,21 @@ impl AuthService {
                 .execute(&self.pool)
                 .await
                 .map_err(|e| AuthError::Database(e.to_string()))?;
+                tracing::warn!(
+                    user_id = %user_id,
+                    challenge_id = %challenge_id,
+                    "2FA challenge accepted and consumed"
+                );
                 return Ok(true);
             }
         }
+        tracing::warn!(
+            user_id = %user_id,
+            provided_otp = %otp_code,
+            ip = ?client_ip,
+            machine_fingerprint = ?machine_fingerprint,
+            "2FA verification failed for all challenge candidates"
+        );
         Err(AuthError::TwoFactorInvalid)
     }
 
@@ -1886,6 +2114,9 @@ fn user_record_from_row(row: sqlx::postgres::PgRow) -> UserRecord {
         is_active: row.try_get("is_active").unwrap_or(true),
         confirmed: row.try_get("email_verified").unwrap_or(false),
         confirmation_token: row.try_get("confirmation_token").ok(),
+        password_reset_token_hash: row.try_get("password_reset_token_hash").ok(),
+        password_reset_sent_at: row.try_get("password_reset_sent_at").ok(),
+        password_reset_expires_at: row.try_get("password_reset_expires_at").ok(),
         two_factor_enabled: row.try_get("two_factor_enabled").unwrap_or(false),
         last_login_ip: row.try_get("last_login_ip").ok(),
         last_machine_fingerprint: row.try_get("last_machine_fingerprint").ok(),
@@ -1930,6 +2161,9 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_verified BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS confirmation_token TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_token_hash TEXT",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_sent_at TIMESTAMPTZ",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_expires_at TIMESTAMPTZ",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_secret TEXT",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ",
@@ -1954,6 +2188,7 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
     for statement in [
         "CREATE UNIQUE INDEX IF NOT EXISTS auth_users_email_unique ON users(email) WHERE email IS NOT NULL",
         "CREATE UNIQUE INDEX IF NOT EXISTS auth_users_confirmation_token_unique ON users(confirmation_token) WHERE confirmation_token IS NOT NULL",
+        "CREATE UNIQUE INDEX IF NOT EXISTS auth_users_password_reset_token_hash_unique ON users(password_reset_token_hash) WHERE password_reset_token_hash IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS auth_users_roles_idx ON users USING GIN (roles)",
     ] {
         sqlx::query(statement)
@@ -2261,6 +2496,10 @@ fn read_jwt_audience() -> Result<String, AuthError> {
 }
 
 fn hash_refresh_token(token: &str) -> String {
+    hash_one_time_token(token)
+}
+
+fn hash_one_time_token(token: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(token.as_bytes());
     hex::encode(hasher.finalize())
