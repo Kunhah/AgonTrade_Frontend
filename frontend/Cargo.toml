@@ -84,6 +84,7 @@ web-sys = { version = "0.3", features = [
     "IntersectionObserver",
     "IntersectionObserverInit",
     "IntersectionObserverEntry",
+    "VisibilityState",
 ] }
 tonic-web-wasm-client = "0.8.0"
 

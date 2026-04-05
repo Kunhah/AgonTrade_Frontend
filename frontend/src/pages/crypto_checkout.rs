@@ -1,16 +1,15 @@
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 use crate::i18n::Language;
-
-#[cfg(target_arch = "wasm32")]
-use wasm_bindgen_futures::spawn_local;
-
-#[cfg(target_arch = "wasm32")]
+use crate::utils::navigation::validated_wallet_uri;
 use serde_json;
-#[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
 #[cfg(target_arch = "wasm32")]
-use crate::utils::navigation::validated_wallet_uri;
+use js_sys::Reflect;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen::JsValue;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::spawn_local;
 
 #[derive(Clone, Debug, PartialEq)]
 struct CryptoInvoice {
@@ -32,54 +31,82 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
     let confirmed = use_signal(|| false);
     let failed = use_signal(|| false);
     let expired = use_signal(|| false);
+    let time_left = use_signal(|| 0i64);
+
+    // ✅ Safe URI
     let safe_payment_uri = invoice()
         .as_ref()
         .and_then(|inv| validated_wallet_uri(&inv.payment_uri).ok());
 
     use_effect({
         let invoice_id_effect = invoice_id.clone();
-        to_owned![invoice, status, status_note, confirmed, failed, expired];
+        to_owned![invoice, status, status_note, confirmed, failed, expired, time_left];
+
         move || {
+            if let Some(stored) = get_invoice_from_storage(&invoice_id_effect) {
+                invoice.set(Some(stored.clone()));
+
+                // ⏱️ Start countdown
+                if let Ok(expiry) = stored.expires_at.parse::<i64>() {
+                    let now = current_unix_timestamp();
+                    time_left.set((expiry - now).max(0));
+                }
+            }
+
+            let invoice_id = invoice_id_effect.clone();
+
+            if !is_safe_invoice_id(&invoice_id) {
+                status.set("invalid_invoice_id".to_string());
+                status_note.set(Some("Invalid invoice identifier format.".to_string()));
+                failed.set(true);
+                return;
+            }
+
             #[cfg(target_arch = "wasm32")]
-            {
-                if let Some(stored) = get_invoice_from_storage(&invoice_id_effect) {
-                    invoice.set(Some(stored));
-                }
-                let invoice_id = invoice_id_effect.clone();
-                if !is_safe_invoice_id(&invoice_id) {
-                    status.set("invalid_invoice_id".to_string());
-                    status_note.set(Some("Invalid invoice identifier format.".to_string()));
-                    failed.set(true);
-                    return;
-                }
-                spawn_local(async move {
-                    loop {
-                        if confirmed() {
-                            break;
-                        }
-                        if let Ok((state, reason)) = fetch_status(&invoice_id).await {
+            spawn_local(async move {
+                loop {
+                    if confirmed() || failed() || expired() {
+                        break;
+                    }
+
+                    if document_is_hidden() {
+                        sleep_ms(3000).await;
+                        continue;
+                    }
+
+                    match fetch_status(&invoice_id).await {
+                        Ok((state, reason)) => {
                             status.set(state.clone());
                             status_note.set(reason.clone());
-                            if state == "confirmed" {
-                                confirmed.set(true);
-                                break;
-                            }
-                            if state == "failed" {
-                                failed.set(true);
-                                break;
-                            }
-                            if state == "expired" {
-                                expired.set(true);
-                                break;
-                            }
-                            if state == "failed" || state == "expired" {
-                                break;
+
+                            match state.as_str() {
+                                "confirmed" => {
+                                    confirmed.set(true);
+                                    break;
+                                }
+                                "failed" => {
+                                    failed.set(true);
+                                    break;
+                                }
+                                "expired" => {
+                                    expired.set(true);
+                                    break;
+                                }
+                                _ => {}
                             }
                         }
-                        gloo_timers::future::TimeoutFuture::new(3000).await;
+                        Err(err) => {
+                            status_note.set(Some(format!("Network error: {}", err)));
+                        }
                     }
-                });
-            }
+
+                    if time_left() > 0 {
+                        time_left.set(time_left() - 3);
+                    }
+
+                    sleep_ms(3000).await;
+                }
+            });
         }
     });
 
@@ -87,30 +114,58 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
         div { class: "container", style: "padding-top: 120px; padding-bottom: 80px;",
             div { class: "row justify-content-center",
                 div { class: "col-lg-8",
+
                     h1 { class: "mb-3", "Crypto payment" }
                     p { class: "text-muted", "Invoice: {invoice_id}" }
 
                     if let Some(inv) = invoice() {
                         div { class: "glass-card", style: "padding: 24px;",
-                            p { class: "mb-1", "Network: {inv.chain}" }
-                            p { class: "mb-1", "Token: {inv.token_symbol}" }
-                            p { class: "mb-1", "Amount: {inv.amount_display}" }
-                            p { class: "mb-3", "Recipient: {inv.recipient}" }
 
-                            if let Some(payment_uri) = safe_payment_uri.clone() {
-                                a { class: "btn btn-primary-custom", href: "{payment_uri}", "Open in wallet" }
-                                button {
-                                    class: "btn btn-outline-custom ms-2",
-                                    onclick: move |_| {
-                                        #[cfg(target_arch = "wasm32")]
-                                        {
-                                            let _ = copy_to_clipboard(&payment_uri);
-                                        }
-                                    },
-                                    "Copy payment link"
+                            p { "Network: {inv.chain}" }
+                            p { "Token: {inv.token_symbol}" }
+                            p { "Amount: {inv.amount_display}" }
+                            p { "Recipient: {inv.recipient}" }
+
+                            if time_left() > 0 {
+                                p { class: "text-warning",
+                                    "Expires in: {time_left()} seconds"
                                 }
-                            } else {
-                                p { class: "text-warning mb-0", "Wallet link unavailable for this invoice." }
+                            }
+
+                            {
+                                if let Some(payment_uri) = safe_payment_uri.clone() {
+                                    let payment_uri_for_copy = payment_uri.clone();
+
+                                    rsx! {
+                                        div { class: "mt-3",
+
+                                            a {
+                                                class: "btn btn-primary-custom",
+                                                href: "{payment_uri}",
+                                                "Open in wallet"
+                                            }
+
+                                            button {
+                                                class: "btn btn-outline-custom ms-2",
+                                                onclick: move |_| {
+                                                    let _ = copy_to_clipboard(&payment_uri_for_copy);
+                                                },
+                                                "Copy payment link"
+                                            }
+                                        }
+
+                                        img {
+                                            class: "mt-4",
+                                            src: "https://api.qrserver.com/v1/create-qr-code/?size=200x200&data={payment_uri}"
+                                        }
+                                    }
+                                } else {
+                                    rsx! {
+                                        p { class: "text-warning",
+                                            "Wallet link unavailable for this invoice."
+                                        }
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -120,19 +175,37 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
                     }
 
                     div { class: "mt-4",
-                        h3 { class: "mb-2", "Status" }
-                        p { class: "mb-1", "{status()}" }
+
+                        h3 { "Status" }
+
+                        if status() == "awaiting_payment" {
+                            div { class: "alert alert-info",
+                                "Waiting for payment confirmation..."
+                            }
+                        }
+
+                        p { "{status()}" }
+
                         if let Some(note) = status_note() {
                             p { class: "text-danger", "{note}" }
                         }
+
                         if confirmed() {
-                            div { class: "alert alert-success mt-3", "Payment confirmed. Thank you!" }
+                            div { class: "alert alert-success",
+                                "Payment confirmed. Thank you!"
+                            }
                         }
+
                         if failed() {
-                            div { class: "alert alert-danger mt-3", "Payment failed. Please try again." }
+                            div { class: "alert alert-danger",
+                                "Payment failed. Please try again."
+                            }
                         }
+
                         if expired() {
-                            div { class: "alert alert-warning mt-3", "Payment expired. Please create a new invoice." }
+                            div { class: "alert alert-warning",
+                                "Payment expired. Please create a new invoice."
+                            }
                         }
                     }
                 }
@@ -141,6 +214,10 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
     }
 }
 
+// ------------------------
+// Storage
+// ------------------------
+
 #[cfg(target_arch = "wasm32")]
 fn get_invoice_from_storage(invoice_id: &str) -> Option<CryptoInvoice> {
     let window = web_sys::window()?;
@@ -148,48 +225,119 @@ fn get_invoice_from_storage(invoice_id: &str) -> Option<CryptoInvoice> {
     let key = format!("crypto_invoice_{invoice_id}");
     let raw = storage.get_item(&key).ok().flatten()?;
     let value: serde_json::Value = serde_json::from_str(&raw).ok()?;
+
     Some(CryptoInvoice {
         invoice_id: invoice_id.to_string(),
-        chain: value.get("chain").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
-        token_symbol: value.get("token_symbol").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
-        amount_display: value.get("amount_display").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
-        recipient: value.get("recipient").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
-        payment_uri: value.get("payment_uri").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
-        status_url: value.get("status_url").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
-        expires_at: value.get("expires_at").and_then(|v| v.as_str()).unwrap_or_default().to_string(),
+        chain: value.get("chain")?.as_str()?.to_string(),
+        token_symbol: value.get("token_symbol")?.as_str()?.to_string(),
+        amount_display: value.get("amount_display")?.as_str()?.to_string(),
+        recipient: value.get("recipient")?.as_str()?.to_string(),
+        payment_uri: value.get("payment_uri")?.as_str()?.to_string(),
+        status_url: value.get("status_url")?.as_str()?.to_string(),
+        expires_at: value.get("expires_at")?.as_str()?.to_string(),
     })
 }
 
-#[cfg(target_arch = "wasm32")]
+#[cfg(not(target_arch = "wasm32"))]
+fn get_invoice_from_storage(_invoice_id: &str) -> Option<CryptoInvoice> {
+    None
+}
+
+// ------------------------
+// API
+// ------------------------
+
 async fn fetch_status(invoice_id: &str) -> Result<(String, Option<String>), String> {
     if !is_safe_invoice_id(invoice_id) {
         return Err("Invalid invoice identifier format.".to_string());
     }
+
     let url = format!("/api/payment/crypto/status/{invoice_id}");
     let value: serde_json::Value = grpc_json("GET", &url, None).await?;
-    let status = value.get("status").and_then(|v| v.as_str()).unwrap_or("unknown").to_string();
-    let reason = value.get("reason").and_then(|v| v.as_str()).map(|s| s.to_string());
+
+    let status = value.get("status")
+        .and_then(|v| v.as_str())
+        .unwrap_or("unknown")
+        .to_string();
+
+    let reason = value.get("reason")
+        .and_then(|v| v.as_str())
+        .map(|s| s.to_string());
+
     Ok((status, reason))
 }
 
+// ------------------------
+// Validation
+// ------------------------
+
 fn is_safe_invoice_id(value: &str) -> bool {
     let trimmed = value.trim();
+
     if trimmed.len() < 12 || trimmed.len() > 128 {
         return false;
     }
-    trimmed
-        .chars()
-        .all(|ch| ch.is_ascii_alphanumeric() || ch == '-' || ch == '_')
+
+    trimmed.chars().all(|ch|
+        ch.is_ascii_alphanumeric() || ch == '-' || ch == '_'
+    )
 }
+
+#[cfg(target_arch = "wasm32")]
+fn document_is_hidden() -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let Some(document) = window.document() else {
+        return false;
+    };
+
+    Reflect::get(document.as_ref(), &JsValue::from_str("hidden"))
+        .ok()
+        .and_then(|value| value.as_bool())
+        .unwrap_or(false)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn current_unix_timestamp() -> i64 {
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|duration| duration.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn current_unix_timestamp() -> i64 {
+    js_sys::Date::now() as i64 / 1000
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn sleep_ms(ms: u32) {
+    gloo_timers::future::TimeoutFuture::new(ms).await;
+}
+
+// ------------------------
+// Clipboard
+// ------------------------
 
 #[cfg(target_arch = "wasm32")]
 fn copy_to_clipboard(text: &str) -> Result<(), String> {
     let window = web_sys::window().ok_or("No window")?;
     let navigator = window.navigator();
     let clipboard = navigator.clipboard();
+
     let promise = clipboard.write_text(text);
-    wasm_bindgen_futures::spawn_local(async move {
+
+    spawn_local(async move {
         let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
     });
+
     Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn copy_to_clipboard(_text: &str) -> Result<(), String> {
+    Err("Clipboard is only available in the browser.".to_string())
 }
