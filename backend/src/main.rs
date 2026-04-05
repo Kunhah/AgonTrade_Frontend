@@ -403,29 +403,23 @@ fn build_cors_layer() -> CorsLayer {
         .filter_map(|o| HeaderValue::from_str(o).ok())
         .collect();
 
-    if origins.is_empty() {
-        if is_production {
-            CorsLayer::new()
-                .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-                .allow_headers([
-                    header::AUTHORIZATION,
-                    header::CONTENT_TYPE,
-                    HeaderName::from_static("x-csrf-token"),
-                ])
-        } else {
-            CorsLayer::permissive()
-        }
-    } else {
-        CorsLayer::new()
-            .allow_origin(origins)
-            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-            .allow_headers([
-                header::AUTHORIZATION,
-                header::CONTENT_TYPE,
-                HeaderName::from_static("x-csrf-token"),
-            ])
-            .allow_credentials(true)
-    }
+    let fallback_origins: Vec<HeaderValue> = default_origins
+        .split(',')
+        .map(|o| o.trim())
+        .filter_map(|o| HeaderValue::from_str(o).ok())
+        .collect();
+
+    let effective_origins = if origins.is_empty() { fallback_origins } else { origins };
+
+    CorsLayer::new()
+        .allow_origin(effective_origins)
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
+        .allow_headers([
+            header::AUTHORIZATION,
+            header::CONTENT_TYPE,
+            HeaderName::from_static("x-csrf-token"),
+        ])
+        .allow_credentials(true)
 }
 
 fn build_grpc_cors_layer() -> CorsLayer {
@@ -468,29 +462,25 @@ fn build_grpc_cors_layer() -> CorsLayer {
         .filter_map(|o| HeaderValue::from_str(o).ok())
         .collect();
 
-    if origins.is_empty() {
-        if is_production {
-            CorsLayer::new()
-                .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-                .allow_headers(headers)
-        } else {
-            CorsLayer::permissive()
-        }
-    } else {
-        CorsLayer::new()
-            .allow_origin(origins)
-            .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE])
-            .allow_headers(headers)
-            .allow_credentials(true)
-    }
+    let fallback_grpc_origins: Vec<HeaderValue> = default_origins
+        .split(',')
+        .map(|o| o.trim())
+        .filter_map(|o| HeaderValue::from_str(o).ok())
+        .collect();
+
+    let effective_grpc_origins = if origins.is_empty() { fallback_grpc_origins } else { origins };
+
+    CorsLayer::new()
+        .allow_origin(effective_grpc_origins)
+        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
+        .allow_headers(headers)
+        .allow_credentials(true)
 }
 
 #[tokio::main]
 async fn main() {
     // Enable logging
     tracing_subscriber::fmt::init();
-    let _ = jsonwebtoken::crypto::rust_crypto::DEFAULT_PROVIDER.install_default();
-
     println!("🚀 Starting EpochalQuant Backend Server on 0.0.0.0:5000");
 
     // Backend API base URL
@@ -3737,9 +3727,7 @@ async fn csrf_middleware(request: Request<Body>, next: Next) -> Result<Response,
         || path.starts_with("/api/auth/x/");
     if exempt_auth_path
         || path.starts_with("/api/public/")
-        || path.starts_with("/api/newsletter/")
-        || path.starts_with("/api/freebies/")
-        || path.starts_with("/api/affiliate/")
+        || path.starts_with("/api/affiliate/register")
         || path == "/api/log"
     {
         return Ok(next.run(request).await);
@@ -3767,7 +3755,7 @@ async fn csrf_middleware(request: Request<Body>, next: Next) -> Result<Response,
 fn auth_cookie(name: &str, value: &str, max_age_seconds: i64) -> HeaderValue {
     let secure = if cookie_secure() { "; Secure" } else { "" };
     let cookie = format!(
-        "{name}={value}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age_seconds}{secure}"
+        "{name}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age_seconds}{secure}"
     );
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }

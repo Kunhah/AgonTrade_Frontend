@@ -2514,7 +2514,28 @@ fn map_password_error(err: PasswordError) -> AuthError {
 
 fn is_email(value: &str) -> bool {
     let value = value.trim();
-    !value.is_empty() && value.contains('@')
+    if value.is_empty() || value.len() > 254 {
+        return false;
+    }
+    let parts: Vec<&str> = value.splitn(2, '@').collect();
+    if parts.len() != 2 {
+        return false;
+    }
+    let local = parts[0];
+    let domain = parts[1];
+    if local.is_empty() || local.len() > 64 {
+        return false;
+    }
+    if domain.is_empty() || !domain.contains('.') || domain.starts_with('.') || domain.ends_with('.') {
+        return false;
+    }
+    let valid_local = local.bytes().all(|b| {
+        b.is_ascii_alphanumeric() || b"!#$%&'*+/=?^_`{|}~.-".contains(&b)
+    });
+    let valid_domain = domain.bytes().all(|b| {
+        b.is_ascii_alphanumeric() || b == b'.' || b == b'-'
+    });
+    valid_local && valid_domain
 }
 
 fn normalize_ip(value: Option<String>) -> Option<String> {

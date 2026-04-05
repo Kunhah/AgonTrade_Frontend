@@ -31,7 +31,7 @@ pub enum EmailError {
 
 #[derive(Clone)]
 pub struct EmailService {
-    session: Arc<Session>,
+    session: Option<Arc<Session>>,
     keyspace: String,
     email_provider: EmailProvider,
     resend_api_key: String,
@@ -179,13 +179,19 @@ impl EmailService {
             EmailProvider::Resend => None,
         };
 
-        let session = Arc::new(
-            build_session(&contact_points, &keyspace)
-                .await
-                .map_err(|e| EmailError::Database(e.to_string()))?,
-        );
-
-        println!("📦 EmailService initialized with Cassandra database");
+        let session = match build_session(&contact_points, &keyspace).await {
+            Ok(s) => {
+                println!("📦 EmailService initialized with Cassandra database");
+                Some(Arc::new(s))
+            }
+            Err(e) => {
+                tracing::warn!(
+                    "⚠️  EmailService: Cassandra unavailable ({}); email features disabled",
+                    e
+                );
+                None
+            }
+        };
 
         Ok(Self {
             session,
@@ -200,10 +206,18 @@ impl EmailService {
         })
     }
 
+    fn session_ref(&self) -> Result<&Arc<Session>, EmailError> {
+        self.session.as_ref().ok_or_else(|| {
+            EmailError::Database(
+                "Cassandra unavailable - email features disabled".to_string(),
+            )
+        })
+    }
+
     pub async fn cassandra_diagnostics(
         &self,
     ) -> Result<cassandra::CassandraDiagnosticsReport, EmailError> {
-        cassandra::fetch_diagnostics(&self.session, &self.keyspace, EMAIL_CONSISTENCY)
+        cassandra::fetch_diagnostics(self.session_ref()?, &self.keyspace, EMAIL_CONSISTENCY)
             .await
             .map_err(EmailError::Database)
     }
@@ -453,7 +467,7 @@ impl EmailService {
                         "DELETE FROM newsletter_subscribers_by_status WHERE subscribed = ? AND subscribed_at = ? AND email = ?",
                     );
                     delete_query.set_consistency(EMAIL_CONSISTENCY);
-                    self.session
+                    self.session_ref()?
                         .query_unpaged(delete_query, (true, subscribed_at, email.as_str()))
                         .await
                         .ok();
@@ -466,7 +480,7 @@ impl EmailService {
             "INSERT INTO newsletter_subscribers (email, subscribed, subscribed_at, unsubscribed_at) VALUES (?, ?, ?, ?)",
         );
         upsert.set_consistency(EMAIL_CONSISTENCY);
-        self.session
+        self.session_ref()?
             .query_unpaged(
                 upsert,
                 (email.as_str(), true, now, Option::<DateTime<Utc>>::None),
@@ -478,7 +492,7 @@ impl EmailService {
             "INSERT INTO newsletter_subscribers_by_status (subscribed, subscribed_at, email, unsubscribed_at) VALUES (?, ?, ?, ?)",
         );
         by_status.set_consistency(EMAIL_CONSISTENCY);
-        self.session
+        self.session_ref()?
             .query_unpaged(
                 by_status,
                 (true, now, email.as_str(), Option::<DateTime<Utc>>::None),
@@ -501,7 +515,7 @@ impl EmailService {
                         "DELETE FROM newsletter_subscribers_by_status WHERE subscribed = ? AND subscribed_at = ? AND email = ?",
                     );
                     delete_query.set_consistency(EMAIL_CONSISTENCY);
-                    self.session
+                    self.session_ref()?
                         .query_unpaged(delete_query, (true, subscribed_at, email.as_str()))
                         .await
                         .ok();
@@ -518,7 +532,7 @@ impl EmailService {
             "INSERT INTO newsletter_subscribers (email, subscribed, subscribed_at, unsubscribed_at) VALUES (?, ?, ?, ?)",
         );
         update.set_consistency(EMAIL_CONSISTENCY);
-        self.session
+        self.session_ref()?
             .query_unpaged(update, (email.as_str(), false, subscribed_at, Some(now)))
             .await
             .map_err(|e| EmailError::Database(e.to_string()))?;
@@ -534,8 +548,7 @@ impl EmailService {
         );
         query.set_consistency(EMAIL_CONSISTENCY);
 
-        let result = self
-            .session
+        let result = self.session_ref()?
             .query_unpaged(query, (true,))
             .await
             .map_err(|e| EmailError::Database(e.to_string()))?;
@@ -621,7 +634,7 @@ impl EmailService {
             "INSERT INTO email_campaigns (id, name, subject, html, status, recipient_count, created_at, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         );
         insert.set_consistency(EMAIL_CONSISTENCY);
-        self.session
+        self.session_ref()?
             .query_unpaged(
                 insert,
                 (
@@ -642,7 +655,7 @@ impl EmailService {
             "INSERT INTO email_campaigns_by_created (bucket, created_at, id, name, subject, status, recipient_count, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         );
         insert_index.set_consistency(EMAIL_CONSISTENCY);
-        self.session
+        self.session_ref()?
             .query_unpaged(
                 insert_index,
                 (
@@ -675,22 +688,24 @@ impl EmailService {
         let mut update =
             Statement::new("UPDATE email_campaigns SET status = ?, sent_at = ? WHERE id = ?");
         update.set_consistency(EMAIL_CONSISTENCY);
-        let _ = self
-            .session
-            .query_unpaged(update, (status, sent_at, campaign_id))
-            .await;
+        if let Ok(s) = self.session_ref() {
+            let _ = s
+                .query_unpaged(update, (status, sent_at, campaign_id))
+                .await;
+        }
 
         let mut update_index = Statement::new(
             "UPDATE email_campaigns_by_created SET status = ?, sent_at = ? WHERE bucket = ? AND created_at = ? AND id = ?",
         );
         update_index.set_consistency(EMAIL_CONSISTENCY);
-        let _ = self
-            .session
-            .query_unpaged(
-                update_index,
-                (status, sent_at, "all", created_at, campaign_id),
-            )
-            .await;
+        if let Ok(s) = self.session_ref() {
+            let _ = s
+                .query_unpaged(
+                    update_index,
+                    (status, sent_at, "all", created_at, campaign_id),
+                )
+                .await;
+        }
 
         send_result?;
 
@@ -772,7 +787,7 @@ impl EmailService {
             "INSERT INTO email_campaign_variants (campaign_id, label, subject, html, allocation_percent, recipient_count, status, created_at, sent_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
         );
         insert.set_consistency(EMAIL_CONSISTENCY);
-        self.session
+        self.session_ref()?
             .query_unpaged(
                 insert,
                 (
@@ -797,8 +812,7 @@ impl EmailService {
             "SELECT id, name, subject, status, recipient_count, created_at, sent_at FROM email_campaigns_by_created WHERE bucket = ?",
         );
         query.set_consistency(EMAIL_CONSISTENCY);
-        let result = self
-            .session
+        let result = self.session_ref()?
             .query_unpaged(query, ("all",))
             .await
             .map_err(|e| EmailError::Database(e.to_string()))?;
@@ -846,8 +860,7 @@ impl EmailService {
             "SELECT label, subject, allocation_percent, recipient_count, status, sent_at FROM email_campaign_variants WHERE campaign_id = ?",
         );
         query.set_consistency(EMAIL_CONSISTENCY);
-        let result = self
-            .session
+        let result = self.session_ref()?
             .query_unpaged(query, (campaign_id,))
             .await
             .map_err(|e| EmailError::Database(e.to_string()))?;
@@ -1014,8 +1027,7 @@ impl EmailService {
             "SELECT subscribed, subscribed_at, unsubscribed_at FROM newsletter_subscribers WHERE email = ?",
         );
         query.set_consistency(EMAIL_CONSISTENCY);
-        let result = self
-            .session
+        let result = self.session_ref()?
             .query_unpaged(query, (email,))
             .await
             .map_err(|e| EmailError::Database(e.to_string()))?;
@@ -1218,7 +1230,20 @@ fn map_email_error(err: EmailError) -> StatusCode {
 }
 
 fn validate_email(email: &str) -> Result<(), EmailError> {
-    if email.trim().is_empty() || !email.contains('@') {
+    let email = email.trim();
+    if email.is_empty() || email.len() > 254 {
+        return Err(EmailError::Validation("invalid email".into()));
+    }
+    let parts: Vec<&str> = email.splitn(2, '@').collect();
+    if parts.len() != 2 {
+        return Err(EmailError::Validation("invalid email".into()));
+    }
+    let local = parts[0];
+    let domain = parts[1];
+    if local.is_empty() || local.len() > 64 {
+        return Err(EmailError::Validation("invalid email".into()));
+    }
+    if domain.is_empty() || !domain.contains('.') || domain.starts_with('.') || domain.ends_with('.') {
         return Err(EmailError::Validation("invalid email".into()));
     }
     Ok(())

@@ -1,5 +1,28 @@
 # Recent Changes
 
+## April 5, 2026 - Security Hardening & Dashboard Design Improvements
+
+### Security Fixes
+- **Email validation** (`auth.rs`, `email_service.rs`): Strengthened from bare `contains('@')` to proper RFC-aware validation — checks local part (≤64 chars, valid chars), domain (must contain dot, no leading/trailing dot), and total length (≤254 chars).
+- **CSRF middleware** (`main.rs`): Removed `/api/newsletter/` and `/api/freebies/` from CSRF exemptions — only `/api/affiliate/register` remains exempt for cross-site tracking.
+- **CORS hardening** (`main.rs`): Replaced `CorsLayer::permissive()` in both API and gRPC layers with an explicit allow-list that falls back to `default_origins` (localhost/dev hosts) instead of `*`.
+- **Cookie SameSite** (`main.rs`): Upgraded auth token cookies from `SameSite=Lax` to `SameSite=Strict` to prevent cross-site request forgery via navigational requests.
+- **IP spoofing protection** (`contexts/identity/presentation.rs`): Gated `X-Forwarded-For` / `X-Real-IP` header reading behind `TRUST_PROXY_HEADERS=1` env var — defaults to using the real peer socket address.
+
+### Dashboard Design Improvements (`frontend/src/pages/dashboard.rs`)
+- **Stats bar**: Added green left-border accent, shimmer overlay, hover lift + glow, monospace values, colored trend-change pills (`up`/`down`).
+- **Bot cards**: Left-border color for active bots (`is-active-bot` class), stronger selected-state with inset glow, lateral hover slide (`translateX`).
+- **Tab navigation**: Border-based transparent tabs with gradient active state and subtle box-shadow glow.
+- **Indicator chips**: Added `bullish`/`bearish`/`neutral` color classes, hover transitions, colored text variants.
+- **Big indicator cards**: Added `bullish`/`bearish` variants with tinted borders and backgrounds, colored value variants.
+- **History table**: Zebra-row striping, colored buy/sell and profit columns (`profit-pos`, `profit-neg`, `side-buy`, `side-sell`).
+- **Workspace section**: Added bottom border below tab row, improved tab layout with gradient active state.
+- **Form controls**: Added `dex-form-label`, `dex-form-group` classes, focus glow ring, monospace font, styled placeholder.
+- **Section titles**: Added trailing horizontal rule via `::after` pseudo-element. Added `dex-section-divider`.
+- **Alerts**: Left accent border, slide-in animation, `error` variant class.
+- **Topbar**: Stronger box-shadow with inner highlight, slightly larger padding.
+- **Live price**: Subtle text glow; `positive`/`negative` color modifier classes.
+
 ## February 19, 2026 - CSS Polish & Visual Refinements
 
 Comprehensive CSS modernization pass across all pages (CSS-only, no Rust changes):

@@ -790,979 +790,1760 @@ pub fn DashboardPage(lang: Language) -> Element {
         }
     };
 
+    let bot_tab_key = active_bot_tab.read().clone();
+
     rsx! {
         div { class: "dashboard-page",
-            div { class: "container dashboard-console", style: "padding: 7.5rem 0 3rem;",
+            div { class: "dex-shell", style: "padding-top: 5rem;",
                 style { {r#"
-                    .dashboard-console {
-                        position: relative;
-                        max-width: 1320px;
+                    .dex-shell {
+                        max-width: 1600px;
                         margin: 0 auto;
-                        padding-bottom: 4rem;
-                        scroll-margin-top: 6rem;
+                        padding: 0 1rem 4rem;
                     }
 
-                    .dashboard-console::before {
-                        content: "";
-                        position: absolute;
-                        inset: 0 0 auto 0;
-                        height: 22rem;
-                        border-radius: 32px;
-                        background:
-                            radial-gradient(circle at top left, rgba(45, 212, 191, 0.16), transparent 34%),
-                            radial-gradient(circle at top right, rgba(96, 165, 250, 0.14), transparent 30%);
-                        pointer-events: none;
-                        z-index: 0;
-                    }
-
-                    .dashboard-console > * {
-                        position: relative;
-                        z-index: 1;
-                    }
-
-                    .dashboard-console #dashboard-create-bot,
-                    .dashboard-console #dashboard-bots,
-                    .dashboard-console #dashboard-metrics,
-                    .dashboard-console #dashboard-setup,
-                    .dashboard-console #dashboard-automation,
-                    .dashboard-console #dashboard-operations,
-                    .dashboard-console #dashboard-market {
-                        scroll-margin-top: 8rem;
-                    }
-
-                    .dashboard-shell-header {
+                    .dex-topbar {
                         display: flex;
-                        align-items: flex-start;
+                        align-items: center;
                         justify-content: space-between;
                         gap: 1rem;
+                        padding: 0.9rem 1.4rem;
                         margin-bottom: 1rem;
-                        padding: 1.4rem 1.5rem;
-                        border: 1px solid rgba(148, 163, 184, 0.14);
-                        border-radius: 24px;
-                        background: linear-gradient(145deg, rgba(10, 18, 34, 0.94), rgba(14, 24, 44, 0.9));
-                        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
-                    }
-
-                    .dashboard-shell-badges,
-                    .dashboard-jumpbar {
-                        display: flex;
-                        flex-wrap: wrap;
-                        gap: 0.6rem;
-                    }
-
-                    .dashboard-jumpbar {
-                        position: sticky;
-                        top: 6rem;
-                        z-index: 5;
-                        margin-bottom: 1.25rem;
-                        padding: 0.85rem 1rem;
-                        border: 1px solid rgba(148, 163, 184, 0.14);
+                        background: linear-gradient(135deg, rgba(8, 14, 26, 0.98), rgba(10, 20, 36, 0.96));
+                        border: 1px solid rgba(255,255,255,0.07);
                         border-radius: 18px;
-                        background: rgba(7, 12, 24, 0.82);
-                        backdrop-filter: blur(14px);
-                        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18);
+                        backdrop-filter: blur(16px);
+                        box-shadow: 0 4px 24px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.04);
                     }
 
-                    .dashboard-jumpbar a {
-                        color: var(--text-light);
-                        font-size: 0.84rem;
-                        font-weight: 600;
-                        letter-spacing: 0.01em;
-                        text-decoration: none;
-                        padding: 0.48rem 0.8rem;
-                        border: 1px solid rgba(148, 163, 184, 0.16);
-                        border-radius: 999px;
-                        background: rgba(255, 255, 255, 0.03);
-                    }
-
-                    .dashboard-jumpbar a:hover {
-                        border-color: rgba(45, 212, 191, 0.36);
-                        background: rgba(45, 212, 191, 0.08);
-                    }
-
-                    .dashboard-hero {
+                    .dex-topbar-left {
                         display: flex;
-                        justify-content: space-between;
-                        align-items: flex-start;
-                        gap: 1rem;
-                        padding: 1.55rem 1.6rem;
-                        border: 1px solid rgba(148, 163, 184, 0.14);
-                        border-radius: 26px;
-                        background: linear-gradient(145deg, rgba(5, 18, 20, 0.98), rgba(15, 20, 34, 0.95));
-                        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.18);
-                    }
-
-                    .dashboard-eyebrow {
-                        color: var(--accent-green);
-                        font-size: 0.78rem;
-                        font-weight: 700;
-                        letter-spacing: 0.09em;
-                        text-transform: uppercase;
-                    }
-
-                    .dashboard-hero-title {
-                        color: var(--text-light);
-                        font-size: clamp(2rem, 3vw, 2.85rem);
-                        font-weight: 800;
-                        letter-spacing: -0.03em;
-                    }
-
-                    .dashboard-section-card,
-                    .dashboard-stat-card {
-                        border: 1px solid rgba(148, 163, 184, 0.14) !important;
-                        background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97)) !important;
-                        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);
-                    }
-
-                    .dashboard-section-card {
-                        padding: 1rem !important;
-                        border-radius: 22px;
-                    }
-
-                    .dashboard-stat-card {
-                        min-height: 100%;
-                        padding: 1.15rem !important;
-                        border-radius: 20px;
-                    }
-
-                    .dashboard-console .card-header {
-                        display: flex;
-                        align-items: flex-start;
-                        justify-content: space-between;
-                        gap: 1rem;
-                        margin-bottom: 0.95rem;
-                    }
-
-                    .dashboard-console .card-title {
-                        color: #f8fafc;
-                        margin: 0;
-                        font-size: 1.02rem;
-                        letter-spacing: 0.01em;
-                    }
-
-                    .dashboard-console .form-control,
-                    .dashboard-console select,
-                    .dashboard-console textarea {
-                        min-height: 44px;
-                        color: var(--text-light);
-                        background: rgba(6, 11, 22, 0.94);
-                        border: 1px solid rgba(148, 163, 184, 0.18);
-                        border-radius: 12px;
-                        box-shadow: none;
-                    }
-
-                    .dashboard-console .form-control:focus,
-                    .dashboard-console select:focus,
-                    .dashboard-console textarea:focus {
-                        border-color: rgba(45, 212, 191, 0.45);
-                        box-shadow: 0 0 0 0.2rem rgba(45, 212, 191, 0.12);
-                        background: rgba(7, 14, 27, 0.98);
-                    }
-
-                    .dashboard-console .btn {
-                        border-radius: 999px;
-                        font-weight: 600;
-                        letter-spacing: 0.01em;
-                    }
-
-                    .dashboard-console .alert {
-                        border-radius: 14px;
-                        border: 1px solid rgba(148, 163, 184, 0.16);
-                        background: rgba(255, 255, 255, 0.04);
-                        color: var(--text-light);
-                    }
-
-                    .dashboard-console .stats-overview {
-                        display: grid;
-                        grid-template-columns: repeat(4, minmax(0, 1fr));
-                        gap: 0.95rem;
-                    }
-
-                    .dashboard-console .stat-number {
-                        display: block;
-                        color: #f8fafc;
-                        font-size: 1.55rem;
-                        font-weight: 800;
-                        letter-spacing: -0.03em;
-                    }
-
-                    .dashboard-console .stat-label {
-                        display: block;
-                        color: var(--text-muted);
-                        margin-top: 0.2rem;
-                        font-size: 0.82rem;
-                        text-transform: uppercase;
-                        letter-spacing: 0.08em;
-                    }
-
-                    .dashboard-console .dashboard-grid {
-                        display: grid;
-                        grid-template-columns: minmax(0, 1.38fr) minmax(290px, 0.82fr);
-                        gap: 0.85rem;
-                        align-items: start;
-                    }
-
-                    .dashboard-console .main-panel,
-                    .dashboard-console .sidebar {
-                        display: grid;
-                        gap: 1rem;
-                    }
-
-                    .dashboard-console .bot-item {
-                        display: flex;
-                        justify-content: space-between;
                         align-items: center;
                         gap: 1rem;
-                        padding: 0.95rem 1rem;
-                        margin-bottom: 0.7rem;
-                        border: 1px solid rgba(148, 163, 184, 0.12);
-                        border-radius: 16px;
-                        background: rgba(255, 255, 255, 0.025);
-                        cursor: pointer;
-                        transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
                     }
 
-                    .dashboard-console .bot-item:hover {
-                        transform: translateY(-1px);
-                        border-color: rgba(45, 212, 191, 0.28);
-                        background: rgba(45, 212, 191, 0.06);
-                    }
-
-                    .dashboard-console .bot-name {
-                        color: #f8fafc;
-                        font-weight: 700;
-                    }
-
-                    .dashboard-console .bot-symbol {
-                        color: var(--text-muted);
-                        font-size: 0.84rem;
-                        margin-top: 0.18rem;
-                    }
-
-                    .dashboard-console .bot-status {
+                    .dex-logo-badge {
                         display: flex;
                         align-items: center;
                         gap: 0.5rem;
-                        flex-wrap: wrap;
+                        color: #00c896;
+                        font-weight: 800;
+                        font-size: 1.05rem;
+                        letter-spacing: -0.02em;
                     }
 
-                    .dashboard-console .indicator {
-                        padding: 0.9rem 1rem;
-                        border: 1px solid rgba(148, 163, 184, 0.12);
-                        border-radius: 16px;
-                        background: rgba(255, 255, 255, 0.025);
-                    }
-
-                    .dashboard-console .indicator-grid {
-                        display: grid;
-                        grid-template-columns: repeat(2, minmax(0, 1fr));
-                        gap: 0.7rem;
-                    }
-
-                    .dashboard-tabbar {
+                    .dex-user-info {
                         display: flex;
-                        flex-wrap: wrap;
-                        gap: 0.55rem;
-                        margin-bottom: 0.85rem;
+                        flex-direction: column;
                     }
 
-                    .dashboard-workspace-tabs {
-                        display: flex;
-                        flex-wrap: wrap;
-                        gap: 0.6rem;
-                        margin-bottom: 1rem;
-                    }
-
-                    .dashboard-workspace-tab {
-                        padding: 0.62rem 0.9rem;
-                        border-radius: 999px;
-                        border: 1px solid rgba(148, 163, 184, 0.14);
-                        background: rgba(255, 255, 255, 0.03);
-                        color: var(--text-muted);
-                        font-weight: 600;
-                    }
-
-                    .dashboard-workspace-tab.is-active {
-                        border-color: rgba(45, 212, 191, 0.38);
-                        background: rgba(45, 212, 191, 0.1);
-                        color: var(--text-light);
-                    }
-
-                    .dashboard-tab {
-                        border: 1px solid rgba(148, 163, 184, 0.16);
-                        border-radius: 999px;
-                        background: rgba(255, 255, 255, 0.03);
-                        color: var(--text-light);
-                        padding: 0.48rem 0.8rem;
-                        font-size: 0.84rem;
-                        font-weight: 600;
-                        letter-spacing: 0.01em;
-                    }
-
-                    .dashboard-tab.is-active {
-                        border-color: rgba(45, 212, 191, 0.36);
-                        background: rgba(45, 212, 191, 0.1);
+                    .dex-username {
                         color: #f8fafc;
-                    }
-
-                    .dashboard-panel-copy {
-                        margin-bottom: 0.9rem;
-                        padding: 0.85rem 0.95rem;
-                        border: 1px solid rgba(148, 163, 184, 0.12);
-                        border-radius: 16px;
-                        background: rgba(255, 255, 255, 0.025);
-                    }
-
-                    .dashboard-panel-copy strong {
-                        display: block;
-                        color: #f8fafc;
-                        margin-bottom: 0.28rem;
-                        font-size: 0.95rem;
-                    }
-
-                    .dashboard-panel-copy span {
-                        color: var(--text-muted);
-                        font-size: 0.88rem;
-                        line-height: 1.45;
-                    }
-
-                    .dashboard-console .indicator-label {
-                        color: var(--text-muted);
-                        font-size: 0.78rem;
                         font-weight: 700;
+                        font-size: 0.88rem;
+                    }
+
+                    .dex-tier {
+                        color: #00c896;
+                        font-size: 0.72rem;
+                        font-weight: 600;
                         letter-spacing: 0.04em;
                         text-transform: uppercase;
                     }
 
-                    .dashboard-console .indicator-value {
-                        color: #f8fafc;
-                        font-size: 0.96rem;
-                        font-weight: 600;
-                        margin-top: 0.22rem;
+                    .dex-stats-bar {
+                        display: grid;
+                        grid-template-columns: repeat(4, minmax(0, 1fr));
+                        gap: 0.7rem;
+                        margin-bottom: 1rem;
                     }
 
-                    .dashboard-console .upsell-modal {
-                        width: min(980px, calc(100vw - 2rem));
+                    .dex-stat {
+                        padding: 0.9rem 1rem 0.9rem 1.1rem;
+                        background: linear-gradient(135deg, rgba(10, 18, 32, 0.95), rgba(6, 12, 22, 0.98));
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-left: 3px solid rgba(0, 200, 150, 0.45);
+                        border-radius: 14px;
+                        position: relative;
+                        overflow: hidden;
+                        transition: border-color 200ms ease, box-shadow 200ms ease, transform 150ms ease;
+                    }
+
+                    .dex-stat:hover {
+                        border-color: rgba(0, 200, 150, 0.35);
+                        border-left-color: rgba(0, 200, 150, 0.8);
+                        box-shadow: 0 4px 20px rgba(0, 200, 150, 0.08), 0 0 0 1px rgba(0,200,150,0.08);
+                        transform: translateY(-1px);
+                    }
+
+                    .dex-stat::after {
+                        content: '';
+                        position: absolute;
+                        inset: 0;
+                        background: linear-gradient(135deg, rgba(0,200,150,0.04) 0%, transparent 60%);
+                        pointer-events: none;
+                    }
+
+                    .dex-stat-val {
+                        display: block;
+                        color: #f8fafc;
+                        font-size: 1.55rem;
+                        font-weight: 800;
+                        letter-spacing: -0.035em;
+                        line-height: 1;
+                        font-family: "IBM Plex Mono", monospace;
+                    }
+
+                    .dex-stat-lbl {
+                        display: block;
+                        color: rgba(148, 163, 184, 0.6);
+                        font-size: 0.7rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.08em;
+                        margin-top: 0.38rem;
+                    }
+
+                    .dex-stat-change {
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 0.2rem;
+                        font-size: 0.7rem;
+                        font-weight: 700;
+                        margin-top: 0.25rem;
+                        padding: 0.1rem 0.4rem;
+                        border-radius: 999px;
+                    }
+
+                    .dex-stat-change.up {
+                        color: #00c896;
+                        background: rgba(0, 200, 150, 0.1);
+                    }
+
+                    .dex-stat-change.down {
+                        color: #ff7070;
+                        background: rgba(255, 112, 112, 0.1);
+                    }
+
+                    .dex-layout {
+                        display: grid;
+                        grid-template-columns: 276px 1fr;
+                        gap: 0.85rem;
+                        align-items: start;
+                        margin-bottom: 1rem;
+                    }
+
+                    .dex-bot-sidebar {
+                        display: flex;
+                        flex-direction: column;
+                        gap: 0.6rem;
+                        position: sticky;
+                        top: 5.5rem;
+                        max-height: calc(100vh - 8rem);
+                        overflow-y: auto;
+                        scrollbar-width: thin;
+                        scrollbar-color: rgba(0,200,150,0.3) transparent;
+                    }
+
+                    .dex-create-btn {
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        gap: 0.5rem;
+                        width: 100%;
+                        padding: 0.7rem 1rem;
+                        background: linear-gradient(135deg, #00c896, #00a87a);
+                        border: none;
+                        border-radius: 12px;
+                        color: #051510;
+                        font-weight: 700;
+                        font-size: 0.88rem;
+                        cursor: pointer;
+                        transition: opacity 150ms ease, transform 100ms ease;
+                    }
+
+                    .dex-create-btn:hover {
+                        opacity: 0.9;
+                        transform: translateY(-1px);
+                    }
+
+                    .dex-bot-card {
+                        padding: 0.85rem 0.95rem 0.85rem 1rem;
+                        background: rgba(10, 18, 32, 0.85);
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-left: 3px solid rgba(148, 163, 184, 0.2);
+                        border-radius: 14px;
+                        cursor: pointer;
+                        transition: border-color 170ms ease, background 170ms ease, box-shadow 170ms ease, transform 120ms ease;
+                        position: relative;
+                    }
+
+                    .dex-bot-card:hover {
+                        border-color: rgba(0, 200, 150, 0.25);
+                        border-left-color: rgba(0, 200, 150, 0.5);
+                        background: rgba(0, 200, 150, 0.04);
+                        transform: translateX(2px);
+                    }
+
+                    .dex-bot-card.is-selected {
+                        border-color: rgba(0, 200, 150, 0.4);
+                        border-left-color: #00c896;
+                        background: rgba(0, 200, 150, 0.07);
+                        box-shadow: 0 2px 16px rgba(0, 200, 150, 0.1), inset 0 0 0 1px rgba(0,200,150,0.12);
+                    }
+
+                    .dex-bot-card.is-active-bot {
+                        border-left-color: rgba(0, 200, 150, 0.7);
+                    }
+
+                    .dex-bot-card-top {
+                        display: flex;
+                        align-items: center;
+                        justify-content: space-between;
+                        gap: 0.5rem;
+                        margin-bottom: 0.55rem;
+                    }
+
+                    .dex-bot-name {
+                        color: #f8fafc;
+                        font-weight: 700;
+                        font-size: 0.88rem;
+                        white-space: nowrap;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                    }
+
+                    .dex-bot-symbol {
+                        color: rgba(148, 163, 184, 0.7);
+                        font-size: 0.76rem;
+                        margin-top: 0.12rem;
+                    }
+
+                    .dex-status-dot {
+                        display: inline-block;
+                        width: 7px;
+                        height: 7px;
+                        border-radius: 50%;
+                        margin-right: 0.3rem;
+                    }
+
+                    .dex-status-dot.active {
+                        background: #00c896;
+                        box-shadow: 0 0 6px #00c896;
+                        animation: pulse-dot 2s ease-in-out infinite;
+                    }
+
+                    .dex-status-dot.inactive {
+                        background: rgba(148, 163, 184, 0.4);
+                    }
+
+                    @keyframes pulse-dot {
+                        0%, 100% { opacity: 1; }
+                        50% { opacity: 0.4; }
+                    }
+
+                    .dex-bot-params {
+                        display: grid;
+                        grid-template-columns: 1fr 1fr;
+                        gap: 0.3rem;
+                        margin-bottom: 0.55rem;
+                    }
+
+                    .dex-param {
+                        padding: 0.32rem 0.5rem;
+                        background: rgba(255,255,255,0.03);
+                        border-radius: 7px;
+                        display: flex;
+                        flex-direction: column;
+                    }
+
+                    .dex-param-lbl {
+                        color: rgba(148, 163, 184, 0.55);
+                        font-size: 0.66rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.05em;
+                    }
+
+                    .dex-param-val {
+                        color: #f8fafc;
+                        font-size: 0.78rem;
+                        font-weight: 600;
+                        font-family: "IBM Plex Mono", monospace;
+                    }
+
+                    .dex-bot-toggle {
+                        width: 100%;
+                        padding: 0.36rem 0.6rem;
+                        border-radius: 8px;
+                        border: none;
+                        font-size: 0.76rem;
+                        font-weight: 700;
+                        cursor: pointer;
+                        transition: opacity 120ms ease;
+                    }
+
+                    .dex-bot-toggle.start {
+                        background: rgba(0, 200, 150, 0.15);
+                        color: #00c896;
+                        border: 1px solid rgba(0, 200, 150, 0.3);
+                    }
+
+                    .dex-bot-toggle.stop {
+                        background: rgba(255, 80, 80, 0.12);
+                        color: #ff7070;
+                        border: 1px solid rgba(255, 80, 80, 0.25);
+                    }
+
+                    .dex-main-panel {
+                        display: flex;
+                        flex-direction: column;
+                        gap: 0.85rem;
+                        min-width: 0;
+                    }
+
+                    .dex-bot-header {
+                        display: flex;
+                        align-items: center;
+                        justify-content: space-between;
+                        gap: 1rem;
+                        flex-wrap: wrap;
+                        padding: 1rem 1.2rem;
+                        background: linear-gradient(135deg, rgba(8, 14, 26, 0.97), rgba(10, 20, 36, 0.95));
+                        border: 1px solid rgba(255,255,255,0.07);
+                        border-radius: 16px;
+                    }
+
+                    .dex-pair-icon {
+                        width: 42px;
+                        height: 42px;
+                        border-radius: 12px;
+                        background: linear-gradient(135deg, #00c896, #006b50);
+                        display: grid;
+                        place-items: center;
+                        color: #051510;
+                        font-weight: 800;
+                        font-size: 0.82rem;
+                        flex-shrink: 0;
+                    }
+
+                    .dex-pair-name {
+                        color: #f8fafc;
+                        font-weight: 800;
+                        font-size: 1.15rem;
+                        letter-spacing: -0.01em;
+                    }
+
+                    .dex-pair-sub {
+                        color: rgba(148, 163, 184, 0.7);
+                        font-size: 0.76rem;
+                        margin-top: 0.12rem;
+                    }
+
+                    .dex-price-block {
+                        text-align: right;
+                    }
+
+                    .dex-live-price {
+                        color: #f8fafc;
+                        font-size: 1.65rem;
+                        font-weight: 800;
+                        font-family: "IBM Plex Mono", monospace;
+                        letter-spacing: -0.03em;
+                        line-height: 1;
+                        text-shadow: 0 0 20px rgba(0, 200, 150, 0.2);
+                    }
+
+                    .dex-live-price.positive { color: #00c896; }
+                    .dex-live-price.negative { color: #ff7070; }
+
+                    .dex-header-chips {
+                        display: flex;
+                        flex-wrap: wrap;
+                        gap: 0.6rem;
+                    }
+
+                    .dex-chip {
+                        padding: 0.32rem 0.7rem;
+                        background: rgba(255,255,255,0.04);
+                        border: 1px solid rgba(255,255,255,0.07);
+                        border-radius: 8px;
+                        display: flex;
+                        flex-direction: column;
+                        align-items: center;
+                        min-width: 72px;
+                    }
+
+                    .dex-chip-lbl {
+                        color: rgba(148, 163, 184, 0.55);
+                        font-size: 0.66rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.05em;
+                    }
+
+                    .dex-chip-val {
+                        color: #f8fafc;
+                        font-size: 0.84rem;
+                        font-weight: 700;
+                        font-family: "IBM Plex Mono", monospace;
+                    }
+
+                    .dex-tab-nav {
+                        display: flex;
+                        gap: 0.25rem;
+                        padding: 0.35rem;
+                        background: rgba(4, 8, 18, 0.92);
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-radius: 14px;
+                    }
+
+                    .dex-tab-btn {
+                        padding: 0.52rem 1.15rem;
+                        border-radius: 10px;
+                        border: 1px solid transparent;
+                        background: transparent;
+                        color: rgba(148, 163, 184, 0.65);
+                        font-size: 0.84rem;
+                        font-weight: 600;
+                        cursor: pointer;
+                        transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+                        white-space: nowrap;
+                        letter-spacing: 0.01em;
+                    }
+
+                    .dex-tab-btn:hover {
+                        background: rgba(255,255,255,0.05);
+                        color: #e2e8f0;
+                        border-color: rgba(255,255,255,0.06);
+                    }
+
+                    .dex-tab-btn.active {
+                        background: linear-gradient(135deg, rgba(0, 200, 150, 0.16), rgba(0, 200, 150, 0.08));
+                        color: #00c896;
+                        border-color: rgba(0, 200, 150, 0.3);
+                        box-shadow: 0 1px 8px rgba(0, 200, 150, 0.12);
+                    }
+
+                    .dex-chart-wrap {
+                        background: linear-gradient(180deg, rgba(8, 14, 26, 0.98), rgba(5, 10, 20, 1));
+                        border: 1px solid rgba(255,255,255,0.07);
+                        border-radius: 16px;
+                        overflow: hidden;
+                    }
+
+                    .dex-indicator-strip {
+                        display: grid;
+                        grid-template-columns: repeat(6, minmax(0, 1fr));
+                        gap: 0.55rem;
+                        padding: 0.85rem 1rem;
+                        background: rgba(5, 9, 18, 0.95);
+                        border-top: 1px solid rgba(255,255,255,0.05);
+                    }
+
+                    .dex-ind-chip {
+                        padding: 0.52rem 0.75rem;
+                        background: rgba(255,255,255,0.025);
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-radius: 10px;
+                        transition: border-color 150ms ease, background 150ms ease;
+                    }
+
+                    .dex-ind-chip:hover {
+                        background: rgba(255,255,255,0.04);
+                        border-color: rgba(255,255,255,0.1);
+                    }
+
+                    .dex-ind-chip.bullish {
+                        border-color: rgba(0, 200, 150, 0.2);
+                        background: rgba(0, 200, 150, 0.04);
+                    }
+
+                    .dex-ind-chip.bearish {
+                        border-color: rgba(255, 112, 112, 0.2);
+                        background: rgba(255, 112, 112, 0.04);
+                    }
+
+                    .dex-ind-lbl {
+                        color: rgba(148, 163, 184, 0.5);
+                        font-size: 0.65rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.07em;
+                    }
+
+                    .dex-ind-val {
+                        color: #f8fafc;
+                        font-size: 0.88rem;
+                        font-weight: 700;
+                        font-family: "IBM Plex Mono", monospace;
+                        margin-top: 0.15rem;
+                    }
+
+                    .dex-ind-val.bullish { color: #00c896; }
+                    .dex-ind-val.bearish { color: #ff7070; }
+                    .dex-ind-val.neutral { color: #60a5fa; }
+
+                    .dex-indicators-grid {
+                        display: grid;
+                        grid-template-columns: repeat(3, minmax(0, 1fr));
+                        gap: 0.75rem;
+                        padding: 1rem;
+                        background: rgba(6, 10, 20, 0.9);
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-radius: 16px;
+                    }
+
+                    .dex-big-ind {
+                        padding: 1rem 1.1rem;
+                        background: rgba(255,255,255,0.025);
+                        border: 1px solid rgba(255,255,255,0.07);
+                        border-radius: 12px;
+                        transition: border-color 150ms ease, box-shadow 150ms ease;
+                    }
+
+                    .dex-big-ind:hover {
+                        border-color: rgba(255,255,255,0.12);
+                        box-shadow: 0 2px 12px rgba(0,0,0,0.2);
+                    }
+
+                    .dex-big-ind.bullish {
+                        border-color: rgba(0, 200, 150, 0.2);
+                        background: rgba(0, 200, 150, 0.04);
+                    }
+
+                    .dex-big-ind.bearish {
+                        border-color: rgba(255, 112, 112, 0.2);
+                        background: rgba(255, 112, 112, 0.04);
+                    }
+
+                    .dex-big-ind-lbl {
+                        color: rgba(148, 163, 184, 0.55);
+                        font-size: 0.72rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.08em;
+                        margin-bottom: 0.4rem;
+                    }
+
+                    .dex-big-ind-val {
+                        color: #f8fafc;
+                        font-size: 1.55rem;
+                        font-weight: 800;
+                        font-family: "IBM Plex Mono", monospace;
+                        letter-spacing: -0.03em;
+                        line-height: 1;
+                    }
+
+                    .dex-big-ind-val.bullish { color: #00c896; }
+                    .dex-big-ind-val.bearish { color: #ff7070; }
+
+                    .dex-big-ind-sub {
+                        color: rgba(148, 163, 184, 0.45);
+                        font-size: 0.75rem;
+                        margin-top: 0.3rem;
+                    }
+
+                    .dex-history-table {
+                        width: 100%;
+                        background: rgba(6, 10, 20, 0.9);
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-radius: 16px;
+                        overflow: hidden;
+                    }
+
+                    .dex-history-head {
+                        display: grid;
+                        grid-template-columns: 1.5fr 0.8fr 1fr 1fr 1fr;
+                        gap: 0.5rem;
+                        padding: 0.7rem 1rem;
+                        background: rgba(255,255,255,0.03);
+                        border-bottom: 1px solid rgba(255,255,255,0.06);
+                    }
+
+                    .dex-history-head span {
+                        color: rgba(148, 163, 184, 0.5);
+                        font-size: 0.7rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.06em;
+                    }
+
+                    .dex-history-row {
+                        display: grid;
+                        grid-template-columns: 1.5fr 0.8fr 1fr 1fr 1fr;
+                        gap: 0.5rem;
+                        padding: 0.65rem 1rem;
+                        border-bottom: 1px solid rgba(255,255,255,0.04);
+                        transition: background 120ms ease;
+                    }
+
+                    .dex-history-row:nth-child(even) {
+                        background: rgba(255,255,255,0.012);
+                    }
+
+                    .dex-history-row:hover {
+                        background: rgba(255,255,255,0.04);
+                    }
+
+                    .dex-history-row span {
+                        color: #cbd5e1;
+                        font-size: 0.82rem;
+                        font-family: "IBM Plex Mono", monospace;
+                        display: flex;
+                        align-items: center;
+                    }
+
+                    .dex-history-row span.profit-pos { color: #00c896; }
+                    .dex-history-row span.profit-neg { color: #ff7070; }
+                    .dex-history-row span.side-buy { color: #00c896; font-weight: 700; }
+                    .dex-history-row span.side-sell { color: #ff7070; font-weight: 700; }
+
+                    .dex-trade-panel {
+                        display: grid;
+                        grid-template-columns: 1fr 1fr;
+                        gap: 0.85rem;
+                    }
+
+                    .dex-trade-card {
+                        padding: 1.2rem;
+                        background: rgba(6, 10, 20, 0.9);
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-radius: 16px;
+                    }
+
+                    .dex-trade-card.buy {
+                        border-color: rgba(0, 200, 150, 0.18);
+                    }
+
+                    .dex-trade-card.sell {
+                        border-color: rgba(255, 90, 90, 0.18);
+                    }
+
+                    .dex-trade-title {
+                        font-weight: 700;
+                        font-size: 1rem;
+                        margin-bottom: 1rem;
+                    }
+
+                    .dex-trade-title.buy { color: #00c896; }
+                    .dex-trade-title.sell { color: #ff7070; }
+
+                    .dex-trade-input {
+                        width: 100%;
+                        padding: 0.75rem 1rem;
+                        background: rgba(255,255,255,0.04);
+                        border: 1px solid rgba(255,255,255,0.1);
+                        border-radius: 10px;
+                        color: #f8fafc;
+                        font-size: 0.95rem;
+                        font-family: "IBM Plex Mono", monospace;
+                        margin-bottom: 0.75rem;
+                        box-sizing: border-box;
+                    }
+
+                    .dex-trade-input:focus {
+                        outline: none;
+                        border-color: rgba(0, 200, 150, 0.4);
+                    }
+
+                    .dex-trade-btn {
+                        width: 100%;
+                        padding: 0.75rem 1rem;
+                        border: none;
+                        border-radius: 10px;
+                        font-size: 0.9rem;
+                        font-weight: 700;
+                        cursor: pointer;
+                        transition: opacity 120ms ease, transform 80ms ease;
+                    }
+
+                    .dex-trade-btn:active {
+                        transform: scale(0.98);
+                    }
+
+                    .dex-trade-btn.buy {
+                        background: linear-gradient(135deg, #00c896, #00a07a);
+                        color: #051510;
+                    }
+
+                    .dex-trade-btn.sell {
+                        background: linear-gradient(135deg, #ff6060, #cc3333);
+                        color: #fff;
+                    }
+
+                    .dex-trade-status {
+                        font-size: 0.78rem;
+                        margin-top: 0.5rem;
+                        color: rgba(148, 163, 184, 0.8);
+                    }
+
+                    .dex-workspace {
+                        background: linear-gradient(180deg, rgba(8, 14, 26, 0.97), rgba(5, 10, 20, 0.99));
+                        border: 1px solid rgba(255,255,255,0.07);
+                        border-radius: 18px;
+                        padding: 1.2rem;
+                        box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+                    }
+
+                    .dex-workspace-tabs {
+                        display: flex;
+                        flex-wrap: wrap;
+                        gap: 0.45rem;
+                        margin-bottom: 1.1rem;
+                        padding-bottom: 1rem;
+                        border-bottom: 1px solid rgba(255,255,255,0.05);
+                    }
+
+                    .dex-workspace-tab {
+                        padding: 0.52rem 1.05rem;
+                        border-radius: 10px;
+                        border: 1px solid rgba(255,255,255,0.07);
+                        background: rgba(255,255,255,0.03);
+                        color: rgba(148, 163, 184, 0.65);
+                        font-weight: 600;
+                        font-size: 0.84rem;
+                        cursor: pointer;
+                        transition: border-color 140ms ease, background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+                        letter-spacing: 0.01em;
+                    }
+
+                    .dex-workspace-tab:hover {
+                        border-color: rgba(0, 200, 150, 0.2);
+                        background: rgba(255,255,255,0.05);
+                        color: #e2e8f0;
+                    }
+
+                    .dex-workspace-tab.active {
+                        border-color: rgba(0, 200, 150, 0.38);
+                        background: linear-gradient(135deg, rgba(0, 200, 150, 0.12), rgba(0, 200, 150, 0.06));
+                        color: #00c896;
+                        box-shadow: 0 1px 10px rgba(0, 200, 150, 0.1);
+                    }
+
+                    .dex-subtab-bar {
+                        display: flex;
+                        flex-wrap: wrap;
+                        gap: 0.4rem;
+                        margin-bottom: 0.9rem;
+                    }
+
+                    .dex-subtab {
+                        padding: 0.42rem 0.8rem;
+                        border-radius: 8px;
+                        border: 1px solid rgba(255,255,255,0.07);
+                        background: rgba(255,255,255,0.02);
+                        color: rgba(148, 163, 184, 0.65);
+                        font-size: 0.8rem;
+                        font-weight: 600;
+                        cursor: pointer;
+                    }
+
+                    .dex-subtab.active {
+                        border-color: rgba(0, 200, 150, 0.35);
+                        background: rgba(0, 200, 150, 0.08);
+                        color: #00c896;
+                    }
+
+                    .dex-empty-state {
+                        display: flex;
+                        flex-direction: column;
+                        align-items: center;
+                        justify-content: center;
+                        gap: 0.75rem;
+                        min-height: 340px;
+                        color: rgba(148, 163, 184, 0.4);
+                        font-size: 0.9rem;
+                        text-align: center;
+                    }
+
+                    .dex-empty-icon {
+                        font-size: 2.5rem;
+                        opacity: 0.35;
+                    }
+
+                    .dex-form-grid {
+                        display: grid;
+                        grid-template-columns: 1fr 1fr;
+                        gap: 0.65rem;
+                    }
+
+                    .dex-form-label {
+                        display: block;
+                        color: rgba(148, 163, 184, 0.6);
+                        font-size: 0.72rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.07em;
+                        margin-bottom: 0.3rem;
+                    }
+
+                    .dex-form-group {
+                        display: flex;
+                        flex-direction: column;
+                    }
+
+                    .dex-form-control {
+                        padding: 0.65rem 0.9rem;
+                        background: rgba(255,255,255,0.04);
+                        border: 1px solid rgba(255,255,255,0.09);
+                        border-radius: 10px;
+                        color: #f8fafc;
+                        font-size: 0.88rem;
+                        width: 100%;
+                        box-sizing: border-box;
+                        transition: border-color 150ms ease, box-shadow 150ms ease;
+                        font-family: "IBM Plex Mono", monospace;
+                    }
+
+                    .dex-form-control:focus {
+                        outline: none;
+                        border-color: rgba(0, 200, 150, 0.45);
+                        box-shadow: 0 0 0 3px rgba(0, 200, 150, 0.08);
+                        background: rgba(0, 200, 150, 0.03);
+                    }
+
+                    .dex-form-control::placeholder {
+                        color: rgba(148, 163, 184, 0.3);
+                    }
+
+                    select.dex-form-control option {
+                        background: #0f1722;
+                        color: #f8fafc;
+                    }
+
+                    .dex-section-title {
+                        color: rgba(148, 163, 184, 0.55);
+                        font-size: 0.72rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.08em;
+                        margin-bottom: 0.65rem;
+                        display: flex;
+                        align-items: center;
+                        gap: 0.5rem;
+                    }
+
+                    .dex-section-title::after {
+                        content: '';
+                        flex: 1;
+                        height: 1px;
+                        background: rgba(255,255,255,0.05);
+                    }
+
+                    .dex-section-divider {
+                        height: 1px;
+                        background: rgba(255,255,255,0.05);
+                        margin: 0.85rem 0;
+                    }
+
+                    .dex-upsell-overlay {
+                        position: fixed;
+                        inset: 0;
+                        background: rgba(0,0,0,0.7);
+                        display: grid;
+                        place-items: center;
+                        z-index: 1000;
+                        backdrop-filter: blur(6px);
+                    }
+
+                    .dex-upsell-modal {
+                        width: min(860px, calc(100vw - 2rem));
                         max-height: calc(100vh - 4rem);
                         overflow-y: auto;
-                        padding: 1.4rem;
-                        border: 1px solid rgba(148, 163, 184, 0.16);
-                        background: linear-gradient(180deg, rgba(13, 20, 37, 0.98), rgba(8, 14, 28, 0.99));
-                        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.28);
+                        padding: 1.6rem;
+                        background: linear-gradient(180deg, rgba(10, 18, 34, 0.99), rgba(6, 12, 24, 1));
+                        border: 1px solid rgba(0,200,150,0.2);
+                        border-radius: 22px;
+                        box-shadow: 0 32px 80px rgba(0,0,0,0.5), 0 0 0 1px rgba(0,200,150,0.08);
                     }
 
-                    @media (max-width: 991px) {
-                        .dashboard-console .dashboard-grid,
-                        .dashboard-console .stats-overview,
-                        .dashboard-console .indicator-grid {
+                    .dex-upsell-title {
+                        color: #f8fafc;
+                        font-size: 1.35rem;
+                        font-weight: 800;
+                        margin: 0 0 0.5rem;
+                    }
+
+                    .dex-close-btn {
+                        float: right;
+                        background: rgba(255,255,255,0.08);
+                        border: none;
+                        border-radius: 8px;
+                        color: #f8fafc;
+                        padding: 0.3rem 0.65rem;
+                        cursor: pointer;
+                        font-size: 0.85rem;
+                    }
+
+                    .dex-badge-success {
+                        display: inline-flex;
+                        align-items: center;
+                        padding: 0.2rem 0.55rem;
+                        border-radius: 999px;
+                        background: rgba(0, 200, 150, 0.12);
+                        color: #00c896;
+                        font-size: 0.7rem;
+                        font-weight: 700;
+                        letter-spacing: 0.04em;
+                    }
+
+                    .dex-badge-mode {
+                        display: inline-flex;
+                        align-items: center;
+                        padding: 0.2rem 0.55rem;
+                        border-radius: 999px;
+                        background: rgba(96, 165, 250, 0.12);
+                        color: #60a5fa;
+                        font-size: 0.7rem;
+                        font-weight: 700;
+                    }
+
+                    .dex-alert {
+                        padding: 0.7rem 0.95rem 0.7rem 1.1rem;
+                        border-radius: 10px;
+                        background: rgba(0, 200, 150, 0.07);
+                        border: 1px solid rgba(0, 200, 150, 0.2);
+                        border-left: 3px solid #00c896;
+                        color: #86f1c7;
+                        font-size: 0.84rem;
+                        margin-bottom: 0.85rem;
+                        animation: slide-in-down 0.25s ease;
+                    }
+
+                    .dex-alert.error {
+                        background: rgba(255, 80, 80, 0.07);
+                        border-color: rgba(255, 80, 80, 0.2);
+                        border-left-color: #ff7070;
+                        color: #ffa0a0;
+                    }
+
+                    @keyframes slide-in-down {
+                        from { opacity: 0; transform: translateY(-6px); }
+                        to { opacity: 1; transform: translateY(0); }
+                    }
+
+                    .dex-indicator-panel {
+                        padding: 1rem;
+                        background: rgba(6, 10, 20, 0.9);
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-radius: 16px;
+                    }
+
+                    @media (max-width: 1100px) {
+                        .dex-layout {
+                            grid-template-columns: 240px 1fr;
+                        }
+                        .dex-indicator-strip {
+                            grid-template-columns: repeat(3, minmax(0, 1fr));
+                        }
+                    }
+
+                    @media (max-width: 860px) {
+                        .dex-layout {
                             grid-template-columns: 1fr;
                         }
-
-                        .dashboard-shell-header,
-                        .dashboard-hero,
-                        .dashboard-console .bot-item {
-                            flex-direction: column;
-                            align-items: stretch;
+                        .dex-bot-sidebar {
+                            position: static;
+                            max-height: none;
+                            display: grid;
+                            grid-template-columns: repeat(2, minmax(0, 1fr));
                         }
-
-                        .dashboard-jumpbar {
-                            top: 5.1rem;
+                        .dex-create-btn {
+                            grid-column: 1 / -1;
+                        }
+                        .dex-stats-bar {
+                            grid-template-columns: repeat(2, minmax(0, 1fr));
+                        }
+                        .dex-indicators-grid {
+                            grid-template-columns: repeat(2, minmax(0, 1fr));
+                        }
+                        .dex-trade-panel {
+                            grid-template-columns: 1fr;
+                        }
+                        .dex-form-grid {
+                            grid-template-columns: 1fr;
                         }
                     }
                 "# } }
-                div { class: "dashboard-shell-header",
-                    div {
+
+                div { class: "dex-topbar",
+                    div { class: "dex-topbar-left",
+                        div { class: "dex-logo-badge",
+                            span { "⚡" }
+                            span { "EpochalQuant" }
+                        }
                         if !username.read().is_empty() {
-                            div { class: "dashboard-eyebrow", "Workspace access" }
-                            p { style: "margin: 0.2rem 0 0; color: var(--text-light); font-weight: 700; font-size: 1.1rem;", "Signed in as {username.read()}" }
-                            p { style: "margin: 0.25rem 0 0; color: var(--text-muted);",
-                                "Tier: {tier_name(*user_tier.read())}",
-                                if *is_admin_user.read() { " • Admin access" }
+                            div { class: "dex-user-info",
+                                span { class: "dex-username", "{username.read()}" }
+                                span { class: "dex-tier",
+                                    "{tier_name(*user_tier.read())}",
+                                    if *is_admin_user.read() { " · Admin" }
+                                }
                             }
                         }
                     }
-                    if !username.read().is_empty() {
-                        div { class: "dashboard-shell-badges",
-                            span { class: "badge badge-success", "Metrics live" }
-                            span { class: "badge badge-warning", "Allowance aware" }
-                            button { class: "btn btn-outline-custom", onclick: logout, { t(language, "nav.logout") } }
-                        }
-                    }
-                }
-
-                div { class: "dashboard-hero", style: "margin-bottom: 1.5rem;",
-                    div {
-                        div { class: "dashboard-eyebrow", "Bot cockpit" }
-                        h1 { class: "dashboard-hero-title", style: "margin: 0.2rem 0 0.4rem;", { t(language, "dashboard.title") } }
-                        p { class: "dashboard-hero-copy", style: "margin: 0; color: var(--text-muted);",
-                            "Lead with the live bot view: selected bot status, candle data, indicators, and recent trading activity stay front and center. Builder, automation, operations, and admin tools live in workspace tabs below."
+                    div { style: "display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;",
+                        if !username.read().is_empty() {
+                            span { class: "dex-badge-success", "● Live" }
+                            a { class: "dex-workspace-tab", href: format!("/{}/analytics", language.as_path()), "Analytics" }
+                            a { class: "dex-workspace-tab", href: format!("/{}/affiliate", language.as_path()), "Affiliate" }
+                            button { class: "dex-workspace-tab", onclick: logout, { t(language, "nav.logout") } }
                         }
                     }
                 }
 
-                div { style: "display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap;",
-                    div {
-                        h2 { style: "margin: 0; color: var(--text-light);", "Live bot overview" }
-                        p { style: "margin: 0.4rem 0 0; color: var(--text-muted);", "Start with the selected bot, market structure, and indicator state. Move to setup and operations only when needed." }
+                if let Some(msg) = create_notice.read().clone() {
+                    div { class: "dex-alert", "{msg}" }
+                }
+
+                div { class: "dex-stats-bar",
+                    div { class: "dex-stat",
+                        span { class: "dex-stat-val", "{stats.read().total_bots}" }
+                        span { class: "dex-stat-lbl", "Total Bots" }
                     }
-                    div { style: "display: flex; gap: 0.65rem; flex-wrap: wrap;",
-                        button { class: "btn btn-primary-custom", onclick: open_create, "Create bot" }
-                        a { class: "btn btn-outline-custom", href: format!("/{}/analytics", language.as_path()), "Open analytics" }
+                    div { class: "dex-stat",
+                        span { class: "dex-stat-val", "{stats.read().active_bots}" }
+                        span { class: "dex-stat-lbl", "Active" }
+                    }
+                    div { class: "dex-stat",
+                        span { class: "dex-stat-val", { format!("${:.2}", stats.read().total_profit) } }
+                        span { class: "dex-stat-lbl", "Total P&L" }
+                    }
+                    div { class: "dex-stat",
+                        span { class: "dex-stat-val", { format!("{:.1}%", stats.read().win_rate) } }
+                        span { class: "dex-stat-lbl", "Win Rate" }
                     }
                 }
 
-                div { class: "dashboard-jumpbar", style: "margin-bottom: 1rem;",
-                    a { href: "#dashboard-bots", "Bots" }
-                    a { href: "#dashboard-market", "Market" }
-                    a { href: "#dashboard-metrics", "Metrics" }
-                    a { href: "#dashboard-indicators", "Indicators" }
-                    a { href: "#dashboard-recent", "Recent" }
-                    a { href: "#dashboard-workspace", "Workspace tabs" }
-                }
-
-                if let Some(message) = create_notice.read().clone() {
-                    div { class: "alert alert-success", style: "margin-bottom: 1rem;", "{message}" }
-                }
-
-                div { class: "stats-overview", style: "margin-bottom: 1.5rem;",
-                    { stat_card("Total Bots", stats.read().total_bots.to_string()) }
-                    { stat_card("Active Bots", stats.read().active_bots.to_string()) }
-                    { stat_card("Total Profit", format!("${:.2}", stats.read().total_profit)) }
-                    { stat_card("Win Rate", format!("{:.1}%", stats.read().win_rate)) }
-                }
-
-                div { class: "dashboard-grid",
-                    div { class: "main-panel",
-                        div { class: "card dashboard-section-card", style: "margin-bottom: 1rem;",
-                            div { class: "card-header",
-                                h3 { class: "card-title", "Selected bot cockpit" }
-                                if let Some(bot) = selected_bot.as_ref() {
-                                    span { style: "color: var(--text-muted); font-size: 0.9rem;", "{bot.name} • {bot.symbol}" }
-                                } else {
-                                    span { style: "color: var(--text-muted); font-size: 0.9rem;", "Choose a bot to load live context" }
-                                }
+                div { class: "dex-layout",
+                    div { class: "dex-bot-sidebar",
+                        button { class: "dex-create-btn", onclick: open_create, "＋ Create Bot" }
+                        if *loading.read() {
+                            div { style: "color: rgba(148,163,184,0.6); font-size: 0.83rem; text-align: center; padding: 0.5rem;", "Loading..." }
+                        } else if bots.read().is_empty() {
+                            div { style: "color: rgba(148,163,184,0.5); font-size: 0.82rem; text-align: center; padding: 1rem 0;",
+                                "No bots yet. Create one above."
                             }
-                            if let Some(bot) = selected_bot.as_ref() {
-                                div { style: "display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.7rem; margin-bottom: 0.9rem;",
-                                    { metric_tile("Mode", if bot.simulation_mode { "Simulation".to_string() } else { "Live".to_string() }) }
-                                    { metric_tile("Broker", bot.broker.clone().unwrap_or_else(|| "--".to_string())) }
-                                    { metric_tile("Status", bot_status_summary(bot).to_string()) }
-                                    { metric_tile("Open trades", bot_open_trades(bot).to_string()) }
-                                    { metric_tile("Signal bias", indicators.read().recommendation.clone().unwrap_or_else(|| "--".to_string())) }
-                                }
-                                div { style: "display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.7rem;",
-                                    { metric_tile("Live price", market_data.read().price.map(|v| format!("${:.2}", v)).unwrap_or_else(|| "--".to_string())) }
-                                    { metric_tile("24h move", market_data.read().change_24h.map(|v| format!("{:+.2}%", v)).unwrap_or_else(|| "--".to_string())) }
-                                    { metric_tile("Volume", market_data.read().volume.map(compact_dashboard_volume).unwrap_or_else(|| "--".to_string())) }
-                                    { metric_tile("Tier", tier_name(*user_tier.read()).to_string()) }
-                                }
-                            } else {
-                                div { class: "indicator",
-                                    div { class: "indicator-label", "No bot selected" }
-                                    div { class: "indicator-value", "Pick a bot from the list below. The cockpit will load live chart data, KPI tiles, and indicators for that bot first." }
-                                }
-                            }
-                        }
-
-                        div { class: "card dashboard-section-card", id: "dashboard-bots",
-                            div { class: "card-header",
-                                h3 { class: "card-title", "Bots" }
-                                span { style: "color: var(--text-muted); font-size: 0.9rem;", "Review, start, stop, and inspect bots created with the builder above" }
-                            }
-                            if *loading.read() {
-                                div { class: "loading", { t(language, "dashboard.loading_short") } }
-                            } else if bots.read().is_empty() {
-                                p { style: "color: var(--text-muted); margin: 0;", { t(language, "dashboard.no_bots") } }
-                            } else {
-                                for bot in bots.read().iter().cloned() {
-                                    div {
-                                        class: "bot-item",
-                                        onclick: {
-                                            let bot_id = bot.id.clone();
-                                            let mut selected_bot_id = selected_bot_id.clone();
-                                            move |_| selected_bot_id.set(Some(bot_id.clone()))
-                                        },
-                                        div { class: "bot-info",
-                                            div { class: "bot-name", "{bot.name}" }
-                                            div { class: "bot-symbol", "{bot.symbol} • {bot.broker.clone().unwrap_or_else(|| \"broker\".to_string())}" }
-                                        }
-                                        div { class: "bot-status",
-                                            span { style: "margin-right: 0.75rem; color: var(--text-muted);",
-                                                { if bot.simulation_mode { "Simulation" } else { "Live" } }
+                        } else {
+                            for bot in bots.read().iter().cloned() {
+                                {
+                                    let is_sel = selected_bot_id.read().as_deref() == Some(bot.id.as_str());
+                                    let bot_id_click = bot.id.clone();
+                                    let rsi_str = indicators.read().rsi
+                                        .filter(|_| is_sel)
+                                        .map(|v| format!("{:.1}", v))
+                                        .unwrap_or_else(|| "--".to_string());
+                                    let macd_str = indicators.read().macd
+                                        .filter(|_| is_sel)
+                                        .map(|v| format!("{:.4}", v))
+                                        .unwrap_or_else(|| "--".to_string());
+                                    let ema_str = indicators.read().ema
+                                        .filter(|_| is_sel)
+                                        .map(|v| format!("{:.2}", v))
+                                        .unwrap_or_else(|| "--".to_string());
+                                    let signal_str = indicators.read().recommendation
+                                        .clone()
+                                        .filter(|_| is_sel)
+                                        .unwrap_or_else(|| "--".to_string());
+                                    let pnl_str = format!("${:.2}", bot.profit.unwrap_or(0.0));
+                                    let win_str = bot_win_rate(&bot);
+                                    let broker_str = bot.broker.clone().unwrap_or_else(|| "—".to_string());
+                                    rsx! {
+                                        div {
+                                            class: if is_sel { "dex-bot-card is-selected" } else if bot.is_active { "dex-bot-card is-active-bot" } else { "dex-bot-card" },
+                                            onclick: {
+                                                let mut sel = selected_bot_id.clone();
+                                                let mut tab = active_bot_tab.clone();
+                                                move |_| {
+                                                    sel.set(Some(bot_id_click.clone()));
+                                                    tab.set("chart".to_string());
+                                                }
+                                            },
+                                            div { class: "dex-bot-card-top",
+                                                div {
+                                                    div { class: "dex-bot-name", "{bot.name}" }
+                                                    div { class: "dex-bot-symbol",
+                                                        span {
+                                                            class: if bot.is_active { "dex-status-dot active" } else { "dex-status-dot inactive" },
+                                                        }
+                                                        "{bot.symbol} · {broker_str}"
+                                                    }
+                                                }
+                                                div { style: "display: flex; flex-direction: column; align-items: flex-end; gap: 0.25rem;",
+                                                    if bot.simulation_mode {
+                                                        span { class: "dex-badge-mode", "SIM" }
+                                                    } else {
+                                                        span { class: "dex-badge-success", "LIVE" }
+                                                    }
+                                                    span { style: "color: rgba(148,163,184,0.5); font-size: 0.68rem;", "P&L: {pnl_str}" }
+                                                }
+                                            }
+                                            div { class: "dex-bot-params",
+                                                div { class: "dex-param",
+                                                    span { class: "dex-param-lbl", "RSI" }
+                                                    span { class: "dex-param-val", "{rsi_str}" }
+                                                }
+                                                div { class: "dex-param",
+                                                    span { class: "dex-param-lbl", "MACD" }
+                                                    span { class: "dex-param-val", "{macd_str}" }
+                                                }
+                                                div { class: "dex-param",
+                                                    span { class: "dex-param-lbl", "EMA" }
+                                                    span { class: "dex-param-val", "{ema_str}" }
+                                                }
+                                                div { class: "dex-param",
+                                                    span { class: "dex-param-lbl", "Signal" }
+                                                    span { class: "dex-param-val", "{signal_str}" }
+                                                }
+                                                div { class: "dex-param",
+                                                    span { class: "dex-param-lbl", "Win%" }
+                                                    span { class: "dex-param-val", "{win_str}" }
+                                                }
+                                                div { class: "dex-param",
+                                                    span { class: "dex-param-lbl", "Trades" }
+                                                    span { class: "dex-param-val", "{bot.total_trades.unwrap_or(0)}" }
+                                                }
                                             }
                                             button {
-                                                class: if bot.is_active { "btn btn-danger" } else { "btn btn-success" },
+                                                class: if bot.is_active { "dex-bot-toggle stop" } else { "dex-bot-toggle start" },
                                                 onclick: {
-                                                    let bot_id = bot.id.clone();
+                                                    let bot_id_toggle = bot.id.clone();
+                                                    let is_active = bot.is_active;
                                                     move |evt| {
                                                         evt.stop_propagation();
-                                                        on_toggle_bot((bot_id.clone(), !bot.is_active));
+                                                        on_toggle_bot((bot_id_toggle.clone(), !is_active));
                                                     }
                                                 },
-                                                { if bot.is_active { t(language, "bot.stop") } else { t(language, "bot.start") } }
+                                                { if bot.is_active { "⏹ Stop Bot" } else { "▶ Start Bot" } }
                                             }
                                         }
                                     }
                                 }
                             }
                         }
+                    }
 
-                        div { class: "card dashboard-section-card", id: "dashboard-market", style: "margin-bottom: 1rem; border-radius: 24px; border: 1px solid rgba(148, 163, 184, 0.14); background: linear-gradient(180deg, rgba(13, 20, 37, 0.96), rgba(8, 14, 28, 0.98)); box-shadow: 0 18px 48px rgba(0, 0, 0, 0.18);",
-                            div { class: "card-header",
-                                h3 { class: "card-title", "Primary market view" }
-                                if let Some(bot) = selected_bot.as_ref() {
-                                    span { style: "color: var(--text-muted); font-size: 0.9rem;", "{bot.symbol} • expanded live chart" }
-                                } else {
-                                    span { style: "color: var(--text-muted); font-size: 0.9rem;", "Real-time candles with trend overlays" }
+                    div { class: "dex-main-panel",
+                        if let Some(bot) = selected_bot.as_ref() {
+                            {
+                                let pair_abbr = bot.symbol.chars().filter(|c| c.is_alphabetic()).take(3).collect::<String>();
+                                let live_price = market_data.read().price.map(|v| format!("${:.2}", v)).unwrap_or_else(|| "--".to_string());
+                                let change_24h = market_data.read().change_24h.map(|v| format!("{:+.2}%", v)).unwrap_or_else(|| "--".to_string());
+                                let change_color = market_data.read().change_24h.map(|v| if v >= 0.0 { "#00c896" } else { "#ff7070" }).unwrap_or("#94a3b8");
+                                let vol_str = market_data.read().volume.map(compact_dashboard_volume).unwrap_or_else(|| "--".to_string());
+                                let pnl_val = format!("${:.2}", bot.profit.unwrap_or(0.0));
+                                let roi_val = bot_estimated_roi(bot);
+                                let trades_val = bot.total_trades.unwrap_or(0).to_string();
+                                let mode_label = if bot.simulation_mode { "Simulation" } else { "Live" };
+                                let broker_label = bot.broker.clone().unwrap_or_else(|| "—".to_string());
+                                rsx! {
+                                    div { class: "dex-bot-header",
+                                        div { style: "display: flex; align-items: center; gap: 0.9rem;",
+                                            div { class: "dex-pair-icon", "{pair_abbr}" }
+                                            div {
+                                                div { class: "dex-pair-name", "{bot.symbol}" }
+                                                div { class: "dex-pair-sub", "{bot.name} · {broker_label} · {mode_label}" }
+                                            }
+                                        }
+                                        div { class: "dex-price-block",
+                                            div { class: "dex-live-price", "{live_price}" }
+                                            div { style: format!("color: {}; font-size: 0.88rem; font-weight: 700; font-family: 'IBM Plex Mono', monospace; margin-top: 0.2rem;", change_color),
+                                                "{change_24h} (24h)"
+                                            }
+                                        }
+                                        div { class: "dex-header-chips",
+                                            div { class: "dex-chip",
+                                                span { class: "dex-chip-lbl", "P&L" }
+                                                span { class: "dex-chip-val", "{pnl_val}" }
+                                            }
+                                            div { class: "dex-chip",
+                                                span { class: "dex-chip-lbl", "ROI" }
+                                                span { class: "dex-chip-val", "{roi_val}" }
+                                            }
+                                            div { class: "dex-chip",
+                                                span { class: "dex-chip-lbl", "Trades" }
+                                                span { class: "dex-chip-val", "{trades_val}" }
+                                            }
+                                            div { class: "dex-chip",
+                                                span { class: "dex-chip-lbl", "Volume" }
+                                                span { class: "dex-chip-val", "{vol_str}" }
+                                            }
+                                            div { class: "dex-chip",
+                                                span { class: "dex-chip-lbl", "Win %" }
+                                                span { class: "dex-chip-val", { bot_win_rate(bot) } }
+                                            }
+                                        }
+                                    }
                                 }
                             }
-                            div { class: "dashboard-panel-copy", style: "margin-bottom: 0.9rem;",
-                                strong { "Live chart now leads the bot view" }
-                                span { "Users see a deeper candle window, average overlays, and volume context before they drop into KPI tiles or operational controls." }
-                            }
-                            LiveCandleGraph {
-                                source: chart_source,
-                                height: 420,
+                        } else {
+                            div { class: "dex-bot-header",
+                                div { class: "dex-empty-state", style: "min-height: 80px;",
+                                    div { class: "dex-empty-icon", "📊" }
+                                    span { "Select a trading bot from the left panel to begin" }
+                                }
                             }
                         }
 
-                        div { class: "card dashboard-section-card", id: "dashboard-metrics",
-                            div { class: "card-header",
-                                h3 { class: "card-title", "Selected bot metrics" }
-                                if let Some(status) = metrics_status.read().clone() {
-                                    span { style: "color: var(--text-muted); font-size: 0.9rem;", "{status}" }
+                        div { class: "dex-tab-nav",
+                            button {
+                                class: if bot_tab_key == "chart" { "dex-tab-btn active" } else { "dex-tab-btn" },
+                                onclick: move |_| active_bot_tab.set("chart".to_string()),
+                                "📈 Chart"
+                            }
+                            button {
+                                class: if bot_tab_key == "indicators" { "dex-tab-btn active" } else { "dex-tab-btn" },
+                                onclick: move |_| active_bot_tab.set("indicators".to_string()),
+                                "🔬 Indicators"
+                            }
+                            button {
+                                class: if bot_tab_key == "history" { "dex-tab-btn active" } else { "dex-tab-btn" },
+                                onclick: move |_| active_bot_tab.set("history".to_string()),
+                                "📋 History"
+                            }
+                            button {
+                                class: if bot_tab_key == "trade" { "dex-tab-btn active" } else { "dex-tab-btn" },
+                                onclick: move |_| active_bot_tab.set("trade".to_string()),
+                                "⚡ Trade"
+                            }
+                        }
+
+                        if bot_tab_key == "chart" {
+                            div { class: "dex-chart-wrap",
+                                LiveCandleGraph {
+                                    source: chart_source,
+                                    height: 520,
+                                }
+                                div { class: "dex-indicator-strip",
+                                    div { class: "dex-ind-chip",
+                                        div { class: "dex-ind-lbl", "RSI (14)" }
+                                        div { class: "dex-ind-val", { indicators.read().rsi.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string()) } }
+                                    }
+                                    div { class: "dex-ind-chip",
+                                        div { class: "dex-ind-lbl", "MACD" }
+                                        div { class: "dex-ind-val", { indicators.read().macd.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "--".to_string()) } }
+                                    }
+                                    div { class: "dex-ind-chip",
+                                        div { class: "dex-ind-lbl", "EMA" }
+                                        div { class: "dex-ind-val", { indicators.read().ema.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string()) } }
+                                    }
+                                    div { class: "dex-ind-chip",
+                                        div { class: "dex-ind-lbl", "VWAP" }
+                                        div { class: "dex-ind-val", { indicators.read().vwap.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string()) } }
+                                    }
+                                    div { class: "dex-ind-chip",
+                                        div { class: "dex-ind-lbl", "Buy Str." }
+                                        div { class: "dex-ind-val", { indicators.read().buy_strength.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string()) } }
+                                    }
+                                    div { class: "dex-ind-chip",
+                                        div { class: "dex-ind-lbl", "Signal" }
+                                        div { class: "dex-ind-val",
+                                            style: {
+                                                let rec = indicators.read().recommendation.clone().unwrap_or_default();
+                                                if rec.to_lowercase().contains("buy") { "color: #00c896;" }
+                                                else if rec.to_lowercase().contains("sell") { "color: #ff7070;" }
+                                                else { "" }
+                                            },
+                                            { indicators.read().recommendation.clone().unwrap_or_else(|| "--".to_string()) }
+                                        }
+                                    }
                                 }
                             }
-                            if let Some(bot) = selected_bot.as_ref() {
-                                div { class: "stats-overview", style: "grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 1rem;",
-                                    { stat_card("PnL", format!("${:.2}", bot.profit.unwrap_or(0.0))) }
-                                    { stat_card("ROI", bot_estimated_roi(bot)) }
-                                    { stat_card("Est. Balance", format!("${:.2}", bot_estimated_balance(bot))) }
-                                    { stat_card("Open Trades", bot_open_trades(bot).to_string()) }
-                                    { stat_card("Trades", bot.total_trades.unwrap_or(0).to_string()) }
-                                    { stat_card("Win Rate", bot_win_rate(bot)) }
-                                }
-                                div { class: "indicator-grid", style: "margin-bottom: 1rem; grid-template-columns: repeat(3, minmax(0, 1fr));",
-                                    { metric_tile("Status", bot_status_summary(bot).to_string()) }
-                                    { metric_tile("Broker", bot.broker.clone().unwrap_or_else(|| "--".to_string())) }
-                                    { metric_tile("24h Change", market_data.read().change_24h.map(|v| format!("{:+.2}%", v)).unwrap_or_else(|| "--".to_string())) }
+                        } else if bot_tab_key == "indicators" {
+                            div { class: "dex-indicator-panel",
+                                div { class: "dex-section-title", "Technical Indicators — Selected Bot" }
+                                div { class: "dex-indicators-grid",
+                                    div { class: "dex-big-ind",
+                                        div { class: "dex-big-ind-lbl", "RSI (14)" }
+                                        div {
+                                            class: "dex-big-ind-val",
+                                            style: {
+                                                let rsi = indicators.read().rsi.unwrap_or(50.0);
+                                                if rsi > 70.0 { "color: #ff7070;" }
+                                                else if rsi < 30.0 { "color: #00c896;" }
+                                                else { "" }
+                                            },
+                                            { indicators.read().rsi.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string()) }
+                                        }
+                                        div { class: "dex-big-ind-sub",
+                                            {
+                                                let rsi = indicators.read().rsi.unwrap_or(50.0);
+                                                if rsi > 70.0 { "Overbought — consider selling" }
+                                                else if rsi < 30.0 { "Oversold — consider buying" }
+                                                else { "Neutral zone (30–70)" }
+                                            }
+                                        }
+                                    }
+                                    div { class: "dex-big-ind",
+                                        div { class: "dex-big-ind-lbl", "MACD" }
+                                        div { class: "dex-big-ind-val",
+                                            { indicators.read().macd.map(|v| format!("{:.5}", v)).unwrap_or_else(|| "--".to_string()) }
+                                        }
+                                        div { class: "dex-big-ind-sub",
+                                            {
+                                                let macd = indicators.read().macd.unwrap_or(0.0);
+                                                if macd > 0.0 { "Bullish momentum" } else if macd < 0.0 { "Bearish momentum" } else { "Neutral" }
+                                            }
+                                        }
+                                    }
+                                    div { class: "dex-big-ind",
+                                        div { class: "dex-big-ind-lbl", "EMA (Short)" }
+                                        div { class: "dex-big-ind-val",
+                                            { indicators.read().ema.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "--".to_string()) }
+                                        }
+                                        div { class: "dex-big-ind-sub", "Exponential Moving Average" }
+                                    }
+                                    div { class: "dex-big-ind",
+                                        div { class: "dex-big-ind-lbl", "VWAP" }
+                                        div { class: "dex-big-ind-val",
+                                            { indicators.read().vwap.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "--".to_string()) }
+                                        }
+                                        div { class: "dex-big-ind-sub", "Volume Weighted Avg Price" }
+                                    }
+                                    div { class: "dex-big-ind",
+                                        div { class: "dex-big-ind-lbl", "Buy Strength" }
+                                        div { class: "dex-big-ind-val", style: "color: #00c896;",
+                                            { indicators.read().buy_strength.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string()) }
+                                        }
+                                        div { class: "dex-big-ind-sub", "Aggregated buy signals" }
+                                    }
+                                    div { class: "dex-big-ind",
+                                        div { class: "dex-big-ind-lbl", "Sell Strength" }
+                                        div { class: "dex-big-ind-val", style: "color: #ff7070;",
+                                            { indicators.read().sell_strength.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string()) }
+                                        }
+                                        div { class: "dex-big-ind-sub", "Aggregated sell signals" }
+                                    }
+                                    div { class: "dex-big-ind",
+                                        div { class: "dex-big-ind-lbl", "Signal" }
+                                        div {
+                                            class: "dex-big-ind-val",
+                                            style: {
+                                                let rec = indicators.read().recommendation.clone().unwrap_or_default();
+                                                if rec.to_lowercase().contains("buy") { "color: #00c896;" }
+                                                else if rec.to_lowercase().contains("sell") { "color: #ff7070;" }
+                                                else { "color: #94a3b8;" }
+                                            },
+                                            { indicators.read().recommendation.clone().unwrap_or_else(|| "Neutral".to_string()) }
+                                        }
+                                        div { class: "dex-big-ind-sub", "Bot recommendation" }
+                                    }
+                                    div { class: "dex-big-ind",
+                                        div { class: "dex-big-ind-lbl", "Live Price" }
+                                        div { class: "dex-big-ind-val",
+                                            { market_data.read().price.map(|v| format!("${:.4}", v)).unwrap_or_else(|| "--".to_string()) }
+                                        }
+                                        div { class: "dex-big-ind-sub",
+                                            { market_data.read().change_24h.map(|v| format!("{:+.2}% 24h", v)).unwrap_or_else(|| "".to_string()) }
+                                        }
+                                    }
+                                    div { class: "dex-big-ind",
+                                        div { class: "dex-big-ind-lbl", "Volume (24h)" }
+                                        div { class: "dex-big-ind-val",
+                                            { market_data.read().volume.map(compact_dashboard_volume).unwrap_or_else(|| "--".to_string()) }
+                                        }
+                                        div { class: "dex-big-ind-sub", "Traded volume" }
+                                    }
+                                    div { class: "dex-big-ind",
+                                        div { class: "dex-big-ind-lbl", "Open Trades" }
+                                        div { class: "dex-big-ind-val",
+                                            { selected_bot.as_ref().map(|b| bot_open_trades(b).to_string()).unwrap_or_else(|| "--".to_string()) }
+                                        }
+                                        div { class: "dex-big-ind-sub", "Current open positions" }
+                                    }
                                 }
                             }
-                            div { class: "indicator-grid",
-                                { metric_tile("Price", market_data.read().price.map(|v| format!("${:.2}", v)).unwrap_or_else(|| "--".to_string())) }
-                                { metric_tile("RSI", indicators.read().rsi.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string())) }
-                                { metric_tile("MACD", indicators.read().macd.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "--".to_string())) }
-                                { metric_tile("EMA", indicators.read().ema.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string())) }
-                                { metric_tile("VWAP", indicators.read().vwap.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string())) }
-                                { metric_tile("Signal", indicators.read().recommendation.clone().unwrap_or_else(|| "--".to_string())) }
+                        } else if bot_tab_key == "history" {
+                            div { class: "dex-history-table",
+                                div { class: "dex-history-head",
+                                    span { "Trade" }
+                                    span { "Side" }
+                                    span { "Qty" }
+                                    span { "Price" }
+                                    span { "Time" }
+                                }
+                                if recent_trades.read().is_empty() {
+                                    div { class: "dex-empty-state",
+                                        div { class: "dex-empty-icon", "📋" }
+                                        span { "No trade history yet. Start the bot to begin trading." }
+                                    }
+                                } else {
+                                    for (idx, item) in recent_trades.read().iter().enumerate() {
+                                        {
+                                            let parts: Vec<&str> = item.split_whitespace().collect();
+                                            let side = parts.first().copied().unwrap_or("trade");
+                                            let qty = parts.iter().find(|p| p.starts_with("qty=")).map(|p| &p[4..]).unwrap_or("--");
+                                            let price = parts.iter().find(|p| p.starts_with("@")).map(|p| &p[1..]).unwrap_or("--");
+                                            let side_color = if side.to_lowercase() == "buy" { "color: #00c896;" } else { "color: #ff7070;" };
+                                            rsx! {
+                                                div { class: "dex-history-row",
+                                                    span { style: "color: rgba(148,163,184,0.6); font-size: 0.72rem;", "#{idx}" }
+                                                    span { style: side_color, "{side}" }
+                                                    span { "{qty}" }
+                                                    span { "{price}" }
+                                                    span { style: "color: rgba(148,163,184,0.55);", "—" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        } else if bot_tab_key == "trade" {
+                            div { class: "dex-trade-panel",
+                                div { class: "dex-trade-card buy",
+                                    div { class: "dex-trade-title buy", "▲ Buy" }
+                                    div { style: "margin-bottom: 0.5rem; color: rgba(148,163,184,0.6); font-size: 0.8rem;",
+                                        "Quantity to buy:"
+                                    }
+                                    input {
+                                        class: "dex-trade-input",
+                                        r#type: "number",
+                                        placeholder: "0.001",
+                                        value: "{buy_amount.read()}",
+                                        oninput: move |evt| buy_amount.set(evt.value()),
+                                    }
+                                    div { style: "margin-bottom: 0.5rem;",
+                                        if let Some(bot) = selected_bot.as_ref() {
+                                            div { style: "color: rgba(148,163,184,0.55); font-size: 0.76rem; margin-bottom: 0.4rem;",
+                                                "Bot: {bot.name} · {bot.symbol}"
+                                            }
+                                        }
+                                        if let Some(price) = market_data.read().price {
+                                            div { style: "color: #00c896; font-size: 0.8rem; font-family: 'IBM Plex Mono', monospace;",
+                                                "Market price: ${price:.4}"
+                                            }
+                                        }
+                                    }
+                                    button { class: "dex-trade-btn buy", onclick: execute_buy, "▲ Place Buy Order" }
+                                    if let Some(status) = buy_status.read().clone() {
+                                        div { class: "dex-trade-status", "{status}" }
+                                    }
+                                }
+                                div { class: "dex-trade-card sell",
+                                    div { class: "dex-trade-title sell", "▼ Sell" }
+                                    div { style: "margin-bottom: 0.5rem; color: rgba(148,163,184,0.6); font-size: 0.8rem;",
+                                        "Quantity to sell:"
+                                    }
+                                    input {
+                                        class: "dex-trade-input",
+                                        r#type: "number",
+                                        placeholder: "0.001",
+                                        value: "{sell_amount.read()}",
+                                        oninput: move |evt| sell_amount.set(evt.value()),
+                                    }
+                                    div { style: "margin-bottom: 0.5rem;",
+                                        if let Some(bot) = selected_bot.as_ref() {
+                                            div { style: "color: rgba(148,163,184,0.55); font-size: 0.76rem; margin-bottom: 0.4rem;",
+                                                "Bot: {bot.name} · {bot.symbol}"
+                                            }
+                                        }
+                                        if let Some(price) = market_data.read().price {
+                                            div { style: "color: #ff7070; font-size: 0.8rem; font-family: 'IBM Plex Mono', monospace;",
+                                                "Market price: ${price:.4}"
+                                            }
+                                        }
+                                    }
+                                    button { class: "dex-trade-btn sell", onclick: execute_sell, "▼ Place Sell Order" }
+                                    if let Some(status) = sell_status.read().clone() {
+                                        div { class: "dex-trade-status", "{status}" }
+                                    }
+                                }
                             }
                         }
 
                         if *show_allowance.read() {
-                            div { class: "card dashboard-section-card",
-                                div { class: "card-header",
-                                    h3 { class: "card-title", "On-chain allowance" }
-                                }
-                                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Approve allowance for the trading smart contract before running a live on-chain bot." }
-                                if let Some(bot) = selected_bot.as_ref() {
-                                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Selected bot: {bot.name} • {bot.symbol} • {bot.broker.clone().unwrap_or_else(|| \"on-chain\".to_string())}" }
+                            div { class: "dex-indicator-panel",
+                                div { class: "dex-section-title", "On-chain Allowance Required" }
+                                p { style: "color: rgba(148,163,184,0.7); margin: 0 0 0.75rem; font-size: 0.88rem;",
+                                    "Approve token allowance before running a live on-chain bot."
                                 }
                                 AllowanceApprovalCard { lang: language, referrer: None }
                             }
                         }
+                    }
+                }
 
-                        div { class: "card dashboard-section-card", id: "dashboard-workspace",
-                            div { class: "card-header",
-                                h3 { class: "card-title", "Workspace tabs" }
-                                span { style: "color: var(--text-muted); font-size: 0.9rem;", "Secondary tools live here so the top of the page stays focused on bot monitoring" }
-                            }
-                            div { class: "dashboard-workspace-tabs",
-                                button {
-                                    class: if workspace_key == "build" { "dashboard-workspace-tab is-active" } else { "dashboard-workspace-tab" },
-                                    onclick: move |_| active_workspace.set("build".to_string()),
-                                    "Builder"
-                                }
-                                button {
-                                    class: if workspace_key == "automation" { "dashboard-workspace-tab is-active" } else { "dashboard-workspace-tab" },
-                                    onclick: move |_| active_workspace.set("automation".to_string()),
-                                    "Automation"
-                                }
-                                button {
-                                    class: if workspace_key == "operations" { "dashboard-workspace-tab is-active" } else { "dashboard-workspace-tab" },
-                                    onclick: move |_| active_workspace.set("operations".to_string()),
-                                    "Operations"
-                                }
-                                button {
-                                    class: if workspace_key == "marketplace" { "dashboard-workspace-tab is-active" } else { "dashboard-workspace-tab" },
-                                    onclick: move |_| active_workspace.set("marketplace".to_string()),
-                                    "Marketplace"
-                                }
-                                if *is_admin_user.read() {
-                                    button {
-                                        class: if workspace_key == "admin" { "dashboard-workspace-tab is-active" } else { "dashboard-workspace-tab" },
-                                        onclick: move |_| active_workspace.set("admin".to_string()),
-                                        "Admin"
-                                    }
-                                }
-                            }
-
-                            if workspace_key == "build" {
-                                div {
-                                    div { class: "dashboard-panel-copy",
-                                        strong { "Trading bot builder" }
-                                        span { "Create or adjust the main trading bot here without pushing the builder ahead of the live monitoring experience." }
-                                    }
-                                    div { class: "indicator", style: "margin-bottom: 0.9rem;",
-                                        div { class: "indicator-label", "Bot setup checklist" }
-                                        div { class: "indicator-value", "Create the bot, switch off simulation for live trading, and approve allowance before starting a live on-chain strategy." }
-                                    }
-                                    BotForm {
-                                        on_created: on_created,
-                                        credentials: credential_options.clone(),
-                                        brokers: broker_options.clone(),
-                                    }
-                                }
-                            } else if workspace_key == "automation" {
-                                div {
-                                    div { class: "dashboard-panel-copy",
-                                        strong { "{strategy_title}" }
-                                        span { "{strategy_copy}" }
-                                    }
-                                    div { class: "dashboard-tabbar",
-                                        button {
-                                            class: if strategy_key == "limit" { "dashboard-tab is-active" } else { "dashboard-tab" },
-                                            onclick: move |_| active_strategy.set("limit".to_string()),
-                                            "Limit"
-                                        }
-                                        button {
-                                            class: if strategy_key == "dca" { "dashboard-tab is-active" } else { "dashboard-tab" },
-                                            onclick: move |_| active_strategy.set("dca".to_string()),
-                                            "DCA"
-                                        }
-                                        button {
-                                            class: if strategy_key == "copy" { "dashboard-tab is-active" } else { "dashboard-tab" },
-                                            onclick: move |_| active_strategy.set("copy".to_string()),
-                                            "Copy trade"
-                                        }
-                                        button {
-                                            class: if strategy_key == "sniper" { "dashboard-tab is-active" } else { "dashboard-tab" },
-                                            onclick: move |_| active_strategy.set("sniper".to_string()),
-                                            "Sniper"
-                                        }
-                                        button {
-                                            class: if strategy_key == "portfolio" { "dashboard-tab is-active" } else { "dashboard-tab" },
-                                            onclick: move |_| active_strategy.set("portfolio".to_string()),
-                                            "Portfolio"
-                                        }
-                                    }
-                                    if strategy_key == "limit" {
-                                        LimitOrderFormCard {}
-                                    } else if strategy_key == "dca" {
-                                        DCAFormCard {}
-                                    } else if strategy_key == "copy" {
-                                        CopyTradingFormCard {}
-                                    } else if strategy_key == "sniper" {
-                                        SniperFormCard {}
-                                    } else {
-                                        PortfolioFormCard {}
-                                    }
-                                }
-                            } else if workspace_key == "operations" {
-                                div {
-                                    div { class: "dashboard-panel-copy",
-                                        strong { "{operations_title}" }
-                                        span { "{operations_copy}" }
-                                    }
-                                    div { class: "dashboard-tabbar",
-                                        button {
-                                            class: if operation_key == "reports" { "dashboard-tab is-active" } else { "dashboard-tab" },
-                                            onclick: move |_| active_operations.set("reports".to_string()),
-                                            "Reports"
-                                        }
-                                        button {
-                                            class: if operation_key == "audit" { "dashboard-tab is-active" } else { "dashboard-tab" },
-                                            onclick: move |_| active_operations.set("audit".to_string()),
-                                            "Audit"
-                                        }
-                                        button {
-                                            class: if operation_key == "lifecycle" { "dashboard-tab is-active" } else { "dashboard-tab" },
-                                            onclick: move |_| active_operations.set("lifecycle".to_string()),
-                                            "Lifecycle"
-                                        }
-                                        if is_enterprise_user {
-                                            button {
-                                                class: if operation_key == "credentials" { "dashboard-tab is-active" } else { "dashboard-tab" },
-                                                onclick: move |_| active_operations.set("credentials".to_string()),
-                                                "Credentials"
-                                            }
-                                            button {
-                                                class: if operation_key == "risk" { "dashboard-tab is-active" } else { "dashboard-tab" },
-                                                onclick: move |_| active_operations.set("risk".to_string()),
-                                                "Risk"
-                                            }
-                                        }
-                                    }
-                                    if operation_key == "audit" {
-                                        div { class: "indicator",
-                                            div { class: "indicator-label", style: "margin-bottom: 0.5rem;", "Audit events" }
-                                            button { class: "btn btn-secondary", onclick: refresh_audit_action, "Refresh audit" }
-                                            if let Some(status) = audit_status.read().clone() {
-                                                div { class: "indicator-label", style: "margin-top: 0.4rem;", "{status}" }
-                                            }
-                                            for item in audit_events.read().iter().take(5) {
-                                                div { class: "indicator-value", style: "margin-top: 0.35rem;", "{item.action} • {item.resource} • {item.created_at}" }
-                                            }
-                                        }
-                                    } else if operation_key == "lifecycle" {
-                                        div { class: "indicator",
-                                            div { class: "indicator-label", style: "margin-bottom: 0.5rem;", "Order lifecycle" }
-                                            input { class: "form-control", r#type: "text", placeholder: "Order ID", value: "{lifecycle_order_id.read()}", oninput: move |evt| lifecycle_order_id.set(evt.value()) }
-                                            div { style: "margin-top: 0.5rem;",
-                                                button { class: "btn btn-secondary", onclick: load_lifecycle_action, "Load lifecycle" }
-                                            }
-                                            if let Some(status) = lifecycle_status.read().clone() {
-                                                div { class: "indicator-label", style: "margin-top: 0.4rem;", "{status}" }
-                                            }
-                                            for item in lifecycle_events.read().iter().take(5) {
-                                                div { class: "indicator-value", style: "margin-top: 0.35rem;", "{item.status} • {item.created_at}" }
-                                            }
-                                        }
-                                    } else if operation_key == "credentials" && is_enterprise_user {
-                                        div { class: "indicator",
-                                            div { class: "indicator-label", style: "margin-bottom: 0.5rem;", "Credentials" }
-                                            if let Some(status) = credential_status.read().clone() {
-                                                div { class: "indicator-label", style: "margin: 0.35rem 0;", "{status}" }
-                                            }
-                                            div { class: "form-grid",
-                                                input { class: "form-control", r#type: "text", placeholder: "Broker", value: "{credential_broker.read()}", oninput: move |evt| credential_broker.set(evt.value()) }
-                                                input { class: "form-control", r#type: "text", placeholder: "Label", value: "{credential_label.read()}", oninput: move |evt| credential_label.set(evt.value()) }
-                                                input { class: "form-control", r#type: "password", placeholder: "API key", value: "{credential_api_key.read()}", oninput: move |evt| credential_api_key.set(evt.value()) }
-                                                input { class: "form-control", r#type: "password", placeholder: "Secret key", value: "{credential_secret_key.read()}", oninput: move |evt| credential_secret_key.set(evt.value()) }
-                                                input { class: "form-control", r#type: "text", placeholder: "Passphrase", value: "{credential_passphrase.read()}", oninput: move |evt| credential_passphrase.set(evt.value()) }
-                                            }
-                                            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;",
-                                                button { class: "btn btn-secondary", onclick: create_credential_action, "Create credential" }
-                                                button { class: "btn btn-secondary", onclick: move |_| refresh_credentials(()), "Refresh credentials" }
-                                            }
-                                            for item in credentials.read().iter() {
-                                                div { class: "indicator-value", style: "margin-top: 0.35rem;", "{item.label} • {item.broker} • {item.credential_id}" }
-                                                if item.is_active {
-                                                    button {
-                                                        class: "btn btn-danger",
-                                                        style: "margin-top: 0.25rem;",
-                                                        onclick: {
-                                                            let credential_id = item.credential_id.clone();
-                                                            move |_| revoke_credential_action(credential_id.clone())
-                                                        },
-                                                        "Revoke"
-                                                    }
-                                                }
-                                            }
-                                            div { class: "form-grid", style: "margin-top: 0.75rem;",
-                                                input { class: "form-control", r#type: "text", placeholder: "Credential ID", value: "{rotate_credential_id.read()}", oninput: move |evt| rotate_credential_id.set(evt.value()) }
-                                                input { class: "form-control", r#type: "password", placeholder: "New API key", value: "{rotate_api_key.read()}", oninput: move |evt| rotate_api_key.set(evt.value()) }
-                                                input { class: "form-control", r#type: "password", placeholder: "New secret key", value: "{rotate_secret_key.read()}", oninput: move |evt| rotate_secret_key.set(evt.value()) }
-                                                input { class: "form-control", r#type: "text", placeholder: "New passphrase", value: "{rotate_passphrase.read()}", oninput: move |evt| rotate_passphrase.set(evt.value()) }
-                                            }
-                                            button { class: "btn btn-secondary", style: "margin-top: 0.5rem;", onclick: rotate_credential_action, "Rotate credential" }
-                                        }
-                                    } else if operation_key == "risk" && is_enterprise_user {
-                                        div { class: "indicator",
-                                            div { class: "indicator-label", style: "margin-bottom: 0.5rem;", "Risk controls" }
-                                            if let Some(status) = risk_status.read().clone() {
-                                                div { class: "indicator-label", style: "margin: 0.35rem 0;", "{status}" }
-                                            }
-                                            div { class: "form-grid",
-                                                input { class: "form-control", r#type: "text", placeholder: "Scope type", value: "{risk_scope_type.read()}", oninput: move |evt| risk_scope_type.set(evt.value()) }
-                                                input { class: "form-control", r#type: "text", placeholder: "Scope ID", value: "{risk_scope_id.read()}", oninput: move |evt| risk_scope_id.set(evt.value()) }
-                                                input { class: "form-control", r#type: "text", placeholder: "Org ID", value: "{risk_org_id.read()}", oninput: move |evt| risk_org_id.set(evt.value()) }
-                                                input { class: "form-control", r#type: "text", placeholder: "Max position size", value: "{risk_max_position_size.read()}", oninput: move |evt| risk_max_position_size.set(evt.value()) }
-                                                input { class: "form-control", r#type: "text", placeholder: "Max daily loss", value: "{risk_max_daily_loss.read()}", oninput: move |evt| risk_max_daily_loss.set(evt.value()) }
-                                                input { class: "form-control", r#type: "text", placeholder: "Max notional/order", value: "{risk_max_notional.read()}", oninput: move |evt| risk_max_notional.set(evt.value()) }
-                                                input { class: "form-control", r#type: "text", placeholder: "Max daily notional", value: "{risk_max_daily_notional.read()}", oninput: move |evt| risk_max_daily_notional.set(evt.value()) }
-                                                input { class: "form-control", r#type: "text", placeholder: "Max open orders", value: "{risk_max_open_orders.read()}", oninput: move |evt| risk_max_open_orders.set(evt.value()) }
-                                                input { class: "form-control", r#type: "text", placeholder: "Max leverage", value: "{risk_max_leverage.read()}", oninput: move |evt| risk_max_leverage.set(evt.value()) }
-                                                input { class: "form-control", r#type: "text", placeholder: "Allowed margin types", value: "{risk_allowed_margin_types.read()}", oninput: move |evt| risk_allowed_margin_types.set(evt.value()) }
-                                            }
-                                            label { style: "display: flex; gap: 0.4rem; margin-top: 0.5rem; color: var(--text-muted);",
-                                                input {
-                                                    r#type: "checkbox",
-                                                    checked: *risk_kill_switch.read(),
-                                                    onclick: move |_| {
-                                                        let next = !*risk_kill_switch.peek();
-                                                        risk_kill_switch.set(next);
-                                                    }
-                                                }
-                                                "Kill switch"
-                                            }
-                                            label { style: "display: flex; gap: 0.4rem; margin-top: 0.35rem; color: var(--text-muted);",
-                                                input {
-                                                    r#type: "checkbox",
-                                                    checked: *risk_paused.read(),
-                                                    onclick: move |_| {
-                                                        let next = !*risk_paused.peek();
-                                                        risk_paused.set(next);
-                                                    }
-                                                }
-                                                "Pause trading"
-                                            }
-                                            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;",
-                                                button { class: "btn btn-secondary", onclick: load_risk_limits_action, "Load limits" }
-                                                button { class: "btn btn-secondary", onclick: save_risk_limits_action, "Save limits" }
-                                            }
-                                        }
-                                    } else {
-                                        div { class: "indicator",
-                                            div { class: "indicator-label", style: "margin-bottom: 0.5rem;", "Bot reports" }
-                                            if let Some(status) = report_status.read().clone() {
-                                                div { class: "indicator-label", style: "margin: 0.35rem 0;", "{status}" }
-                                            }
-                                            input { class: "form-control", r#type: "text", placeholder: "Bot ID", value: "{report_bot_id.read()}", oninput: move |evt| report_bot_id.set(evt.value()) }
-                                            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;",
-                                                button { class: "btn btn-secondary", onclick: fetch_report_action, "Preview report" }
-                                                button { class: "btn btn-secondary", onclick: download_report_action, "Download CSV" }
-                                            }
-                                            if let Some(json) = report_json.read().clone() {
-                                                textarea { class: "form-control", rows: "8", readonly: true, value: "{json}", style: "margin-top: 0.5rem;" }
-                                            }
-                                        }
-                                    }
-                                }
-                            } else if workspace_key == "marketplace" {
-                                div {
-                                    div { class: "dashboard-panel-copy",
-                                        strong { "Bot parameters marketplace" }
-                                        span { "Fund and Enterprise accounts unlock every strategy pack and research metric. Lower tiers can browse, compare, and clearly see locked inventory." }
-                                    }
-                                    div { style: "display: grid; gap: 0.7rem;",
-                                        for pack in marketplace_packs(*user_tier.read()).into_iter() {
-                                            div { class: "indicator",
-                                                div { style: "display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; flex-wrap: wrap;",
-                                                    div {
-                                                        div { class: "indicator-label", "{pack.name}" }
-                                                        div { class: "indicator-value", "{pack.summary}" }
-                                                        div { class: "indicator-label", style: "margin-top: 0.35rem; color: var(--text-muted); text-transform: none; letter-spacing: 0;", "{pack.metrics}" }
-                                                    }
-                                                    span {
-                                                        class: if pack.unlocked { "badge badge-success" } else { "badge badge-warning" },
-                                                        "{pack.badge}"
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            } else if *is_admin_user.read() {
-                                div {
-                                    if let Some(status) = admin_status.read().clone() {
-                                        div { class: "indicator-label", style: "margin-bottom: 0.65rem;", "{status}" }
-                                    }
-                                    div { class: "stats-overview", style: "grid-template-columns: repeat(5, minmax(0, 1fr));",
-                                        { stat_card("Users", admin_overview.read().total_users.to_string()) }
-                                        { stat_card("Active Users", admin_overview.read().active_users.to_string()) }
-                                        { stat_card("MRR", format!("${:.2}", admin_overview.read().mrr)) }
-                                        { stat_card("ARR", format!("${:.2}", admin_overview.read().arr)) }
-                                        { stat_card("Churn", format!("{:.2}%", admin_overview.read().churn_rate)) }
-                                    }
-                                    div { style: "display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.7rem; margin-top: 0.9rem;",
-                                        { metric_tile("Revenue net", format!("${:.2}", admin_overview.read().revenue_net)) }
-                                        { metric_tile("Active subs", admin_overview.read().active_subscriptions.to_string()) }
-                                        { metric_tile("Trial conversion", format!("{:.1}%", admin_overview.read().trial_conversion)) }
-                                        { metric_tile("System load", format!("{} active bots", admin_overview.read().active_bots)) }
-                                    }
-                                }
+                div { class: "dex-workspace",
+                    div { class: "dex-section-title", "Workspace" }
+                    div { class: "dex-workspace-tabs",
+                        button {
+                            class: if workspace_key == "build" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
+                            onclick: move |_| active_workspace.set("build".to_string()),
+                            "🔧 Builder"
+                        }
+                        button {
+                            class: if workspace_key == "automation" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
+                            onclick: move |_| active_workspace.set("automation".to_string()),
+                            "🤖 Automation"
+                        }
+                        button {
+                            class: if workspace_key == "operations" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
+                            onclick: move |_| active_workspace.set("operations".to_string()),
+                            "⚙️ Operations"
+                        }
+                        button {
+                            class: if workspace_key == "marketplace" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
+                            onclick: move |_| active_workspace.set("marketplace".to_string()),
+                            "🛒 Marketplace"
+                        }
+                        if *is_admin_user.read() {
+                            button {
+                                class: if workspace_key == "admin" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
+                                onclick: move |_| active_workspace.set("admin".to_string()),
+                                "🛡 Admin"
                             }
                         }
                     }
 
-                    div { class: "sidebar",
-                        div { id: "dashboard-market",
-                            MarketDataWidget {}
-                        }
-
-                        div { class: "card dashboard-section-card",
-                            div { class: "card-header",
-                                h3 { class: "card-title", "Quick actions" }
-                            }
-                            div { style: "display: flex; flex-direction: column; gap: 0.6rem;",
-                                a { class: "btn btn-primary-custom", href: format!("/{}/analytics", language.as_path()), "Open analytics" }
-                                a { class: "btn btn-outline-custom", href: format!("/{}/business/request", language.as_path()), "Fund & enterprise demo" }
-                                a { class: "btn btn-outline-custom", href: format!("/{}/affiliate", language.as_path()), "Affiliate tools" }
+                    if workspace_key == "build" {
+                        div {
+                            div { class: "dex-section-title", style: "margin-bottom: 0.65rem;", "Build a new trading bot" }
+                            BotForm {
+                                on_created: on_created,
+                                credentials: credential_options.clone(),
+                                brokers: broker_options.clone(),
                             }
                         }
-
-                        OrgPanel { tier: *user_tier.read() }
-
-                        div { class: "card dashboard-section-card",
-                            div { class: "card-header",
-                                h3 { class: "card-title", "Supported brokers" }
-                            }
-                            for item in brokers.read().iter() {
-                                    div { class: "indicator",
-                                        div { class: "indicator-label", "{item.name}" }
-                                        div { class: "indicator-value", "{item.slug}" }
+                    } else if workspace_key == "automation" {
+                        div {
+                            div { class: "dex-subtab-bar",
+                                button {
+                                    class: if strategy_key == "limit" { "dex-subtab active" } else { "dex-subtab" },
+                                    onclick: move |_| active_strategy.set("limit".to_string()),
+                                    "Limit"
+                                }
+                                button {
+                                    class: if strategy_key == "dca" { "dex-subtab active" } else { "dex-subtab" },
+                                    onclick: move |_| active_strategy.set("dca".to_string()),
+                                    "DCA"
+                                }
+                                button {
+                                    class: if strategy_key == "copy" { "dex-subtab active" } else { "dex-subtab" },
+                                    onclick: move |_| active_strategy.set("copy".to_string()),
+                                    "Copy Trade"
+                                }
+                                button {
+                                    class: if strategy_key == "sniper" { "dex-subtab active" } else { "dex-subtab" },
+                                    onclick: move |_| active_strategy.set("sniper".to_string()),
+                                    "Sniper"
+                                }
+                                button {
+                                    class: if strategy_key == "portfolio" { "dex-subtab active" } else { "dex-subtab" },
+                                    onclick: move |_| active_strategy.set("portfolio".to_string()),
+                                    "Portfolio"
                                 }
                             }
-                        }
-
-                        div { class: "card dashboard-section-card",
-                            div { class: "card-header",
-                                h3 { class: "card-title", "Supported indicators" }
-                            }
-                            div { style: "display: grid; gap: 0.55rem;",
-                                for item in indicator_catalog.iter() {
-                                    div { class: "indicator",
-                                        div { class: "indicator-label", "{item.name}" }
-                                        div { class: "indicator-value", style: "font-size: 0.9rem;", "{item.category}" }
-                                        div { class: "indicator-label", style: "color: var(--text-muted);", "{item.description}" }
-                                    }
-                                }
-                            }
-                        }
-
-                        div { class: "card dashboard-section-card", id: "dashboard-indicators",
-                            div { class: "card-header",
-                                h3 { class: "card-title", "Live indicators" }
-                            }
-                            div { class: "indicator-grid",
-                                { metric_tile("RSI", indicators.read().rsi.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string())) }
-                                { metric_tile("MACD", indicators.read().macd.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "--".to_string())) }
-                                { metric_tile("EMA", indicators.read().ema.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string())) }
-                                { metric_tile("VWAP", indicators.read().vwap.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string())) }
-                                { metric_tile("Buy strength", indicators.read().buy_strength.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string())) }
-                                { metric_tile("Sell strength", indicators.read().sell_strength.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string())) }
-                            }
-                        }
-
-                        div { class: "card", id: "dashboard-recent",
-                            div { class: "card-header",
-                                h3 { class: "card-title", { t(language, "dashboard.recent_trades") } }
-                            }
-                            if recent_trades.read().is_empty() {
-                                div { class: "loading", { t(language, "dashboard.loading") } }
+                            if strategy_key == "limit" {
+                                LimitOrderFormCard {}
+                            } else if strategy_key == "dca" {
+                                DCAFormCard {}
+                            } else if strategy_key == "copy" {
+                                CopyTradingFormCard {}
+                            } else if strategy_key == "sniper" {
+                                SniperFormCard {}
                             } else {
-                                for item in recent_trades.read().iter() {
-                                    div { class: "indicator",
-                                        div { class: "indicator-value", "{item}" }
+                                PortfolioFormCard {}
+                            }
+                        }
+                    } else if workspace_key == "operations" {
+                        div {
+                            div { class: "dex-subtab-bar",
+                                button {
+                                    class: if operation_key == "reports" { "dex-subtab active" } else { "dex-subtab" },
+                                    onclick: move |_| active_operations.set("reports".to_string()),
+                                    "Reports"
+                                }
+                                button {
+                                    class: if operation_key == "audit" { "dex-subtab active" } else { "dex-subtab" },
+                                    onclick: move |_| active_operations.set("audit".to_string()),
+                                    "Audit"
+                                }
+                                button {
+                                    class: if operation_key == "lifecycle" { "dex-subtab active" } else { "dex-subtab" },
+                                    onclick: move |_| active_operations.set("lifecycle".to_string()),
+                                    "Lifecycle"
+                                }
+                                if is_enterprise_user {
+                                    button {
+                                        class: if operation_key == "credentials" { "dex-subtab active" } else { "dex-subtab" },
+                                        onclick: move |_| active_operations.set("credentials".to_string()),
+                                        "Credentials"
                                     }
+                                    button {
+                                        class: if operation_key == "risk" { "dex-subtab active" } else { "dex-subtab" },
+                                        onclick: move |_| active_operations.set("risk".to_string()),
+                                        "Risk"
+                                    }
+                                }
+                            }
+                            if operation_key == "audit" {
+                                div { class: "dex-indicator-panel",
+                                    div { class: "dex-section-title", "Audit Events" }
+                                    button { class: "dex-workspace-tab", onclick: refresh_audit_action, "Refresh" }
+                                    if let Some(status) = audit_status.read().clone() {
+                                        div { style: "color: rgba(148,163,184,0.6); font-size: 0.8rem; margin-top: 0.4rem;", "{status}" }
+                                    }
+                                    for item in audit_events.read().iter().take(10) {
+                                        div { style: "padding: 0.4rem 0; border-bottom: 1px solid rgba(255,255,255,0.04); font-size: 0.82rem; color: #e2e8f0; font-family: 'IBM Plex Mono', monospace;",
+                                            "{item.action} · {item.resource} · {item.created_at}"
+                                        }
+                                    }
+                                }
+                            } else if operation_key == "lifecycle" {
+                                div { class: "dex-indicator-panel",
+                                    div { class: "dex-section-title", "Order Lifecycle" }
+                                    input { class: "dex-form-control", r#type: "text", placeholder: "Order ID", value: "{lifecycle_order_id.read()}", oninput: move |evt| lifecycle_order_id.set(evt.value()) }
+                                    div { style: "margin-top: 0.5rem;",
+                                        button { class: "dex-workspace-tab", onclick: load_lifecycle_action, "Load" }
+                                    }
+                                    if let Some(status) = lifecycle_status.read().clone() {
+                                        div { style: "color: rgba(148,163,184,0.6); font-size: 0.8rem; margin-top: 0.4rem;", "{status}" }
+                                    }
+                                    for item in lifecycle_events.read().iter().take(10) {
+                                        div { style: "padding: 0.4rem 0; border-bottom: 1px solid rgba(255,255,255,0.04); font-size: 0.82rem; color: #e2e8f0;",
+                                            "{item.status} · {item.created_at}"
+                                        }
+                                    }
+                                }
+                            } else if operation_key == "credentials" && is_enterprise_user {
+                                div { class: "dex-indicator-panel",
+                                    div { class: "dex-section-title", "Credential Vault" }
+                                    if let Some(status) = credential_status.read().clone() {
+                                        div { style: "color: rgba(148,163,184,0.6); font-size: 0.8rem; margin-bottom: 0.4rem;", "{status}" }
+                                    }
+                                    div { class: "dex-form-grid",
+                                        input { class: "dex-form-control", r#type: "text", placeholder: "Broker", value: "{credential_broker.read()}", oninput: move |evt| credential_broker.set(evt.value()) }
+                                        input { class: "dex-form-control", r#type: "text", placeholder: "Label", value: "{credential_label.read()}", oninput: move |evt| credential_label.set(evt.value()) }
+                                        input { class: "dex-form-control", r#type: "password", placeholder: "API Key", value: "{credential_api_key.read()}", oninput: move |evt| credential_api_key.set(evt.value()) }
+                                        input { class: "dex-form-control", r#type: "password", placeholder: "Secret Key", value: "{credential_secret_key.read()}", oninput: move |evt| credential_secret_key.set(evt.value()) }
+                                        input { class: "dex-form-control", r#type: "text", placeholder: "Passphrase (optional)", value: "{credential_passphrase.read()}", oninput: move |evt| credential_passphrase.set(evt.value()) }
+                                    }
+                                    div { style: "display: flex; gap: 0.5rem; margin-top: 0.6rem; flex-wrap: wrap;",
+                                        button { class: "dex-workspace-tab active", onclick: create_credential_action, "Create Credential" }
+                                        button { class: "dex-workspace-tab", onclick: move |_| refresh_credentials(()), "Refresh" }
+                                    }
+                                    for item in credentials.read().iter() {
+                                        div { style: "padding: 0.4rem 0; border-bottom: 1px solid rgba(255,255,255,0.04); font-size: 0.82rem; color: #e2e8f0;",
+                                            "{item.label} · {item.broker} · {item.credential_id}"
+                                            if item.is_active {
+                                                button {
+                                                    class: "dex-workspace-tab",
+                                                    style: "color: #ff7070; border-color: rgba(255,100,100,0.25); margin-left: 0.5rem; padding: 0.2rem 0.5rem; font-size: 0.72rem;",
+                                                    onclick: {
+                                                        let cid = item.credential_id.clone();
+                                                        move |_| revoke_credential_action(cid.clone())
+                                                    },
+                                                    "Revoke"
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if operation_key == "risk" && is_enterprise_user {
+                                div { class: "dex-indicator-panel",
+                                    div { class: "dex-section-title", "Risk Controls" }
+                                    if let Some(status) = risk_status.read().clone() {
+                                        div { style: "color: rgba(148,163,184,0.6); font-size: 0.8rem; margin-bottom: 0.4rem;", "{status}" }
+                                    }
+                                    div { class: "dex-form-grid",
+                                        input { class: "dex-form-control", r#type: "text", placeholder: "Scope type", value: "{risk_scope_type.read()}", oninput: move |evt| risk_scope_type.set(evt.value()) }
+                                        input { class: "dex-form-control", r#type: "text", placeholder: "Scope ID", value: "{risk_scope_id.read()}", oninput: move |evt| risk_scope_id.set(evt.value()) }
+                                        input { class: "dex-form-control", r#type: "text", placeholder: "Max position size", value: "{risk_max_position_size.read()}", oninput: move |evt| risk_max_position_size.set(evt.value()) }
+                                        input { class: "dex-form-control", r#type: "text", placeholder: "Max daily loss", value: "{risk_max_daily_loss.read()}", oninput: move |evt| risk_max_daily_loss.set(evt.value()) }
+                                        input { class: "dex-form-control", r#type: "text", placeholder: "Max leverage", value: "{risk_max_leverage.read()}", oninput: move |evt| risk_max_leverage.set(evt.value()) }
+                                        input { class: "dex-form-control", r#type: "text", placeholder: "Max open orders", value: "{risk_max_open_orders.read()}", oninput: move |evt| risk_max_open_orders.set(evt.value()) }
+                                    }
+                                    label { style: "display: flex; gap: 0.4rem; margin-top: 0.5rem; color: rgba(148,163,184,0.7); font-size: 0.83rem; align-items: center;",
+                                        input { r#type: "checkbox", checked: *risk_kill_switch.read(), onclick: move |_| { let n = !*risk_kill_switch.peek(); risk_kill_switch.set(n); } }
+                                        "Kill switch"
+                                    }
+                                    label { style: "display: flex; gap: 0.4rem; margin-top: 0.35rem; color: rgba(148,163,184,0.7); font-size: 0.83rem; align-items: center;",
+                                        input { r#type: "checkbox", checked: *risk_paused.read(), onclick: move |_| { let n = !*risk_paused.peek(); risk_paused.set(n); } }
+                                        "Pause trading"
+                                    }
+                                    div { style: "display: flex; gap: 0.5rem; margin-top: 0.6rem; flex-wrap: wrap;",
+                                        button { class: "dex-workspace-tab", onclick: load_risk_limits_action, "Load Limits" }
+                                        button { class: "dex-workspace-tab active", onclick: save_risk_limits_action, "Save Limits" }
+                                    }
+                                }
+                            } else {
+                                div { class: "dex-indicator-panel",
+                                    div { class: "dex-section-title", "Bot Reports" }
+                                    if let Some(status) = report_status.read().clone() {
+                                        div { style: "color: rgba(148,163,184,0.6); font-size: 0.8rem; margin-bottom: 0.4rem;", "{status}" }
+                                    }
+                                    input { class: "dex-form-control", r#type: "text", placeholder: "Bot ID", value: "{report_bot_id.read()}", oninput: move |evt| report_bot_id.set(evt.value()) }
+                                    div { style: "display: flex; gap: 0.5rem; margin-top: 0.6rem; flex-wrap: wrap;",
+                                        button { class: "dex-workspace-tab", onclick: fetch_report_action, "Preview" }
+                                        button { class: "dex-workspace-tab active", onclick: download_report_action, "Download CSV" }
+                                    }
+                                    if let Some(json) = report_json.read().clone() {
+                                        textarea { class: "dex-form-control", rows: "8", readonly: true, value: "{json}", style: "margin-top: 0.5rem; font-family: 'IBM Plex Mono', monospace; font-size: 0.78rem;" }
+                                    }
+                                }
+                            }
+                        }
+                    } else if workspace_key == "marketplace" {
+                        div {
+                            div { class: "dex-section-title", "Strategy Marketplace" }
+                            div { style: "display: grid; gap: 0.7rem;",
+                                for pack in marketplace_packs(*user_tier.read()).into_iter() {
+                                    div { class: "dex-indicator-panel",
+                                        div { style: "display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; flex-wrap: wrap;",
+                                            div {
+                                                div { style: "color: #f8fafc; font-weight: 700; font-size: 0.95rem;", "{pack.name}" }
+                                                div { style: "color: rgba(148,163,184,0.7); font-size: 0.82rem; margin-top: 0.2rem;", "{pack.description}" }
+                                            }
+                                            span {
+                                                style: if pack.locked { "color: rgba(148,163,184,0.4);" } else { "color: #00c896;" },
+                                                { if pack.locked { "🔒 Locked" } else { "✓ Available" } }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    } else if *is_admin_user.read() {
+                        div {
+                            if let Some(status) = admin_status.read().clone() {
+                                div { style: "color: rgba(148,163,184,0.6); font-size: 0.8rem; margin-bottom: 0.65rem;", "{status}" }
+                            }
+                            div { style: "display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.75rem;",
+                                div { class: "dex-stat",
+                                    span { class: "dex-stat-val", "{admin_overview.read().total_users}" }
+                                    span { class: "dex-stat-lbl", "Users" }
+                                }
+                                div { class: "dex-stat",
+                                    span { class: "dex-stat-val", "{admin_overview.read().active_users}" }
+                                    span { class: "dex-stat-lbl", "Active" }
+                                }
+                                div { class: "dex-stat",
+                                    span { class: "dex-stat-val", { format!("${:.0}", admin_overview.read().mrr) } }
+                                    span { class: "dex-stat-lbl", "MRR" }
+                                }
+                                div { class: "dex-stat",
+                                    span { class: "dex-stat-val", { format!("${:.0}", admin_overview.read().arr) } }
+                                    span { class: "dex-stat-lbl", "ARR" }
+                                }
+                                div { class: "dex-stat",
+                                    span { class: "dex-stat-val", { format!("{:.1}%", admin_overview.read().churn_rate) } }
+                                    span { class: "dex-stat-lbl", "Churn" }
                                 }
                             }
                         }
                     }
                 }
-            }
 
             if *show_create_bot.read() {
-                div { class: "upsell-overlay",
+                div { class: "dex-upsell-overlay",
                     onclick: close_create,
-                    div { class: "upsell-modal glass-card",
+                    div { class: "dex-upsell-modal",
                         onclick: move |evt| evt.stop_propagation(),
-                        button { class: "upsell-close", r#type: "button", onclick: close_create, "X" }
-                        h3 { class: "upsell-title", "Create Trading Bot" }
-                        p { class: "upsell-copy", "Create a regular or on-chain bot, then track its metrics and operations here." }
-                        div { class: "indicator", style: "margin-bottom: 0.85rem;",
-                            div { class: "indicator-label", "For live on-chain bots" }
-                            div { class: "indicator-value", "Choose PancakeSwap or SushiSwap, disable simulation mode, submit the bot, then approve allowance in the dashboard before starting it." }
+                        button { class: "dex-close-btn", r#type: "button", onclick: close_create, "✕ Close" }
+                        h3 { class: "dex-upsell-title", "Create Trading Bot" }
+                        p { style: "color: rgba(148,163,184,0.7); margin: 0 0 1rem; font-size: 0.9rem;",
+                            "Configure a new automated trading bot. For live on-chain bots, choose PancakeSwap or SushiSwap and disable simulation mode."
                         }
                         BotForm {
                             on_created: on_created,

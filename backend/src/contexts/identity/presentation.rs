@@ -479,25 +479,31 @@ fn is_secure_cookie() -> bool {
 }
 
 fn resolve_client_ip(headers: &HeaderMap, addr: SocketAddr) -> std::net::IpAddr {
-    if let Some(real_ip) = headers
-        .get("x-real-ip")
-        .and_then(|value| value.to_str().ok())
-        .and_then(|value| value.parse::<std::net::IpAddr>().ok())
-    {
-        return real_ip;
-    }
+    let trust_proxy = std::env::var("TRUST_PROXY_HEADERS")
+        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .unwrap_or(false);
 
-    if let Some(forwarded) = headers
-        .get("x-forwarded-for")
-        .and_then(|value| value.to_str().ok())
-    {
-        for part in forwarded.split(',') {
-            let candidate = part.trim();
-            if candidate.is_empty() {
-                continue;
-            }
-            if let Ok(ip) = candidate.parse::<std::net::IpAddr>() {
-                return ip;
+    if trust_proxy {
+        if let Some(real_ip) = headers
+            .get("x-real-ip")
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.parse::<std::net::IpAddr>().ok())
+        {
+            return real_ip;
+        }
+
+        if let Some(forwarded) = headers
+            .get("x-forwarded-for")
+            .and_then(|value| value.to_str().ok())
+        {
+            for part in forwarded.split(',') {
+                let candidate = part.trim();
+                if candidate.is_empty() {
+                    continue;
+                }
+                if let Ok(ip) = candidate.parse::<std::net::IpAddr>() {
+                    return ip;
+                }
             }
         }
     }

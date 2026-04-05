@@ -28,7 +28,7 @@ outputType = "webview"
 
 [[workflows.workflow.tasks]]
 task = "shell.exec"
-args = "cargo run --bin epochalquant_backend"
+args = "bash scripts/build_and_run.sh"
 waitForPort = 5000
 
 [[ports]]
