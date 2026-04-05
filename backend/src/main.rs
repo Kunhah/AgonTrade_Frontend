@@ -51,6 +51,7 @@ mod email_service;
 mod grpc;
 mod oauth;
 mod passwords;
+mod marketplace;
 mod reseller;
 mod shared;
 mod statistics;
@@ -61,6 +62,7 @@ use affiliate::{
     AffiliateLinkRequest, AffiliateRegisterRequest, AffiliateService, AffiliateWhitelistEntry,
     AffiliateWhitelistUpsertRequest,
 };
+use marketplace::MarketplaceService;
 use api_client::{
     ApiClient, CreateDCAStrategy, CreateLimitOrder, DCAStrategyResponse, LimitOrderResponse,
     UpdateDCAStrategy, UpdateLimitOrder,
@@ -562,6 +564,12 @@ async fn main() {
             .expect("Failed to init Cassandra reseller service"),
     );
     println!("📦 ResellerService initialized with Postgres database");
+    let marketplace_service = Arc::new(
+        MarketplaceService::new_from_env()
+            .await
+            .expect("Failed to init marketplace service"),
+    );
+    println!("📦 MarketplaceService initialized with Postgres database");
 
     // ServeDir points to your Dioxus build output folder
     // Serve the wasm/web build output (scripts/build_web.sh writes to web-dist/ at repo root).
@@ -1046,6 +1054,15 @@ async fn main() {
         .nest("/api/freebies", freebies_routes)
         .nest("/api/affiliate", affiliate_routes)
         .nest("/api/reseller", reseller_public_routes)
+        .route("/api/marketplace/strategies", get(marketplace_list_handler))
+        .route("/api/marketplace/strategies", post(marketplace_create_handler))
+        .route("/api/marketplace/strategies/{id}", get(marketplace_get_handler))
+        .route("/api/marketplace/strategies/{id}", put(marketplace_update_handler))
+        .route("/api/marketplace/strategies/{id}", delete(marketplace_delete_handler))
+        .route("/api/marketplace/strategies/{id}/copy", post(marketplace_copy_handler))
+        .route("/api/marketplace/strategies/{id}/rate", post(marketplace_rate_handler))
+        .route("/api/marketplace/strategies/{id}/ratings", get(marketplace_ratings_handler))
+        .route("/api/marketplace/my-copies", get(marketplace_my_copies_handler))
         .route("/api/config/referral", get(referral_config_handler))
         // WebSocket proxy
         .route("/ws/{bot_id}", get(websocket_handler))
@@ -1068,6 +1085,7 @@ async fn main() {
         .layer(Extension(email_service))
         .layer(Extension(affiliate_service))
         .layer(Extension(reseller_service))
+        .layer(Extension(marketplace_service))
         .layer(Extension(business_metrics_service))
         .layer(Extension(admin_trap_guard))
         .layer(cors)
@@ -1880,6 +1898,159 @@ async fn admin_auth_middleware(request: Request<Body>, next: Next) -> Result<Res
 
 async fn admin_status() -> Result<StatusCode, StatusCode> {
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn marketplace_list_handler(
+    Extension(marketplace): Extension<Arc<MarketplaceService>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Query(query): Query<marketplace::ListStrategiesQuery>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let user_id = if let Ok(token) = extract_auth_token(&headers) {
+        auth_service
+            .get_user_identity(&token)
+            .await
+            .ok()
+            .map(|u| u.user_id)
+    } else {
+        None
+    };
+    let result = marketplace
+        .list_strategies(query, user_id)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(Json(serde_json::to_value(result).unwrap_or_default()))
+}
+
+async fn marketplace_get_handler(
+    Extension(marketplace): Extension<Arc<MarketplaceService>>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let strategy = marketplace
+        .get_strategy(id)
+        .await
+        .map_err(|e| (StatusCode::NOT_FOUND, e))?;
+    Ok(Json(serde_json::to_value(strategy).unwrap_or_default()))
+}
+
+async fn marketplace_create_handler(
+    Extension(marketplace): Extension<Arc<MarketplaceService>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Json(req): Json<marketplace::CreateStrategyRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|c| (c, "Unauthorized".into()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+    let strategy = marketplace
+        .create_strategy(identity.user_id, &identity.username, req)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(serde_json::to_value(strategy).unwrap_or_default()))
+}
+
+async fn marketplace_update_handler(
+    Extension(marketplace): Extension<Arc<MarketplaceService>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<marketplace::UpdateStrategyRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|c| (c, "Unauthorized".into()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+    let strategy = marketplace
+        .update_strategy(id, identity.user_id, req)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(serde_json::to_value(strategy).unwrap_or_default()))
+}
+
+async fn marketplace_delete_handler(
+    Extension(marketplace): Extension<Arc<MarketplaceService>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|c| (c, "Unauthorized".into()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+    marketplace
+        .delete_strategy(id, identity.user_id)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn marketplace_copy_handler(
+    Extension(marketplace): Extension<Arc<MarketplaceService>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|c| (c, "Unauthorized".into()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+    let copy = marketplace
+        .copy_strategy(id, identity.user_id)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(serde_json::to_value(copy).unwrap_or_default()))
+}
+
+async fn marketplace_rate_handler(
+    Extension(marketplace): Extension<Arc<MarketplaceService>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(req): Json<marketplace::RateStrategyRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|c| (c, "Unauthorized".into()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+    let rating = marketplace
+        .rate_strategy(id, identity.user_id, req)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    Ok(Json(serde_json::to_value(rating).unwrap_or_default()))
+}
+
+async fn marketplace_ratings_handler(
+    Extension(marketplace): Extension<Arc<MarketplaceService>>,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let ratings = marketplace
+        .get_strategy_ratings(id)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(Json(serde_json::to_value(ratings).unwrap_or_default()))
+}
+
+async fn marketplace_my_copies_handler(
+    Extension(marketplace): Extension<Arc<MarketplaceService>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|c| (c, "Unauthorized".into()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+    let copies = marketplace
+        .get_my_copies(identity.user_id)
+        .await
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
+    Ok(Json(serde_json::to_value(copies).unwrap_or_default()))
 }
 
 async fn admin_list_users_handler(

@@ -16,3 +16,4 @@ pub mod business_request;
 pub mod privacy;
 pub mod terms;
 pub mod crypto_checkout;
+pub mod marketplace;

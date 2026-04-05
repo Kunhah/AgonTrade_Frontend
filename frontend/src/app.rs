@@ -42,6 +42,7 @@ use crate::{
         privacy::PrivacyPage,
         terms::TermsPage,
         crypto_checkout::CryptoCheckoutPage,
+        marketplace::MarketplacePage,
     },
     pages::login::LoginPage,
 };
@@ -130,6 +131,10 @@ pub enum Route {
     TermsAuto {},
 
     #[layout(AppShell)]
+    #[route("/marketplace")]
+    MarketplaceAuto {},
+
+    #[layout(AppShell)]
     #[route("/:lang/analytics")]
     AnalyticsRoute { lang: Language },
 
@@ -200,6 +205,10 @@ pub enum Route {
     #[layout(AppShell)]
     #[route("/:lang/blog/:slug")]
     BlogPostRoute { lang: Language, slug: String },
+
+    #[layout(AppShell)]
+    #[route("/:lang/marketplace")]
+    MarketplaceRoute { lang: Language },
 
     #[layout(AppShell)]
     #[route("/:lang")]
@@ -317,6 +326,11 @@ fn TermsRoute(lang: Language) -> Element {
 #[component]
 fn CryptoCheckoutRoute(lang: Language, invoice_id: String) -> Element {
     rsx!( CryptoCheckoutPage { lang, invoice_id } )
+}
+
+#[component]
+fn MarketplaceRoute(lang: Language) -> Element {
+    rsx!( MarketplacePage { lang } )
 }
 
 #[component]
@@ -833,6 +847,18 @@ fn TermsAuto() -> Element {
     rsx!( div {} )
 }
 
+#[component]
+fn MarketplaceAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::MarketplaceRoute { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
 #[cfg(test)]
 mod tests {
     use super::Route;
@@ -969,7 +995,8 @@ fn current_language(route: &Route) -> Language {
         | Route::BusinessRequestRoute { lang }
         | Route::PrivacyRoute { lang }
         | Route::TermsRoute { lang }
-        | Route::CryptoCheckoutRoute { lang, .. } => *lang,
+        | Route::CryptoCheckoutRoute { lang, .. }
+        | Route::MarketplaceRoute { lang } => *lang,
         Route::BlogAuto {}
         | Route::BlogPostAuto { .. }
         | Route::DashboardAuto {}
@@ -986,7 +1013,8 @@ fn current_language(route: &Route) -> Language {
         | Route::BusinessAuto {}
         | Route::BusinessRequestAuto {}
         | Route::PrivacyAuto {}
-        | Route::TermsAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
+        | Route::TermsAuto {}
+        | Route::MarketplaceAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
         Route::NotFoundPage { _rest } => {
             if let Some(first) = _rest.first() {
                 language_from_path(first)
@@ -1025,6 +1053,7 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::PrivacyAuto {} | Route::PrivacyRoute { .. } => Route::PrivacyRoute { lang: language },
         Route::TermsAuto {} | Route::TermsRoute { .. } => Route::TermsRoute { lang: language },
         Route::CryptoCheckoutRoute { invoice_id, .. } => Route::CryptoCheckoutRoute { lang: language, invoice_id: invoice_id.clone() },
+        Route::MarketplaceAuto {} | Route::MarketplaceRoute { .. } => Route::MarketplaceRoute { lang: language },
         Route::NotFoundPage { .. } => Route::HomeRoute { lang: language },
     }
 }
