@@ -161,7 +161,7 @@ pub fn LiveCandleGraph(
             let source_clone = source_state_for_effect.read().clone();
             let fallback_stage = Rc::new(Cell::new(0u8));
             let source_key = data_source_key(&source_clone);
-            if attempted_source.read().as_deref() == Some(source_key.as_str()) {
+            if attempted_source.peek().as_deref() == Some(source_key.as_str()) {
                 return;
             }
             attempted_source.set(Some(source_key));

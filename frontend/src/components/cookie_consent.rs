@@ -13,19 +13,18 @@ pub fn CookieConsentBanner(lang: Language) -> Element {
     let mut dismissed = use_signal(|| false);
 
     use_effect({
-        to_owned![consent, dismissed];
+        to_owned![consent];
         move || {
             #[cfg(target_arch = "wasm32")]
             {
                 consent.set(load_cookie_consent());
                 apply_analytics_consent(*consent.read());
             }
-            dismissed.set(false);
         }
     });
 
     let mut accept_all = {
-        to_owned![consent, show_preferences, dismissed];
+        to_owned![consent, show_preferences];
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
@@ -34,12 +33,11 @@ pub fn CookieConsentBanner(lang: Language) -> Element {
             }
             consent.set(Some(true));
             show_preferences.set(false);
-            dismissed.set(false);
         }
     };
 
     let mut reject_optional = {
-        to_owned![consent, show_preferences, dismissed];
+        to_owned![consent, show_preferences];
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
@@ -48,7 +46,6 @@ pub fn CookieConsentBanner(lang: Language) -> Element {
             }
             consent.set(Some(false));
             show_preferences.set(false);
-            dismissed.set(false);
         }
     };
 
