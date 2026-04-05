@@ -10,6 +10,10 @@ use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
 #[cfg(target_arch = "wasm32")]
+use crate::utils::navigation::{
+    decoded_query_param, encode_query_value, navigate_to_checkout_url, navigate_to_internal_path,
+};
+#[cfg(target_arch = "wasm32")]
 use serde_json::Value;
 #[cfg(target_arch = "wasm32")]
 use serde::Deserialize;
@@ -1087,18 +1091,19 @@ async fn start_checkout(
                 let mut target = format!(
                     "/{}/register?tier={}&billing={}&payment_method={}",
                     lang_path.trim_start_matches('/'),
-                    tier,
-                    billing,
-                    payment_method
+                    encode_query_value(tier),
+                    encode_query_value(billing),
+                    encode_query_value(payment_method)
                 );
                 if let Some(code) = coupon_code.clone().filter(|value| !value.trim().is_empty()) {
-                    target.push_str(&format!("&coupon={}", code));
+                    target.push_str("&coupon=");
+                    target.push_str(&encode_query_value(&code));
                 }
                 if let Some(token) = reseller_token.clone().filter(|value| !value.trim().is_empty()) {
-                    target.push_str(&format!("&reseller={}", token));
+                    target.push_str("&reseller=");
+                    target.push_str(&encode_query_value(&token));
                 }
-                if let Some(win) = web_sys::window() {
-                    win.location().set_href(&target).ok();
+                if navigate_to_internal_path(&target).is_ok() {
                     return Ok(());
                 }
             }
@@ -1116,18 +1121,14 @@ async fn start_checkout(
                 if let Some(invoice_id) = invoice.get("invoice_id").and_then(|v| v.as_str()) {
                     store_crypto_invoice(invoice_id, invoice)?;
                     let target = format!("/{}/payment/crypto/{}", lang_path.trim_start_matches('/'), invoice_id);
-                    if let Some(win) = web_sys::window() {
-                        win.location().set_href(&target).ok();
-                        return Ok(());
-                    }
+                    navigate_to_internal_path(&target)?;
+                    return Ok(());
                 }
             }
         }
     }
     if let Some(url) = value.get("url").and_then(|v: &serde_json::Value| v.as_str()) {
-        if let Some(win) = web_sys::window() {
-            win.location().set_href(url).ok();
-        }
+        navigate_to_checkout_url(url)?;
     }
     Ok(())
 }
@@ -1161,7 +1162,7 @@ struct ResellerDecodeResponse {
 
 #[cfg(target_arch = "wasm32")]
 async fn fetch_reseller_offer(token: &str) -> Result<ResellerOffer, String> {
-    let url = format!("/api/reseller/decode?token={}", token);
+    let url = format!("/api/reseller/decode?token={}", encode_query_value(token));
     let value: ResellerDecodeResponse = grpc_json("GET", &url, None).await?;
     Ok(ResellerOffer {
         price_cents: value.price_cents,
@@ -1173,20 +1174,12 @@ async fn fetch_reseller_offer(token: &str) -> Result<ResellerOffer, String> {
 fn reseller_token_from_query() -> Option<String> {
     #[cfg(target_arch = "wasm32")]
     {
-        let window = web_sys::window()?;
-        let location = window.location();
-        let search = location.search().ok()?;
-        let trimmed = search.trim_start_matches('?');
-        for pair in trimmed.split('&') {
-            let mut parts = pair.splitn(2, '=');
-            if let (Some(key), Some(value)) = (parts.next(), parts.next()) {
-                if key == "r" && !value.is_empty() {
-                    return Some(value.to_string());
-                }
-            }
-        }
+        decoded_query_param("r").filter(|value| !value.is_empty())
     }
-    None
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        None
+    }
 }
 
 #[cfg(target_arch = "wasm32")]

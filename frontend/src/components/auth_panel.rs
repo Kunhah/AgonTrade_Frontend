@@ -13,9 +13,11 @@ use web_sys::window;
 
 use crate::i18n::{t, Language};
 #[cfg(target_arch = "wasm32")]
-use crate::utils::grpc_proxy::{grpc_json, grpc_text};
+use crate::utils::grpc_proxy::grpc_text;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::http::{get_cookie, rest_json, rest_text};
+#[cfg(target_arch = "wasm32")]
+use crate::utils::navigation::decoded_query_param;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::public_jwt::decode_public_jwt_username;
 #[cfg(target_arch = "wasm32")]
@@ -132,7 +134,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                             }
                         }
                     }
-                    if let Some(err) = get_query_param(OAUTH_ERROR_PARAM) {
+                    if let Some(err) = decoded_query_param(OAUTH_ERROR_PARAM) {
                         login.write().error = Some(friendly_oauth_error(&err));
                         return;
                     }
@@ -166,14 +168,9 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                             }
                         }
                     }
-                    if let Some(user) = get_query_param(OAUTH_USER_PARAM) {
+                    if let Some(user) = decoded_query_param(OAUTH_USER_PARAM) {
                         if !user.trim().is_empty() {
-                            on_login.call(AuthSession {
-                                username: user,
-                                tier: 0,
-                                is_admin: false,
-                                post_login_path: "/dashboard".to_string(),
-                            });
+                            login.write().identifier_input = user;
                         }
                     }
                 });
@@ -433,29 +430,11 @@ fn clear_local_storage(key: &str) {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn get_query_param(name: &str) -> Option<String> {
-    let window = web_sys::window()?;
-    let location = window.location();
-    let search = location.search().ok()?;
-    let trimmed = search.trim_start_matches('?');
-    for pair in trimmed.split('&') {
-        let mut parts = pair.splitn(2, '=');
-        if let (Some(key), Some(value)) = (parts.next(), parts.next()) {
-            if key == name {
-                return Some(value.replace('+', " "));
-            }
-        }
-    }
-    None
-}
-
-#[cfg(target_arch = "wasm32")]
 fn friendly_oauth_error(raw: &str) -> String {
-    let cleaned = raw.replace('+', " ");
-    if cleaned.is_empty() {
+    if raw.is_empty() {
         "Social login failed. Please try again.".to_string()
     } else {
-        format!("Social login failed: {cleaned}")
+        format!("Social login failed: {raw}")
     }
 }
 

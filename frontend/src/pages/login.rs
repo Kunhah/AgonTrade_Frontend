@@ -12,9 +12,8 @@ use crate::seo::{apply_seo, login_seo};
 use crate::app::Route;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
-
 #[cfg(target_arch = "wasm32")]
-use web_sys;
+use crate::utils::navigation::{decoded_query_param, navigate_to_checkout_url, navigate_to_internal_path};
 
 #[component]
 pub fn LoginPage(lang: Language) -> Element {
@@ -33,13 +32,13 @@ pub fn LoginPage(lang: Language) -> Element {
         use_effect({
             to_owned![registered_message, show_allowance_prompt, allowance_referrer];
             move || {
-                if let Some(val) = get_query_param("registered") {
+                if let Some(val) = decoded_query_param("registered") {
                     if !val.is_empty() && val != "0" {
                         registered_message.set(Some(
                             "Registration successful. Check your email to confirm, then log in.".to_string(),
                         ));
                         show_allowance_prompt.set(true);
-                        allowance_referrer.set(get_query_param("ref"));
+                        allowance_referrer.set(decoded_query_param("ref"));
                     }
                 }
             }
@@ -96,23 +95,6 @@ pub fn LoginPage(lang: Language) -> Element {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn get_query_param(name: &str) -> Option<String> {
-    let window = web_sys::window()?;
-    let location = window.location();
-    let search = location.search().ok()?;
-    let trimmed = search.trim_start_matches('?');
-    for pair in trimmed.split('&') {
-        let mut parts = pair.splitn(2, '=');
-        if let (Some(key), Some(value)) = (parts.next(), parts.next()) {
-            if key == name {
-                return Some(value.replace('+', " "));
-            }
-        }
-    }
-    None
-}
-
-#[cfg(target_arch = "wasm32")]
 #[derive(Clone, Debug)]
 struct PendingCheckout {
     tier: String,
@@ -124,16 +106,16 @@ struct PendingCheckout {
 
 #[cfg(target_arch = "wasm32")]
 fn pending_checkout_from_query() -> Option<PendingCheckout> {
-    let tier = get_query_param("tier")?;
-    let billing = get_query_param("billing").unwrap_or_else(|| "monthly".to_string());
+    let tier = decoded_query_param("tier")?;
+    let billing = decoded_query_param("billing").unwrap_or_else(|| "monthly".to_string());
     let payment_method =
-        get_query_param("payment_method").unwrap_or_else(|| "card".to_string());
+        decoded_query_param("payment_method").unwrap_or_else(|| "card".to_string());
     Some(PendingCheckout {
         tier,
         billing,
         payment_method,
-        coupon: get_query_param("coupon").filter(|value| !value.trim().is_empty()),
-        reseller: get_query_param("reseller").filter(|value| !value.trim().is_empty()),
+        coupon: decoded_query_param("coupon").filter(|value| !value.trim().is_empty()),
+        reseller: decoded_query_param("reseller").filter(|value| !value.trim().is_empty()),
     })
 }
 
@@ -155,18 +137,14 @@ async fn start_checkout_after_login(
             if let Some(invoice) = value.get("crypto_invoice") {
                 if let Some(invoice_id) = invoice.get("invoice_id").and_then(|v| v.as_str()) {
                     let target = format!("/{}/payment/crypto/{}", language.as_path(), invoice_id);
-                    if let Some(win) = web_sys::window() {
-                        win.location().set_href(&target).ok();
-                        return Ok(());
-                    }
+                    navigate_to_internal_path(&target)?;
+                    return Ok(());
                 }
             }
         }
     }
     if let Some(url) = value.get("url").and_then(|v| v.as_str()) {
-        if let Some(win) = web_sys::window() {
-            win.location().set_href(url).ok();
-        }
+        navigate_to_checkout_url(url)?;
         return Ok(());
     }
     Err("Missing checkout url".to_string())

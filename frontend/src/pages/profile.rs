@@ -13,6 +13,8 @@ use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
 #[cfg(target_arch = "wasm32")]
+use crate::utils::navigation::{navigate_to_checkout_url, navigate_to_internal_path};
+#[cfg(target_arch = "wasm32")]
 use web_sys;
 
 #[derive(Clone, Debug, Default)]
@@ -291,18 +293,14 @@ async fn start_profile_checkout(
             if let Some(invoice) = value.get("crypto_invoice") {
                 if let Some(invoice_id) = invoice.get("invoice_id").and_then(|v| v.as_str()) {
                     let target = format!("/{}/payment/crypto/{}", language.as_path(), invoice_id);
-                    if let Some(win) = web_sys::window() {
-                        win.location().set_href(&target).ok();
-                        return Ok(());
-                    }
+                    navigate_to_internal_path(&target)?;
+                    return Ok(());
                 }
             }
         }
     }
     if let Some(url) = value.get("url").and_then(|v| v.as_str()) {
-        if let Some(win) = web_sys::window() {
-            win.location().set_href(url).ok();
-        }
+        navigate_to_checkout_url(url)?;
         return Ok(());
     }
     Err("Missing checkout url".to_string())

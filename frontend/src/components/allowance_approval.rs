@@ -7,6 +7,8 @@ use gloo_timers::future::TimeoutFuture;
 #[cfg(target_arch = "wasm32")]
 use js_sys::Array;
 #[cfg(target_arch = "wasm32")]
+use js_sys::JSON;
+#[cfg(target_arch = "wasm32")]
 use serde_json::Value;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsCast;
@@ -93,14 +95,25 @@ pub fn looks_like_allowance_error(raw: &str) -> bool {
 #[cfg(target_arch = "wasm32")]
 #[derive(Clone)]
 struct ReferralConfig {
+    selected_chain: String,
     allowance_spender_address: Option<String>,
     allowance_token_address: Option<String>,
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_referral_config() -> Result<ReferralConfig, String> {
-    let value: Value = grpc_json("GET", "/api/config/referral", None).await?;
+async fn fetch_referral_config(chain: &str) -> Result<ReferralConfig, String> {
+    let value: Value = grpc_json(
+        "GET",
+        &format!("/api/config/referral?chain={chain}"),
+        None,
+    )
+    .await?;
     Ok(ReferralConfig {
+        selected_chain: value
+            .get("selected_chain")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_string(),
         allowance_spender_address: value
             .get("allowance_spender_address")
             .and_then(|v| v.as_str())
@@ -114,7 +127,14 @@ async fn fetch_referral_config() -> Result<ReferralConfig, String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn approve_allowance_and_optional_referral(referrer: Option<String>) -> Result<(), String> {
-    let cfg = fetch_referral_config().await?;
+    let wallet_chain = request_wallet_chain().await?;
+    let cfg = fetch_referral_config(&wallet_chain.selected_chain).await?;
+    if !cfg.selected_chain.eq_ignore_ascii_case(&wallet_chain.selected_chain) {
+        return Err(format!(
+            "Referral config mismatch. Wallet is on {}, backend selected {}.",
+            wallet_chain.selected_chain, cfg.selected_chain
+        ));
+    }
     let allowance_token = cfg
         .allowance_token_address
         .as_deref()
@@ -125,6 +145,8 @@ async fn approve_allowance_and_optional_referral(referrer: Option<String>) -> Re
         .as_deref()
         .and_then(normalized_address)
         .ok_or_else(|| "Allowance spender address missing.".to_string())?;
+    ensure_contract_code(&allowance_token, "token").await?;
+    ensure_contract_code(&allowance_spender, "spender").await?;
 
     // Capture the connected wallet once and use the same account for all txs in this flow.
     let wallet = request_wallet_account().await?;
@@ -132,7 +154,7 @@ async fn approve_allowance_and_optional_referral(referrer: Option<String>) -> Re
     await_tx_success(&approve_tx_hash, 45).await?;
 
     let _ = referrer;
-    register_referral_on_backend(&wallet).await?;
+    register_referral_on_backend(&wallet, Some(wallet_chain.selected_chain)).await?;
     Ok(())
 }
 
@@ -157,9 +179,13 @@ async fn approve_token_max_allowance(
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn register_referral_on_backend(wallet_address: &str) -> Result<(), String> {
+async fn register_referral_on_backend(
+    wallet_address: &str,
+    chain: Option<String>,
+) -> Result<(), String> {
     let payload = serde_json::json!({
-        "wallet_address": wallet_address
+        "wallet_address": wallet_address,
+        "chain": chain,
     });
     let response: Value =
         grpc_json("POST", "/api/affiliate/register-onchain", Some(payload.to_string())).await?;
@@ -196,6 +222,23 @@ async fn request_wallet_account() -> Result<String, String> {
     accounts_value
         .as_string()
         .ok_or_else(|| "No wallet connected".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Debug)]
+struct WalletChain {
+    selected_chain: String,
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn request_wallet_chain() -> Result<WalletChain, String> {
+    let chain_id = ethereum_request(serde_json::json!({ "method": "eth_chainId" })).await?;
+    let chain_id = chain_id
+        .as_string()
+        .ok_or_else(|| "Wallet did not return a chain id".to_string())?;
+    let selected_chain = chain_name_from_chain_id(&chain_id)
+        .ok_or_else(|| format!("Unsupported wallet chain: {chain_id}"))?;
+    Ok(WalletChain { selected_chain })
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -237,7 +280,11 @@ fn normalized_address(raw: &str) -> Option<String> {
     if trimmed.eq_ignore_ascii_case("0x0000000000000000000000000000000000000000") {
         return None;
     }
-    Some(trimmed.to_string())
+    let clean = trimmed.strip_prefix("0x").or_else(|| trimmed.strip_prefix("0X"))?;
+    if clean.len() != 40 || !clean.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return None;
+    }
+    Some(format!("0x{}", clean.to_ascii_lowercase()))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -253,7 +300,12 @@ async fn ethereum_request(payload: serde_json::Value) -> Result<JsValue, String>
     let promise = request_fn.call1(&ethereum, &arg).map_err(|e| format!("{e:?}"))?;
     wasm_bindgen_futures::JsFuture::from(js_sys::Promise::from(promise))
         .await
-        .map_err(|e| format!("{e:?}"))
+        .map_err(|e| {
+            if let Some(message) = JSON::stringify(&e).ok().and_then(|value| value.as_string()) {
+                return message;
+            }
+            format!("{e:?}")
+        })
 }
 
 fn encode_erc20_approve_max(spender: &str) -> Result<String, String> {
@@ -279,4 +331,36 @@ fn encode_erc20_approve_max(spender: &str) -> Result<String, String> {
     // Max allowance = 2^256 - 1.
     data.extend_from_slice(&[0xff; 32]);
     Ok(format!("0x{}", hex::encode(data)))
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn ensure_contract_code(address: &str, label: &str) -> Result<(), String> {
+    let value = ethereum_request(serde_json::json!({
+        "method": "eth_getCode",
+        "params": [address, "latest"],
+    }))
+    .await?;
+    let code = value
+        .as_string()
+        .ok_or_else(|| format!("Could not verify {label} contract"))?;
+    if code == "0x" || code == "0x0" {
+        return Err(format!("Configured {label} address is not a deployed contract."));
+    }
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn chain_name_from_chain_id(chain_id: &str) -> Option<String> {
+    let normalized = chain_id.trim().to_ascii_lowercase();
+    let chain = match normalized.as_str() {
+        "0x1" => "ethereum",
+        "0x89" => "polygon",
+        "0xa" => "optimism",
+        "0xa4b1" => "arbitrum",
+        "0x2105" => "base",
+        "0x38" => "bsc",
+        "0xa86a" => "avalanche",
+        _ => return None,
+    };
+    Some(chain.to_string())
 }

@@ -9,6 +9,8 @@ use wasm_bindgen_futures::spawn_local;
 use serde_json;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
+#[cfg(target_arch = "wasm32")]
+use crate::utils::navigation::validated_wallet_uri;
 
 #[derive(Clone, Debug, PartialEq)]
 struct CryptoInvoice {
@@ -30,6 +32,9 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
     let confirmed = use_signal(|| false);
     let failed = use_signal(|| false);
     let expired = use_signal(|| false);
+    let safe_payment_uri = invoice()
+        .as_ref()
+        .and_then(|inv| validated_wallet_uri(&inv.payment_uri).ok());
 
     use_effect({
         let invoice_id_effect = invoice_id.clone();
@@ -92,16 +97,20 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
                             p { class: "mb-1", "Amount: {inv.amount_display}" }
                             p { class: "mb-3", "Recipient: {inv.recipient}" }
 
-                            a { class: "btn btn-primary-custom", href: "{inv.payment_uri}", "Open in wallet" }
-                            button {
-                                class: "btn btn-outline-custom ms-2",
-                                onclick: move |_| {
-                                    #[cfg(target_arch = "wasm32")]
-                                    {
-                                        let _ = copy_to_clipboard(&inv.payment_uri);
-                                    }
-                                },
-                                "Copy payment link"
+                            if let Some(payment_uri) = safe_payment_uri.clone() {
+                                a { class: "btn btn-primary-custom", href: "{payment_uri}", "Open in wallet" }
+                                button {
+                                    class: "btn btn-outline-custom ms-2",
+                                    onclick: move |_| {
+                                        #[cfg(target_arch = "wasm32")]
+                                        {
+                                            let _ = copy_to_clipboard(&payment_uri);
+                                        }
+                                    },
+                                    "Copy payment link"
+                                }
+                            } else {
+                                p { class: "text-warning mb-0", "Wallet link unavailable for this invoice." }
                             }
                         }
                     } else {
@@ -175,7 +184,6 @@ fn is_safe_invoice_id(value: &str) -> bool {
 
 #[cfg(target_arch = "wasm32")]
 fn copy_to_clipboard(text: &str) -> Result<(), String> {
-    use wasm_bindgen::JsValue;
     let window = web_sys::window().ok_or("No window")?;
     let navigator = window.navigator();
     let clipboard = navigator.clipboard();

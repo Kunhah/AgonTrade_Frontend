@@ -12,6 +12,8 @@ use serde::Deserialize;
 use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::{grpc_json, grpc_text};
+#[cfg(target_arch = "wasm32")]
+use crate::utils::navigation::navigate_to_checkout_url;
 
 #[component]
 pub fn ResellerPage(lang: Language) -> Element {
@@ -218,9 +220,7 @@ pub fn ResellerPage(lang: Language) -> Element {
                     match purchase_reseller_licenses(quantity, &tier).await {
                         Ok(checkout) => {
                             status_message.set(Some("Redirecting to secure checkout...".to_string()));
-                            if let Some(window) = web_sys::window() {
-                                let _ = window.location().set_href(&checkout.url);
-                            }
+                            let _ = navigate_to_checkout_url(&checkout.url);
                             if let Ok(quote) = fetch_purchase_quote(quantity, &tier).await {
                                 purchase_quote.set(Some(quote));
                             }
