@@ -19,6 +19,7 @@ use web_sys::{
 };
 
 use crate::{
+    components::cookie_consent::CookieConsentBanner,
     i18n::{
         available_languages, detect_preferred_language, language_from_path, match_supported_language,
         t, Language,
@@ -451,6 +452,7 @@ fn AppShell() -> Element {
                 }
             }
             Outlet::<Route> {}
+            CookieConsentBanner { lang: language }
         }
     }
 }

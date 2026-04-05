@@ -1,7 +1,9 @@
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row, postgres::PgPoolOptions};
+use sqlx::{PgPool, Row};
 use thiserror::Error;
+
+use crate::shared::postgres;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Coupon {
@@ -46,9 +48,7 @@ impl CouponService {
         let database_url = std::env::var("POSTGRES_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .map_err(|_| CouponError::Database("POSTGRES_DATABASE_URL is required".into()))?;
-        let pool = PgPoolOptions::new()
-            .max_connections(5)
-            .connect(&database_url)
+        let pool = postgres::connect(&database_url, 1, 5)
             .await
             .map_err(|e| CouponError::Database(e.to_string()))?;
         initialize_schema(&pool).await?;
@@ -162,6 +162,7 @@ fn validate_discount(discount_percent: i32) -> Result<(), CouponError> {
 }
 
 async fn initialize_schema(pool: &PgPool) -> Result<(), CouponError> {
+    let _ = postgres::try_enable_pg_stat_statements(pool).await;
     sqlx::query(
         r#"
         CREATE TABLE IF NOT EXISTS coupons (

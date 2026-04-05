@@ -15,8 +15,10 @@ abstract contract ReferralSystem is Ownable {
     event ReferralPaid(address indexed referrer, uint256 amount, uint8 level);
 
     error NotAnApprovedSeller(address seller);
-    error CircularReferral(address[] path);
+    error CircularReferral();
     error SellerCanNotSetReferrer(address seller);
+    error SelfReferral(address account);
+    error ReferralAlreadyRegistered(address account, address currentReferrer);
     error ZeroAmount();
 
     uint256 constant TOTAL_PERCENTAGE = 1_000_000; // 100%
@@ -24,46 +26,13 @@ abstract contract ReferralSystem is Ownable {
     constructor() Ownable(msg.sender) {}
 
     function registerReferral(address _referral, address _referrer) external onlyOwner {
-        require(approvedSeller[_referrer], NotAnApprovedSeller(_referrer));
-        require(!approvedSeller[_referral], SellerCanNotSetReferrer(_referral));
-
-        referrals[_referral] = _referrer;
-        address current = _referral;
-        
-        address[] memory path;
-        uint256 pathLength = 0;
-
-        while (current != address(0) && pathLength < 4) {
-            for (uint256 i = 0; i < pathLength; i++) {    
-                require(path[i] != current, CircularReferral(path));
-            }
-            path[pathLength] = current;
-            pathLength++;
-            current = referrals[current];
-        }
+        _setReferral(_referral, _referrer);
 
         emit ReferralRegistered(_referral, _referrer);
     }
 
     function registerReferral(address _referrer) external {
-        require(approvedSeller[_referrer], NotAnApprovedSeller(_referrer));
-        require(!approvedSeller[msg.sender], SellerCanNotSetReferrer(msg.sender));
-
-        referrals[msg.sender] = _referrer;
-        address current = msg.sender;
-        //address current = referrals[_referrer].referrer;
-        
-        address[] memory path;
-        uint256 pathLength = 0;
-
-        while (current != address(0) && pathLength < 4) {
-            for (uint256 i = 0; i < pathLength; i++) {    
-                require(path[i] != current, CircularReferral(path));
-            }
-            path[pathLength] = current;
-            pathLength++;
-            current = referrals[current];
-        }
+        _setReferral(msg.sender, _referrer);
 
         emit ReferralRegistered(msg.sender, _referrer);
     }
@@ -74,7 +43,7 @@ abstract contract ReferralSystem is Ownable {
         require(amount != 0, ZeroAmount());
         uint256 remaining = amount;
         address current = referrals[user];
-        uint24[3] memory levelPercentages = getPercentages();
+        uint24[5] memory levelPercentages = getPercentages();
 
         for (uint8 i = 0; i < 3 && current != address(0); i++) {
             uint256 reward = (amount * levelPercentages[i]) / TOTAL_PERCENTAGE;
@@ -96,7 +65,35 @@ abstract contract ReferralSystem is Ownable {
         approvedSeller[_seller] = _approved;
     }
     
-    function getPercentages() public pure returns (uint24[3] memory) {
-        return [600_000, 100_000, 50_000]; // total of 75%
+    function getPercentages() public pure returns (uint24[5] memory) {
+        return [600_000, 100_000, 50_000, 0, 0]; // 3 active levels, 2 reserved slots
+    }
+
+    function _setReferral(address account, address referrer) internal {
+        if (!approvedSeller[referrer]) {
+            revert NotAnApprovedSeller(referrer);
+        }
+        if (approvedSeller[account]) {
+            revert SellerCanNotSetReferrer(account);
+        }
+        if (account == referrer) {
+            revert SelfReferral(account);
+        }
+        if (referrals[account] != address(0)) {
+            revert ReferralAlreadyRegistered(account, referrals[account]);
+        }
+
+        referrals[account] = referrer;
+        _assertNoCircularReferral(account);
+    }
+
+    function _assertNoCircularReferral(address origin) internal view {
+        address current = origin;
+        for (uint256 depth = 0; depth < 4 && current != address(0); depth++) {
+            current = referrals[current];
+            if (current == origin) {
+                revert CircularReferral();
+            }
+        }
     }
 }

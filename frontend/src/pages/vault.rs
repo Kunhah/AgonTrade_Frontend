@@ -275,7 +275,8 @@ struct VaultUpdateBotPayload {
 
 fn tier_label_from_value(tier: Option<i32>) -> String {
     match tier.unwrap_or(0) {
-        5 => "enterprise".to_string(),
+        6 => "enterprise".to_string(),
+        5 => "fund".to_string(),
         4 => "vip".to_string(),
         3 => "advanced".to_string(),
         1 => "basic".to_string(),
@@ -624,11 +625,12 @@ pub fn VaultPage(lang: Language) -> Element {
     let mut affiliate_whitelist_wallet = use_signal(String::new);
     let mut affiliate_whitelist_email_verified = use_signal(|| true);
     let mut affiliate_whitelist_wallet_verified = use_signal(|| false);
-    let mut reseller_basic_price = use_signal(|| "2900".to_string());
-    let mut reseller_pro_price = use_signal(|| "7900".to_string());
-    let mut reseller_advanced_price = use_signal(|| "14900".to_string());
-    let mut reseller_vip_price = use_signal(|| "29900".to_string());
-    let mut reseller_enterprise_price = use_signal(|| "49900".to_string());
+    let mut reseller_basic_price = use_signal(|| "2770".to_string());
+    let mut reseller_pro_price = use_signal(|| "7770".to_string());
+    let mut reseller_advanced_price = use_signal(|| "14770".to_string());
+    let mut reseller_vip_price = use_signal(|| "27770".to_string());
+    let mut reseller_fund_price = use_signal(|| "47770".to_string());
+    let mut reseller_enterprise_price = use_signal(|| "0".to_string());
     let mut reseller_discount_tiers = use_signal(|| "5:5,10:10,25:15,50:20".to_string());
     let mut new_coupon_code = use_signal(String::new);
     let mut new_coupon_discount = use_signal(|| 10_i32);
@@ -2085,6 +2087,7 @@ pub fn VaultPage(lang: Language) -> Element {
             reseller_pro_price,
             reseller_advanced_price,
             reseller_vip_price,
+            reseller_fund_price,
             reseller_enterprise_price,
             reseller_discount_tiers,
             reseller_pricing,
@@ -2108,6 +2111,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     ("pro", reseller_pro_price.read().as_str()),
                     ("advanced", reseller_advanced_price.read().as_str()),
                     ("vip", reseller_vip_price.read().as_str()),
+                    ("fund", reseller_fund_price.read().as_str()),
                     ("enterprise", reseller_enterprise_price.read().as_str()),
                 ], &tiers) {
                     Ok(value) => value,
@@ -3169,22 +3173,25 @@ pub fn VaultPage(lang: Language) -> Element {
                     match fetch_reseller_pricing_config().await {
                         Ok(config) => {
                             reseller_basic_price.set(
-                                reseller_tier_price(&config, "basic").unwrap_or(2900).to_string(),
+                                reseller_tier_price(&config, "basic").unwrap_or(2770).to_string(),
                             );
                             reseller_pro_price.set(
-                                reseller_tier_price(&config, "pro").unwrap_or(7900).to_string(),
+                                reseller_tier_price(&config, "pro").unwrap_or(7770).to_string(),
                             );
                             reseller_advanced_price.set(
                                 reseller_tier_price(&config, "advanced")
-                                    .unwrap_or(14900)
+                                    .unwrap_or(14770)
                                     .to_string(),
                             );
                             reseller_vip_price.set(
-                                reseller_tier_price(&config, "vip").unwrap_or(29900).to_string(),
+                                reseller_tier_price(&config, "vip").unwrap_or(27770).to_string(),
+                            );
+                            reseller_fund_price.set(
+                                reseller_tier_price(&config, "fund").unwrap_or(47770).to_string(),
                             );
                             reseller_enterprise_price.set(
                                 reseller_tier_price(&config, "enterprise")
-                                    .unwrap_or(49900)
+                                    .unwrap_or(0)
                                     .to_string(),
                             );
                             reseller_discount_tiers.set(
@@ -3738,6 +3745,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                                     option { value: "pro", "pro" }
                                                     option { value: "advanced", "advanced" }
                                                     option { value: "vip", "vip" }
+                                                    option { value: "fund", "fund" }
                                                     option { value: "enterprise", "enterprise" }
                                                 }
                                             }
@@ -3861,6 +3869,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             option { value: "pro", "pro" }
                             option { value: "advanced", "advanced" }
                             option { value: "vip", "vip" }
+                            option { value: "fund", "fund" }
                             option { value: "enterprise", "enterprise" }
                         }
                     }
@@ -4519,6 +4528,16 @@ pub fn VaultPage(lang: Language) -> Element {
                             min: "1",
                             value: "{reseller_vip_price.read()}",
                             oninput: move |evt| reseller_vip_price.set(evt.value()),
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Fund price (cents)" }
+                        input {
+                            class: "form-control",
+                            r#type: "number",
+                            min: "1",
+                            value: "{reseller_fund_price.read()}",
+                            oninput: move |evt| reseller_fund_price.set(evt.value()),
                         }
                     }
                     div {
@@ -5945,7 +5964,7 @@ fn parse_discount_tiers_input(raw: &str) -> Result<Vec<ResellerDiscountTier>, St
 }
 
 fn parse_reseller_tier_pricing_inputs<'a>(
-    values: [(&'a str, &'a str); 5],
+    values: [(&'a str, &'a str); 6],
     discount_tiers: &[ResellerDiscountTier],
 ) -> Result<Vec<ResellerTierPricing>, String> {
     values

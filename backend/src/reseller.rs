@@ -3,8 +3,10 @@ use std::collections::HashMap;
 use chrono::{DateTime, Utc};
 use jsonwebtoken::{Algorithm, DecodingKey, EncodingKey, Header, Validation, decode, encode};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row, postgres::PgPoolOptions, types::Json as SqlxJson};
+use sqlx::{PgPool, Row, types::Json as SqlxJson};
 use uuid::Uuid;
+
+use crate::shared::postgres;
 
 const RESELLER_PRICING_CONFIG_ID: &str = "default";
 
@@ -230,9 +232,7 @@ impl ResellerService {
         let database_url = std::env::var("POSTGRES_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .map_err(|_| "POSTGRES_DATABASE_URL is required".to_string())?;
-        let pool = PgPoolOptions::new()
-            .max_connections(5)
-            .connect(&database_url)
+        let pool = postgres::connect(&database_url, 1, 5)
             .await
             .map_err(|e| format!("Failed to connect to Postgres: {e}"))?;
         initialize_schema(&pool).await?;
@@ -1613,7 +1613,7 @@ struct TierCreditBalance {
 }
 
 fn reseller_license_tiers() -> &'static [&'static str] {
-    &["basic", "pro", "advanced", "vip", "enterprise"]
+    &["basic", "pro", "advanced", "vip", "fund", "enterprise"]
 }
 
 fn default_base_license_price_cents() -> i64 {
@@ -1621,7 +1621,7 @@ fn default_base_license_price_cents() -> i64 {
         .ok()
         .and_then(|v| v.parse::<i64>().ok())
         .filter(|v| *v > 0)
-        .unwrap_or(7900)
+        .unwrap_or(7770)
 }
 
 fn default_discount_tiers() -> Vec<ResellerDiscountTier> {
@@ -1701,11 +1701,12 @@ fn legacy_tier_pricing_from_base(
 
 fn default_base_price_for_tier(tier: &str) -> i64 {
     match tier {
-        "basic" => 2900,
-        "pro" => 7900,
-        "advanced" => 14900,
-        "vip" => 29900,
-        "enterprise" => 49900,
+        "basic" => 2770,
+        "pro" => 7770,
+        "advanced" => 14770,
+        "vip" => 27770,
+        "fund" => 47770,
+        "enterprise" => 0,
         _ => default_base_license_price_cents(),
     }
 }
@@ -1859,6 +1860,7 @@ fn calculate_conversion_score(
 }
 
 async fn initialize_schema(pool: &PgPool) -> Result<(), String> {
+    let _ = postgres::try_enable_pg_stat_statements(pool).await;
     sqlx::query(
         r#"
         CREATE TABLE IF NOT EXISTS reseller_accounts (

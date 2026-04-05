@@ -52,6 +52,7 @@ mod grpc;
 mod oauth;
 mod passwords;
 mod reseller;
+mod shared;
 mod statistics;
 mod stripe_payment;
 mod websocket_proxy;
@@ -127,6 +128,16 @@ struct AdminAuditQuery {
 struct AdminHotLeadsQuery {
     bucket: Option<String>,
     limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AdminDbQueryStatsQuery {
+    limit: Option<usize>,
+}
+
+#[derive(Debug, Deserialize)]
+struct AdminDbDiagnosticsQuery {
+    _include_tables: Option<bool>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -820,6 +831,9 @@ async fn main() {
             "/security/admin-login-approvals/{request_id}/approve",
             post(admin_approve_login_approval_handler),
         )
+        .route("/db/postgres/query-stats", get(admin_pg_query_stats_handler))
+        .route("/db/cassandra/diagnostics", get(admin_cassandra_diagnostics_handler))
+        .route("/db/valkey/diagnostics", get(admin_valkey_diagnostics_handler))
         .route("/leads/hot", get(admin_hot_leads_handler))
         .route("/affiliate/link", post(affiliate_link_handler))
         .route("/affiliates/whitelist", get(admin_list_affiliate_whitelist_handler))
@@ -1070,10 +1084,10 @@ async fn main() {
     tokio::spawn(async move {
         let addr = grpc_addr.parse().expect("Invalid FRONTEND_GRPC_ADDR");
         let service = grpc::grpc_service(grpc_base_url);
-        let service = tonic_web::enable(service);
 
         if let Err(err) = tonic::transport::Server::builder()
             .accept_http1(true)
+            .layer(tonic_web::GrpcWebLayer::new())
             .layer(grpc_cors)
             .add_service(service)
             .serve(addr)
@@ -2261,6 +2275,32 @@ async fn admin_approve_login_approval_handler(
         Err(auth::AuthError::Validation(_)) => Err(StatusCode::BAD_REQUEST),
         Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
+}
+
+async fn admin_pg_query_stats_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Query(query): Query<AdminDbQueryStatsQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    let limit = query.limit.unwrap_or(20).clamp(1, 100) as i64;
+    match auth_service.list_pg_query_stats(limit).await {
+        Ok(report) => Ok(Json(serde_json::json!(report))),
+        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+async fn admin_cassandra_diagnostics_handler(
+    Extension(email_service): Extension<Arc<EmailService>>,
+    Query(_query): Query<AdminDbDiagnosticsQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    match email_service.cassandra_diagnostics().await {
+        Ok(report) => Ok(Json(serde_json::json!(report))),
+        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+    }
+}
+
+async fn admin_valkey_diagnostics_handler() -> Result<Json<Value>, StatusCode> {
+    let report = crate::shared::valkey::fetch_diagnostics().await;
+    Ok(Json(serde_json::json!(report)))
 }
 
 async fn admin_reset_own_login_device_handler(

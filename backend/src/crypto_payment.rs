@@ -1,7 +1,8 @@
+use crate::auth::{AuthService, UserIdentity};
 use crate::reseller::ResellerService;
 use axum::{
     extract::{Json, Path, Query},
-    http::StatusCode,
+    http::{HeaderMap, StatusCode},
     response::IntoResponse,
     Extension,
 };
@@ -9,7 +10,7 @@ use bs58;
 use chrono::{DateTime, Datelike, Duration, Utc};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
-use sqlx::{postgres::PgPoolOptions, PgPool};
+use sqlx::PgPool;
 use std::{collections::HashMap, sync::Arc};
 use tokio::sync::RwLock;
 use uuid::Uuid;
@@ -471,6 +472,23 @@ impl CryptoPaymentService {
         self.persist_state().await?;
 
         self.check_intent_status(intent_id).await
+    }
+
+    async fn ensure_invoice_owner(
+        &self,
+        invoice_id: &str,
+        identity: &UserIdentity,
+    ) -> Result<(), CryptoGatewayError> {
+        let intent_id = parse_uuid(invoice_id)?;
+        let intents = self.intents.read().await;
+        let intent = intents
+            .get(&intent_id)
+            .ok_or_else(|| CryptoGatewayError::not_found("Invoice not found"))?;
+
+        match intent.user_id {
+            Some(owner_id) if owner_id == identity.user_id => Ok(()),
+            _ => Err(CryptoGatewayError::not_found("Invoice not found")),
+        }
     }
 
     pub async fn get_status(
@@ -1108,11 +1126,8 @@ impl CryptoPaymentStore {
         let database_url = std::env::var("POSTGRES_DATABASE_URL")
             .or_else(|_| std::env::var("DATABASE_URL"))
             .map_err(|err| sqlx::Error::Configuration(Box::new(err)))?;
-        let pool = PgPoolOptions::new()
-            .min_connections(1)
-            .max_connections(5)
-            .connect(&database_url)
-            .await?;
+        let pool = crate::shared::postgres::connect(&database_url, 1, 5).await?;
+        let _ = crate::shared::postgres::try_enable_pg_stat_statements(&pool).await;
 
         sqlx::query(
             r#"
@@ -1239,10 +1254,49 @@ fn current_month() -> String {
     month_from_datetime(&now)
 }
 
+fn extract_optional_bearer(headers: &HeaderMap) -> Option<String> {
+    let auth_header = headers
+        .get("authorization")
+        .and_then(|header| header.to_str().ok())?;
+    auth_header.strip_prefix("Bearer ").map(|t| t.to_string())
+}
+
+fn extract_auth_token_from_headers(headers: &HeaderMap) -> Option<String> {
+    extract_optional_bearer(headers).or_else(|| cookie_value(headers, "access_token"))
+}
+
+fn cookie_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    let cookie_header = headers.get("cookie")?.to_str().ok()?;
+    cookie_header.split(';').find_map(|part| {
+        let trimmed = part.trim();
+        trimmed
+            .strip_prefix(&format!("{name}="))
+            .map(|value| value.to_string())
+    })
+}
+
+async fn require_user_identity(
+    auth_service: &AuthService,
+    headers: &HeaderMap,
+) -> Result<UserIdentity, CryptoGatewayError> {
+    let token = extract_auth_token_from_headers(headers)
+        .ok_or_else(|| CryptoGatewayError::bad_request("Authentication required"))?;
+    auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| CryptoGatewayError::bad_request("Authentication required"))
+}
+
 pub async fn submit_crypto_tx(
     Extension(crypto_service): Extension<Arc<CryptoPaymentService>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
     Json(payload): Json<SubmitTxRequest>,
 ) -> Result<impl IntoResponse, CryptoGatewayError> {
+    let identity = require_user_identity(&auth_service, &headers).await?;
+    crypto_service
+        .ensure_invoice_owner(&payload.invoice_id, &identity)
+        .await?;
     let response = crypto_service
         .submit_tx_hash(&payload.invoice_id, &payload.tx_hash)
         .await?;
@@ -1252,13 +1306,23 @@ pub async fn submit_crypto_tx(
 pub async fn crypto_status(
     Extension(crypto_service): Extension<Arc<CryptoPaymentService>>,
     Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
     Extension(business_metrics): Extension<Arc<crate::business_metrics::BusinessMetricsService>>,
     Path(invoice_id): Path<String>,
+    headers: HeaderMap,
     Query(query): Query<CryptoStatusQuery>,
 ) -> Result<impl IntoResponse, CryptoGatewayError> {
-    let response = crypto_service
-        .get_status(&invoice_id, query.tx_hash.as_deref())
+    if query.tx_hash.is_some() {
+        return Err(CryptoGatewayError::bad_request(
+            "tx_hash must be submitted via POST /api/payment/crypto/submit",
+        ));
+    }
+
+    let identity = require_user_identity(&auth_service, &headers).await?;
+    crypto_service
+        .ensure_invoice_owner(&invoice_id, &identity)
         .await?;
+    let response = crypto_service.get_status(&invoice_id, None).await?;
 
     if response.status == "confirmed" {
         if let Some(meta) = crypto_service.get_reseller_metadata(&invoice_id).await {

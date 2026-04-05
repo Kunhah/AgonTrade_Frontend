@@ -9,3 +9,4 @@ pub mod upsell_popup;
 pub mod org_panel;
 pub mod allowance_approval;
 pub mod billing_cycle_selector;
+pub mod cookie_consent;

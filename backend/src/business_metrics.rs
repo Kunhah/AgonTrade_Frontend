@@ -3,8 +3,10 @@ use std::{collections::HashMap, env, sync::Arc};
 use axum::{Extension, Json, extract::Path};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row, postgres::PgPoolOptions, types::Json as SqlxJson};
+use sqlx::{PgPool, Row, types::Json as SqlxJson};
 use thiserror::Error;
+
+use crate::shared::postgres;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct BusinessMetricsMonth {
@@ -95,9 +97,7 @@ impl BusinessMetricsService {
         let database_url = env::var("POSTGRES_DATABASE_URL")
             .or_else(|_| env::var("DATABASE_URL"))
             .map_err(|_| BusinessMetricsError::Database("POSTGRES_DATABASE_URL is required".into()))?;
-        let pool = PgPoolOptions::new()
-            .max_connections(5)
-            .connect(&database_url)
+        let pool = postgres::connect(&database_url, 1, 5)
             .await
             .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
         initialize_schema(&pool).await?;
@@ -483,6 +483,7 @@ fn row_to_metrics(row: sqlx::postgres::PgRow) -> Result<BusinessMetricsMonth, Bu
 }
 
 async fn initialize_schema(pool: &PgPool) -> Result<(), BusinessMetricsError> {
+    let _ = postgres::try_enable_pg_stat_statements(pool).await;
     sqlx::query(
         r#"
         CREATE TABLE IF NOT EXISTS business_metrics_monthly (

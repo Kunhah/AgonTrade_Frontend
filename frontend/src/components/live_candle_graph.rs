@@ -21,7 +21,7 @@ use crate::utils::grpc_proxy::grpc_text;
 
 use super::candle_graph::{Candle, CandleGraph};
 
-const MAX_CANDLES: usize = 20;
+const MAX_CANDLES: usize = 72;
 // Prefer standard TLS port 443 so production proxies/firewalls are less likely to block it.
 const BINANCE_WS_BASE: &str = "wss://stream.binance.com:443/ws";
 const BINANCE_REST_BASE: &str = "https://api.binance.com/api/v3/klines";

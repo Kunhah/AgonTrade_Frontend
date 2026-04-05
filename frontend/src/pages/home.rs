@@ -156,11 +156,11 @@ pub fn HomePage(lang: Language) -> Element {
         PricingPlan {
             id: "basic",
             tier: t(language, "home.pricing.basic.tier"),
-            monthly_amount: "$29",
-            monthly_value: Some(29.0),
-            annual_amount: "$295.80",
+            monthly_amount: "$27.70",
+            monthly_value: Some(27.7),
+            annual_amount: "$282.54",
             period: t(language, "home.pricing.basic.period"),
-            yearly_hint: Some(t(language, "home.pricing.basic.yearly")),
+            yearly_hint: Some("$23.08/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot3"),
                 t(language, "home.pricing.features.sim10"),
@@ -175,11 +175,11 @@ pub fn HomePage(lang: Language) -> Element {
         PricingPlan {
             id: "pro",
             tier: t(language, "home.pricing.pro.tier"),
-            monthly_amount: "$79",
-            monthly_value: Some(79.0),
-            annual_amount: "$805.80",
+            monthly_amount: "$77.70",
+            monthly_value: Some(77.7),
+            annual_amount: "$792.54",
             period: t(language, "home.pricing.pro.period"),
-            yearly_hint: Some(t(language, "home.pricing.pro.yearly")),
+            yearly_hint: Some("$64.75/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot10"),
                 t(language, "home.pricing.features.sim50"),
@@ -194,11 +194,11 @@ pub fn HomePage(lang: Language) -> Element {
         PricingPlan {
             id: "advanced",
             tier: t(language, "home.pricing.advanced.tier"),
-            monthly_amount: "$149",
-            monthly_value: Some(149.0),
-            annual_amount: "$1,519.80",
+            monthly_amount: "$147.70",
+            monthly_value: Some(147.7),
+            annual_amount: "$1,506.54",
             period: t(language, "home.pricing.advanced.period"),
-            yearly_hint: Some(t(language, "home.pricing.advanced.yearly")),
+            yearly_hint: Some("$123.08/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot25"),
                 t(language, "home.pricing.features.sim200"),
@@ -213,11 +213,11 @@ pub fn HomePage(lang: Language) -> Element {
         PricingPlan {
             id: "vip",
             tier: t(language, "home.pricing.vip.tier"),
-            monthly_amount: "$299",
-            monthly_value: Some(299.0),
-            annual_amount: "$3,052.20",
+            monthly_amount: "$277.70",
+            monthly_value: Some(277.7),
+            annual_amount: "$2,832.54",
             period: t(language, "home.pricing.vip.period"),
-            yearly_hint: Some(t(language, "home.pricing.vip.yearly")),
+            yearly_hint: Some("$231.42/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot50"),
                 t(language, "home.pricing.features.sim1000"),
@@ -232,11 +232,11 @@ pub fn HomePage(lang: Language) -> Element {
         PricingPlan {
             id: "fund",
             tier: t(language, "home.pricing.fund.tier"),
-            monthly_amount: "$499",
-            monthly_value: Some(499.0),
-            annual_amount: "$5,098.20",
+            monthly_amount: "$477.70",
+            monthly_value: Some(477.7),
+            annual_amount: "$4,872.54",
             period: t(language, "home.pricing.fund.period"),
-            yearly_hint: Some(t(language, "home.pricing.fund.yearly")),
+            yearly_hint: Some("$398.08/mo billed annually"),
             features: vec![
                 "100 Trading Bots",
                 "5,000 Monte Carlo Simulations",
@@ -823,9 +823,10 @@ fn display_amount(plan: &PricingPlan, billing_period: BillingCycle) -> (String, 
         BillingCycle::Annual => {
             if let Some(base) = plan.monthly_value {
                 let annual_total = base * ANNUAL_MONTHS_CHARGED;
-                (format!("${:.2}", annual_total), "/yr")
+                let effective_monthly = annual_total / 12.0;
+                (format!("${:.2}", effective_monthly), "/mo")
             } else {
-                (plan.annual_amount.to_string(), "/yr")
+                (plan.monthly_amount.to_string(), "/mo")
             }
         }
     }
@@ -852,7 +853,11 @@ fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingCyc
     let is_contact = plan.contact;
     let (display_amount, display_suffix) = display_amount(&plan, billing_period);
     let detail_text = match billing_period {
-        BillingCycle::Annual => plan.yearly_hint.unwrap_or(plan.period),
+        BillingCycle::Annual => {
+            plan.yearly_hint
+                .or(Some("Billed annually (effective monthly price)"))
+                .unwrap_or(plan.period)
+        }
         BillingCycle::Monthly => plan.period,
     };
     let is_selected = selected_plan

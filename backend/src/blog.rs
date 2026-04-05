@@ -8,9 +8,11 @@ use axum::{
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row, postgres::PgPoolOptions};
+use sqlx::{PgPool, Row};
 use thiserror::Error;
 use url::Url;
+
+use crate::shared::postgres;
 
 #[derive(Debug, Error)]
 pub enum BlogError {
@@ -117,9 +119,7 @@ impl BlogService {
         let database_url = env::var("POSTGRES_DATABASE_URL")
             .or_else(|_| env::var("DATABASE_URL"))
             .map_err(|_| BlogError::Database("POSTGRES_DATABASE_URL is required".into()))?;
-        let pool = PgPoolOptions::new()
-            .max_connections(5)
-            .connect(&database_url)
+        let pool = postgres::connect(&database_url, 1, 5)
             .await
             .map_err(|e| BlogError::Database(e.to_string()))?;
         initialize_schema(&pool).await?;
@@ -326,6 +326,7 @@ fn sanitize_image_url(value: Option<String>) -> Result<Option<String>, BlogError
 }
 
 async fn initialize_schema(pool: &PgPool) -> Result<(), BlogError> {
+    let _ = postgres::try_enable_pg_stat_statements(pool).await;
     sqlx::query(
         r#"
         CREATE TABLE IF NOT EXISTS blog_posts (

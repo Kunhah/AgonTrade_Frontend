@@ -364,6 +364,7 @@ pub fn ResellerPage(lang: Language) -> Element {
                                         option { value: "pro", "Pro" }
                                         option { value: "advanced", "Advanced" }
                                         option { value: "vip", "VIP" }
+                                        option { value: "fund", "Fund" }
                                         option { value: "enterprise", "Enterprise" }
                                     }
                                 }

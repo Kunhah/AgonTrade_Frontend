@@ -519,37 +519,44 @@ fn register_tier_options() -> Vec<RegisterTierOption> {
         RegisterTierOption {
             id: "basic",
             name: "Basic",
-            price: "$29/mo",
+            price: "$27.70/mo",
             summary: "More bots, more backtests, and a cleaner step up from Starter.",
             featured: false,
         },
         RegisterTierOption {
             id: "pro",
             name: "Pro",
-            price: "$79/mo",
+            price: "$77.70/mo",
             summary: "Best balance of bot capacity, simulations, and execution features.",
             featured: true,
         },
         RegisterTierOption {
             id: "advanced",
             name: "Advanced",
-            price: "$149/mo",
+            price: "$147.70/mo",
             summary: "Higher limits and stronger research depth for active operators.",
             featured: false,
         },
         RegisterTierOption {
             id: "vip",
             name: "VIP",
-            price: "$299/mo",
+            price: "$277.70/mo",
             summary: "Large-scale retail setup with premium limits and support.",
             featured: false,
         },
+        RegisterTierOption {
+            id: "fund",
+            name: "Fund",
+            price: "$477.70/mo",
+            summary: "Fund-grade plan with max capacity and support.",
+            featured: false,
+        }
     ]
 }
 
 fn initial_selected_tier() -> String {
     query_param("tier")
-        .filter(|value| matches!(value.as_str(), "free" | "basic" | "pro" | "advanced" | "vip"))
+        .filter(|value| matches!(value.as_str(), "free" | "basic" | "pro" | "advanced" | "vip" | "fund"))
         .unwrap_or_else(|| "pro".to_string())
 }
 

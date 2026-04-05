@@ -14,22 +14,23 @@ web = ["dioxus-web"]
 ssg = ["dioxus-ssr", "dioxus-history"]
 
 [dependencies]
-dioxus = { version = "0.7.1", features = ["router"] }
-dioxus-web = { version = "0.7.1", optional = true }
-dioxus-router = "0.7.1"
-dioxus-ssr = { version = "0.7.1", optional = true }
-dioxus-history = { version = "0.7.1", optional = true }
+dioxus = { version = "0.7.3", features = ["router"] }
+dioxus-web = { version = "0.7.3", optional = true }
+dioxus-router = "0.7.3"
+dioxus-ssr = { version = "0.7.3", optional = true }
+dioxus-history = { version = "0.7.3", optional = true }
 # Optional utilities
 serde = { version = "1.0.228", features = ["derive"] }
-serde_json = "1.0.145"
-wasm-bindgen = { version = "0.2.106", features = ["serde-serialize"] }
+serde_json = "1.0.149"
+wasm-bindgen = { version = "0.2.114", features = ["serde-serialize"] }
 gloo-timers = "0.3"
-futures = "0.3"
+futures = "0.3.32"
 ammonia = "4.1.2"
 hex = "0.4"
 tiny-keccak = { version = "2", features = ["keccak"] }
-tonic = { version = "0.14.5", default-features = false, features = ["codegen", "prost"] }
-prost = "0.14.3"
+tonic = { version = "0.14.2", default-features = false, features = ["codegen"] }
+prost = "0.14.1"
+tonic-prost = "0.14.2"
 base64 = "0.22.1"
 hmac = "0.12.1"
 sha2 = "0.10.8"
@@ -42,7 +43,7 @@ required-features = ["ssg"]
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 dioxus-desktop = { version = "0.7.1", optional = true }
 async-std = { version = "1.12", features = ["attributes"] }
-reqwest = { version = "0.13.2", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+reqwest = { version = "0.12.24", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 dioxus-mobile = { version = "0.7.0-alpha.2" }
@@ -83,7 +84,8 @@ web-sys = { version = "0.3", features = [
     "IntersectionObserverInit",
     "IntersectionObserverEntry",
 ] }
-tonic-web-wasm-client = "0.9.0"
+tonic-web-wasm-client = "0.8.0"
 
 [build-dependencies]
-tonic-build = "0.14.5"
+tonic-build = "0.14.2"
+tonic-prost-build = "0.14.2"

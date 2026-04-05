@@ -357,7 +357,8 @@ fn tier_label(tier: i32) -> &'static str {
         2 => "Pro",
         3 => "Advanced",
         4 => "VIP",
-        5 => "Enterprise",
+        5 => "Fund",
+        6 => "Enterprise",
         _ => "Starter",
     }
 }
@@ -367,7 +368,7 @@ fn upgrade_plans() -> Vec<UpgradePlan> {
         UpgradePlan {
             id: "basic",
             name: "Basic",
-            monthly_price: "$29/mo",
+            monthly_price: "$27.70/mo",
             summary: "Three bots, more backtests, and a stronger starter operating range.",
             tier_value: 1,
             featured: false,
@@ -375,7 +376,7 @@ fn upgrade_plans() -> Vec<UpgradePlan> {
         UpgradePlan {
             id: "pro",
             name: "Pro",
-            monthly_price: "$79/mo",
+            monthly_price: "$77.70/mo",
             summary: "The most balanced plan for active users. More bots, more simulations, and better execution depth.",
             tier_value: 2,
             featured: true,
@@ -383,7 +384,7 @@ fn upgrade_plans() -> Vec<UpgradePlan> {
         UpgradePlan {
             id: "advanced",
             name: "Advanced",
-            monthly_price: "$149/mo",
+            monthly_price: "$147.70/mo",
             summary: "Higher throughput, stronger research limits, and better support posture.",
             tier_value: 3,
             featured: false,
@@ -391,9 +392,17 @@ fn upgrade_plans() -> Vec<UpgradePlan> {
         UpgradePlan {
             id: "vip",
             name: "VIP",
-            monthly_price: "$299/mo",
+            monthly_price: "$277.70/mo",
             summary: "Large-scale retail access with premium limits and expanded operational headroom.",
             tier_value: 4,
+            featured: false,
+        },
+        UpgradePlan {
+            id: "fund",
+            name: "Fund",
+            monthly_price: "$477.70/mo",
+            summary: "Fund-level trading capacity with highest allowance and support.",
+            tier_value: 5,
             featured: false,
         },
         UpgradePlan {
@@ -401,7 +410,7 @@ fn upgrade_plans() -> Vec<UpgradePlan> {
             name: "Enterprise",
             monthly_price: "Custom",
             summary: "Custom infrastructure, negotiated billing, and sales-assisted onboarding.",
-            tier_value: 5,
+            tier_value: 6,
             featured: false,
         },
     ]
@@ -409,10 +418,11 @@ fn upgrade_plans() -> Vec<UpgradePlan> {
 
 fn display_upgrade_price(plan: UpgradePlan, billing_period: &str) -> &'static str {
     match (plan.id, billing_period) {
-        ("basic", "annual") => "$295.80/yr",
-        ("pro", "annual") => "$805.80/yr",
-        ("advanced", "annual") => "$1,519.80/yr",
-        ("vip", "annual") => "$3,052.20/yr",
+        ("basic", "annual") => "$23.08/mo",
+        ("pro", "annual") => "$64.75/mo",
+        ("advanced", "annual") => "$123.08/mo",
+        ("vip", "annual") => "$231.42/mo",
+        ("fund", "annual") => "$398.08/mo",
         _ => plan.monthly_price,
     }
 }

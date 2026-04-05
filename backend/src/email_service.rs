@@ -13,6 +13,8 @@ use std::{env, sync::Arc};
 use thiserror::Error;
 use uuid::Uuid;
 
+use crate::shared::cassandra;
+
 const EMAIL_CONSISTENCY: Consistency = Consistency::Quorum;
 
 #[derive(Debug, Error)]
@@ -30,6 +32,7 @@ pub enum EmailError {
 #[derive(Clone)]
 pub struct EmailService {
     session: Arc<Session>,
+    keyspace: String,
     email_provider: EmailProvider,
     resend_api_key: String,
     from_email: String,
@@ -186,6 +189,7 @@ impl EmailService {
 
         Ok(Self {
             session,
+            keyspace,
             email_provider,
             resend_api_key,
             from_email,
@@ -194,6 +198,14 @@ impl EmailService {
             smtp_mailer,
             client: reqwest::Client::new(),
         })
+    }
+
+    pub async fn cassandra_diagnostics(
+        &self,
+    ) -> Result<cassandra::CassandraDiagnosticsReport, EmailError> {
+        cassandra::fetch_diagnostics(&self.session, &self.keyspace, EMAIL_CONSISTENCY)
+            .await
+            .map_err(EmailError::Database)
     }
 
     pub async fn send_confirmation_email(

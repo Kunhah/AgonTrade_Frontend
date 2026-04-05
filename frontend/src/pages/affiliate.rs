@@ -108,13 +108,13 @@ pub fn AffiliatePage(lang: Language) -> Element {
     let examples = vec![
         ExampleEarning {
             title: "10 Pro traders",
-            detail: "$79/mo plan x 10 referrals",
-            payout: "$474/mo at 60%",
+            detail: "$77.70/mo plan x 10 referrals",
+            payout: "$466.20/mo at 60%",
         },
         ExampleEarning {
             title: "5 Advanced traders",
-            detail: "$149/mo plan x 5 referrals",
-            payout: "$447/mo at 60%",
+            detail: "$147.70/mo plan x 5 referrals",
+            payout: "$443.10/mo at 60%",
         },
         ExampleEarning {
             title: "Tier 2 earnings",

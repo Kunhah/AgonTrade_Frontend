@@ -22,6 +22,11 @@ struct OrgMemberRow {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+struct CreateOrgPayload {
+    name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
 struct AddMemberPayload {
     user_id: Option<String>,
     email: Option<String>,
@@ -34,10 +39,15 @@ struct UpdateMemberPayload {
 }
 
 #[component]
-pub fn OrgPanel() -> Element {
+pub fn OrgPanel(tier: i32) -> Element {
+    if tier < 5 {
+        return rsx! { div {} };
+    }
+
     let orgs = use_signal(|| Vec::<OrgRow>::new());
     let members = use_signal(|| Vec::<OrgMemberRow>::new());
     let status = use_signal(|| Option::<String>::None);
+    let mut create_org_name = use_signal(String::new);
     let mut selected_org_id = use_signal(String::new);
     let mut member_user_id = use_signal(String::new);
     let mut member_email = use_signal(String::new);
@@ -72,9 +82,9 @@ pub fn OrgPanel() -> Element {
         });
     }
 
-    let load_orgs = {
+    let mut load_orgs = {
         to_owned![orgs, selected_org_id, status];
-        move |_| {
+        move || {
             #[cfg(target_arch = "wasm32")]
             {
                 status.set(Some("Loading orgs...".to_string()));
@@ -88,6 +98,30 @@ pub fn OrgPanel() -> Element {
                             }
                             orgs.set(list);
                             status.set(Some("Orgs loaded.".to_string()));
+                        }
+                        Err(err) => status.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let create_org_action = {
+        to_owned![create_org_name, status, load_orgs];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let name = create_org_name.read().trim().to_string();
+                if name.is_empty() {
+                    status.set(Some("Organization name is required.".to_string()));
+                    return;
+                }
+                status.set(Some("Creating organization...".to_string()));
+                spawn_local(async move {
+                    match create_org(CreateOrgPayload { name }).await {
+                        Ok(_) => {
+                            create_org_name.set(String::new());
+                            load_orgs();
                         }
                         Err(err) => status.set(Some(err)),
                     }
@@ -192,99 +226,248 @@ pub fn OrgPanel() -> Element {
         }
     };
 
-    let has_org_access = !orgs.read().is_empty();
+    let remove_member_action = {
+        to_owned![selected_org_id, selected_member_id, members, status];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let org_id = selected_org_id.read().trim().to_string();
+                let member_id = selected_member_id.read().trim().to_string();
+                if org_id.is_empty() || member_id.is_empty() {
+                    status.set(Some("Org ID and member ID are required.".to_string()));
+                    return;
+                }
+                if !members.read().iter().any(|member| member.user_id == member_id) {
+                    status.set(Some("Selected member is not available in the current org members list.".to_string()));
+                    return;
+                }
+                status.set(Some("Removing member...".to_string()));
+                spawn_local(async move {
+                    match remove_member(&org_id, &member_id).await {
+                        Ok(_) => {
+                            status.set(Some("Member removed.".to_string()));
+                            match fetch_members(&org_id).await {
+                                Ok(list) => {
+                                    if let Some(first) = list.first() {
+                                        selected_member_id.set(first.user_id.clone());
+                                    } else {
+                                        selected_member_id.set(String::new());
+                                    }
+                                    members.set(list);
+                                }
+                                Err(err) => status.set(Some(err)),
+                            }
+                        }
+                        Err(err) => status.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
 
-    if !has_org_access {
-        return rsx! { div {} };
-    }
+    let org_count = orgs.read().len();
+    let member_count = members.read().len();
+    let active_member_count = members
+        .read()
+        .iter()
+        .filter(|member| member.status.as_deref().unwrap_or("active") == "active")
+        .count();
+    let trader_count = members.read().iter().filter(|member| member.role == "trader").count();
+    let ops_count = members.read().iter().filter(|member| member.role == "ops").count();
+    let access_badge = if tier >= 6 { "Enterprise workspace" } else { "Fund workspace" };
+    let org_summary = orgs
+        .read()
+        .iter()
+        .find(|org| org.org_id == *selected_org_id.read())
+        .cloned();
+    let selected_org_name = org_summary
+        .as_ref()
+        .map(|org| org.name.clone())
+        .unwrap_or_else(|| "No organization selected".to_string());
 
     rsx! {
-        div { class: "card", style: "margin-top: 1rem;",
-            h3 { style: "color: var(--accent-green); margin-bottom: 0.75rem;", "Organization" }
+        div { class: "card dashboard-section-card", style: "margin-top: 1rem;",
+            div { class: "card-header",
+                h3 { class: "card-title", "Fund & enterprise workspace" }
+                span { style: "color: var(--text-muted); font-size: 0.9rem;", "{access_badge}" }
+            }
+            p { style: "color: var(--text-muted); margin: 0 0 0.85rem;",
+                "Set up a team workspace, control who can trade or operate it, and keep your paid-tier account ready for fund-style collaboration."
+            }
             if let Some(message) = status.read().clone() {
                 p { style: "color: var(--text-muted);", "{message}" }
             }
-            div { style: "display: flex; gap: 0.5rem; margin-top: 0.5rem;",
-                button { class: "btn btn-outline-custom", onclick: load_orgs, "Refresh orgs" }
+            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.65rem; margin-bottom: 0.9rem;",
+                div { class: "indicator",
+                    div { class: "indicator-label", "Organizations" }
+                    div { class: "indicator-value", "{org_count}" }
+                }
+                div { class: "indicator",
+                    div { class: "indicator-label", "Members loaded" }
+                    div { class: "indicator-value", "{member_count}" }
+                }
+                div { class: "indicator",
+                    div { class: "indicator-label", "Active seats" }
+                    div { class: "indicator-value", "{active_member_count}" }
+                }
             }
 
-            if !orgs.read().is_empty() {
+            div { style: "display: grid; gap: 0.75rem; margin-bottom: 0.9rem;" }
+            div { class: "dashboard-panel-copy",
+                strong { "What this panel is for" }
+                span { "Use one shared organization for investor reporting, team access, credential separation, and org-level risk controls. Fund users get the same workspace foundation as enterprise accounts." }
+            }
+
+            div { class: "form-grid", style: "margin-top: 0.75rem;",
+                input {
+                    r#type: "text",
+                    placeholder: "New organization name",
+                    value: "{create_org_name.read()}",
+                    oninput: move |evt| create_org_name.set(evt.value()),
+                }
+            }
+            div { style: "display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap;",
+                button { class: "btn btn-primary-custom", onclick: create_org_action, "Create organization" }
+                button { class: "btn btn-outline-custom", onclick: move |_| load_orgs(), "Refresh orgs" }
+            }
+
+            if orgs.read().is_empty() {
+                div { class: "indicator", style: "margin-top: 0.85rem;",
+                    div { class: "indicator-label", "No organizations yet" }
+                    div { class: "indicator-value", style: "font-size: 0.95rem;",
+                        "Create your first workspace to start inviting traders, operators, or read-only stakeholders."
+                    }
+                }
+            } else {
                 ul { style: "list-style: none; padding: 0; margin: 0.75rem 0;",
                     for org in orgs.read().iter() {
-                        li { style: "padding: 0.5rem 0; border-bottom: 1px solid var(--border-color);",
+                        li {
+                            style: format!(
+                                "padding: 0.75rem; border: 1px solid {}; border-radius: 14px; margin-bottom: 0.55rem; background: {};",
+                                if org.org_id == *selected_org_id.read() {
+                                    "rgba(0, 182, 133, 0.35)"
+                                } else {
+                                    "var(--border-color)"
+                                },
+                                if org.org_id == *selected_org_id.read() {
+                                    "rgba(0, 182, 133, 0.08)"
+                                } else {
+                                    "rgba(255, 255, 255, 0.02)"
+                                }
+                            ),
                             strong { "{org.name}" }
-                            span { style: "color: var(--text-muted); margin-left: 0.5rem;", "{org.org_id}" }
+                            div { style: "color: var(--text-muted); margin-top: 0.25rem; word-break: break-all;", "{org.org_id}" }
                         }
                     }
                 }
-            }
 
-            div { class: "form-grid", style: "margin-top: 0.75rem;",
-                select {
-                    value: "{selected_org_id.read()}",
-                    onchange: move |evt| selected_org_id.set(evt.value()),
-                    for org in orgs.read().iter() {
-                        option { value: "{org.org_id}", "{org.name} • {org.org_id}" }
+                div { class: "form-grid", style: "margin-top: 0.75rem;",
+                    select {
+                        value: "{selected_org_id.read()}",
+                        onchange: move |evt| selected_org_id.set(evt.value()),
+                        for org in orgs.read().iter() {
+                            option { value: "{org.org_id}", "{org.name} • {org.org_id}" }
+                        }
                     }
                 }
-            }
-            div { style: "display: flex; gap: 0.5rem; margin-top: 0.5rem;",
-                button { class: "btn btn-outline-custom", onclick: load_members_action, "Load members" }
-            }
-
-            div { class: "form-grid", style: "margin-top: 0.75rem;",
-                input {
-                    r#type: "text",
-                    placeholder: "Member user_id (optional)",
-                    value: "{member_user_id.read()}",
-                    oninput: move |evt| member_user_id.set(evt.value()),
-                }
-                input {
-                    r#type: "text",
-                    placeholder: "Member email (optional)",
-                    value: "{member_email.read()}",
-                    oninput: move |evt| member_email.set(evt.value()),
-                }
-                select {
-                    value: "{member_role.read()}",
-                    onchange: move |evt| member_role.set(evt.value()),
-                    option { value: "ops", "ops" }
-                    option { value: "trader", "trader" }
-                    option { value: "viewer", "viewer" }
-                }
-            }
-            button { class: "btn btn-primary-custom", onclick: add_member_action, "Add member" }
-
-            div { class: "form-grid", style: "margin-top: 0.75rem;",
-                select {
-                    value: "{selected_member_id.read()}",
-                    onchange: move |evt| selected_member_id.set(evt.value()),
-                    option { value: "", "Select member" }
-                    for member in members.read().iter() {
-                        option { value: "{member.user_id}", "{member.user_id}" }
+                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.65rem; margin-top: 0.75rem;",
+                    div { class: "indicator",
+                        div { class: "indicator-label", "Selected org" }
+                        div { class: "indicator-value", style: "font-size: 1rem;", "{selected_org_name}" }
+                    }
+                    div { class: "indicator",
+                        div { class: "indicator-label", "Ops users" }
+                        div { class: "indicator-value", "{ops_count}" }
+                    }
+                    div { class: "indicator",
+                        div { class: "indicator-label", "Trader users" }
+                        div { class: "indicator-value", "{trader_count}" }
                     }
                 }
-                select {
-                    value: "{update_member_role.read()}",
-                    onchange: move |evt| update_member_role.set(evt.value()),
-                    option { value: "ops", "ops" }
-                    option { value: "trader", "trader" }
-                    option { value: "viewer", "viewer" }
+                div { style: "display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap;",
+                    button { class: "btn btn-outline-custom", onclick: load_members_action, "Load members" }
                 }
-            }
-            button { class: "btn btn-outline-custom", onclick: update_member_action, "Update role" }
 
-            if !members.read().is_empty() {
-                ul { style: "list-style: none; padding: 0; margin: 0.75rem 0;",
-                    for member in members.read().iter() {
-                        li { style: "padding: 0.5rem 0; border-bottom: 1px solid var(--border-color);",
-                            span { "{member.user_id} — {member.role}" }
+                div { class: "dashboard-panel-copy", style: "margin-top: 0.85rem;",
+                    strong { "Team access" }
+                    span { "Invite by email or assign an existing user ID. Give `ops` to operators, `trader` to execution seats, and `viewer` to investors or compliance reviewers." }
+                }
+
+                div { class: "form-grid", style: "margin-top: 0.75rem;",
+                    input {
+                        r#type: "text",
+                        placeholder: "Member user_id (optional)",
+                        value: "{member_user_id.read()}",
+                        oninput: move |evt| member_user_id.set(evt.value()),
+                    }
+                    input {
+                        r#type: "text",
+                        placeholder: "Member email (optional)",
+                        value: "{member_email.read()}",
+                        oninput: move |evt| member_email.set(evt.value()),
+                    }
+                    select {
+                        value: "{member_role.read()}",
+                        onchange: move |evt| member_role.set(evt.value()),
+                        option { value: "ops", "ops" }
+                        option { value: "trader", "trader" }
+                        option { value: "viewer", "viewer" }
+                    }
+                }
+                button { class: "btn btn-primary-custom", onclick: add_member_action, "Add member" }
+
+                div { class: "form-grid", style: "margin-top: 0.75rem;",
+                    select {
+                        value: "{selected_member_id.read()}",
+                        onchange: move |evt| selected_member_id.set(evt.value()),
+                        option { value: "", "Select member" }
+                        for member in members.read().iter() {
+                            option { value: "{member.user_id}", "{member.user_id}" }
+                        }
+                    }
+                    select {
+                        value: "{update_member_role.read()}",
+                        onchange: move |evt| update_member_role.set(evt.value()),
+                        option { value: "ops", "ops" }
+                        option { value: "trader", "trader" }
+                        option { value: "viewer", "viewer" }
+                    }
+                }
+                div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;",
+                    button { class: "btn btn-outline-custom", onclick: update_member_action, "Update role" }
+                    button { class: "btn btn-danger", onclick: remove_member_action, "Remove member" }
+                }
+
+                if !members.read().is_empty() {
+                    ul { style: "list-style: none; padding: 0; margin: 0.75rem 0 0;",
+                        for member in members.read().iter() {
+                            li { style: "padding: 0.7rem 0; border-bottom: 1px solid var(--border-color);",
+                                div { style: "display: flex; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;" ,
+                                    span { "{member.user_id}" }
+                                    span { style: "color: var(--text-light); text-transform: uppercase; font-size: 0.8rem;", "{member.role}" }
+                                }
+                                div { style: "color: var(--text-muted); margin-top: 0.2rem;",
+                                    "Status: {member.status.clone().unwrap_or_else(|| \"active\".to_string())}"
+                                }
+                            }
                         }
                     }
                 }
             }
         }
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_org(payload: CreateOrgPayload) -> Result<(), String> {
+    let body = serde_json::to_string(&payload).map_err(|e| format!("{e:?}"))?;
+    let _ = grpc_text("POST", "/api/orgs", Some(body)).await?;
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn create_org(_payload: CreateOrgPayload) -> Result<(), String> {
+    Err("Org creation only supported in web build.".into())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -332,4 +515,16 @@ async fn update_member(org_id: &str, member_id: &str, payload: UpdateMemberPaylo
 #[cfg(not(target_arch = "wasm32"))]
 async fn update_member(_org_id: &str, _member_id: &str, _payload: UpdateMemberPayload) -> Result<(), String> {
     Err("Member update only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn remove_member(org_id: &str, member_id: &str) -> Result<(), String> {
+    let url = format!("/api/orgs/{org_id}/members/{member_id}");
+    let _ = grpc_text("DELETE", &url, None).await?;
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn remove_member(_org_id: &str, _member_id: &str) -> Result<(), String> {
+    Err("Member removal only supported in web build.".into())
 }

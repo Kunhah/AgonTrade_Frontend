@@ -20,14 +20,17 @@ contract Swap is ReferralSystem {
 
     address public constant ProtocolAddress = address(0x0000000000000000000000000000000000000000);
 
-    uint256 public constant PERFORMANCE_BPS = 1_970_000; // 19.7%
-    uint256 public constant PERFORMANCE_DIVISOR = 10_000_000; // divisor for performance fee calculation
+    uint256 public constant PERFORMANCE_BPS = 13_700_000; // 13.7%
+    uint256 public constant PERFORMANCE_DIVISOR = 100_000_000; // divisor for performance fee calculation
     uint256 private constant CHAINLINK_DECIMALS = 1e8;
     uint256 private constant USDT_DECIMALS = 1e6;
+    // uint256 public constant REFERRAL_BPS = 50_000_000; // 50% of the fee goes to referral rewards
+    // uint256 public constant REFERRAL_DIVISOR = 100_000_000;
 
     //mapping(address => mapping(address => uint256)) unclaimedFee; // user => token => amount
     mapping(address => mapping(address => uint256)) public referralRewards; // another which would be that the referrer address gets stored
-    mapping(address => mapping (address => uint256)) public inVaultValue;
+    mapping(address => mapping(address => uint256)) public inVaultTokens; // user => token => amount
+    mapping(address => address[]) public userTokens; // user => tokens in vault
     mapping(address => uint256) public highWaterMark;
 
     error InvalidOraclePrice(address token, address aggregator, int256 answer);
@@ -36,8 +39,8 @@ contract Swap is ReferralSystem {
     error OracleHeartbeatMissing(address aggregator);
     error OraclePriceStale(address token, address aggregator, uint256 updatedAt, uint256 heartbeat);
     error UnsupportedOracleDecimals(address aggregator, uint8 decimals);
-    error AlreadyInVault(address user);
-    error NotInVault(address user);
+    error AlreadyInVault(address user, address[] token);
+    error NotInVault(address user, address token);
 
     event VaultEntered(address indexed user, uint256 baselineValue);
     event VaultExited(address indexed user, uint256 finalValue);
@@ -50,56 +53,89 @@ contract Swap is ReferralSystem {
 
     /**
     * @dev Returns the portfolio value normalized to USDT 6 decimals.
-    * @param user Wallet to value.
     * @param tokens Supported tokens to include in the valuation.
+    * @param amounts The amounts of each token to include in the valuation.
     */
-    function getPortfolioValue(address user, address[] calldata tokens) public view returns (uint256 totalValue) {
+    function getPortfolioValue(address[] memory tokens, uint256[] memory amounts) public view returns (uint256 totalValue) {
         for (uint256 i = 0; i < tokens.length; i++) {
-            uint256 balance = IERC20(tokens[i]).balanceOf(user);
-            if (balance == 0) continue;
-
-            uint8 tokenDecimals = IERC20Metadata(tokens[i]).decimals();
-            uint256 price = _getPriceInUsd1e8(tokens[i]);
-            uint256 normalizedTokenValue = Math.mulDiv(balance, price, 10 ** tokenDecimals);
-
-            totalValue += Math.mulDiv(normalizedTokenValue, USDT_DECIMALS, CHAINLINK_DECIMALS);
+            uint256 tokenScale = 10 ** IERC20Metadata(tokens[i]).decimals();
+            uint256 priceInUsd1e8 = _getPriceInUsd1e8(tokens[i]);
+            totalValue += _tokenAmountToUsd6(amounts[i], tokenScale, priceInUsd1e8);
         }
     }
 
-    function enterVault(address[] calldata tokens) external {
-        if (inVault[msg.sender]) {
-            revert AlreadyInVault(msg.sender);
+    /// @dev Returns the USD value of a token amount, scaled to USDT's 6 decimals.
+    function getTokenValue(address token, uint256 amount) public view returns (uint256) {
+        uint256 tokenScale = 10 ** IERC20Metadata(token).decimals();
+        uint256 priceInUsd1e8 = _getPriceInUsd1e8(token);
+        return _tokenAmountToUsd6(amount, tokenScale, priceInUsd1e8);
+    }
+
+    /// @dev Returns the token amount needed to match a USD value scaled to 6 decimals.
+    function getTokenAmountFromValue(address token, uint256 value) public view returns (uint256) {
+        uint256 tokenScale = 10 ** IERC20Metadata(token).decimals();
+        uint256 priceInUsd1e8 = _getPriceInUsd1e8(token);
+        return _usd6ToTokenAmount(value, tokenScale, priceInUsd1e8);
+    }
+
+    function enterVault(address[] calldata tokens, uint256[] calldata amounts) external {
+
+        if (highWaterMark[msg.sender] != 0) {
+            address[] memory existingTokens = userTokens[msg.sender];
+            revert AlreadyInVault(msg.sender, existingTokens);
         }
 
-        IERC20(PolygonChainlink.ADDRESS_USDT).safeTransferFrom(msg.sender, address(this), 0); // Check for approval and token existence
+        for (uint256 i = 0; i < tokens.length; i++) {
+            // if(inVaultTokens[msg.sender][tokens[i]] > 0) {
+            //     revert AlreadyInVault(msg.sender, tokens[i]);
+            // }
+            IERC20(tokens[i]).safeTransferFrom(msg.sender, address(this), amounts[i]); // Check for approval and token existence
+            inVaultTokens[msg.sender][tokens[i]] = amounts[i];
+            userTokens[msg.sender].push(tokens[i]);
+        }
+
 
         (uint256 currentValue,) = _settlePerformanceFee(msg.sender, tokens);
         highWaterMark[msg.sender] = currentValue;
-        inVault[msg.sender] = true;
 
         emit VaultEntered(msg.sender, currentValue);
     }
 
-    function exitVault(address[] calldata tokens) external {
-        if (!inVault[msg.sender]) {
-            revert NotInVault(msg.sender);
+    function exitVault(address[] calldata paymentTokens, uint256[] calldata percentages) external {
+        
+        uint256 inVaultToken_;
+        uint256 vaultBalance;
+
+        address[] memory tokens = userTokens[msg.sender];
+
+        (uint256 currentValue, uint256 fee) = _settlePerformanceFee(msg.sender, tokens);
+        _payFee(fee, msg.sender, paymentTokens, percentages);
+        
+        for (uint256 i = 0; i < tokens.length; i++) {
+
+            inVaultToken_ = inVaultTokens[msg.sender][tokens[i]];
+            vaultBalance = IERC20(tokens[i]).balanceOf(address(this));
+
+            if(inVaultToken_ == 0) {
+                revert NotInVault(msg.sender, tokens[i]);
+            }
+
+            assembly ("memory-safe") {
+                inVaultToken_ := add(
+                    mul(iszero(lt(inVaultToken_, vaultBalance)), vaultBalance),
+                    mul(lt(inVaultToken_, vaultBalance), inVaultToken_)
+                )
+            }
+
+            inVaultTokens[msg.sender][tokens[i]] -= inVaultToken_;
+            IERC20(tokens[i]).safeTransfer(msg.sender, inVaultToken_); // Check for approval and token existence
         }
-
-
-
-        (uint256 currentValue,) = _settlePerformanceFee(msg.sender, tokens);
-        inVault[msg.sender] = false;
+        
         highWaterMark[msg.sender] = 0;
 
-        emit VaultExited(msg.sender, currentValue);
-    }
+        userTokens[msg.sender] = new address[](0);
 
-    /**
-    * @dev Settles performance fee in USDT when current value is above the high-water mark.
-    * @param tokens Supported tokens to include in the valuation.
-    */
-    function settlePerformanceFee(address[] calldata tokens) external {
-        _settlePerformanceFee(msg.sender, tokens);
+        emit VaultExited(msg.sender, currentValue);
     }
 
     /**
@@ -111,13 +147,9 @@ contract Swap is ReferralSystem {
     * @notice dex The descentralized exchange that will be used for the swap
     * @notice amounts The amount that will be paid
     */
-    function BatchSwap(PayTypes.Swap[] calldata swaps) public {
+    function BatchSwap(PayTypes.Swap[] calldata swaps) public onlyOwner {
         bool[] memory success = new bool[](swaps.length);
         for (uint256 i = 0; i < swaps.length; i++) {
-            if (!inVault[swaps[i].sender]) {
-                revert NotInVault(swaps[i].sender);
-            }
-
             bool _success = _Swap(swaps[i], swaps[i].amount);
             success[i] = _success;
         }
@@ -135,64 +167,45 @@ contract Swap is ReferralSystem {
     * @notice amount The amount of tokens to transfer
     */
     function _Swap(PayTypes.Swap calldata swap, uint256 amount) internal returns(bool) {
-
+        address sender = swap.sender;
+        PayTypes.SwapStep calldata firstStep = swap.swapSteps[0];
+        PayTypes.SwapStep calldata lastStep = swap.swapSteps[swap.swapSteps.length - 1];
+        uint256 amountOut;
+        bool success;
         if (swap.swapSteps.length == 1) {
-            bool success = IERC20(swap.swapSteps[0].tokenIn).trySafeTransferFrom(swap.sender, address(this), amount);
-            if (!success) {
-                return false;
-            }
-            (success, ) = _SwapTokens(swap.swapSteps[0].tokenIn, swap.swapSteps[0].tokenOut, amount, swap.sender, swap.swapSteps[0].dex, swap.swapSteps[0].data);
-            if (!success) {
-                bool __transferSuccess = IERC20(swap.swapSteps[0].tokenIn).trySafeTransferFrom(address(this), swap.sender, amount);
-                if (!__transferSuccess) {
-                    IERC20(swap.swapSteps[0].tokenIn).safeTransferFrom(address(this), ProtocolAddress, amount);
-                    emit PayTypes.ProtocolReceived(amount, swap.sender, swap.swapSteps[0].tokenIn);
-                    return false;
-                }
-                return false;
-            }
-            else {
-                uint256 balance = IERC20(swap.swapSteps[0].tokenIn).balanceOf(address(this));
-                bool _transferSuccess = IERC20(swap.swapSteps[0].tokenIn).trySafeTransferFrom(address(this), swap.sender, balance);
-                if (!_transferSuccess) {
-                    IERC20(swap.swapSteps[0].tokenIn).safeTransferFrom(address(this), ProtocolAddress, balance);
-                    emit PayTypes.ProtocolReceived(amount, swap.sender, swap.swapSteps[0].tokenIn);
-                    return false;
-                }
-
-                
-            }
+            (success, amountOut) = _SwapTokens(firstStep.tokenIn, firstStep.tokenOut, amount, sender, firstStep.dex, firstStep.data);
         } else {
-            bool success = IERC20(swap.swapSteps[0].tokenIn).trySafeTransferFrom(swap.sender, address(this), amount);
-            if (!success) {
-                return false;
-            }
             uint256 amountIn = amount;
-            uint256 amountOut;
             for (uint256 i = 0; i < swap.swapSteps.length; ++i) {   
-                (success, amountOut) = _SwapTokens(swap.swapSteps[i].tokenIn, swap.swapSteps[i].tokenOut, amountIn, i == swap.swapSteps.length - 1 ? swap.sender : address(this), swap.swapSteps[i].dex, swap.swapSteps[i].data);
-                if (!success) {
-                    bool __transferSuccess = IERC20(swap.swapSteps[i].tokenIn).trySafeTransferFrom(address(this), swap.sender, amountIn);
-                    if (!__transferSuccess) {
-                        IERC20(swap.swapSteps[i].tokenIn).safeTransferFrom(address(this), ProtocolAddress, amountIn);
-                        emit PayTypes.ProtocolReceived(amount, swap.sender, swap.swapSteps[0].tokenIn);
-                        return false;
-                    }
-                    return false;
-                }
-                else {
-                    amountIn = amountOut;
-                    uint256 balance = IERC20(swap.swapSteps[i].tokenIn).balanceOf(address(this));
-                    bool _transferSuccess = IERC20(swap.swapSteps[i].tokenIn).trySafeTransferFrom(address(this), swap.sender, balance);
-                    if (!_transferSuccess) {
-                        IERC20(swap.swapSteps[i].tokenIn).safeTransferFrom(address(this), ProtocolAddress, balance);
-                        emit PayTypes.ProtocolReceived(amount, swap.sender, swap.swapSteps[0].tokenIn);
-                        return false;
-                    }
-                }
+                (success, amountOut) = _SwapTokens(
+                    swap.swapSteps[i].tokenIn,
+                    swap.swapSteps[i].tokenOut,
+                    amountIn,
+                    i == swap.swapSteps.length - 1 ? sender : address(this),
+                    swap.swapSteps[i].dex,
+                    swap.swapSteps[i].data
+                );
+                amountIn = amountOut;
             }
 
         }
+        uint256 valueOut = getTokenValue(lastStep.tokenOut, amountOut);
+        uint256 valueIn = getTokenValue(firstStep.tokenIn, amount);
+        uint256 amountGained = valueOut > valueIn ? valueOut - valueIn : 0;
+
+        uint256 tokensGained = getTokenAmountFromValue(lastStep.tokenOut, amountGained); // Assuming tokensGained is the same as amountGained for simplicity
+
+        uint256 fee = (tokensGained * PERFORMANCE_BPS) / PERFORMANCE_DIVISOR;
+
+        if (referrals[sender] != address(0)) {
+            referralRewards[sender][lastStep.tokenOut] += fee;
+        }
+
+        IERC20(lastStep.tokenOut).safeTransferFrom(sender, ProtocolAddress, fee);
+
+        inVaultTokens[sender][firstStep.tokenIn] -= amount;
+        inVaultTokens[sender][lastStep.tokenOut] += amountOut - fee;
+
         return true;
     }
 
@@ -302,8 +315,31 @@ contract Swap is ReferralSystem {
         return price / (10 ** (decimals - 8));
     }
 
-    function _settlePerformanceFee(address user, address[] calldata tokens) internal returns (uint256 currentValue, uint256 fee) {
-        currentValue = getPortfolioValue(user, tokens);
+    function _tokenAmountToUsd6(
+        uint256 amount,
+        uint256 tokenScale,
+        uint256 priceInUsd1e8
+    ) internal pure returns (uint256) {
+        uint256 valueInUsd1e8 = Math.mulDiv(amount, priceInUsd1e8, tokenScale);
+        return Math.mulDiv(valueInUsd1e8, USDT_DECIMALS, CHAINLINK_DECIMALS);
+    }
+
+    function _usd6ToTokenAmount(
+        uint256 valueInUsd6,
+        uint256 tokenScale,
+        uint256 priceInUsd1e8
+    ) internal pure returns (uint256) {
+        uint256 valueInUsd1e8 = Math.mulDiv(valueInUsd6, CHAINLINK_DECIMALS, USDT_DECIMALS);
+        return Math.mulDiv(valueInUsd1e8, tokenScale, priceInUsd1e8);
+    }
+
+    function _settlePerformanceFee(address user, address[] memory tokens) internal returns (uint256 currentValue, uint256 fee) {
+
+        uint256[] memory amounts = new uint256[](tokens.length);
+        for (uint256 i = 0; i < tokens.length; i++) {
+            amounts[i] = inVaultTokens[user][tokens[i]];
+        }
+        currentValue = getPortfolioValue(tokens, amounts);
         uint256 hwm = highWaterMark[user];
 
         if (hwm == 0 || currentValue <= hwm) {
@@ -322,10 +358,27 @@ contract Swap is ReferralSystem {
             referralRewards[user][PolygonChainlink.ADDRESS_USDT] += fee;
         }
 
-        IERC20(PolygonChainlink.ADDRESS_USDT).safeTransferFrom(user, ProtocolAddress, fee);
         highWaterMark[user] = currentValue;
 
         emit PerformanceFeeSettled(user, currentValue, profit, fee);
+    }
+
+    function _payFee(uint256 fee, address user, address[] calldata paymentTokens, uint256[] calldata percentages) internal {
+        
+        //uint256[] memory amounts = new uint256[](paymentTokens.length);
+
+        for(uint256 i = 0; i < paymentTokens.length; i++) {
+
+            // uint256 tokenUSDTPrice = _getPriceInUsd1e8(paymentTokens[i]);
+            // uint8 tokenDecimals = IERC20Metadata(paymentTokens[i]).decimals();
+            // uint256 normalizedFee = Math.mulDiv(fee, 10 ** tokenDecimals, 1e6);
+            // uint256 tokenAmount = Math.mulDiv(normalizedFee, percentages[i], 100_000_000);
+            uint256 feeShare = Math.mulDiv(fee, percentages[i], 100_000_000);
+            uint256 tokenAmount = getTokenAmountFromValue(paymentTokens[i], feeShare);
+            
+            IERC20(paymentTokens[i]).safeTransferFrom(user, address(this), tokenAmount);
+            
+        }
     }
 
     function _swapCurve(
@@ -352,4 +405,3 @@ contract Swap is ReferralSystem {
         return SwapTokens.Curve(i, j, pool, tokenIn, tokenOut, amountIn, receiver, minAmountOut);
     }
 }
-

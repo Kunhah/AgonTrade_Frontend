@@ -298,8 +298,8 @@ const HOME_BODY_HTML_EN: &str = r###"
                 <div class="col-xl-2 col-lg-4 col-md-6 mb-4">
                     <div class="glass-card pricing-card">
                         <p class="pricing-tier">BASIC</p>
-                        <h3 class="pricing-amount">$29<span style="font-size: 1.5rem;">/mo</span></h3>
-                        <p class="pricing-period">$295.80/year billed annually</p>
+                        <h3 class="pricing-amount">$27.70<span style="font-size: 1.5rem;">/mo</span></h3>
+                        <p class="pricing-period">$282.54/year billed annually</p>
                         
                         <ul class="pricing-features">
                             <li><i class="fas fa-check"></i> 3 Trading Bots</li>
@@ -316,7 +316,7 @@ const HOME_BODY_HTML_EN: &str = r###"
                     <div class="glass-card pricing-card featured">
                         <div class="pricing-badge">POPULAR</div>
                         <p class="pricing-tier">PRO</p>
-                        <h3 class="pricing-amount">$79<span style="font-size: 1.5rem;">/mo</span></h3>
+                        <h3 class="pricing-amount">$77.70<span style="font-size: 1.5rem;">/mo</span></h3>
                         <p class="pricing-period">$805.80/year billed annually</p>
                         
                         <ul class="pricing-features">
@@ -333,7 +333,7 @@ const HOME_BODY_HTML_EN: &str = r###"
                 <div class="col-xl-2 col-lg-4 col-md-6 mb-4">
                     <div class="glass-card pricing-card">
                         <p class="pricing-tier">ADVANCED</p>
-                        <h3 class="pricing-amount">$149<span style="font-size: 1.5rem;">/mo</span></h3>
+                        <h3 class="pricing-amount">$147.70<span style="font-size: 1.5rem;">/mo</span></h3>
                         <p class="pricing-period">$1,519.80/year billed annually</p>
                         
                         <ul class="pricing-features">
@@ -350,7 +350,7 @@ const HOME_BODY_HTML_EN: &str = r###"
                 <div class="col-xl-2 col-lg-4 col-md-6 mb-4">
                     <div class="glass-card pricing-card">
                         <p class="pricing-tier">VIP</p>
-                        <h3 class="pricing-amount">$299<span style="font-size: 1.5rem;">/mo</span></h3>
+                        <h3 class="pricing-amount">$277.70<span style="font-size: 1.5rem;">/mo</span></h3>
                         <p class="pricing-period">$3,052.20/year billed annually</p>
                         
                         <ul class="pricing-features">

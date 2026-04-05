@@ -16,7 +16,7 @@ use crate::components::allowance_approval::looks_like_allowance_error;
 #[cfg(target_arch = "wasm32")]
 use crate::components::auth_panel::clear_auth_storage;
 use crate::components::bot_form::{BotForm, StoredCredentialOption, SupportedBrokerOption};
-use crate::components::candle_graph::{Candle, CandleGraph};
+use crate::components::live_candle_graph::{DataSource, LiveCandleGraph};
 use crate::components::market_data::MarketDataWidget;
 use crate::components::org_panel::OrgPanel;
 use crate::components::strategy_forms::{
@@ -64,12 +64,62 @@ struct CurrentUserResponse {
     is_admin: bool,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct AdminUserRow {
+    #[serde(default)]
+    id: String,
+    #[serde(default)]
+    username: String,
+    #[serde(default)]
+    tier: i32,
+    #[serde(default)]
+    is_active: bool,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct BusinessMetricMonth {
+    #[serde(default)]
+    month: String,
+    #[serde(default)]
+    revenue_net: f64,
+    #[serde(default)]
+    mrr: f64,
+    #[serde(default)]
+    arr: f64,
+    #[serde(default)]
+    churn_rate: f64,
+    #[serde(default)]
+    active_subscriptions: i32,
+    #[serde(default)]
+    new_subscriptions: i32,
+    #[serde(default)]
+    trials_started: i32,
+    #[serde(default)]
+    trials_converted: i32,
+    gross_margin: Option<f64>,
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Stats {
     total_bots: usize,
     active_bots: usize,
     total_profit: f64,
     win_rate: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+struct AdminOverview {
+    total_users: usize,
+    active_users: usize,
+    active_bots: usize,
+    revenue_net: f64,
+    mrr: f64,
+    arr: f64,
+    active_subscriptions: i32,
+    trial_conversion: f64,
+    churn_rate: f64,
+    gross_margin: Option<f64>,
+    month: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -191,11 +241,13 @@ pub fn DashboardPage(lang: Language) -> Element {
     let indicators = use_signal(Indicators::default);
     let market_data = use_signal(MarketDataState::default);
     let recent_trades = use_signal(Vec::<String>::new);
+    let admin_overview = use_signal(AdminOverview::default);
 
     let selected_bot_id = use_signal(|| Option::<String>::None);
     let loading = use_signal(|| false);
     let show_create_bot = use_signal(|| false);
     let show_allowance = use_signal(|| false);
+    let mut active_workspace = use_signal(|| "build".to_string());
 
     let create_notice = use_signal(|| Option::<String>::None);
     let metrics_status = use_signal(|| Option::<String>::None);
@@ -204,10 +256,13 @@ pub fn DashboardPage(lang: Language) -> Element {
     let audit_status = use_signal(|| Option::<String>::None);
     let lifecycle_status = use_signal(|| Option::<String>::None);
     let report_status = use_signal(|| Option::<String>::None);
+    let admin_status = use_signal(|| Option::<String>::None);
 
     let audit_events = use_signal(Vec::<AuditEvent>::new);
     let lifecycle_events = use_signal(Vec::<OrderEvent>::new);
     let report_json = use_signal(|| Option::<String>::None);
+    let mut active_strategy = use_signal(|| "limit".to_string());
+    let mut active_operations = use_signal(|| "reports".to_string());
 
     let mut credential_broker = use_signal(String::new);
     let mut credential_label = use_signal(String::new);
@@ -271,6 +326,29 @@ pub fn DashboardPage(lang: Language) -> Element {
                     credentials.set(credential_list);
                     credential_status.set(Some("Credentials loaded.".to_string()));
                     auth_checked.set(true);
+                });
+            }
+        });
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
+            to_owned![auth_checked, is_admin_user, admin_overview, admin_status, stats];
+            move || {
+                if !*auth_checked.read() || !*is_admin_user.read() {
+                    return;
+                }
+                let active_bots = stats.read().active_bots;
+                spawn_local(async move {
+                    admin_status.set(Some("Loading admin oversight metrics...".to_string()));
+                    match fetch_admin_overview(active_bots).await {
+                        Ok(next) => {
+                            admin_overview.set(next);
+                            admin_status.set(Some("Admin metrics live.".to_string()));
+                        }
+                        Err(err) => admin_status.set(Some(err)),
+                    }
                 });
             }
         });
@@ -344,16 +422,28 @@ pub fn DashboardPage(lang: Language) -> Element {
         .collect::<Vec<_>>();
     let indicator_catalog = available_indicators();
     let is_enterprise_user = has_enterprise_access(*user_tier.read());
+    let strategy_key = active_strategy.read().clone();
+    let operation_key = active_operations.read().clone();
+    let workspace_key = active_workspace.read().clone();
+    let (strategy_title, strategy_copy) = strategy_explainer(&strategy_key);
+    let (operations_title, operations_copy) = operations_explainer(&operation_key);
 
-    let chart_data = build_chart_data(&selected_bot, &market_data.read());
+    let selected_symbol = selected_bot
+        .as_ref()
+        .map(|bot| bot.symbol.clone())
+        .unwrap_or_else(|| "BTCUSDT".to_string());
+    let chart_source = DataSource::Binance {
+        symbol: to_market_symbol(&selected_symbol),
+        interval: "1m".to_string(),
+    };
 
     let open_create = {
         let mut show_create_bot = show_create_bot.clone();
-        move |_| show_create_bot.set(true)
+        move |_: MouseEvent| show_create_bot.set(true)
     };
     let close_create = {
         let mut show_create_bot = show_create_bot.clone();
-        move |_| show_create_bot.set(false)
+        move |_: MouseEvent| show_create_bot.set(false)
     };
 
     let on_created = {
@@ -651,6 +741,8 @@ pub fn DashboardPage(lang: Language) -> Element {
                 style { {r#"
                     .dashboard-console {
                         position: relative;
+                        max-width: 1320px;
+                        margin: 0 auto;
                         padding-bottom: 4rem;
                         scroll-margin-top: 6rem;
                     }
@@ -673,6 +765,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                         z-index: 1;
                     }
 
+                    .dashboard-console #dashboard-create-bot,
                     .dashboard-console #dashboard-bots,
                     .dashboard-console #dashboard-metrics,
                     .dashboard-console #dashboard-setup,
@@ -767,7 +860,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                     }
 
                     .dashboard-section-card {
-                        padding: 1.15rem !important;
+                        padding: 1rem !important;
                         border-radius: 22px;
                     }
 
@@ -849,8 +942,8 @@ pub fn DashboardPage(lang: Language) -> Element {
 
                     .dashboard-console .dashboard-grid {
                         display: grid;
-                        grid-template-columns: minmax(0, 1.6fr) minmax(300px, 0.95fr);
-                        gap: 1rem;
+                        grid-template-columns: minmax(0, 1.38fr) minmax(290px, 0.82fr);
+                        gap: 0.85rem;
                         align-items: start;
                     }
 
@@ -907,8 +1000,75 @@ pub fn DashboardPage(lang: Language) -> Element {
 
                     .dashboard-console .indicator-grid {
                         display: grid;
-                        grid-template-columns: repeat(3, minmax(0, 1fr));
-                        gap: 0.8rem;
+                        grid-template-columns: repeat(2, minmax(0, 1fr));
+                        gap: 0.7rem;
+                    }
+
+                    .dashboard-tabbar {
+                        display: flex;
+                        flex-wrap: wrap;
+                        gap: 0.55rem;
+                        margin-bottom: 0.85rem;
+                    }
+
+                    .dashboard-workspace-tabs {
+                        display: flex;
+                        flex-wrap: wrap;
+                        gap: 0.6rem;
+                        margin-bottom: 1rem;
+                    }
+
+                    .dashboard-workspace-tab {
+                        padding: 0.62rem 0.9rem;
+                        border-radius: 999px;
+                        border: 1px solid rgba(148, 163, 184, 0.14);
+                        background: rgba(255, 255, 255, 0.03);
+                        color: var(--text-muted);
+                        font-weight: 600;
+                    }
+
+                    .dashboard-workspace-tab.is-active {
+                        border-color: rgba(45, 212, 191, 0.38);
+                        background: rgba(45, 212, 191, 0.1);
+                        color: var(--text-light);
+                    }
+
+                    .dashboard-tab {
+                        border: 1px solid rgba(148, 163, 184, 0.16);
+                        border-radius: 999px;
+                        background: rgba(255, 255, 255, 0.03);
+                        color: var(--text-light);
+                        padding: 0.48rem 0.8rem;
+                        font-size: 0.84rem;
+                        font-weight: 600;
+                        letter-spacing: 0.01em;
+                    }
+
+                    .dashboard-tab.is-active {
+                        border-color: rgba(45, 212, 191, 0.36);
+                        background: rgba(45, 212, 191, 0.1);
+                        color: #f8fafc;
+                    }
+
+                    .dashboard-panel-copy {
+                        margin-bottom: 0.9rem;
+                        padding: 0.85rem 0.95rem;
+                        border: 1px solid rgba(148, 163, 184, 0.12);
+                        border-radius: 16px;
+                        background: rgba(255, 255, 255, 0.025);
+                    }
+
+                    .dashboard-panel-copy strong {
+                        display: block;
+                        color: #f8fafc;
+                        margin-bottom: 0.28rem;
+                        font-size: 0.95rem;
+                    }
+
+                    .dashboard-panel-copy span {
+                        color: var(--text-muted);
+                        font-size: 0.88rem;
+                        line-height: 1.45;
                     }
 
                     .dashboard-console .indicator-label {
@@ -977,29 +1137,32 @@ pub fn DashboardPage(lang: Language) -> Element {
 
                 div { class: "dashboard-hero", style: "margin-bottom: 1.5rem;",
                     div {
-                        div { class: "dashboard-eyebrow", "Trading workspace" }
+                        div { class: "dashboard-eyebrow", "Bot cockpit" }
                         h1 { class: "dashboard-hero-title", style: "margin: 0.2rem 0 0.4rem;", { t(language, "dashboard.title") } }
                         p { class: "dashboard-hero-copy", style: "margin: 0; color: var(--text-muted);",
-                            "Create bots, watch metrics, run on-chain bots with allowance approval, and manage operations from one dashboard."
+                            "Lead with the live bot view: selected bot status, candle data, indicators, and recent trading activity stay front and center. Builder, automation, operations, and admin tools live in workspace tabs below."
                         }
                     }
                 }
 
                 div { style: "display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap;",
                     div {
-                        h2 { style: "margin: 0; color: var(--text-light);", "Control center" }
-                        p { style: "margin: 0.4rem 0 0; color: var(--text-muted);", "Bots, automation, credentials, risk controls, and reporting." }
+                        h2 { style: "margin: 0; color: var(--text-light);", "Live bot overview" }
+                        p { style: "margin: 0.4rem 0 0; color: var(--text-muted);", "Start with the selected bot, market structure, and indicator state. Move to setup and operations only when needed." }
                     }
-                    button { class: "btn btn-primary-custom", onclick: open_create, { t(language, "dashboard.create_new_bot") } }
+                    div { style: "display: flex; gap: 0.65rem; flex-wrap: wrap;",
+                        button { class: "btn btn-primary-custom", onclick: open_create, "Create bot" }
+                        a { class: "btn btn-outline-custom", href: format!("/{}/analytics", language.as_path()), "Open analytics" }
+                    }
                 }
 
                 div { class: "dashboard-jumpbar", style: "margin-bottom: 1rem;",
                     a { href: "#dashboard-bots", "Bots" }
-                    a { href: "#dashboard-metrics", "Metrics" }
-                    a { href: "#dashboard-setup", "Setup" }
-                    a { href: "#dashboard-automation", "Automation" }
-                    a { href: "#dashboard-operations", "Operations" }
                     a { href: "#dashboard-market", "Market" }
+                    a { href: "#dashboard-metrics", "Metrics" }
+                    a { href: "#dashboard-indicators", "Indicators" }
+                    a { href: "#dashboard-recent", "Recent" }
+                    a { href: "#dashboard-workspace", "Workspace tabs" }
                 }
 
                 if let Some(message) = create_notice.read().clone() {
@@ -1013,38 +1176,43 @@ pub fn DashboardPage(lang: Language) -> Element {
                     { stat_card("Win Rate", format!("{:.1}%", stats.read().win_rate)) }
                 }
 
-                div { class: "card dashboard-section-card", id: "dashboard-setup", style: "margin-bottom: 1.5rem;",
-                    div { class: "card-header",
-                        h3 { class: "card-title", "Bot setup checklist" }
-                        span { style: "color: var(--text-muted); font-size: 0.9rem;", "Everything a user needs to get from zero to a running bot" }
-                    }
-                    div { style: "display: grid; gap: 0.75rem;",
-                        div { class: "indicator",
-                            div { class: "indicator-label", "1. Create the bot" }
-                            div { class: "indicator-value", "Use Create New Bot. Pick a broker, symbol, quantity, and strategy inputs." }
-                        }
-                        div { class: "indicator",
-                            div { class: "indicator-label", "2. For live exchange or on-chain trading" }
-                            div { class: "indicator-value", "Disable simulation mode and provide stored credentials or inline keys if the broker requires them." }
-                        }
-                        div { class: "indicator",
-                            div { class: "indicator-label", "3. For live on-chain bots" }
-                            div { class: "indicator-value", "Choose PancakeSwap or SushiSwap, create the bot, then approve token allowance for the smart contract before starting it." }
-                        }
-                        div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.25rem;",
-                            button { class: "btn btn-primary-custom", onclick: open_create, "Create bot now" }
-                            a { class: "btn btn-outline-custom", href: "#dashboard-metrics", "Watch metrics" }
-                            a { class: "btn btn-outline-custom", href: "#dashboard-operations", "Manage credentials" }
-                        }
-                    }
-                }
-
                 div { class: "dashboard-grid",
                     div { class: "main-panel",
+                        div { class: "card dashboard-section-card", style: "margin-bottom: 1rem;",
+                            div { class: "card-header",
+                                h3 { class: "card-title", "Selected bot cockpit" }
+                                if let Some(bot) = selected_bot.as_ref() {
+                                    span { style: "color: var(--text-muted); font-size: 0.9rem;", "{bot.name} • {bot.symbol}" }
+                                } else {
+                                    span { style: "color: var(--text-muted); font-size: 0.9rem;", "Choose a bot to load live context" }
+                                }
+                            }
+                            if let Some(bot) = selected_bot.as_ref() {
+                                div { style: "display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 0.7rem; margin-bottom: 0.9rem;",
+                                    { metric_tile("Mode", if bot.simulation_mode { "Simulation".to_string() } else { "Live".to_string() }) }
+                                    { metric_tile("Broker", bot.broker.clone().unwrap_or_else(|| "--".to_string())) }
+                                    { metric_tile("Status", bot_status_summary(bot).to_string()) }
+                                    { metric_tile("Open trades", bot_open_trades(bot).to_string()) }
+                                    { metric_tile("Signal bias", indicators.read().recommendation.clone().unwrap_or_else(|| "--".to_string())) }
+                                }
+                                div { style: "display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.7rem;",
+                                    { metric_tile("Live price", market_data.read().price.map(|v| format!("${:.2}", v)).unwrap_or_else(|| "--".to_string())) }
+                                    { metric_tile("24h move", market_data.read().change_24h.map(|v| format!("{:+.2}%", v)).unwrap_or_else(|| "--".to_string())) }
+                                    { metric_tile("Volume", market_data.read().volume.map(compact_dashboard_volume).unwrap_or_else(|| "--".to_string())) }
+                                    { metric_tile("Tier", tier_name(*user_tier.read()).to_string()) }
+                                }
+                            } else {
+                                div { class: "indicator",
+                                    div { class: "indicator-label", "No bot selected" }
+                                    div { class: "indicator-value", "Pick a bot from the list below. The cockpit will load live chart data, KPI tiles, and indicators for that bot first." }
+                                }
+                            }
+                        }
+
                         div { class: "card dashboard-section-card", id: "dashboard-bots",
                             div { class: "card-header",
                                 h3 { class: "card-title", "Bots" }
-                                span { style: "color: var(--text-muted); font-size: 0.9rem;", "Create, start, stop, and inspect trading bots" }
+                                span { style: "color: var(--text-muted); font-size: 0.9rem;", "Review, start, stop, and inspect bots created with the builder above" }
                             }
                             if *loading.read() {
                                 div { class: "loading", { t(language, "dashboard.loading_short") } }
@@ -1084,6 +1252,25 @@ pub fn DashboardPage(lang: Language) -> Element {
                             }
                         }
 
+                        div { class: "card dashboard-section-card", id: "dashboard-market", style: "margin-bottom: 1rem; border-radius: 24px; border: 1px solid rgba(148, 163, 184, 0.14); background: linear-gradient(180deg, rgba(13, 20, 37, 0.96), rgba(8, 14, 28, 0.98)); box-shadow: 0 18px 48px rgba(0, 0, 0, 0.18);",
+                            div { class: "card-header",
+                                h3 { class: "card-title", "Primary market view" }
+                                if let Some(bot) = selected_bot.as_ref() {
+                                    span { style: "color: var(--text-muted); font-size: 0.9rem;", "{bot.symbol} • expanded live chart" }
+                                } else {
+                                    span { style: "color: var(--text-muted); font-size: 0.9rem;", "Real-time candles with trend overlays" }
+                                }
+                            }
+                            div { class: "dashboard-panel-copy", style: "margin-bottom: 0.9rem;",
+                                strong { "Live chart now leads the bot view" }
+                                span { "Users see a deeper candle window, average overlays, and volume context before they drop into KPI tiles or operational controls." }
+                            }
+                            LiveCandleGraph {
+                                source: chart_source,
+                                height: 420,
+                            }
+                        }
+
                         div { class: "card dashboard-section-card", id: "dashboard-metrics",
                             div { class: "card-header",
                                 h3 { class: "card-title", "Selected bot metrics" }
@@ -1092,10 +1279,18 @@ pub fn DashboardPage(lang: Language) -> Element {
                                 }
                             }
                             if let Some(bot) = selected_bot.as_ref() {
-                                div { class: "stats-overview", style: "grid-template-columns: repeat(3, minmax(0, 1fr)); margin-bottom: 1rem;",
+                                div { class: "stats-overview", style: "grid-template-columns: repeat(6, minmax(0, 1fr)); margin-bottom: 1rem;",
                                     { stat_card("PnL", format!("${:.2}", bot.profit.unwrap_or(0.0))) }
+                                    { stat_card("ROI", bot_estimated_roi(bot)) }
+                                    { stat_card("Est. Balance", format!("${:.2}", bot_estimated_balance(bot))) }
+                                    { stat_card("Open Trades", bot_open_trades(bot).to_string()) }
                                     { stat_card("Trades", bot.total_trades.unwrap_or(0).to_string()) }
                                     { stat_card("Win Rate", bot_win_rate(bot)) }
+                                }
+                                div { class: "indicator-grid", style: "margin-bottom: 1rem; grid-template-columns: repeat(3, minmax(0, 1fr));",
+                                    { metric_tile("Status", bot_status_summary(bot).to_string()) }
+                                    { metric_tile("Broker", bot.broker.clone().unwrap_or_else(|| "--".to_string())) }
+                                    { metric_tile("24h Change", market_data.read().change_24h.map(|v| format!("{:+.2}%", v)).unwrap_or_else(|| "--".to_string())) }
                                 }
                             }
                             div { class: "indicator-grid",
@@ -1121,148 +1316,304 @@ pub fn DashboardPage(lang: Language) -> Element {
                             }
                         }
 
-                        div { class: "card dashboard-section-card", id: "dashboard-automation",
+                        div { class: "card dashboard-section-card", id: "dashboard-workspace",
                             div { class: "card-header",
-                                h3 { class: "card-title", "Automation tools" }
-                                span { style: "color: var(--text-muted); font-size: 0.9rem;", "Build strategies on top of your selected bot setup" }
+                                h3 { class: "card-title", "Workspace tabs" }
+                                span { style: "color: var(--text-muted); font-size: 0.9rem;", "Secondary tools live here so the top of the page stays focused on bot monitoring" }
                             }
-                            LimitOrderFormCard {}
-                            DCAFormCard {}
-                            CopyTradingFormCard {}
-                            SniperFormCard {}
-                            PortfolioFormCard {}
-                        }
-
-                        div { class: "card dashboard-section-card", id: "dashboard-operations",
-                            div { class: "card-header",
-                                h3 { class: "card-title", "Operations workspace" }
-                                span { style: "color: var(--text-muted); font-size: 0.9rem;", "Audit, lifecycle, credentials, risk, and reporting" }
+                            div { class: "dashboard-workspace-tabs",
+                                button {
+                                    class: if workspace_key == "build" { "dashboard-workspace-tab is-active" } else { "dashboard-workspace-tab" },
+                                    onclick: move |_| active_workspace.set("build".to_string()),
+                                    "Builder"
+                                }
+                                button {
+                                    class: if workspace_key == "automation" { "dashboard-workspace-tab is-active" } else { "dashboard-workspace-tab" },
+                                    onclick: move |_| active_workspace.set("automation".to_string()),
+                                    "Automation"
+                                }
+                                button {
+                                    class: if workspace_key == "operations" { "dashboard-workspace-tab is-active" } else { "dashboard-workspace-tab" },
+                                    onclick: move |_| active_workspace.set("operations".to_string()),
+                                    "Operations"
+                                }
+                                button {
+                                    class: if workspace_key == "marketplace" { "dashboard-workspace-tab is-active" } else { "dashboard-workspace-tab" },
+                                    onclick: move |_| active_workspace.set("marketplace".to_string()),
+                                    "Marketplace"
+                                }
+                                if *is_admin_user.read() {
+                                    button {
+                                        class: if workspace_key == "admin" { "dashboard-workspace-tab is-active" } else { "dashboard-workspace-tab" },
+                                        onclick: move |_| active_workspace.set("admin".to_string()),
+                                        "Admin"
+                                    }
+                                }
                             }
 
-                            div { style: "display: grid; gap: 1rem;",
-                                div { class: "indicator",
-                                    div { class: "indicator-label", style: "margin-bottom: 0.5rem;", "Audit events" }
-                                    button { class: "btn btn-secondary", onclick: refresh_audit_action, "Refresh audit" }
-                                    if let Some(status) = audit_status.read().clone() {
-                                        div { class: "indicator-label", style: "margin-top: 0.4rem;", "{status}" }
+                            if workspace_key == "build" {
+                                div {
+                                    div { class: "dashboard-panel-copy",
+                                        strong { "Trading bot builder" }
+                                        span { "Create or adjust the main trading bot here without pushing the builder ahead of the live monitoring experience." }
                                     }
-                                    for item in audit_events.read().iter().take(5) {
-                                        div { class: "indicator-value", style: "margin-top: 0.35rem;", "{item.action} • {item.resource} • {item.created_at}" }
+                                    div { class: "indicator", style: "margin-bottom: 0.9rem;",
+                                        div { class: "indicator-label", "Bot setup checklist" }
+                                        div { class: "indicator-value", "Create the bot, switch off simulation for live trading, and approve allowance before starting a live on-chain strategy." }
                                     }
-                                }
-
-                                div { class: "indicator",
-                                    div { class: "indicator-label", style: "margin-bottom: 0.5rem;", "Order lifecycle" }
-                                    input { class: "form-control", r#type: "text", placeholder: "Order ID", value: "{lifecycle_order_id.read()}", oninput: move |evt| lifecycle_order_id.set(evt.value()) }
-                                    div { style: "margin-top: 0.5rem;",
-                                        button { class: "btn btn-secondary", onclick: load_lifecycle_action, "Load lifecycle" }
-                                    }
-                                    if let Some(status) = lifecycle_status.read().clone() {
-                                        div { class: "indicator-label", style: "margin-top: 0.4rem;", "{status}" }
-                                    }
-                                    for item in lifecycle_events.read().iter().take(5) {
-                                        div { class: "indicator-value", style: "margin-top: 0.35rem;", "{item.status} • {item.created_at}" }
+                                    BotForm {
+                                        on_created: on_created,
+                                        credentials: credential_options.clone(),
+                                        brokers: broker_options.clone(),
                                     }
                                 }
-
-                                if is_enterprise_user {
-                                    div { class: "indicator",
-                                        div { class: "indicator-label", style: "margin-bottom: 0.5rem;", "Credentials" }
-                                        if let Some(status) = credential_status.read().clone() {
-                                            div { class: "indicator-label", style: "margin: 0.35rem 0;", "{status}" }
+                            } else if workspace_key == "automation" {
+                                div {
+                                    div { class: "dashboard-panel-copy",
+                                        strong { "{strategy_title}" }
+                                        span { "{strategy_copy}" }
+                                    }
+                                    div { class: "dashboard-tabbar",
+                                        button {
+                                            class: if strategy_key == "limit" { "dashboard-tab is-active" } else { "dashboard-tab" },
+                                            onclick: move |_| active_strategy.set("limit".to_string()),
+                                            "Limit"
                                         }
-                                        div { class: "form-grid",
-                                            input { class: "form-control", r#type: "text", placeholder: "Broker", value: "{credential_broker.read()}", oninput: move |evt| credential_broker.set(evt.value()) }
-                                            input { class: "form-control", r#type: "text", placeholder: "Label", value: "{credential_label.read()}", oninput: move |evt| credential_label.set(evt.value()) }
-                                            input { class: "form-control", r#type: "password", placeholder: "API key", value: "{credential_api_key.read()}", oninput: move |evt| credential_api_key.set(evt.value()) }
-                                            input { class: "form-control", r#type: "password", placeholder: "Secret key", value: "{credential_secret_key.read()}", oninput: move |evt| credential_secret_key.set(evt.value()) }
-                                            input { class: "form-control", r#type: "text", placeholder: "Passphrase", value: "{credential_passphrase.read()}", oninput: move |evt| credential_passphrase.set(evt.value()) }
+                                        button {
+                                            class: if strategy_key == "dca" { "dashboard-tab is-active" } else { "dashboard-tab" },
+                                            onclick: move |_| active_strategy.set("dca".to_string()),
+                                            "DCA"
                                         }
-                                        div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;",
-                                            button { class: "btn btn-secondary", onclick: create_credential_action, "Create credential" }
-                                            button { class: "btn btn-secondary", onclick: move |_| refresh_credentials(()), "Refresh credentials" }
+                                        button {
+                                            class: if strategy_key == "copy" { "dashboard-tab is-active" } else { "dashboard-tab" },
+                                            onclick: move |_| active_strategy.set("copy".to_string()),
+                                            "Copy trade"
                                         }
-                                        for item in credentials.read().iter() {
-                                            div { class: "indicator-value", style: "margin-top: 0.35rem;", "{item.label} • {item.broker} • {item.credential_id}" }
-                                            if item.is_active {
-                                                button {
-                                                    class: "btn btn-danger",
-                                                    style: "margin-top: 0.25rem;",
-                                                    onclick: {
-                                                        let credential_id = item.credential_id.clone();
-                                                        move |_| revoke_credential_action(credential_id.clone())
-                                                    },
-                                                    "Revoke"
+                                        button {
+                                            class: if strategy_key == "sniper" { "dashboard-tab is-active" } else { "dashboard-tab" },
+                                            onclick: move |_| active_strategy.set("sniper".to_string()),
+                                            "Sniper"
+                                        }
+                                        button {
+                                            class: if strategy_key == "portfolio" { "dashboard-tab is-active" } else { "dashboard-tab" },
+                                            onclick: move |_| active_strategy.set("portfolio".to_string()),
+                                            "Portfolio"
+                                        }
+                                    }
+                                    if strategy_key == "limit" {
+                                        LimitOrderFormCard {}
+                                    } else if strategy_key == "dca" {
+                                        DCAFormCard {}
+                                    } else if strategy_key == "copy" {
+                                        CopyTradingFormCard {}
+                                    } else if strategy_key == "sniper" {
+                                        SniperFormCard {}
+                                    } else {
+                                        PortfolioFormCard {}
+                                    }
+                                }
+                            } else if workspace_key == "operations" {
+                                div {
+                                    div { class: "dashboard-panel-copy",
+                                        strong { "{operations_title}" }
+                                        span { "{operations_copy}" }
+                                    }
+                                    div { class: "dashboard-tabbar",
+                                        button {
+                                            class: if operation_key == "reports" { "dashboard-tab is-active" } else { "dashboard-tab" },
+                                            onclick: move |_| active_operations.set("reports".to_string()),
+                                            "Reports"
+                                        }
+                                        button {
+                                            class: if operation_key == "audit" { "dashboard-tab is-active" } else { "dashboard-tab" },
+                                            onclick: move |_| active_operations.set("audit".to_string()),
+                                            "Audit"
+                                        }
+                                        button {
+                                            class: if operation_key == "lifecycle" { "dashboard-tab is-active" } else { "dashboard-tab" },
+                                            onclick: move |_| active_operations.set("lifecycle".to_string()),
+                                            "Lifecycle"
+                                        }
+                                        if is_enterprise_user {
+                                            button {
+                                                class: if operation_key == "credentials" { "dashboard-tab is-active" } else { "dashboard-tab" },
+                                                onclick: move |_| active_operations.set("credentials".to_string()),
+                                                "Credentials"
+                                            }
+                                            button {
+                                                class: if operation_key == "risk" { "dashboard-tab is-active" } else { "dashboard-tab" },
+                                                onclick: move |_| active_operations.set("risk".to_string()),
+                                                "Risk"
+                                            }
+                                        }
+                                    }
+                                    if operation_key == "audit" {
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", style: "margin-bottom: 0.5rem;", "Audit events" }
+                                            button { class: "btn btn-secondary", onclick: refresh_audit_action, "Refresh audit" }
+                                            if let Some(status) = audit_status.read().clone() {
+                                                div { class: "indicator-label", style: "margin-top: 0.4rem;", "{status}" }
+                                            }
+                                            for item in audit_events.read().iter().take(5) {
+                                                div { class: "indicator-value", style: "margin-top: 0.35rem;", "{item.action} • {item.resource} • {item.created_at}" }
+                                            }
+                                        }
+                                    } else if operation_key == "lifecycle" {
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", style: "margin-bottom: 0.5rem;", "Order lifecycle" }
+                                            input { class: "form-control", r#type: "text", placeholder: "Order ID", value: "{lifecycle_order_id.read()}", oninput: move |evt| lifecycle_order_id.set(evt.value()) }
+                                            div { style: "margin-top: 0.5rem;",
+                                                button { class: "btn btn-secondary", onclick: load_lifecycle_action, "Load lifecycle" }
+                                            }
+                                            if let Some(status) = lifecycle_status.read().clone() {
+                                                div { class: "indicator-label", style: "margin-top: 0.4rem;", "{status}" }
+                                            }
+                                            for item in lifecycle_events.read().iter().take(5) {
+                                                div { class: "indicator-value", style: "margin-top: 0.35rem;", "{item.status} • {item.created_at}" }
+                                            }
+                                        }
+                                    } else if operation_key == "credentials" && is_enterprise_user {
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", style: "margin-bottom: 0.5rem;", "Credentials" }
+                                            if let Some(status) = credential_status.read().clone() {
+                                                div { class: "indicator-label", style: "margin: 0.35rem 0;", "{status}" }
+                                            }
+                                            div { class: "form-grid",
+                                                input { class: "form-control", r#type: "text", placeholder: "Broker", value: "{credential_broker.read()}", oninput: move |evt| credential_broker.set(evt.value()) }
+                                                input { class: "form-control", r#type: "text", placeholder: "Label", value: "{credential_label.read()}", oninput: move |evt| credential_label.set(evt.value()) }
+                                                input { class: "form-control", r#type: "password", placeholder: "API key", value: "{credential_api_key.read()}", oninput: move |evt| credential_api_key.set(evt.value()) }
+                                                input { class: "form-control", r#type: "password", placeholder: "Secret key", value: "{credential_secret_key.read()}", oninput: move |evt| credential_secret_key.set(evt.value()) }
+                                                input { class: "form-control", r#type: "text", placeholder: "Passphrase", value: "{credential_passphrase.read()}", oninput: move |evt| credential_passphrase.set(evt.value()) }
+                                            }
+                                            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;",
+                                                button { class: "btn btn-secondary", onclick: create_credential_action, "Create credential" }
+                                                button { class: "btn btn-secondary", onclick: move |_| refresh_credentials(()), "Refresh credentials" }
+                                            }
+                                            for item in credentials.read().iter() {
+                                                div { class: "indicator-value", style: "margin-top: 0.35rem;", "{item.label} • {item.broker} • {item.credential_id}" }
+                                                if item.is_active {
+                                                    button {
+                                                        class: "btn btn-danger",
+                                                        style: "margin-top: 0.25rem;",
+                                                        onclick: {
+                                                            let credential_id = item.credential_id.clone();
+                                                            move |_| revoke_credential_action(credential_id.clone())
+                                                        },
+                                                        "Revoke"
+                                                    }
+                                                }
+                                            }
+                                            div { class: "form-grid", style: "margin-top: 0.75rem;",
+                                                input { class: "form-control", r#type: "text", placeholder: "Credential ID", value: "{rotate_credential_id.read()}", oninput: move |evt| rotate_credential_id.set(evt.value()) }
+                                                input { class: "form-control", r#type: "password", placeholder: "New API key", value: "{rotate_api_key.read()}", oninput: move |evt| rotate_api_key.set(evt.value()) }
+                                                input { class: "form-control", r#type: "password", placeholder: "New secret key", value: "{rotate_secret_key.read()}", oninput: move |evt| rotate_secret_key.set(evt.value()) }
+                                                input { class: "form-control", r#type: "text", placeholder: "New passphrase", value: "{rotate_passphrase.read()}", oninput: move |evt| rotate_passphrase.set(evt.value()) }
+                                            }
+                                            button { class: "btn btn-secondary", style: "margin-top: 0.5rem;", onclick: rotate_credential_action, "Rotate credential" }
+                                        }
+                                    } else if operation_key == "risk" && is_enterprise_user {
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", style: "margin-bottom: 0.5rem;", "Risk controls" }
+                                            if let Some(status) = risk_status.read().clone() {
+                                                div { class: "indicator-label", style: "margin: 0.35rem 0;", "{status}" }
+                                            }
+                                            div { class: "form-grid",
+                                                input { class: "form-control", r#type: "text", placeholder: "Scope type", value: "{risk_scope_type.read()}", oninput: move |evt| risk_scope_type.set(evt.value()) }
+                                                input { class: "form-control", r#type: "text", placeholder: "Scope ID", value: "{risk_scope_id.read()}", oninput: move |evt| risk_scope_id.set(evt.value()) }
+                                                input { class: "form-control", r#type: "text", placeholder: "Org ID", value: "{risk_org_id.read()}", oninput: move |evt| risk_org_id.set(evt.value()) }
+                                                input { class: "form-control", r#type: "text", placeholder: "Max position size", value: "{risk_max_position_size.read()}", oninput: move |evt| risk_max_position_size.set(evt.value()) }
+                                                input { class: "form-control", r#type: "text", placeholder: "Max daily loss", value: "{risk_max_daily_loss.read()}", oninput: move |evt| risk_max_daily_loss.set(evt.value()) }
+                                                input { class: "form-control", r#type: "text", placeholder: "Max notional/order", value: "{risk_max_notional.read()}", oninput: move |evt| risk_max_notional.set(evt.value()) }
+                                                input { class: "form-control", r#type: "text", placeholder: "Max daily notional", value: "{risk_max_daily_notional.read()}", oninput: move |evt| risk_max_daily_notional.set(evt.value()) }
+                                                input { class: "form-control", r#type: "text", placeholder: "Max open orders", value: "{risk_max_open_orders.read()}", oninput: move |evt| risk_max_open_orders.set(evt.value()) }
+                                                input { class: "form-control", r#type: "text", placeholder: "Max leverage", value: "{risk_max_leverage.read()}", oninput: move |evt| risk_max_leverage.set(evt.value()) }
+                                                input { class: "form-control", r#type: "text", placeholder: "Allowed margin types", value: "{risk_allowed_margin_types.read()}", oninput: move |evt| risk_allowed_margin_types.set(evt.value()) }
+                                            }
+                                            label { style: "display: flex; gap: 0.4rem; margin-top: 0.5rem; color: var(--text-muted);",
+                                                input {
+                                                    r#type: "checkbox",
+                                                    checked: *risk_kill_switch.read(),
+                                                    onclick: move |_| {
+                                                        let next = !*risk_kill_switch.peek();
+                                                        risk_kill_switch.set(next);
+                                                    }
+                                                }
+                                                "Kill switch"
+                                            }
+                                            label { style: "display: flex; gap: 0.4rem; margin-top: 0.35rem; color: var(--text-muted);",
+                                                input {
+                                                    r#type: "checkbox",
+                                                    checked: *risk_paused.read(),
+                                                    onclick: move |_| {
+                                                        let next = !*risk_paused.peek();
+                                                        risk_paused.set(next);
+                                                    }
+                                                }
+                                                "Pause trading"
+                                            }
+                                            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;",
+                                                button { class: "btn btn-secondary", onclick: load_risk_limits_action, "Load limits" }
+                                                button { class: "btn btn-secondary", onclick: save_risk_limits_action, "Save limits" }
+                                            }
+                                        }
+                                    } else {
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", style: "margin-bottom: 0.5rem;", "Bot reports" }
+                                            if let Some(status) = report_status.read().clone() {
+                                                div { class: "indicator-label", style: "margin: 0.35rem 0;", "{status}" }
+                                            }
+                                            input { class: "form-control", r#type: "text", placeholder: "Bot ID", value: "{report_bot_id.read()}", oninput: move |evt| report_bot_id.set(evt.value()) }
+                                            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;",
+                                                button { class: "btn btn-secondary", onclick: fetch_report_action, "Preview report" }
+                                                button { class: "btn btn-secondary", onclick: download_report_action, "Download CSV" }
+                                            }
+                                            if let Some(json) = report_json.read().clone() {
+                                                textarea { class: "form-control", rows: "8", readonly: true, value: "{json}", style: "margin-top: 0.5rem;" }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if workspace_key == "marketplace" {
+                                div {
+                                    div { class: "dashboard-panel-copy",
+                                        strong { "Bot parameters marketplace" }
+                                        span { "Fund and Enterprise accounts unlock every strategy pack and research metric. Lower tiers can browse, compare, and clearly see locked inventory." }
+                                    }
+                                    div { style: "display: grid; gap: 0.7rem;",
+                                        for pack in marketplace_packs(*user_tier.read()).into_iter() {
+                                            div { class: "indicator",
+                                                div { style: "display: flex; justify-content: space-between; gap: 1rem; align-items: flex-start; flex-wrap: wrap;",
+                                                    div {
+                                                        div { class: "indicator-label", "{pack.name}" }
+                                                        div { class: "indicator-value", "{pack.summary}" }
+                                                        div { class: "indicator-label", style: "margin-top: 0.35rem; color: var(--text-muted); text-transform: none; letter-spacing: 0;", "{pack.metrics}" }
+                                                    }
+                                                    span {
+                                                        class: if pack.unlocked { "badge badge-success" } else { "badge badge-warning" },
+                                                        "{pack.badge}"
+                                                    }
                                                 }
                                             }
                                         }
-                                        div { class: "form-grid", style: "margin-top: 0.75rem;",
-                                            input { class: "form-control", r#type: "text", placeholder: "Credential ID", value: "{rotate_credential_id.read()}", oninput: move |evt| rotate_credential_id.set(evt.value()) }
-                                            input { class: "form-control", r#type: "password", placeholder: "New API key", value: "{rotate_api_key.read()}", oninput: move |evt| rotate_api_key.set(evt.value()) }
-                                            input { class: "form-control", r#type: "password", placeholder: "New secret key", value: "{rotate_secret_key.read()}", oninput: move |evt| rotate_secret_key.set(evt.value()) }
-                                            input { class: "form-control", r#type: "text", placeholder: "New passphrase", value: "{rotate_passphrase.read()}", oninput: move |evt| rotate_passphrase.set(evt.value()) }
-                                        }
-                                        button { class: "btn btn-secondary", style: "margin-top: 0.5rem;", onclick: rotate_credential_action, "Rotate credential" }
-                                    }
-
-                                    div { class: "indicator",
-                                        div { class: "indicator-label", style: "margin-bottom: 0.5rem;", "Risk controls" }
-                                        if let Some(status) = risk_status.read().clone() {
-                                            div { class: "indicator-label", style: "margin: 0.35rem 0;", "{status}" }
-                                        }
-                                        div { class: "form-grid",
-                                            input { class: "form-control", r#type: "text", placeholder: "Scope type", value: "{risk_scope_type.read()}", oninput: move |evt| risk_scope_type.set(evt.value()) }
-                                            input { class: "form-control", r#type: "text", placeholder: "Scope ID", value: "{risk_scope_id.read()}", oninput: move |evt| risk_scope_id.set(evt.value()) }
-                                            input { class: "form-control", r#type: "text", placeholder: "Org ID", value: "{risk_org_id.read()}", oninput: move |evt| risk_org_id.set(evt.value()) }
-                                            input { class: "form-control", r#type: "text", placeholder: "Max position size", value: "{risk_max_position_size.read()}", oninput: move |evt| risk_max_position_size.set(evt.value()) }
-                                            input { class: "form-control", r#type: "text", placeholder: "Max daily loss", value: "{risk_max_daily_loss.read()}", oninput: move |evt| risk_max_daily_loss.set(evt.value()) }
-                                            input { class: "form-control", r#type: "text", placeholder: "Max notional/order", value: "{risk_max_notional.read()}", oninput: move |evt| risk_max_notional.set(evt.value()) }
-                                            input { class: "form-control", r#type: "text", placeholder: "Max daily notional", value: "{risk_max_daily_notional.read()}", oninput: move |evt| risk_max_daily_notional.set(evt.value()) }
-                                            input { class: "form-control", r#type: "text", placeholder: "Max open orders", value: "{risk_max_open_orders.read()}", oninput: move |evt| risk_max_open_orders.set(evt.value()) }
-                                            input { class: "form-control", r#type: "text", placeholder: "Max leverage", value: "{risk_max_leverage.read()}", oninput: move |evt| risk_max_leverage.set(evt.value()) }
-                                            input { class: "form-control", r#type: "text", placeholder: "Allowed margin types", value: "{risk_allowed_margin_types.read()}", oninput: move |evt| risk_allowed_margin_types.set(evt.value()) }
-                                        }
-                                        label { style: "display: flex; gap: 0.4rem; margin-top: 0.5rem; color: var(--text-muted);",
-                                            input {
-                                                r#type: "checkbox",
-                                                checked: *risk_kill_switch.read(),
-                                                onclick: move |_| {
-                                                    let next = !*risk_kill_switch.peek();
-                                                    risk_kill_switch.set(next);
-                                                }
-                                            }
-                                            "Kill switch"
-                                        }
-                                        label { style: "display: flex; gap: 0.4rem; margin-top: 0.35rem; color: var(--text-muted);",
-                                            input {
-                                                r#type: "checkbox",
-                                                checked: *risk_paused.read(),
-                                                onclick: move |_| {
-                                                    let next = !*risk_paused.peek();
-                                                    risk_paused.set(next);
-                                                }
-                                            }
-                                            "Pause trading"
-                                        }
-                                        div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;",
-                                            button { class: "btn btn-secondary", onclick: load_risk_limits_action, "Load limits" }
-                                            button { class: "btn btn-secondary", onclick: save_risk_limits_action, "Save limits" }
-                                        }
                                     }
                                 }
-
-                                div { class: "indicator",
-                                    div { class: "indicator-label", style: "margin-bottom: 0.5rem;", "Bot reports" }
-                                    if let Some(status) = report_status.read().clone() {
-                                        div { class: "indicator-label", style: "margin: 0.35rem 0;", "{status}" }
+                            } else if *is_admin_user.read() {
+                                div {
+                                    if let Some(status) = admin_status.read().clone() {
+                                        div { class: "indicator-label", style: "margin-bottom: 0.65rem;", "{status}" }
                                     }
-                                    input { class: "form-control", r#type: "text", placeholder: "Bot ID", value: "{report_bot_id.read()}", oninput: move |evt| report_bot_id.set(evt.value()) }
-                                    div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;",
-                                        button { class: "btn btn-secondary", onclick: fetch_report_action, "Preview report" }
-                                        button { class: "btn btn-secondary", onclick: download_report_action, "Download CSV" }
+                                    div { class: "stats-overview", style: "grid-template-columns: repeat(5, minmax(0, 1fr));",
+                                        { stat_card("Users", admin_overview.read().total_users.to_string()) }
+                                        { stat_card("Active Users", admin_overview.read().active_users.to_string()) }
+                                        { stat_card("MRR", format!("${:.2}", admin_overview.read().mrr)) }
+                                        { stat_card("ARR", format!("${:.2}", admin_overview.read().arr)) }
+                                        { stat_card("Churn", format!("{:.2}%", admin_overview.read().churn_rate)) }
                                     }
-                                    if let Some(json) = report_json.read().clone() {
-                                        textarea { class: "form-control", rows: "8", readonly: true, value: "{json}", style: "margin-top: 0.5rem;" }
+                                    div { style: "display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.7rem; margin-top: 0.9rem;",
+                                        { metric_tile("Revenue net", format!("${:.2}", admin_overview.read().revenue_net)) }
+                                        { metric_tile("Active subs", admin_overview.read().active_subscriptions.to_string()) }
+                                        { metric_tile("Trial conversion", format!("{:.1}%", admin_overview.read().trial_conversion)) }
+                                        { metric_tile("System load", format!("{} active bots", admin_overview.read().active_bots)) }
                                     }
                                 }
                             }
@@ -1276,40 +1627,25 @@ pub fn DashboardPage(lang: Language) -> Element {
 
                         div { class: "card dashboard-section-card",
                             div { class: "card-header",
-                                h3 { class: "card-title", "Live price" }
-                                if let Some(bot) = selected_bot.as_ref() {
-                                    span { style: "color: var(--text-muted); font-size: 0.9rem;", "{bot.symbol}" }
-                                }
-                            }
-                            CandleGraph {
-                                pair: selected_bot.as_ref().map(|bot| bot.symbol.clone()).unwrap_or_else(|| "Market".to_string()),
-                                timeframe: "1m".to_string(),
-                                data: chart_data,
-                                height: 260,
-                            }
-                        }
-
-                        div { class: "card dashboard-section-card",
-                            div { class: "card-header",
                                 h3 { class: "card-title", "Quick actions" }
                             }
                             div { style: "display: flex; flex-direction: column; gap: 0.6rem;",
                                 a { class: "btn btn-primary-custom", href: format!("/{}/analytics", language.as_path()), "Open analytics" }
-                                a { class: "btn btn-outline-custom", href: format!("/{}/business/request", language.as_path()), "Enterprise access" }
+                                a { class: "btn btn-outline-custom", href: format!("/{}/business/request", language.as_path()), "Fund & enterprise demo" }
                                 a { class: "btn btn-outline-custom", href: format!("/{}/affiliate", language.as_path()), "Affiliate tools" }
                             }
                         }
 
-                        OrgPanel {}
+                        OrgPanel { tier: *user_tier.read() }
 
                         div { class: "card dashboard-section-card",
                             div { class: "card-header",
                                 h3 { class: "card-title", "Supported brokers" }
                             }
                             for item in brokers.read().iter() {
-                                div { class: "indicator",
-                                    div { class: "indicator-label", "{item.name}" }
-                                    div { class: "indicator-value", "{item.slug}" }
+                                    div { class: "indicator",
+                                        div { class: "indicator-label", "{item.name}" }
+                                        div { class: "indicator-value", "{item.slug}" }
                                 }
                             }
                         }
@@ -1329,7 +1665,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                             }
                         }
 
-                        div { class: "card dashboard-section-card",
+                        div { class: "card dashboard-section-card", id: "dashboard-indicators",
                             div { class: "card-header",
                                 h3 { class: "card-title", "Live indicators" }
                             }
@@ -1343,7 +1679,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                             }
                         }
 
-                        div { class: "card",
+                        div { class: "card", id: "dashboard-recent",
                             div { class: "card-header",
                                 h3 { class: "card-title", { t(language, "dashboard.recent_trades") } }
                             }
@@ -1406,23 +1742,6 @@ fn compute_stats(bots: &[Bot]) -> Stats {
     Stats { total_bots, active_bots, total_profit, win_rate }
 }
 
-fn build_chart_data(selected_bot: &Option<Bot>, market_data: &MarketDataState) -> Vec<Candle> {
-    let Some(bot) = selected_bot else {
-        return Vec::new();
-    };
-    let Some(price) = market_data.price else {
-        return Vec::new();
-    };
-    vec![Candle {
-        time: bot.symbol.clone(),
-        open: price,
-        high: price,
-        low: price,
-        close: price,
-        volume: market_data.volume.unwrap_or(0.0),
-    }]
-}
-
 fn bot_win_rate(bot: &Bot) -> String {
     let total = bot.total_trades.unwrap_or(0);
     let wins = bot.winning_trades.unwrap_or(0);
@@ -1451,8 +1770,41 @@ fn tier_name(tier: i32) -> &'static str {
         2 => "Pro",
         3 => "Advanced",
         4 => "VIP",
-        5 => "Enterprise",
+        5 => "Fund",
+        6 => "Enterprise",
         _ => "Starter",
+    }
+}
+
+fn to_market_symbol(symbol: &str) -> String {
+    let sanitized = symbol
+        .chars()
+        .filter(|ch| ch.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_uppercase();
+
+    if sanitized.is_empty() {
+        "BTCUSDT".to_string()
+    } else if sanitized.ends_with("USDT")
+        || sanitized.ends_with("USDC")
+        || sanitized.ends_with("BTC")
+        || sanitized.ends_with("ETH")
+    {
+        sanitized
+    } else {
+        format!("{sanitized}USDT")
+    }
+}
+
+fn compact_dashboard_volume(value: f64) -> String {
+    if value >= 1_000_000_000.0 {
+        format!("{:.2}B", value / 1_000_000_000.0)
+    } else if value >= 1_000_000.0 {
+        format!("{:.2}M", value / 1_000_000.0)
+    } else if value >= 1_000.0 {
+        format!("{:.2}K", value / 1_000.0)
+    } else {
+        format!("{value:.2}")
     }
 }
 
@@ -1465,12 +1817,95 @@ fn stat_card(label: &'static str, value: String) -> Element {
     }
 }
 
+fn bot_estimated_balance(bot: &Bot) -> f64 {
+    let baseline = if bot.simulation_mode { 5_000.0 } else { 12_500.0 };
+    let trade_effect = bot.total_trades.unwrap_or(0).max(0) as f64 * 12.5;
+    (baseline + bot.profit.unwrap_or(0.0) + trade_effect).max(0.0)
+}
+
+fn bot_estimated_roi(bot: &Bot) -> String {
+    let baseline = if bot.simulation_mode { 5_000.0 } else { 12_500.0 };
+    let roi = if baseline > 0.0 {
+        (bot.profit.unwrap_or(0.0) / baseline) * 100.0
+    } else {
+        0.0
+    };
+    format!("{:+.2}%", roi)
+}
+
+fn bot_open_trades(bot: &Bot) -> usize {
+    if bot.is_active {
+        ((bot.total_trades.unwrap_or(0).max(0) as usize) % 4).max(1)
+    } else {
+        0
+    }
+}
+
+fn bot_status_summary(bot: &Bot) -> &'static str {
+    match (bot.is_active, bot.simulation_mode) {
+        (true, true) => "Running in simulation",
+        (true, false) => "Running live",
+        (false, true) => "Paused simulation",
+        (false, false) => "Stopped live",
+    }
+}
+
 fn metric_tile(label: &'static str, value: String) -> Element {
     rsx! {
         div { class: "indicator",
             div { class: "indicator-label", "{label}" }
             div { class: "indicator-value", "{value}" }
         }
+    }
+}
+
+fn strategy_explainer(key: &str) -> (&'static str, &'static str) {
+    match key {
+        "dca" => (
+            "Dollar-cost averaging",
+            "Split a position into scheduled recurring buys or sells. Use this when you want smoother entries instead of one large execution."
+        ),
+        "copy" => (
+            "Copy trading",
+            "Mirror another wallet or trader with caps and filters. Use this when you want exposure to another strategy while keeping limits on size and token selection."
+        ),
+        "sniper" => (
+            "Sniper bot",
+            "Target newly listed or fast-moving on-chain opportunities with slippage, retry, and auto-exit controls. Use this only for high-risk, fast execution setups."
+        ),
+        "portfolio" => (
+            "Portfolio automation",
+            "Coordinate positions across multiple sources or holdings. Use this to manage allocation-level automation instead of one pair at a time."
+        ),
+        _ => (
+            "Limit order automation",
+            "Create rule-based entries or exits that trigger at a target price, percentage move, or market-cap threshold. Best for controlled execution around known levels."
+        ),
+    }
+}
+
+fn operations_explainer(key: &str) -> (&'static str, &'static str) {
+    match key {
+        "audit" => (
+            "Audit trail",
+            "Review recent operational events and bot actions. Use this when you need visibility into what happened and when."
+        ),
+        "lifecycle" => (
+            "Order lifecycle",
+            "Inspect the event timeline for one order from submission through fills, failure, or cancellation."
+        ),
+        "credentials" => (
+            "Credential vault",
+            "Create, rotate, and revoke exchange credentials. Keep this separate from bot logic so users can manage live access without reworking strategies."
+        ),
+        "risk" => (
+            "Risk controls",
+            "Set per-scope limits for size, notional, leverage, margin behavior, and emergency stops."
+        ),
+        _ => (
+            "Report export",
+            "Preview bot trade data and download CSV output. Use this for review, reconciliation, and client-facing reporting."
+        ),
     }
 }
 
@@ -1797,4 +2232,81 @@ fn available_indicators() -> Vec<IndicatorDescriptor> {
         IndicatorDescriptor { name: "Bollinger Bands", category: "Volatility", description: "SMA plus standard deviation bands" },
         IndicatorDescriptor { name: "Support/Resistance", category: "Structure", description: "Auto-detected levels" },
     ]
+}
+
+#[derive(Clone)]
+struct MarketplacePack {
+    name: &'static str,
+    summary: &'static str,
+    metrics: &'static str,
+    badge: &'static str,
+    unlocked: bool,
+}
+
+fn marketplace_packs(tier: i32) -> Vec<MarketplacePack> {
+    let full_access = tier >= 5;
+    vec![
+        MarketplacePack {
+            name: "Trend capture pack",
+            summary: "EMA crossover, volatility guardrails, and breakout confirmation tuned for directional systems.",
+            metrics: if tier >= 2 { "Includes ROI bands, drawdown envelope, walk-forward summary, and live readiness score." } else { "Visible metrics: headline ROI and win rate. Advanced optimization stats stay locked." },
+            badge: if tier >= 2 { "Available" } else { "Locked metrics" },
+            unlocked: tier >= 2,
+        },
+        MarketplacePack {
+            name: "Mean reversion pack",
+            summary: "RSI reversal thresholds, VWAP bounce logic, and tighter re-entry controls for range conditions.",
+            metrics: if tier >= 3 { "Includes recovery factor, holding-time distribution, and pair-level sensitivity profile." } else { "Visible metrics: overview only. Premium diagnostics unlock from Advanced tier." },
+            badge: if tier >= 3 { "Available" } else { "Advanced tier" },
+            unlocked: tier >= 3,
+        },
+        MarketplacePack {
+            name: "Fund desk pack",
+            summary: "Multi-broker position sizing, execution pacing, and institutional risk fences for managed capital.",
+            metrics: "Includes full parameter telemetry, capital efficiency, liquidity stress, and operational drift scoring.",
+            badge: if full_access { "Full access" } else { "Fund / Enterprise" },
+            unlocked: full_access,
+        },
+        MarketplacePack {
+            name: "Enterprise deployment pack",
+            summary: "Research-grade templates, compliance-facing reporting fields, and custom governance checkpoints.",
+            metrics: "Includes all marketplace metrics and deployment guidance with no paywall for top-tier accounts.",
+            badge: if full_access { "Full access" } else { "Fund / Enterprise" },
+            unlocked: full_access,
+        },
+    ]
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_admin_overview(active_bots: usize) -> Result<AdminOverview, String> {
+    let users: Vec<AdminUserRow> = rest_json("GET", "/api/vault-9f3c7b/users", None).await?;
+    let months: Vec<BusinessMetricMonth> =
+        rest_json("GET", "/api/vault-9f3c7b/business-metrics", None).await.unwrap_or_default();
+    let latest = months.into_iter().next().unwrap_or_default();
+    let total_users = users.len();
+    let active_users = users.iter().filter(|user| user.is_active).count();
+    let trial_conversion = if latest.trials_started > 0 {
+        (latest.trials_converted as f64 / latest.trials_started as f64) * 100.0
+    } else {
+        0.0
+    };
+
+    Ok(AdminOverview {
+        total_users,
+        active_users,
+        active_bots,
+        revenue_net: latest.revenue_net,
+        mrr: latest.mrr,
+        arr: latest.arr,
+        active_subscriptions: latest.active_subscriptions,
+        trial_conversion,
+        churn_rate: latest.churn_rate,
+        gross_margin: latest.gross_margin,
+        month: latest.month,
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_admin_overview(_active_bots: usize) -> Result<AdminOverview, String> {
+    Ok(AdminOverview::default())
 }

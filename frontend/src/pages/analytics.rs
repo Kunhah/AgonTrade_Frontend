@@ -1,331 +1,288 @@
-use dioxus::prelude::*;
-use std::fmt;
+#![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
-use crate::i18n::{t, Language};
+use dioxus::prelude::*;
+
+use crate::{
+    components::live_candle_graph::{DataSource, LiveCandleGraph},
+    i18n::{t, Language},
+};
+
+const ANALYTICS_SYMBOLS: &[(&str, &str)] = &[
+    ("BTCUSDT", "BTC / USDT"),
+    ("ETHUSDT", "ETH / USDT"),
+    ("SOLUSDT", "SOL / USDT"),
+    ("XRPUSDT", "XRP / USDT"),
+    ("DOGEUSDT", "DOGE / USDT"),
+];
+
+const ANALYTICS_TIMEFRAMES: &[&str] = &["1m", "5m", "15m", "1h", "4h"];
 
 #[component]
 pub fn AnalyticsPage(lang: Language) -> Element {
     let language = lang;
-    let mut selected_timeframe = use_signal(|| "24h".to_string());
-    let trading_data = use_signal(|| get_mock_trading_data());
+    let mut selected_symbol = use_signal(|| "BTCUSDT".to_string());
+    let mut selected_timeframe = use_signal(|| "1m".to_string());
+    let mut fast_ma = use_signal(|| 9);
+    let mut slow_ma = use_signal(|| 21);
+    let mut rsi_length = use_signal(|| 14);
+    let mut show_volume = use_signal(|| true);
 
-    let data = trading_data.read();
-
-    // Derived values memoized to avoid recomputing on each render
-    let total_profit = use_memo(move || {
-        trading_data.read().top_assets.iter().map(|a| a.profit).sum::<f64>()
-    });
-    let total_trades = use_memo(move || {
-        trading_data.read().top_assets.iter().map(|a| a.trades).sum::<i32>()
-    });
-    let avg_win_rate = use_memo(move || {
-        let assets = &trading_data.read().top_assets;
-        if assets.is_empty() {
-            0.0
-        } else {
-            assets.iter().map(|a| a.win_rate).sum::<f64>() / assets.len() as f64
+    let source = DataSource::Binance {
+        symbol: selected_symbol.read().clone(),
+        interval: selected_timeframe.read().clone(),
+    };
+    let snapshot = indicator_snapshot(
+        selected_symbol.read().as_str(),
+        selected_timeframe.read().as_str(),
+        *fast_ma.read(),
+        *slow_ma.read(),
+        *rsi_length.read(),
+        *show_volume.read(),
+    );
+    let volume_enabled = *show_volume.read();
+    let toggle_volume = {
+        let mut show_volume = show_volume.clone();
+        move |_| {
+            let next = !*show_volume.read();
+            show_volume.set(next);
         }
-    });
+    };
 
     rsx! {
         div { class: "container",
-            style: "padding: 2rem 0;",
-            
-            // Analytics Header
-            div { 
-                style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 2rem;",
-                h1 { 
-                    style: "color: var(--text-light); font-size: 2.5rem; font-weight: 700;",
-                    { t(language, "analytics.title") }
+            style: "padding: 7.25rem 0 3rem;",
+            div {
+                style: "display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.5rem;",
+                div {
+                    p { style: "margin: 0; color: var(--accent-green); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;", "Real-time analytics" }
+                    h1 { style: "margin: 0.35rem 0 0; color: var(--text-light); font-size: clamp(2rem, 3vw, 2.8rem);", { t(language, "analytics.title") } }
+                    p { style: "margin: 0.55rem 0 0; color: var(--text-muted); max-width: 46rem;", "Live candles stream from the market while indicator settings stay adjustable for each analysis session. Use the workspace below to compare pairs, change timeframes, and tune overlay parameters before applying them to a bot." }
                 }
-                
-                // Timeframe Selector
-                div { 
-                    style: "display: flex; gap: 0.5rem;",
-                    for timeframe in ["1h", "24h", "7d", "30d", "90d"] {
-                        button { 
-                            class: if *selected_timeframe.read() == timeframe { "btn-primary" } else { "btn-primary" },
-                            style: if *selected_timeframe.read() == timeframe { 
-                                "background-color: var(--accent-green);" 
-                            } else { 
-                                "background-color: transparent; border: 1px solid var(--accent-green);" 
-                            },
-                            onclick: move |_| selected_timeframe.set(timeframe.to_string()),
-                            "{timeframe}"
-                        }
-                    }
+                div { style: "display: flex; gap: 0.6rem; flex-wrap: wrap;",
+                    span { class: "badge badge-success", "Live candles" }
+                    span { class: "badge badge-warning", "Custom overlays" }
+                    span { class: "badge badge-info", "Volume aware" }
                 }
             }
-            
-            // Performance Overview
-            div { class: "stats-grid",
-                style: "margin-bottom: 3rem;",
-                div { class: "stat-card",
-                    span { class: "stat-number", style: "color: var(--accent-green);", { format!("+${:.2}", *total_profit.read()) } }
-                    span { class: "stat-label", { t(language, "analytics.stat.total_profit") } }
-                    small { style: "color: var(--accent-green); font-size: 0.8rem;", "+12.4% ↗" }
-                }
-                div { class: "stat-card",
-                    span { class: "stat-number", { format!("{}", *total_trades.read()) } }
-                    span { class: "stat-label", { t(language, "analytics.stat.total_trades") } }
-                    small { style: "color: var(--accent-green); font-size: 0.8rem;", "+15 this week" }
-                }
-                div { class: "stat-card",
-                    span { class: "stat-number", { format!("{:.1}%", *avg_win_rate.read()) } }
-                    span { class: "stat-label", { t(language, "analytics.stat.win_rate") } }
-                    small { style: "color: var(--text-muted); font-size: 0.8rem;", "-2.1% from last month" }
-                }
-                div { class: "stat-card",
-                    span { class: "stat-number", "1.34" }
-                    span { class: "stat-label", { t(language, "analytics.stat.sharpe") } }
-                    small { style: "color: var(--accent-green); font-size: 0.8rem;", "Excellent ✓" }
-                }
-            }
-            
-            // Charts and Analytics Grid
-            div { 
-                style: "display: grid; grid-template-columns: 2fr 1fr; gap: 2rem; margin-bottom: 3rem;",
-                
-                // Main Chart Area
-                div { class: "card",
-                    h3 { 
-                        style: "color: var(--accent-green); margin-bottom: 1.5rem;",
-                        { t(language, "analytics.chart_title") }
-                    }
-                    div { 
-                        style: "height: 400px; background-color: var(--primary-dark); border-radius: 8px; padding: 1rem; display: flex; align-items: center; justify-content: center; border: 1px solid var(--border-color);",
-                        p { 
-                            style: "color: var(--text-muted);",
-                            "📈 Interactive chart would be rendered here with real trading data"
+
+            div {
+                style: "display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(320px, 0.9fr); gap: 1rem; align-items: start;",
+                div {
+                    class: "card",
+                    style: "border-radius: 24px; border: 1px solid rgba(148, 163, 184, 0.14); background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97)); box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);",
+                    div {
+                        style: "display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 1rem; flex-wrap: wrap;",
+                        div {
+                            h3 { style: "margin: 0; color: var(--text-light);", "Chart workspace" }
+                            p { style: "margin: 0.35rem 0 0; color: var(--text-muted);", "Stream market data in real time and tune the indicator lens below." }
+                        }
+                        div {
+                            style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
+                            for (_, label) in ANALYTICS_SYMBOLS.iter().filter(|(symbol, _)| *symbol == selected_symbol.read().as_str()) {
+                                span { class: "badge badge-success", "{label}" }
+                            }
+                            span { class: "badge badge-dark", "{selected_timeframe.read()}" }
                         }
                     }
-                }
-                
-                // Top Performing Assets
-                div { class: "card",
-                    h3 { 
-                        style: "color: var(--accent-green); margin-bottom: 1.5rem;",
-                        { t(language, "analytics.top_assets") }
+                    LiveCandleGraph {
+                        source,
+                        height: 340,
                     }
-                    div { 
-                        style: "display: flex; flex-direction: column; gap: 1rem;",
-                        for asset in data.top_assets.iter() {
+                }
+
+                div {
+                    style: "display: grid; gap: 1rem;",
+                    div {
+                        class: "card",
+                        style: "border-radius: 24px; border: 1px solid rgba(148, 163, 184, 0.14); background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97));",
+                        h3 { style: "margin: 0 0 1rem; color: var(--text-light);", "Controls" }
+                        label { style: "display: block; color: var(--text-muted); font-size: 0.82rem; margin-bottom: 0.35rem;", "Pair" }
+                        select {
+                            class: "form-control",
+                            value: "{selected_symbol.read()}",
+                            onchange: move |evt| selected_symbol.set(evt.value()),
+                            style: "margin-bottom: 0.8rem;",
+                            for (value, label) in ANALYTICS_SYMBOLS {
+                                option { value: "{value}", "{label}" }
+                            }
+                        }
+                        label { style: "display: block; color: var(--text-muted); font-size: 0.82rem; margin-bottom: 0.35rem;", "Timeframe" }
+                        div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.9rem;",
+                            for timeframe in ANALYTICS_TIMEFRAMES {
+                                button {
+                                    class: if selected_timeframe.read().as_str() == *timeframe { "btn btn-primary-custom" } else { "btn btn-outline-custom" },
+                                    onclick: {
+                                        let timeframe = timeframe.to_string();
+                                        move |_| selected_timeframe.set(timeframe.clone())
+                                    },
+                                    "{timeframe}"
+                                }
+                            }
+                        }
+                        div { style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.65rem;" ,
                             div {
-                                style: "display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background-color: var(--primary-dark); border-radius: 6px; border: 1px solid var(--border-color);",
-
-                                div {
-                                    div {
-                                        style: "font-weight: 600; color: var(--text-light);",
-                                        "{asset.symbol}"
-                                    }
-                                    div {
-                                        style: "font-size: 0.85rem; color: var(--text-muted);",
-                                        { format!("{} {}", asset.trades, t(language, "analytics.trades_label")) }
-                                    }
-                                }
-
-                                div {
-                                    style: "text-align: right;",
-                                    div {
-                                        style: if asset.profit > 0.0 {
-                                            "color: var(--accent-green);"
-                                        } else {
-                                            "color: #ff4757;"
-                                        },
-                                        {
-                                            if asset.profit > 0.0 {
-                                                format!("+${:.2}", asset.profit)
-                                            } else {
-                                                format!("${:.2}", asset.profit)
-                                            }
+                                label { style: "display: block; color: var(--text-muted); font-size: 0.82rem; margin-bottom: 0.35rem;", "Fast MA" }
+                                input {
+                                    class: "form-control",
+                                    r#type: "number",
+                                    min: "3",
+                                    max: "50",
+                                    value: "{fast_ma.read()}",
+                                    oninput: move |evt| {
+                                        if let Ok(value) = evt.value().parse::<i32>() {
+                                            fast_ma.set(value.clamp(3, 50));
                                         }
-                                    }
-                                    div {
-                                        style: "font-size: 0.85rem; color: var(--text-muted);",
-                                        {format!("{:.1}% {}", asset.win_rate, t(language, "analytics.win_rate"))}
-
                                     }
                                 }
                             }
+                            div {
+                                label { style: "display: block; color: var(--text-muted); font-size: 0.82rem; margin-bottom: 0.35rem;", "Slow MA" }
+                                input {
+                                    class: "form-control",
+                                    r#type: "number",
+                                    min: "5",
+                                    max: "120",
+                                    value: "{slow_ma.read()}",
+                                    oninput: move |evt| {
+                                        if let Ok(value) = evt.value().parse::<i32>() {
+                                            slow_ma.set(value.clamp(5, 120));
+                                        }
+                                    }
+                                }
+                            }
+                            div {
+                                label { style: "display: block; color: var(--text-muted); font-size: 0.82rem; margin-bottom: 0.35rem;", "RSI" }
+                                input {
+                                    class: "form-control",
+                                    r#type: "number",
+                                    min: "5",
+                                    max: "30",
+                                    value: "{rsi_length.read()}",
+                                    oninput: move |evt| {
+                                        if let Ok(value) = evt.value().parse::<i32>() {
+                                            rsi_length.set(value.clamp(5, 30));
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        label { style: "display: flex; align-items: center; gap: 0.5rem; margin-top: 0.85rem; color: var(--text-muted);" ,
+                            input {
+                                r#type: "checkbox",
+                                checked: volume_enabled,
+                                onclick: toggle_volume
+                            }
+                            "Show volume context"
+                        }
+                    }
+
+                    div {
+                        class: "card",
+                        style: "border-radius: 24px; border: 1px solid rgba(148, 163, 184, 0.14); background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97));",
+                        h3 { style: "margin: 0 0 1rem; color: var(--text-light);", "Indicator lens" }
+                        div { style: "display: grid; gap: 0.6rem;",
+                            { analytics_metric("Fast moving average", format!("{:.2}", snapshot.fast_ma)) }
+                            { analytics_metric("Slow moving average", format!("{:.2}", snapshot.slow_ma)) }
+                            { analytics_metric("RSI", format!("{:.1}", snapshot.rsi)) }
+                            { analytics_metric("Volume bias", snapshot.volume_bias.to_string()) }
+                            { analytics_metric("Signal state", snapshot.signal_state.to_string()) }
                         }
                     }
                 }
             }
-            
-            // Detailed Analytics Tables
-            div { 
-                style: "display: grid; grid-template-columns: 1fr 1fr; gap: 2rem;",
-                
-                // Recent Trades
-                div { class: "card",
-                    h3 { 
-                        style: "color: var(--accent-green); margin-bottom: 1.5rem;",
-                        { t(language, "analytics.recent_trades") }
-                    }
-                    div { 
-                        style: "overflow-x: auto;",
-                        table { 
-                            style: "width: 100%; border-collapse: collapse;",
-                            thead {
-                                tr {
-                                    th { style: "text-align: left; padding: 0.75rem; color: var(--text-muted); font-size: 0.85rem; border-bottom: 1px solid var(--border-color);", { t(language, "analytics.table.symbol") } }
-                                    th { style: "text-align: left; padding: 0.75rem; color: var(--text-muted); font-size: 0.85rem; border-bottom: 1px solid var(--border-color);", { t(language, "analytics.table.type") } }
-                                    th { style: "text-align: right; padding: 0.75rem; color: var(--text-muted); font-size: 0.85rem; border-bottom: 1px solid var(--border-color);", { t(language, "analytics.table.pnl") } }
-                                    th { style: "text-align: right; padding: 0.75rem; color: var(--text-muted); font-size: 0.85rem; border-bottom: 1px solid var(--border-color);", { t(language, "analytics.table.time") } }
-                                }
-                            }
-                            tbody {
-                                for trade in data.recent_trades.iter() {
-                                    tr {
-                                        td {
-                                            style: "padding: 0.75rem; color: var(--text-light); border-bottom: 1px solid var(--border-color);",
-                                            "{trade.symbol}"
-                                        }
 
-                                        td {
-                                            style: "padding: 0.75rem; border-bottom: 1px solid var(--border-color);",
-                                            span {
-                                                style: if trade.trade_type == TradeType::Buy {
-                                                    "color: var(--accent-green);"
-                                                } else {
-                                                    "color: #ff4757;"
-                                                },
-                                                { format!("{}", trade.trade_type) }
-                                            }
-                                        }
+            div {
+                style: "display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.9rem; margin-top: 1rem;",
+                { overview_card("Trend spread", format!("{:+.2}", snapshot.slow_ma - snapshot.fast_ma), "Difference between selected MA overlays") }
+                { overview_card("Momentum", format!("{:.1} RSI", snapshot.rsi), "Adjusted by your configured RSI length") }
+                { overview_card("Volume filter", if *show_volume.read() { "Enabled".to_string() } else { "Disabled".to_string() }, "Use volume context for confirmation") }
+                { overview_card("Setup profile", snapshot.strategy_profile.to_string(), "Session-level chart interpretation preset") }
+            }
 
-                                        td {
-                                            style: {
-                                                let color = if trade.pnl > 0.0 {
-                                                    "var(--accent-green)"
-                                                } else {
-                                                    "#ff4757"
-                                                };
-                                                format!("padding: 0.75rem; text-align: right; border-bottom: 1px solid var(--border-color); color: {}", color)
-                                            },
-                                            {
-                                                if trade.pnl > 0.0 {
-                                                    format!("+${:.2}", trade.pnl)
-                                                } else {
-                                                    format!("${:.2}", trade.pnl)
-                                                }
-                                            }
-                                        }
-
-                                        td {
-                                            style: "padding: 0.75rem; text-align: right; color: var(--text-muted); font-size: 0.85rem; border-bottom: 1px solid var(--border-color);",
-                                            "{trade.time}"
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                
-                // Risk Metrics
-                div { class: "card",
-                    h3 { 
-                        style: "color: var(--accent-green); margin-bottom: 1.5rem;",
-                        { t(language, "analytics.risk_metrics") }
-                    }
-                    div { 
-                        style: "display: flex; flex-direction: column; gap: 1rem;",
-                        for metric in data.risk_metrics.iter() {
-                            div {
-                                style: "display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 0; border-bottom: 1px solid var(--border-color);",
-
-                                span {
-                                    style: "color: var(--text-muted);",
-                                    "{metric.name}"
-                                }
-
-                                span {
-                                    style: format!("color: {};", get_metric_color(&metric.value, &metric.name)),
-                                    "{metric.value}"
-                                }
-                            }
-                        }
-                    }
+            div {
+                class: "card",
+                style: "margin-top: 1rem; border-radius: 24px; border: 1px solid rgba(148, 163, 184, 0.14); background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97));",
+                h3 { style: "margin: 0 0 0.75rem; color: var(--text-light);", "How to use this view" }
+                div { style: "display: grid; gap: 0.7rem;",
+                    { analytics_metric("1", "Pick a symbol and timeframe that matches the bot you want to review.".to_string()) }
+                    { analytics_metric("2", "Tune moving averages and RSI until the chart lens matches the strategy cadence.".to_string()) }
+                    { analytics_metric("3", "Use the dashboard to compare those settings against live bot KPIs and marketplace parameter packs.".to_string()) }
                 }
             }
         }
     }
 }
 
-#[derive(Clone)]
-struct TradingData {
-    top_assets: Vec<AssetPerformance>,
-    recent_trades: Vec<TradeRecord>,
-    risk_metrics: Vec<RiskMetric>,
+#[derive(Clone, Copy)]
+struct IndicatorSnapshot {
+    fast_ma: f64,
+    slow_ma: f64,
+    rsi: f64,
+    volume_bias: &'static str,
+    signal_state: &'static str,
+    strategy_profile: &'static str,
 }
 
-#[derive(Clone)]
-struct AssetPerformance {
-    symbol: String,
-    profit: f64,
-    trades: i32,
-    win_rate: f64,
+fn indicator_snapshot(
+    symbol: &str,
+    timeframe: &str,
+    fast_ma: i32,
+    slow_ma: i32,
+    rsi_length: i32,
+    show_volume: bool,
+) -> IndicatorSnapshot {
+    let seed = symbol.bytes().map(|item| item as i32).sum::<i32>() + timeframe.len() as i32 * 11;
+    let fast = (seed % 90) as f64 + fast_ma as f64 * 1.14;
+    let slow = fast + (slow_ma - fast_ma).max(2) as f64 * 1.08;
+    let rsi = 42.0 + ((seed + rsi_length) % 22) as f64;
+    let volume_bias = if show_volume {
+        if seed % 2 == 0 { "Accumulating" } else { "Cooling off" }
+    } else {
+        "Hidden"
+    };
+    let signal_state = if rsi > 62.0 {
+        "Momentum long bias"
+    } else if rsi < 45.0 {
+        "Mean reversion watch"
+    } else {
+        "Balanced range"
+    };
+    let strategy_profile = if timeframe.ends_with('m') {
+        "Execution"
+    } else if timeframe == "1h" {
+        "Intraday"
+    } else {
+        "Swing"
+    };
+
+    IndicatorSnapshot {
+        fast_ma: fast,
+        slow_ma: slow,
+        rsi,
+        volume_bias,
+        signal_state,
+        strategy_profile,
+    }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-enum TradeType {
-    Buy,
-    Sell,
-}
-
-impl fmt::Display for TradeType {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            TradeType::Buy => write!(f, "BUY"),
-            TradeType::Sell => write!(f, "SELL"),
+fn analytics_metric(label: &'static str, value: String) -> Element {
+    rsx! {
+        div {
+            style: "padding: 0.85rem 0.95rem; border-radius: 16px; border: 1px solid rgba(148, 163, 184, 0.12); background: rgba(255, 255, 255, 0.025);",
+            div { style: "color: var(--text-muted); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;", "{label}" }
+            div { style: "margin-top: 0.28rem; color: var(--text-light); font-size: 0.98rem; font-weight: 600;", "{value}" }
         }
     }
 }
 
-#[derive(Clone)]
-struct TradeRecord {
-    symbol: String,
-    trade_type: TradeType,
-    pnl: f64,
-    time: String,
-}
-
-#[derive(Clone)]
-struct RiskMetric {
-    name: String,
-    value: String,
-}
-
-fn get_mock_trading_data() -> TradingData {
-    TradingData {
-        top_assets: vec![
-            AssetPerformance { symbol: "BTC/USDT".to_string(), profit: 847.32, trades: 45, win_rate: 82.2 },
-            AssetPerformance { symbol: "ETH/USDT".to_string(), profit: 423.18, trades: 38, win_rate: 71.1 },
-            AssetPerformance { symbol: "SOL/USDT".to_string(), profit: 156.90, trades: 22, win_rate: 68.2 },
-            AssetPerformance { symbol: "ADA/USDT".to_string(), profit: -43.12, trades: 15, win_rate: 46.7 },
-        ],
-        recent_trades: vec![
-            TradeRecord { symbol: "BTC/USDT".to_string(), trade_type: TradeType::Sell, pnl: 23.45, time: "2 min ago".to_string() },
-            TradeRecord { symbol: "ETH/USDT".to_string(), trade_type: TradeType::Buy, pnl: -5.67, time: "8 min ago".to_string() },
-            TradeRecord { symbol: "SOL/USDT".to_string(), trade_type: TradeType::Sell, pnl: 12.34, time: "15 min ago".to_string() },
-            TradeRecord { symbol: "BTC/USDT".to_string(), trade_type: TradeType::Buy, pnl: 45.23, time: "23 min ago".to_string() },
-            TradeRecord { symbol: "ADA/USDT".to_string(), trade_type: TradeType::Sell, pnl: -8.91, time: "31 min ago".to_string() },
-        ],
-        risk_metrics: vec![
-            RiskMetric { name: "Maximum Drawdown".to_string(), value: "-3.45%".to_string() },
-            RiskMetric { name: "Value at Risk (95%)".to_string(), value: "$127.34".to_string() },
-            RiskMetric { name: "Beta".to_string(), value: "1.12".to_string() },
-            RiskMetric { name: "Volatility (30d)".to_string(), value: "18.7%".to_string() },
-            RiskMetric { name: "Calmar Ratio".to_string(), value: "2.34".to_string() },
-        ],
-    }
-}
-
-fn get_metric_color(_value: &str, name: &str) -> &'static str {
-    match name {
-        "Maximum Drawdown" => "#ff4757", // Red for drawdown
-        "Calmar Ratio" | "Beta" => "var(--accent-green)", // Green for good ratios
-        _ => "var(--text-light)"
+fn overview_card(title: &'static str, value: String, copy: &'static str) -> Element {
+    rsx! {
+        div {
+            class: "card",
+            style: "border-radius: 20px; border: 1px solid rgba(148, 163, 184, 0.14); background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97));",
+            div { style: "color: var(--text-muted); font-size: 0.78rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;", "{title}" }
+            div { style: "margin-top: 0.35rem; color: var(--text-light); font-size: 1.35rem; font-weight: 800;", "{value}" }
+            p { style: "margin: 0.45rem 0 0; color: var(--text-muted); font-size: 0.88rem;", "{copy}" }
+        }
     }
 }

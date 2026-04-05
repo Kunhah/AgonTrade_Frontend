@@ -39,9 +39,37 @@ pub struct BotFormState {
     pub sensitivity_buy: String,
     pub sensitivity_sell: String,
     pub threshold: String,
+    pub stop_loss_partial: String,
+    pub stop_loss_lower_half_average: String,
+    pub stop_loss_last: String,
+    pub stop_loss_trailing_start: String,
+    pub stop_loss_trailing_end: String,
+    pub take_profit_partial: String,
+    pub take_profit_lower_half_average: String,
+    pub take_profit_last: String,
+    pub take_profit_trailing_start: String,
+    pub take_profit_trailing_end: String,
+    pub ema_short_period: String,
+    pub ema_long_period: String,
+    pub bollinger_period: String,
+    pub signal_period: String,
+    pub tenkan_period: String,
+    pub kijun_period: String,
+    pub senkou_span_b_period: String,
+    pub chikou_span_period: String,
+    pub ema_exponent: String,
+    pub bollinger_exponent: String,
+    pub macd_exponent: String,
+    pub rsi_exponent: String,
+    pub vwap_exponent: String,
+    pub ichimoku_exponent: String,
+    pub selling_exponent: String,
     pub indicator_config: String,
     pub only_best_signal: bool,
+    pub is_minimal: bool,
     pub simulation_mode: bool,
+    pub strategy_id: String,
+    pub org_id: String,
     pub credential_id: String,
     pub api_key: String,
     pub secret_key: String,
@@ -62,13 +90,41 @@ impl Default for BotFormState {
             leverage: String::new(),
             margin_type: String::new(),
             position_side: String::new(),
-            timeframe: String::new(),
-            sensitivity_buy: String::new(),
-            sensitivity_sell: String::new(),
-            threshold: String::new(),
+            timeframe: "1m".to_string(),
+            sensitivity_buy: "1.0".to_string(),
+            sensitivity_sell: "1.0".to_string(),
+            threshold: "0.95".to_string(),
+            stop_loss_partial: "0.05".to_string(),
+            stop_loss_lower_half_average: "0.05".to_string(),
+            stop_loss_last: "0.05".to_string(),
+            stop_loss_trailing_start: "0.02".to_string(),
+            stop_loss_trailing_end: "0.01".to_string(),
+            take_profit_partial: "0.1".to_string(),
+            take_profit_lower_half_average: "0.15".to_string(),
+            take_profit_last: "0.2".to_string(),
+            take_profit_trailing_start: "0.05".to_string(),
+            take_profit_trailing_end: "0.03".to_string(),
+            ema_short_period: "200".to_string(),
+            ema_long_period: "1000".to_string(),
+            bollinger_period: "250".to_string(),
+            signal_period: "9".to_string(),
+            tenkan_period: "9".to_string(),
+            kijun_period: "26".to_string(),
+            senkou_span_b_period: "52".to_string(),
+            chikou_span_period: "26".to_string(),
+            ema_exponent: "1.0".to_string(),
+            bollinger_exponent: "1.15".to_string(),
+            macd_exponent: "1.25".to_string(),
+            rsi_exponent: "1.15".to_string(),
+            vwap_exponent: "3.0".to_string(),
+            ichimoku_exponent: "1.5".to_string(),
+            selling_exponent: "2.5".to_string(),
             indicator_config: String::new(),
             only_best_signal: false,
+            is_minimal: false,
             simulation_mode: true,
+            strategy_id: String::new(),
+            org_id: String::new(),
             credential_id: String::new(),
             api_key: String::new(),
             secret_key: String::new(),
@@ -175,6 +231,23 @@ pub fn BotForm(
     validate_non_negative("Threshold", &form_state.threshold, &mut validation_errors);
     validate_non_negative("Balance Allocation %", &form_state.balance_allocation_pct, &mut validation_errors);
     validate_non_negative("Risk Per Trade %", &form_state.risk_per_trade_pct, &mut validation_errors);
+    validate_non_negative("Stop Loss Partial", &form_state.stop_loss_partial, &mut validation_errors);
+    validate_non_negative("Stop Loss Lower Half Average", &form_state.stop_loss_lower_half_average, &mut validation_errors);
+    validate_non_negative("Stop Loss Last", &form_state.stop_loss_last, &mut validation_errors);
+    validate_non_negative("Stop Loss Trailing Start", &form_state.stop_loss_trailing_start, &mut validation_errors);
+    validate_non_negative("Stop Loss Trailing End", &form_state.stop_loss_trailing_end, &mut validation_errors);
+    validate_non_negative("Take Profit Partial", &form_state.take_profit_partial, &mut validation_errors);
+    validate_non_negative("Take Profit Lower Half Average", &form_state.take_profit_lower_half_average, &mut validation_errors);
+    validate_non_negative("Take Profit Last", &form_state.take_profit_last, &mut validation_errors);
+    validate_non_negative("Take Profit Trailing Start", &form_state.take_profit_trailing_start, &mut validation_errors);
+    validate_non_negative("Take Profit Trailing End", &form_state.take_profit_trailing_end, &mut validation_errors);
+    validate_non_negative("EMA Exponent", &form_state.ema_exponent, &mut validation_errors);
+    validate_non_negative("Bollinger Exponent", &form_state.bollinger_exponent, &mut validation_errors);
+    validate_non_negative("MACD Exponent", &form_state.macd_exponent, &mut validation_errors);
+    validate_non_negative("RSI Exponent", &form_state.rsi_exponent, &mut validation_errors);
+    validate_non_negative("VWAP Exponent", &form_state.vwap_exponent, &mut validation_errors);
+    validate_non_negative("Ichimoku Exponent", &form_state.ichimoku_exponent, &mut validation_errors);
+    validate_non_negative("Selling Exponent", &form_state.selling_exponent, &mut validation_errors);
     let mut validate_min = |label: &'static str, raw: &str, min_value: f64, errors: &mut Vec<String>| {
         let trimmed = raw.trim();
         if trimmed.is_empty() {
@@ -535,6 +608,73 @@ pub fn BotForm(
                     None
                 )}
             }
+            div { class: "form-group", style: "margin-top: 0.75rem;" ,
+                details {
+                    open: true,
+                    summary {
+                        style: "cursor: pointer; color: var(--accent-green); font-weight: 700; margin-bottom: 0.5rem;",
+                        "Risk exits and trailing logic"
+                    }
+                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem; font-size: 0.92rem;",
+                        "These percentages define how the bot scales out or protects capital across partial exits, lower-half average exits, last exits, and trailing behavior."
+                    }
+                    div { class: "form-grid",
+                        {input_field(language, "Stop Loss Partial", "number", "decimal", Some("Default 0.05"), form_state.stop_loss_partial.clone(), field_errors.get("Stop Loss Partial").cloned(), Some("0"), None, Some("any"), form, |f, v| f.stop_loss_partial = v, None)}
+                        {input_field(language, "Stop Loss Lower Half Average", "number", "decimal", Some("Default 0.05"), form_state.stop_loss_lower_half_average.clone(), field_errors.get("Stop Loss Lower Half Average").cloned(), Some("0"), None, Some("any"), form, |f, v| f.stop_loss_lower_half_average = v, None)}
+                        {input_field(language, "Stop Loss Last", "number", "decimal", Some("Default 0.05"), form_state.stop_loss_last.clone(), field_errors.get("Stop Loss Last").cloned(), Some("0"), None, Some("any"), form, |f, v| f.stop_loss_last = v, None)}
+                        {input_field(language, "Stop Loss Trailing Start", "number", "decimal", Some("Default 0.02"), form_state.stop_loss_trailing_start.clone(), field_errors.get("Stop Loss Trailing Start").cloned(), Some("0"), None, Some("any"), form, |f, v| f.stop_loss_trailing_start = v, None)}
+                        {input_field(language, "Stop Loss Trailing End", "number", "decimal", Some("Default 0.01"), form_state.stop_loss_trailing_end.clone(), field_errors.get("Stop Loss Trailing End").cloned(), Some("0"), None, Some("any"), form, |f, v| f.stop_loss_trailing_end = v, None)}
+                        {input_field(language, "Take Profit Partial", "number", "decimal", Some("Default 0.1"), form_state.take_profit_partial.clone(), field_errors.get("Take Profit Partial").cloned(), Some("0"), None, Some("any"), form, |f, v| f.take_profit_partial = v, None)}
+                        {input_field(language, "Take Profit Lower Half Average", "number", "decimal", Some("Default 0.15"), form_state.take_profit_lower_half_average.clone(), field_errors.get("Take Profit Lower Half Average").cloned(), Some("0"), None, Some("any"), form, |f, v| f.take_profit_lower_half_average = v, None)}
+                        {input_field(language, "Take Profit Last", "number", "decimal", Some("Default 0.2"), form_state.take_profit_last.clone(), field_errors.get("Take Profit Last").cloned(), Some("0"), None, Some("any"), form, |f, v| f.take_profit_last = v, None)}
+                        {input_field(language, "Take Profit Trailing Start", "number", "decimal", Some("Default 0.05"), form_state.take_profit_trailing_start.clone(), field_errors.get("Take Profit Trailing Start").cloned(), Some("0"), None, Some("any"), form, |f, v| f.take_profit_trailing_start = v, None)}
+                        {input_field(language, "Take Profit Trailing End", "number", "decimal", Some("Default 0.03"), form_state.take_profit_trailing_end.clone(), field_errors.get("Take Profit Trailing End").cloned(), Some("0"), None, Some("any"), form, |f, v| f.take_profit_trailing_end = v, None)}
+                    }
+                }
+            }
+            div { class: "form-group", style: "margin-top: 0.75rem;" ,
+                details {
+                    summary {
+                        style: "cursor: pointer; color: var(--accent-green); font-weight: 700; margin-bottom: 0.5rem;",
+                        "Indicator periods"
+                    }
+                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem; font-size: 0.92rem;",
+                        "These values control how much history each indicator uses. Leave the defaults unless you know you want a different signal horizon."
+                    }
+                    div { class: "form-grid",
+                        {input_field(language, "EMA Short Period", "number", "numeric", Some("Default 200"), form_state.ema_short_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.ema_short_period = v, None)}
+                        {input_field(language, "EMA Long Period", "number", "numeric", Some("Default 1000"), form_state.ema_long_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.ema_long_period = v, None)}
+                        {input_field(language, "Bollinger Period", "number", "numeric", Some("Default 250"), form_state.bollinger_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.bollinger_period = v, None)}
+                        {input_field(language, "Signal Period", "number", "numeric", Some("Default 9"), form_state.signal_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.signal_period = v, None)}
+                        {input_field(language, "Tenkan Period", "number", "numeric", Some("Default 9"), form_state.tenkan_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.tenkan_period = v, None)}
+                        {input_field(language, "Kijun Period", "number", "numeric", Some("Default 26"), form_state.kijun_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.kijun_period = v, None)}
+                        {input_field(language, "Senkou Span B Period", "number", "numeric", Some("Default 52"), form_state.senkou_span_b_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.senkou_span_b_period = v, None)}
+                        {input_field(language, "Chikou Span Period", "number", "numeric", Some("Default 26"), form_state.chikou_span_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.chikou_span_period = v, None)}
+                    }
+                }
+            }
+            div { class: "form-group", style: "margin-top: 0.75rem;" ,
+                details {
+                    summary {
+                        style: "cursor: pointer; color: var(--accent-green); font-weight: 700; margin-bottom: 0.5rem;",
+                        "Indicator weights and advanced routing"
+                    }
+                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem; font-size: 0.92rem;",
+                        "Use these to rebalance how strongly each indicator contributes to the final signal and to attach the bot to an optional strategy or org."
+                    }
+                    div { class: "form-grid",
+                        {input_field(language, "EMA Exponent", "number", "decimal", Some("Default 1.0"), form_state.ema_exponent.clone(), None, Some("0"), None, Some("any"), form, |f, v| f.ema_exponent = v, None)}
+                        {input_field(language, "Bollinger Exponent", "number", "decimal", Some("Default 1.15"), form_state.bollinger_exponent.clone(), None, Some("0"), None, Some("any"), form, |f, v| f.bollinger_exponent = v, None)}
+                        {input_field(language, "MACD Exponent", "number", "decimal", Some("Default 1.25"), form_state.macd_exponent.clone(), None, Some("0"), None, Some("any"), form, |f, v| f.macd_exponent = v, None)}
+                        {input_field(language, "RSI Exponent", "number", "decimal", Some("Default 1.15"), form_state.rsi_exponent.clone(), None, Some("0"), None, Some("any"), form, |f, v| f.rsi_exponent = v, None)}
+                        {input_field(language, "VWAP Exponent", "number", "decimal", Some("Default 3.0"), form_state.vwap_exponent.clone(), None, Some("0"), None, Some("any"), form, |f, v| f.vwap_exponent = v, None)}
+                        {input_field(language, "Ichimoku Exponent", "number", "decimal", Some("Default 1.5"), form_state.ichimoku_exponent.clone(), None, Some("0"), None, Some("any"), form, |f, v| f.ichimoku_exponent = v, None)}
+                        {input_field(language, "Selling Exponent", "number", "decimal", Some("Default 2.5"), form_state.selling_exponent.clone(), None, Some("0"), None, Some("any"), form, |f, v| f.selling_exponent = v, None)}
+                        {input_field(language, "Strategy ID", "text", "text", Some("Optional UUID"), form_state.strategy_id.clone(), None, None, None, Some("any"), form, |f, v| f.strategy_id = v, None)}
+                        {input_field(language, "Org ID", "text", "text", Some("Optional UUID"), form_state.org_id.clone(), None, None, None, Some("any"), form, |f, v| f.org_id = v, None)}
+                    }
+                }
+            }
             div { class: "form-group", style: "margin-top: 0.5rem;",
                 label { style: "display: flex; align-items: center; gap: 0.5rem; color: var(--text-light);",
                     input {
@@ -549,6 +689,22 @@ pub fn BotForm(
                 }
                 small { style: "display: block; color: var(--text-muted); margin-top: 0.25rem;",
                     "When enabled, the bot scans the watchlist and buys only the top-ranked signal."
+                }
+            }
+            div { class: "form-group", style: "margin-top: 0.5rem;",
+                label { style: "display: flex; align-items: center; gap: 0.5rem; color: var(--text-light);",
+                    input {
+                        r#type: "checkbox",
+                        checked: form_state.is_minimal,
+                        onchange: move |_| {
+                            let current = form.read().is_minimal;
+                            form.with_mut(|f| f.is_minimal = !current);
+                        }
+                    }
+                    "Minimal bot profile"
+                }
+                small { style: "display: block; color: var(--text-muted); margin-top: 0.25rem;",
+                    "Enable this only if you want the backend to treat the bot as a reduced/minimal profile."
                 }
             }
             div { class: "form-group", style: "margin-top: 0.75rem;",
@@ -746,6 +902,38 @@ async fn create_bot(form: &BotFormState) -> Result<String, String> {
     let sensitivity_buy = optional_f64("Sensitivity Buy", &form.sensitivity_buy)?;
     let sensitivity_sell = optional_f64("Sensitivity Sell", &form.sensitivity_sell)?;
     let threshold = optional_f64("Threshold", &form.threshold)?;
+    let stop_loss_partial = optional_f64("Stop Loss Partial", &form.stop_loss_partial)?;
+    let stop_loss_lower_half_average =
+        optional_f64("Stop Loss Lower Half Average", &form.stop_loss_lower_half_average)?;
+    let stop_loss_last = optional_f64("Stop Loss Last", &form.stop_loss_last)?;
+    let stop_loss_trailing_start =
+        optional_f64("Stop Loss Trailing Start", &form.stop_loss_trailing_start)?;
+    let stop_loss_trailing_end =
+        optional_f64("Stop Loss Trailing End", &form.stop_loss_trailing_end)?;
+    let take_profit_partial = optional_f64("Take Profit Partial", &form.take_profit_partial)?;
+    let take_profit_lower_half_average =
+        optional_f64("Take Profit Lower Half Average", &form.take_profit_lower_half_average)?;
+    let take_profit_last = optional_f64("Take Profit Last", &form.take_profit_last)?;
+    let take_profit_trailing_start =
+        optional_f64("Take Profit Trailing Start", &form.take_profit_trailing_start)?;
+    let take_profit_trailing_end =
+        optional_f64("Take Profit Trailing End", &form.take_profit_trailing_end)?;
+    let ema_short_period = optional_i32("EMA Short Period", &form.ema_short_period)?;
+    let ema_long_period = optional_i32("EMA Long Period", &form.ema_long_period)?;
+    let bollinger_period = optional_i32("Bollinger Period", &form.bollinger_period)?;
+    let signal_period = optional_i32("Signal Period", &form.signal_period)?;
+    let tenkan_period = optional_i32("Tenkan Period", &form.tenkan_period)?;
+    let kijun_period = optional_i32("Kijun Period", &form.kijun_period)?;
+    let senkou_span_b_period =
+        optional_i32("Senkou Span B Period", &form.senkou_span_b_period)?;
+    let chikou_span_period = optional_i32("Chikou Span Period", &form.chikou_span_period)?;
+    let ema_exponent = optional_f64("EMA Exponent", &form.ema_exponent)?;
+    let bollinger_exponent = optional_f64("Bollinger Exponent", &form.bollinger_exponent)?;
+    let macd_exponent = optional_f64("MACD Exponent", &form.macd_exponent)?;
+    let rsi_exponent = optional_f64("RSI Exponent", &form.rsi_exponent)?;
+    let vwap_exponent = optional_f64("VWAP Exponent", &form.vwap_exponent)?;
+    let ichimoku_exponent = optional_f64("Ichimoku Exponent", &form.ichimoku_exponent)?;
+    let selling_exponent = optional_f64("Selling Exponent", &form.selling_exponent)?;
     let indicator_config = if form.indicator_config.trim().is_empty() {
         None
     } else {
@@ -754,31 +942,58 @@ async fn create_bot(form: &BotFormState) -> Result<String, String> {
         Some(value)
     };
 
-    let body = serde_json::json!({
-        "name": form.name.trim(),
-        "broker": form.broker.trim(),
-        "symbol": form.symbol.trim(),
-        "watchlist": parse_csv_list(&form.watchlist),
-        "quantity": quantity,
-        "only_best_signal": form.only_best_signal,
-        "simulation_mode": form.simulation_mode,
-        "position_sizing_mode": position_sizing_mode,
-        "balance_allocation_pct": balance_allocation_pct,
-        "risk_per_trade_pct": risk_per_trade_pct,
-        "leverage": leverage,
-        "margin_type": optional_string(&form.margin_type),
-        "position_side": optional_string(&form.position_side),
-        "timeframe": optional_string(&form.timeframe),
-        "sensitivity_buy": sensitivity_buy,
-        "sensitivity_sell": sensitivity_sell,
-        "threshold": threshold,
-        "credential_id": optional_string(&form.credential_id),
-        "api_key": optional_string(&form.api_key),
-        "secret_key": optional_string(&form.secret_key),
-        "passphrase": optional_string(&form.passphrase),
-        "indicator_config": indicator_config,
-        "is_minimal": false,
-    });
+    let mut body = serde_json::Map::new();
+    body.insert("name".to_string(), Value::String(form.name.trim().to_string()));
+    body.insert("broker".to_string(), Value::String(form.broker.trim().to_string()));
+    body.insert("symbol".to_string(), Value::String(form.symbol.trim().to_string()));
+    body.insert("watchlist".to_string(), serde_json::to_value(parse_csv_list(&form.watchlist)).unwrap());
+    body.insert("quantity".to_string(), serde_json::to_value(quantity).unwrap());
+    body.insert("only_best_signal".to_string(), Value::Bool(form.only_best_signal));
+    body.insert("is_minimal".to_string(), Value::Bool(form.is_minimal));
+    body.insert("simulation_mode".to_string(), Value::Bool(form.simulation_mode));
+    body.insert("position_sizing_mode".to_string(), serde_json::to_value(position_sizing_mode).unwrap());
+    body.insert("balance_allocation_pct".to_string(), serde_json::to_value(balance_allocation_pct).unwrap());
+    body.insert("risk_per_trade_pct".to_string(), serde_json::to_value(risk_per_trade_pct).unwrap());
+    body.insert("leverage".to_string(), serde_json::to_value(leverage).unwrap());
+    body.insert("margin_type".to_string(), serde_json::to_value(optional_string(&form.margin_type)).unwrap());
+    body.insert("position_side".to_string(), serde_json::to_value(optional_string(&form.position_side)).unwrap());
+    body.insert("timeframe".to_string(), serde_json::to_value(optional_string(&form.timeframe)).unwrap());
+    body.insert("sensitivity_buy".to_string(), serde_json::to_value(sensitivity_buy).unwrap());
+    body.insert("sensitivity_sell".to_string(), serde_json::to_value(sensitivity_sell).unwrap());
+    body.insert("threshold".to_string(), serde_json::to_value(threshold).unwrap());
+    body.insert("stop_loss_partial".to_string(), serde_json::to_value(stop_loss_partial).unwrap());
+    body.insert("stop_loss_lower_half_average".to_string(), serde_json::to_value(stop_loss_lower_half_average).unwrap());
+    body.insert("stop_loss_last".to_string(), serde_json::to_value(stop_loss_last).unwrap());
+    body.insert("stop_loss_trailing_start".to_string(), serde_json::to_value(stop_loss_trailing_start).unwrap());
+    body.insert("stop_loss_trailing_end".to_string(), serde_json::to_value(stop_loss_trailing_end).unwrap());
+    body.insert("take_profit_partial".to_string(), serde_json::to_value(take_profit_partial).unwrap());
+    body.insert("take_profit_lower_half_average".to_string(), serde_json::to_value(take_profit_lower_half_average).unwrap());
+    body.insert("take_profit_last".to_string(), serde_json::to_value(take_profit_last).unwrap());
+    body.insert("take_profit_trailing_start".to_string(), serde_json::to_value(take_profit_trailing_start).unwrap());
+    body.insert("take_profit_trailing_end".to_string(), serde_json::to_value(take_profit_trailing_end).unwrap());
+    body.insert("ema_short_period".to_string(), serde_json::to_value(ema_short_period).unwrap());
+    body.insert("ema_long_period".to_string(), serde_json::to_value(ema_long_period).unwrap());
+    body.insert("bollinger_period".to_string(), serde_json::to_value(bollinger_period).unwrap());
+    body.insert("signal_period".to_string(), serde_json::to_value(signal_period).unwrap());
+    body.insert("tenkan_period".to_string(), serde_json::to_value(tenkan_period).unwrap());
+    body.insert("kijun_period".to_string(), serde_json::to_value(kijun_period).unwrap());
+    body.insert("senkou_span_b_period".to_string(), serde_json::to_value(senkou_span_b_period).unwrap());
+    body.insert("chikou_span_period".to_string(), serde_json::to_value(chikou_span_period).unwrap());
+    body.insert("ema_exponent".to_string(), serde_json::to_value(ema_exponent).unwrap());
+    body.insert("bollinger_exponent".to_string(), serde_json::to_value(bollinger_exponent).unwrap());
+    body.insert("macd_exponent".to_string(), serde_json::to_value(macd_exponent).unwrap());
+    body.insert("rsi_exponent".to_string(), serde_json::to_value(rsi_exponent).unwrap());
+    body.insert("vwap_exponent".to_string(), serde_json::to_value(vwap_exponent).unwrap());
+    body.insert("ichimoku_exponent".to_string(), serde_json::to_value(ichimoku_exponent).unwrap());
+    body.insert("selling_exponent".to_string(), serde_json::to_value(selling_exponent).unwrap());
+    body.insert("strategy_id".to_string(), serde_json::to_value(optional_string(&form.strategy_id)).unwrap());
+    body.insert("org_id".to_string(), serde_json::to_value(optional_string(&form.org_id)).unwrap());
+    body.insert("credential_id".to_string(), serde_json::to_value(optional_string(&form.credential_id)).unwrap());
+    body.insert("api_key".to_string(), serde_json::to_value(optional_string(&form.api_key)).unwrap());
+    body.insert("secret_key".to_string(), serde_json::to_value(optional_string(&form.secret_key)).unwrap());
+    body.insert("passphrase".to_string(), serde_json::to_value(optional_string(&form.passphrase)).unwrap());
+    body.insert("indicator_config".to_string(), serde_json::to_value(indicator_config).unwrap());
+    let body = Value::Object(body);
 
     let text = grpc_text("POST", "/api/bots", Some(body.to_string())).await?;
     if let Ok(value) = serde_json::from_str::<Value>(&text) {

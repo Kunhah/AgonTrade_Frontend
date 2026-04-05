@@ -1,6 +1,7 @@
 use std::collections::HashMap;
 use std::str::FromStr;
 
+use crate::auth::validate_access_token;
 use reqwest::Client;
 use tonic::metadata::MetadataValue;
 use tonic::{Request, Response, Status};
@@ -50,14 +51,51 @@ impl FrontendGrpcService {
     fn collect_headers(headers: HashMap<String, String>) -> Vec<(String, String)> {
         headers
             .into_iter()
-            .filter(|(k, _)| !k.trim().is_empty())
+            .filter(|(k, _)| Self::forwardable_proxy_header(k))
             .collect()
+    }
+
+    fn forwardable_proxy_header(key: &str) -> bool {
+        !matches!(
+            key.trim().to_ascii_lowercase().as_str(),
+            "" | "authorization" | "cookie" | "host" | "connection" | "content-length"
+        )
+    }
+
+    fn extract_token(metadata: &tonic::metadata::MetadataMap) -> Result<String, Status> {
+        if let Some(raw) = metadata.get("authorization").and_then(|value| value.to_str().ok()) {
+            let token = raw.strip_prefix("Bearer ").unwrap_or(raw);
+            if !token.is_empty() {
+                return Ok(token.to_string());
+            }
+        }
+
+        if let Some(cookie) = metadata.get("cookie").and_then(|value| value.to_str().ok()) {
+            if let Some(token) = Self::extract_cookie_value(cookie, "access_token") {
+                if !token.is_empty() {
+                    return Ok(token.to_string());
+                }
+            }
+        }
+
+        Err(Status::unauthenticated("authorization token missing"))
+    }
+
+    fn extract_cookie_value<'a>(cookie_header: &'a str, name: &str) -> Option<&'a str> {
+        cookie_header
+            .split(';')
+            .map(|part| part.trim())
+            .find_map(|part| part.strip_prefix(&format!("{name}=")))
     }
 }
 
 #[tonic::async_trait]
 impl FrontendService for FrontendGrpcService {
     async fn proxy(&self, req: Request<ProxyRequest>) -> Result<Response<ProxyResponse>, Status> {
+        let token = Self::extract_token(req.metadata())?;
+        validate_access_token(&token)
+            .map_err(|e| Status::unauthenticated(format!("invalid token: {e}")))?;
+
         let metadata = req.metadata().clone();
         let payload = req.into_inner();
         let method = Self::normalize_method(&payload.method)?;

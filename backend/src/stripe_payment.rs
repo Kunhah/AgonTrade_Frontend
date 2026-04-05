@@ -438,15 +438,17 @@ pub async fn delete_coupon(
 fn get_tier_price(tier: &str, billing_period: &str) -> (i64, &'static str, i32) {
     match (tier, billing_period) {
         ("free", _) | ("starter", _) => (0, "Starter", 0),
-        ("basic", "monthly") => (2900, "Basic", 1),
-        ("basic", "annual") => (29580, "Basic Annual", 1), // $29 * 12 * 0.85 = $295.80
-        ("pro", "monthly") => (7900, "Pro", 2),
-        ("pro", "annual") => (80580, "Pro Annual", 2), // $79 * 12 * 0.85 = $805.80
-        ("advanced", "monthly") => (14900, "Advanced", 3),
-        ("advanced", "annual") => (151980, "Advanced Annual", 3), // $149 * 12 * 0.85 = $1,519.80
-        ("vip", "monthly") => (29900, "VIP", 4),
-        ("vip", "annual") => (305220, "VIP Annual", 4), // $299 * 12 * 0.85 = $3,052.20
-        ("enterprise", _) => (0, "Enterprise", 5),      // Custom pricing, handled separately
+        ("basic", "monthly") => (2770, "Basic", 1),
+        ("basic", "annual") => (28254, "Basic Annual", 1), // $27.70 * 12 * 0.85 = $282.54
+        ("pro", "monthly") => (7770, "Pro", 2),
+        ("pro", "annual") => (79254, "Pro Annual", 2), // $77.70 * 12 * 0.85 = $792.54
+        ("advanced", "monthly") => (14770, "Advanced", 3),
+        ("advanced", "annual") => (150654, "Advanced Annual", 3), // $147.70 * 12 * 0.85 = $1,506.54
+        ("vip", "monthly") => (27770, "VIP", 4),
+        ("vip", "annual") => (283254, "VIP Annual", 4), // $277.70 * 12 * 0.85 = $2,832.54
+        ("fund", "monthly") => (47770, "Fund", 5),
+        ("fund", "annual") => (487254, "Fund Annual", 5), // $477.70 * 12 * 0.85 = $4,872.54
+        ("enterprise", _) => (0, "Enterprise", 6),      // Custom pricing, handled separately
         _ => (0, "Starter", 0),
     }
 }
@@ -1210,7 +1212,7 @@ async fn crypto_create_invoice(
             request.crypto_chain.as_deref(),
             request.crypto_token.as_deref(),
             base_url,
-            request.crypto_amount_atomic.as_deref(),
+            None,
             identity,
             request.user_id.as_deref(),
             request.user_email.as_deref(),

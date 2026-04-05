@@ -8,12 +8,13 @@ use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, 
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{postgres::PgPoolOptions, PgPool, Row};
+use sqlx::{PgPool, Row};
 use thiserror::Error;
 use uuid::Uuid;
 
 use crate::email_service::{EmailService, TrialEmailDay};
 use crate::passwords::{hash_password, verify_password, PasswordError, PasswordVerification};
+use crate::shared::postgres;
 
 const ROLE_USER_CODE: &str = "10001";
 const ROLE_ADMIN_CODE: &str = "941732879";
@@ -99,6 +100,26 @@ pub struct UserIdentity {
     pub email: String,
     pub tier: i32,
     pub is_admin: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PgQueryStat {
+    pub query: String,
+    pub calls: i64,
+    pub total_exec_time_ms: f64,
+    pub mean_exec_time_ms: f64,
+    pub rows: i64,
+    pub shared_blks_hit: i64,
+    pub shared_blks_read: i64,
+    pub temp_blks_written: i64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PgQueryStatsReport {
+    pub enabled: bool,
+    pub reason: Option<String>,
+    pub generated_at: DateTime<Utc>,
+    pub rows: Vec<PgQueryStat>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -367,10 +388,7 @@ impl AuthService {
                     "POSTGRES_DATABASE_URL or DATABASE_URL must be set".to_string(),
                 )
             })?;
-        let pool = PgPoolOptions::new()
-            .min_connections(1)
-            .max_connections(10)
-            .connect(&database_url)
+        let pool = postgres::connect(&database_url, 1, 10)
             .await
             .map_err(|e| AuthError::Database(format!("failed Postgres auth init: {e}")))?;
         initialize_auth_schema(&pool).await?;
@@ -984,6 +1002,82 @@ impl AuthService {
         Ok(())
     }
 
+    pub async fn list_pg_query_stats(
+        &self,
+        limit: i64,
+    ) -> Result<PgQueryStatsReport, AuthError> {
+        let extension_installed = sqlx::query_scalar::<_, bool>(
+            "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements')",
+        )
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        if !extension_installed {
+            return Ok(PgQueryStatsReport {
+                enabled: false,
+                reason: Some(
+                    "pg_stat_statements extension is not installed in this database".to_string(),
+                ),
+                generated_at: Utc::now(),
+                rows: Vec::new(),
+            });
+        }
+
+        let rows = match sqlx::query(
+            r#"
+            SELECT
+                query,
+                calls,
+                total_exec_time,
+                mean_exec_time,
+                rows,
+                shared_blks_hit,
+                shared_blks_read,
+                temp_blks_written
+            FROM pg_stat_statements
+            WHERE dbid = (SELECT oid FROM pg_database WHERE datname = current_database())
+            ORDER BY total_exec_time DESC
+            LIMIT $1
+            "#,
+        )
+        .bind(limit.max(1))
+        .fetch_all(&self.pool)
+        .await
+        {
+            Ok(rows) => rows,
+            Err(err) => {
+                return Ok(PgQueryStatsReport {
+                    enabled: false,
+                    reason: Some(err.to_string()),
+                    generated_at: Utc::now(),
+                    rows: Vec::new(),
+                });
+            }
+        };
+
+        let rows = rows
+            .into_iter()
+            .map(|row| PgQueryStat {
+                query: row.try_get("query").unwrap_or_default(),
+                calls: row.try_get("calls").unwrap_or(0),
+                total_exec_time_ms: row.try_get("total_exec_time").unwrap_or(0.0),
+                mean_exec_time_ms: row.try_get("mean_exec_time").unwrap_or(0.0),
+                rows: row.try_get("rows").unwrap_or(0),
+                shared_blks_hit: row.try_get("shared_blks_hit").unwrap_or(0),
+                shared_blks_read: row.try_get("shared_blks_read").unwrap_or(0),
+                temp_blks_written: row.try_get("temp_blks_written").unwrap_or(0),
+            })
+            .collect();
+
+        Ok(PgQueryStatsReport {
+            enabled: true,
+            reason: None,
+            generated_at: Utc::now(),
+            rows,
+        })
+    }
+
     pub async fn admin_sync_user(
         &self,
         current_email: Option<&str>,
@@ -1510,10 +1604,14 @@ impl AuthService {
             SELECT challenge_id, code_hash, expires_at, consumed, ip, machine_fingerprint
             FROM user_2fa_challenges
             WHERE user_id = $1
+              AND consumed = FALSE
+              AND expires_at > $2
             ORDER BY created_at DESC
+            LIMIT 10
             "#,
         )
         .bind(user_id)
+        .bind(now)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| AuthError::Database(e.to_string()))?;
@@ -1570,10 +1668,14 @@ impl AuthService {
             SELECT request_id, ip, machine_fingerprint, status, expires_at
             FROM admin_login_approval_requests
             WHERE target_admin_id = $1
+              AND status IN ('pending', 'approved')
+              AND expires_at > $2
             ORDER BY created_at DESC
+            LIMIT 10
             "#,
         )
         .bind(user.id)
+        .bind(now)
         .fetch_all(&self.pool)
         .await
         .map_err(|e| AuthError::Database(e.to_string()))?;
@@ -1803,6 +1905,7 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
         .execute(pool)
         .await
         .map_err(|e| AuthError::Database(e.to_string()))?;
+    let _ = postgres::try_enable_pg_stat_statements(pool).await;
 
     sqlx::query(
         r#"
@@ -1881,6 +1984,12 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
         .execute(pool)
         .await
         .map_err(|e| AuthError::Database(e.to_string()))?;
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS auth_sessions_active_user_idx ON auth_sessions(user_id, expires_at DESC) WHERE revoked_at IS NULL",
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AuthError::Database(e.to_string()))?;
 
     sqlx::query(
         r#"
@@ -1924,6 +2033,12 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
     .execute(pool)
     .await
     .map_err(|e| AuthError::Database(e.to_string()))?;
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS user_2fa_challenges_active_idx ON user_2fa_challenges(user_id, expires_at DESC, created_at DESC) WHERE consumed = FALSE",
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AuthError::Database(e.to_string()))?;
 
     sqlx::query(
         r#"
@@ -1949,6 +2064,7 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
     for statement in [
         "CREATE INDEX IF NOT EXISTS admin_login_approval_target_idx ON admin_login_approval_requests(target_admin_id, created_at DESC)",
         "CREATE INDEX IF NOT EXISTS admin_login_approval_pending_idx ON admin_login_approval_requests(status, expires_at DESC)",
+        "CREATE INDEX IF NOT EXISTS admin_login_approval_active_target_idx ON admin_login_approval_requests(target_admin_id, expires_at DESC, created_at DESC) WHERE status IN ('pending', 'approved')",
     ] {
         sqlx::query(statement)
             .execute(pool)
