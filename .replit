@@ -35,6 +35,10 @@ waitForPort = 5000
 localPort = 5000
 externalPort = 80
 
+[[ports]]
+localPort = 5002
+externalPort = 3000
+
 [deployment]
 deploymentTarget = "autoscale"
 run = ["cargo", "run", "--release", "--bin", "epochalquant_backend"]

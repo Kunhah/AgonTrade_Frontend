@@ -97,7 +97,7 @@ pub async fn login_handler(
                 );
             }
             println!(
-                "[auth][login] set_cookies access_token=true refresh_token=true csrf_token=true access_token_public=true secure={} same_site=Lax path=/",
+                "[auth][login] set_cookies access_token=true refresh_token=true csrf_token=true access_token_public=true secure={} same_site=Strict path=/",
                 is_secure_cookie()
             );
             Ok((headers, Json(resp)).into_response())

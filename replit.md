@@ -1,5 +1,16 @@
 # Recent Changes
 
+## April 6, 2026 - Auth Database Fix & Marketplace Feature
+
+### Auth Fix
+- **Missing `tier` column** (`users` table): Added `tier INTEGER NOT NULL DEFAULT 0` column that was missing from the PostgreSQL `users` table. This was causing all login and password recovery requests to fail with "database error: column tier does not exist". Both `/api/auth/login` and `/api/auth/password-reset/*` endpoints are now operational.
+- **Log accuracy** (`contexts/identity/presentation.rs`): Fixed misleading log line that said `same_site=Lax` when cookies actually use `SameSite=Strict`.
+
+### Marketplace Feature
+- **Backend** (`backend/src/marketplace.rs`): Full marketplace service with PostgreSQL tables (marketplace_strategies, marketplace_copies, marketplace_ratings), CRUD operations, and 9 API endpoints under `/api/marketplace/`.
+- **Frontend** (`frontend/src/pages/marketplace.rs`): Strategy marketplace page with grid layout, filters, search, publish form, copy-to-config, star ratings, reviews, detail modal, pagination — all styled in DexScreener dark terminal theme.
+- **Routing** (`frontend/src/app.rs`): Added `MarketplaceRoute`/`MarketplaceAuto` routes at `/marketplace` and `/:lang/marketplace` with language switching support.
+
 ## April 5, 2026 - Security Hardening & Dashboard Design Improvements
 
 ### Security Fixes
