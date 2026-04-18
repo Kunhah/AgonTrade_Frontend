@@ -238,6 +238,7 @@ fn render_profile(lang: Language, relative_path: &str, out_dir: &Path) -> Result
 
 fn render_ssg(dom: &mut VirtualDom) -> String {
     let mut renderer = dioxus_ssr::Renderer::new();
+    renderer.pre_render = true;
     let html = renderer.render(dom);
     extract_last_app_root(&html).unwrap_or(html)
 }

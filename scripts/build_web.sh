@@ -2,7 +2,6 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-REPO_ROOT="$(cd "$ROOT_DIR/.." && pwd)"
 cd "$ROOT_DIR"
 
 # Check if rustup is available (needed for wasm32 target)
@@ -46,7 +45,7 @@ else
     WASM_BINDGEN_BIN="${WASM_BINDGEN_BIN:-$(command -v wasm-bindgen || echo "$HOME/.cargo/bin/wasm-bindgen")}"
     if [ ! -x "$WASM_BINDGEN_BIN" ]; then
         echo "wasm-bindgen-cli not found. Installing..."
-        cargo install wasm-bindgen-cli --version 0.2.106 --locked
+        cargo install wasm-bindgen-cli --version 0.2.114 --locked
         WASM_BINDGEN_BIN="$HOME/.cargo/bin/wasm-bindgen"
     fi
     
@@ -130,11 +129,4 @@ if [ -n "$DEFAULT_VAULT_DIR" ] && [ -f "$DEFAULT_VAULT_DIR/index.html" ]; then
   cp "$DEFAULT_VAULT_DIR/index.html" "$ROOT_VAULT_DIR/index.html"
 fi
 
-if [ "$REPO_ROOT" != "$ROOT_DIR" ]; then
-  echo "Mirroring web-dist to repo root..."
-  rm -rf "$REPO_ROOT/web-dist"
-  mkdir -p "$REPO_ROOT"
-  cp -a "$ROOT_DIR/web-dist" "$REPO_ROOT/web-dist"
-fi
-
-echo "Build complete. Output written to web-dist/"
+echo "Build complete. Output written to $ROOT_DIR/web-dist/"

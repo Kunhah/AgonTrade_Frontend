@@ -13,6 +13,10 @@ pub fn public_routes() -> Router {
             post(stripe_payment::create_checkout_session),
         )
         .route(
+            "/api/payment/customer-portal",
+            post(stripe_payment::create_billing_portal_session),
+        )
+        .route(
             "/api/payment/create-crypto",
             post(stripe_payment::create_crypto_invoice),
         )

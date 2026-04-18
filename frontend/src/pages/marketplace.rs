@@ -7,9 +7,13 @@ use crate::i18n::Language;
 #[cfg(target_arch = "wasm32")]
 use serde::Deserialize;
 #[cfg(target_arch = "wasm32")]
+use serde_json::{Map, Value, json};
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_text;
+#[cfg(target_arch = "wasm32")]
+use crate::utils::http::rest_json;
 
 #[cfg(target_arch = "wasm32")]
 #[derive(Clone, Debug, Deserialize)]
@@ -30,10 +34,17 @@ struct Strategy {
     avg_rating: f64,
     total_ratings: i64,
     total_copies: i64,
+    performance_source: String,
+    performance_data_origin: String,
     monthly_return_pct: Option<f64>,
     max_drawdown_pct: Option<f64>,
     win_rate_pct: Option<f64>,
     total_trades: Option<i64>,
+    license_kind: String,
+    allow_modifications: bool,
+    allow_redistribution: bool,
+    allow_commercial_use: bool,
+    moderation_status: String,
     created_at: String,
 }
 
@@ -51,6 +62,9 @@ struct StrategyListResponse {
 struct StrategyRating {
     rating: i32,
     review: Option<String>,
+    usage_type: String,
+    duration_days: Option<i32>,
+    verified: bool,
     created_at: String,
 }
 
@@ -59,6 +73,41 @@ struct StrategyRating {
 struct CurrentUser {
     username: String,
     email: String,
+    is_admin: bool,
+}
+
+#[cfg(target_arch = "wasm32")]
+fn strategy_pair_to_symbol(pair: &str) -> String {
+    pair.chars()
+        .filter(|ch| ch.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_uppercase()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn merge_strategy_into_bot_payload(strategy: &StrategyItem) -> Value {
+    let parsed = serde_json::from_str::<Value>(&strategy.config_json).unwrap_or(Value::Null);
+    let mut body = match parsed {
+        Value::Object(map) => map,
+        _ => Map::new(),
+    };
+    body.entry("name".to_string())
+        .or_insert_with(|| Value::String(format!("{} Copy", strategy.title.trim())));
+    body.insert(
+        "broker".to_string(),
+        Value::String(strategy.exchange.trim().to_string()),
+    );
+    body.insert(
+        "symbol".to_string(),
+        Value::String(strategy_pair_to_symbol(&strategy.pair)),
+    );
+    body.insert("timeframe".to_string(), Value::String(strategy.timeframe.clone()));
+    body.insert("strategy_id".to_string(), Value::String(strategy.id.clone()));
+    body.entry("quantity".to_string()).or_insert_with(|| json!(1.0));
+    body.entry("simulation_mode".to_string())
+        .or_insert_with(|| Value::Bool(true));
+    body.entry("watchlist".to_string()).or_insert(Value::Null);
+    Value::Object(body)
 }
 
 #[component]
@@ -92,29 +141,46 @@ pub fn MarketplacePage(lang: Language) -> Element {
     let mut pub_type = use_signal(|| "grid".to_string());
     let mut pub_risk = use_signal(|| "medium".to_string());
     let mut pub_config = use_signal(|| "{}".to_string());
-    let mut pub_return = use_signal(String::new);
-    let mut pub_drawdown = use_signal(String::new);
-    let mut pub_winrate = use_signal(String::new);
-    let mut pub_trades = use_signal(String::new);
     let mut publishing = use_signal(|| false);
 
     let mut rating_value = use_signal(|| 5i32);
     let mut rating_review = use_signal(String::new);
+    let mut rating_usage_type = use_signal(|| "paper".to_string());
+    let mut rating_duration_days = use_signal(String::new);
     let mut show_ratings: Signal<Option<String>> = use_signal(|| None);
     let mut ratings_list: Signal<Vec<RatingItem>> = use_signal(Vec::new);
 
     let mut is_logged_in = use_signal(|| false);
+    let mut is_admin = use_signal(|| false);
+    let mut admin_edit_strategy: Signal<Option<StrategyItem>> = use_signal(|| None);
+    let mut admin_edit_title = use_signal(String::new);
+    let mut admin_edit_description = use_signal(String::new);
+    let mut admin_edit_config = use_signal(String::new);
+    let mut admin_edit_public = use_signal(|| true);
+    let mut admin_edit_moderation = use_signal(|| "active".to_string());
+    let mut admin_edit_performance_source = use_signal(|| "self_reported".to_string());
+    let mut admin_edit_data_origin = use_signal(|| "user_upload".to_string());
+    let mut admin_edit_return = use_signal(String::new);
+    let mut admin_edit_drawdown = use_signal(String::new);
+    let mut admin_edit_winrate = use_signal(String::new);
+    let mut admin_edit_trades = use_signal(String::new);
+    let mut admin_edit_license = use_signal(|| "personal_use".to_string());
+    let mut admin_edit_allow_modifications = use_signal(|| false);
+    let mut admin_edit_allow_redistribution = use_signal(|| false);
+    let mut admin_edit_allow_commercial = use_signal(|| false);
 
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![is_logged_in];
+            to_owned![is_logged_in, is_admin];
             move || {
                 spawn_local(async move {
-                    if let Ok(resp) = grpc_text("GET", "/api/auth/me", None).await {
-                        if !resp.is_empty() {
-                            is_logged_in.set(true);
-                        }
+                    if let Ok(current) = rest_json::<CurrentUser>("GET", "/api/users/me", None).await {
+                        is_logged_in.set(true);
+                        is_admin.set(current.is_admin);
+                    } else {
+                        is_logged_in.set(false);
+                        is_admin.set(false);
                     }
                 });
             }
@@ -166,10 +232,17 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                     avg_rating: s.avg_rating,
                                     total_ratings: s.total_ratings,
                                     total_copies: s.total_copies,
+                                    performance_source: s.performance_source,
+                                    performance_data_origin: s.performance_data_origin,
                                     monthly_return_pct: s.monthly_return_pct,
                                     max_drawdown_pct: s.max_drawdown_pct,
                                     win_rate_pct: s.win_rate_pct,
                                     total_trades: s.total_trades,
+                                    license_kind: s.license_kind,
+                                    allow_modifications: s.allow_modifications,
+                                    allow_redistribution: s.allow_redistribution,
+                                    allow_commercial_use: s.allow_commercial_use,
+                                    moderation_status: s.moderation_status,
                                 }).collect();
                                 strategies.set(items);
                                 total_count.set(resp.total);
@@ -185,14 +258,14 @@ pub fn MarketplacePage(lang: Language) -> Element {
 
     #[cfg(target_arch = "wasm32")]
     {
-        let fetch = fetch_strategies.clone();
+        let mut fetch = fetch_strategies.clone();
         use_effect(move || {
             fetch();
         });
     }
 
-    let do_search = {
-        let fetch = fetch_strategies.clone();
+    let mut do_search = {
+        let mut fetch = fetch_strategies.clone();
         move |_| {
             current_page.set(1);
             fetch();
@@ -200,7 +273,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
     };
 
     let publish_strategy = {
-        to_owned![pub_title, pub_description, pub_pair, pub_exchange, pub_timeframe, pub_type, pub_risk, pub_config, pub_return, pub_drawdown, pub_winrate, pub_trades, publishing, show_publish, success_msg, error_msg];
+        to_owned![pub_title, pub_description, pub_pair, pub_exchange, pub_timeframe, pub_type, pub_risk, pub_config, publishing, show_publish, success_msg, error_msg];
         let fetch = fetch_strategies.clone();
         move |_| {
             #[cfg(target_arch = "wasm32")]
@@ -219,14 +292,10 @@ pub fn MarketplacePage(lang: Language) -> Element {
                 let stype = pub_type.read().clone();
                 let risk = pub_risk.read().clone();
                 let config = pub_config.read().clone();
-                let ret_str = pub_return.read().clone();
-                let dd_str = pub_drawdown.read().clone();
-                let wr_str = pub_winrate.read().clone();
-                let tr_str = pub_trades.read().clone();
-                let fetch = fetch.clone();
+                let mut fetch = fetch.clone();
 
                 spawn_local(async move {
-                    let mut body = serde_json::json!({
+                    let body = serde_json::json!({
                         "title": title.trim(),
                         "description": desc.trim(),
                         "pair": pair,
@@ -238,10 +307,6 @@ pub fn MarketplacePage(lang: Language) -> Element {
                         "is_public": true,
                         "price_cents": 0,
                     });
-                    if let Ok(v) = ret_str.parse::<f64>() { body["monthly_return_pct"] = serde_json::json!(v); }
-                    if let Ok(v) = dd_str.parse::<f64>() { body["max_drawdown_pct"] = serde_json::json!(v); }
-                    if let Ok(v) = wr_str.parse::<f64>() { body["win_rate_pct"] = serde_json::json!(v); }
-                    if let Ok(v) = tr_str.parse::<i64>() { body["total_trades"] = serde_json::json!(v); }
 
                     match grpc_text("POST", "/api/marketplace/strategies", Some(body.to_string())).await {
                         Ok(_) => {
@@ -250,10 +315,6 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             pub_title.set(String::new());
                             pub_description.set(String::new());
                             pub_config.set("{}".to_string());
-                            pub_return.set(String::new());
-                            pub_drawdown.set(String::new());
-                            pub_winrate.set(String::new());
-                            pub_trades.set(String::new());
                             fetch();
                         }
                         Err(e) => error_msg.set(Some(e)),
@@ -273,7 +334,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                 spawn_local(async move {
                     let url = format!("/api/marketplace/strategies/{}/copy", sid);
                     match grpc_text("POST", &url, Some("{}".to_string())).await {
-                        Ok(_) => success_msg.set(Some("Strategy copied to your configurations!".to_string())),
+                        Ok(_) => success_msg.set(Some("Strategy snapshot saved to your marketplace library.".to_string())),
                         Err(e) => error_msg.set(Some(e)),
                     }
                 });
@@ -281,8 +342,46 @@ pub fn MarketplacePage(lang: Language) -> Element {
         }
     };
 
+    let create_bot_from_strategy = {
+        to_owned![success_msg, error_msg];
+        move |strategy: StrategyItem| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                spawn_local(async move {
+                    let payload = merge_strategy_into_bot_payload(&strategy);
+                    match grpc_text("POST", "/api/bots", Some(payload.to_string())).await {
+                        Ok(text) => {
+                            let _ = grpc_text(
+                                "POST",
+                                &format!("/api/marketplace/strategies/{}/copy", strategy.id),
+                                Some("{}".to_string()),
+                            )
+                            .await;
+                            let message = serde_json::from_str::<Value>(&text)
+                                .ok()
+                                .and_then(|value| {
+                                    value
+                                        .get("message")
+                                        .and_then(|msg| msg.as_str())
+                                        .map(|msg| msg.to_string())
+                                })
+                                .unwrap_or_else(|| {
+                                    format!(
+                                        "Bot created from strategy \"{}\" and saved to your marketplace library.",
+                                        strategy.title
+                                    )
+                                });
+                            success_msg.set(Some(message));
+                        }
+                        Err(err) => error_msg.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
     let submit_rating = {
-        to_owned![rating_value, rating_review, success_msg, error_msg, selected_strategy];
+        to_owned![rating_value, rating_review, rating_usage_type, rating_duration_days, success_msg, error_msg, selected_strategy];
         let fetch = fetch_strategies.clone();
         move |_| {
             #[cfg(target_arch = "wasm32")]
@@ -290,11 +389,13 @@ pub fn MarketplacePage(lang: Language) -> Element {
                 if let Some(sid) = selected_strategy.read().clone() {
                     let rv = *rating_value.read();
                     let rr = rating_review.read().clone();
-                    let fetch = fetch.clone();
+                    let mut fetch = fetch.clone();
                     spawn_local(async move {
                         let body = serde_json::json!({
                             "rating": rv,
                             "review": if rr.is_empty() { None } else { Some(rr) },
+                            "usage_type": rating_usage_type.read().clone(),
+                            "duration_days": rating_duration_days.read().trim().parse::<i32>().ok(),
                         });
                         let url = format!("/api/marketplace/strategies/{}/rate", sid);
                         match grpc_text("POST", &url, Some(body.to_string())).await {
@@ -326,6 +427,9 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             let items: Vec<RatingItem> = list.into_iter().map(|r| RatingItem {
                                 rating: r.rating,
                                 review: r.review,
+                                usage_type: r.usage_type,
+                                duration_days: r.duration_days,
+                                verified: r.verified,
                                 created_at: r.created_at,
                             }).collect();
                             ratings_list.set(items);
@@ -346,25 +450,148 @@ pub fn MarketplacePage(lang: Language) -> Element {
         }
     };
 
+    let open_admin_edit = {
+        to_owned![
+            admin_edit_strategy,
+            admin_edit_title,
+            admin_edit_description,
+            admin_edit_config,
+            admin_edit_public,
+            admin_edit_moderation,
+            admin_edit_performance_source,
+            admin_edit_data_origin,
+            admin_edit_return,
+            admin_edit_drawdown,
+            admin_edit_winrate,
+            admin_edit_trades,
+            admin_edit_license,
+            admin_edit_allow_modifications,
+            admin_edit_allow_redistribution,
+            admin_edit_allow_commercial
+        ];
+        move |strategy: StrategyItem| {
+            admin_edit_title.set(strategy.title.clone());
+            admin_edit_description.set(strategy.description.clone());
+            admin_edit_config.set(strategy.config_json.clone());
+            admin_edit_public.set(true);
+            admin_edit_moderation.set(strategy.moderation_status.clone());
+            admin_edit_performance_source.set(strategy.performance_source.clone());
+            admin_edit_data_origin.set(strategy.performance_data_origin.clone());
+            admin_edit_return.set(strategy.monthly_return_pct.map(|v| format!("{v}")).unwrap_or_default());
+            admin_edit_drawdown.set(strategy.max_drawdown_pct.map(|v| format!("{v}")).unwrap_or_default());
+            admin_edit_winrate.set(strategy.win_rate_pct.map(|v| format!("{v}")).unwrap_or_default());
+            admin_edit_trades.set(strategy.total_trades.map(|v| format!("{v}")).unwrap_or_default());
+            admin_edit_license.set(strategy.license_kind.clone());
+            admin_edit_allow_modifications.set(strategy.allow_modifications);
+            admin_edit_allow_redistribution.set(strategy.allow_redistribution);
+            admin_edit_allow_commercial.set(strategy.allow_commercial_use);
+            admin_edit_strategy.set(Some(strategy));
+        }
+    };
+
+    let save_admin_strategy = {
+        to_owned![
+            admin_edit_strategy,
+            admin_edit_title,
+            admin_edit_description,
+            admin_edit_config,
+            admin_edit_public,
+            admin_edit_moderation,
+            admin_edit_performance_source,
+            admin_edit_data_origin,
+            admin_edit_return,
+            admin_edit_drawdown,
+            admin_edit_winrate,
+            admin_edit_trades,
+            admin_edit_license,
+            admin_edit_allow_modifications,
+            admin_edit_allow_redistribution,
+            admin_edit_allow_commercial,
+            success_msg,
+            error_msg
+        ];
+        let mut fetch = fetch_strategies.clone();
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let Some(strategy) = admin_edit_strategy.read().clone() else { return; };
+                let body = serde_json::json!({
+                    "title": admin_edit_title.read().clone(),
+                    "description": admin_edit_description.read().clone(),
+                    "config_json": admin_edit_config.read().clone(),
+                    "is_public": *admin_edit_public.read(),
+                    "moderation_status": admin_edit_moderation.read().clone(),
+                    "performance_source": admin_edit_performance_source.read().clone(),
+                    "performance_data_origin": admin_edit_data_origin.read().clone(),
+                    "monthly_return_pct": admin_edit_return.read().trim().parse::<f64>().ok(),
+                    "max_drawdown_pct": admin_edit_drawdown.read().trim().parse::<f64>().ok(),
+                    "win_rate_pct": admin_edit_winrate.read().trim().parse::<f64>().ok(),
+                    "total_trades": admin_edit_trades.read().trim().parse::<i64>().ok(),
+                    "license_kind": admin_edit_license.read().clone(),
+                    "allow_modifications": *admin_edit_allow_modifications.read(),
+                    "allow_redistribution": *admin_edit_allow_redistribution.read(),
+                    "allow_commercial_use": *admin_edit_allow_commercial.read()
+                });
+                let url = format!("/api/vault-9f3c7b/marketplace/strategies/{}", strategy.id);
+                spawn_local(async move {
+                    match grpc_text("PUT", &url, Some(body.to_string())).await {
+                        Ok(_) => {
+                            success_msg.set(Some("Strategy updated.".to_string()));
+                            admin_edit_strategy.set(None);
+                            fetch();
+                        }
+                        Err(err) => error_msg.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let delete_admin_strategy = {
+        to_owned![admin_edit_strategy, success_msg, error_msg, detail_strategy];
+        let mut fetch = fetch_strategies.clone();
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let Some(strategy) = admin_edit_strategy.read().clone() else { return; };
+                let url = format!("/api/vault-9f3c7b/marketplace/strategies/{}", strategy.id);
+                spawn_local(async move {
+                    match grpc_text("DELETE", &url, None).await {
+                        Ok(_) => {
+                            success_msg.set(Some("Strategy removed.".to_string()));
+                            admin_edit_strategy.set(None);
+                            detail_strategy.set(None);
+                            fetch();
+                        }
+                        Err(err) => error_msg.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
     rsx! {
         style { {MARKETPLACE_CSS} }
         div { class: "mp-container",
             div { class: "mp-header",
                 div { class: "mp-header-top",
                     h1 { class: "mp-title", "Strategy Marketplace" }
-                    p { class: "mp-subtitle", "Discover, share, and copy proven trading configurations from the community" }
+                    p { class: "mp-subtitle", "Discover, share, and copy community trading configurations. Listings do not display self-reported performance claims." }
                 }
                 div { class: "mp-header-actions",
                     if *is_logged_in.read() {
                         button {
                             class: "mp-btn mp-btn-primary",
-                            onclick: move |_| show_publish.set(!*show_publish.read()),
+                            onclick: move |_| {
+                                let current = *show_publish.read();
+                                show_publish.set(!current);
+                            },
                             if *show_publish.read() { "Cancel" } else { "Publish Strategy" }
                         }
                         button {
                             class: if *show_my_strategies.read() { "mp-btn mp-btn-accent" } else { "mp-btn mp-btn-outline" },
                             onclick: {
-                                let fetch = fetch_strategies.clone();
+                                let mut fetch = fetch_strategies.clone();
                                 move |_| {
                                     let current = *show_my_strategies.read();
                                     show_my_strategies.set(!current);
@@ -387,13 +614,13 @@ pub fn MarketplacePage(lang: Language) -> Element {
             if let Some(ref msg) = *success_msg.read() {
                 div { class: "mp-alert mp-alert-success",
                     span { "{msg}" }
-                    button { class: "mp-alert-close", onclick: move |_| success_msg.set(None), "x" }
+                    button { class: "mp-alert-close", r#type: "button", aria_label: "Dismiss success message", onclick: move |_| success_msg.set(None), "Dismiss" }
                 }
             }
             if let Some(ref msg) = *error_msg.read() {
                 div { class: "mp-alert mp-alert-error",
                     span { "{msg}" }
-                    button { class: "mp-alert-close", onclick: move |_| error_msg.set(None), "x" }
+                    button { class: "mp-alert-close", r#type: "button", aria_label: "Dismiss error message", onclick: move |_| error_msg.set(None), "Dismiss" }
                 }
             }
 
@@ -486,45 +713,6 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                 option { value: "extreme", "Extreme" }
                             }
                         }
-                        div { class: "mp-form-group",
-                            label { "Monthly Return %" }
-                            input {
-                                r#type: "number",
-                                step: "0.1",
-                                placeholder: "e.g. 8.5",
-                                value: "{pub_return}",
-                                oninput: move |e| pub_return.set(e.value()),
-                            }
-                        }
-                        div { class: "mp-form-group",
-                            label { "Max Drawdown %" }
-                            input {
-                                r#type: "number",
-                                step: "0.1",
-                                placeholder: "e.g. 12.3",
-                                value: "{pub_drawdown}",
-                                oninput: move |e| pub_drawdown.set(e.value()),
-                            }
-                        }
-                        div { class: "mp-form-group",
-                            label { "Win Rate %" }
-                            input {
-                                r#type: "number",
-                                step: "0.1",
-                                placeholder: "e.g. 67.2",
-                                value: "{pub_winrate}",
-                                oninput: move |e| pub_winrate.set(e.value()),
-                            }
-                        }
-                        div { class: "mp-form-group",
-                            label { "Total Trades" }
-                            input {
-                                r#type: "number",
-                                placeholder: "e.g. 450",
-                                value: "{pub_trades}",
-                                oninput: move |e| pub_trades.set(e.value()),
-                            }
-                        }
                         div { class: "mp-form-group mp-form-full",
                             label { "Configuration JSON" }
                             textarea {
@@ -533,6 +721,11 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                 value: "{pub_config}",
                                 oninput: move |e| pub_config.set(e.value()),
                                 style: "font-family: 'IBM Plex Mono', monospace; font-size: 0.85rem;",
+                            }
+                        }
+                        div { class: "mp-form-group mp-form-full",
+                            p { class: "mp-empty-text", style: "margin: 0;",
+                                "Performance claims are not accepted in marketplace listings. Share the configuration and strategy description only."
                             }
                         }
                     }
@@ -555,7 +748,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                         value: "{search_query}",
                         oninput: move |e| search_query.set(e.value()),
                         onkeypress: {
-                            let do_search = do_search.clone();
+                            let mut do_search = do_search.clone();
                             move |e: KeyboardEvent| {
                                 if e.key() == Key::Enter {
                                     do_search(());
@@ -563,14 +756,18 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             }
                         },
                     }
-                    button { class: "mp-btn mp-btn-small", onclick: do_search.clone(), "Search" }
+                    button {
+                        class: "mp-btn mp-btn-small",
+                        onclick: move |_| do_search(()),
+                        "Search"
+                    }
                 }
                 div { class: "mp-filter-row",
                     select {
                         class: "mp-filter-select",
                         value: "{filter_exchange}",
                         onchange: {
-                            let fetch = fetch_strategies.clone();
+                            let mut fetch = fetch_strategies.clone();
                             move |e: Event<FormData>| {
                                 filter_exchange.set(e.value());
                                 current_page.set(1);
@@ -587,7 +784,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                         class: "mp-filter-select",
                         value: "{filter_pair}",
                         onchange: {
-                            let fetch = fetch_strategies.clone();
+                            let mut fetch = fetch_strategies.clone();
                             move |e: Event<FormData>| {
                                 filter_pair.set(e.value());
                                 current_page.set(1);
@@ -605,7 +802,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                         class: "mp-filter-select",
                         value: "{filter_type}",
                         onchange: {
-                            let fetch = fetch_strategies.clone();
+                            let mut fetch = fetch_strategies.clone();
                             move |e: Event<FormData>| {
                                 filter_type.set(e.value());
                                 current_page.set(1);
@@ -625,7 +822,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                         class: "mp-filter-select",
                         value: "{filter_risk}",
                         onchange: {
-                            let fetch = fetch_strategies.clone();
+                            let mut fetch = fetch_strategies.clone();
                             move |e: Event<FormData>| {
                                 filter_risk.set(e.value());
                                 current_page.set(1);
@@ -642,7 +839,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                         class: "mp-filter-select",
                         value: "{sort_by}",
                         onchange: {
-                            let fetch = fetch_strategies.clone();
+                            let mut fetch = fetch_strategies.clone();
                             move |e: Event<FormData>| {
                                 sort_by.set(e.value());
                                 current_page.set(1);
@@ -698,25 +895,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                 if let Some(ret) = detail.monthly_return_pct {
                                     div { class: "mp-detail-stat",
                                         span { class: "mp-detail-stat-value mp-positive", "{ret:.1}%" }
-                                        span { class: "mp-detail-stat-label", "Monthly Return" }
-                                    }
-                                }
-                                if let Some(dd) = detail.max_drawdown_pct {
-                                    div { class: "mp-detail-stat",
-                                        span { class: "mp-detail-stat-value mp-negative", "{dd:.1}%" }
-                                        span { class: "mp-detail-stat-label", "Max Drawdown" }
-                                    }
-                                }
-                                if let Some(wr) = detail.win_rate_pct {
-                                    div { class: "mp-detail-stat",
-                                        span { class: "mp-detail-stat-value", "{wr:.1}%" }
-                                        span { class: "mp-detail-stat-label", "Win Rate" }
-                                    }
-                                }
-                                if let Some(trades) = detail.total_trades {
-                                    div { class: "mp-detail-stat",
-                                        span { class: "mp-detail-stat-value", "{trades}" }
-                                        span { class: "mp-detail-stat-label", "Total Trades" }
+                                        span { class: "mp-detail-stat-label", "{performance_source_label(&detail.performance_source)}" }
                                     }
                                 }
                                 div { class: "mp-detail-stat",
@@ -727,6 +906,10 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                     span { class: "mp-detail-stat-value", "{detail.total_copies}" }
                                     span { class: "mp-detail-stat-label", "Copies" }
                                 }
+                                div { class: "mp-detail-stat",
+                                    span { class: "mp-detail-stat-value", "{license_label(&detail.license_kind)}" }
+                                    span { class: "mp-detail-stat-label", "License" }
+                                }
                             }
                             div { class: "mp-detail-config",
                                 h4 { "Configuration" }
@@ -736,8 +919,29 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                 "Published by ",
                                 strong { "{detail.author_username}" }
                             }
+                            p {
+                                class: "mp-detail-desc",
+                                style: "margin-top: 0.9rem; font-size: 0.92rem; color: var(--text-muted, #8899a6);",
+                                "Create Bot launches a new bot from this strategy's saved parameters. Save Snapshot keeps a reusable marketplace copy."
+                            }
+                            p {
+                                class: "mp-detail-desc",
+                                style: "margin-top: 0.35rem; font-size: 0.92rem; color: var(--text-muted, #8899a6);",
+                                "Only traders who save a strategy can leave a review. Performance labels show whether results are verified live, verified paper, backtested, or seller-reported."
+                            }
                             div { class: "mp-detail-actions",
                                 if *is_logged_in.read() {
+                                    {
+                                        let strategy_for_create = detail.clone();
+                                        let create = create_bot_from_strategy.clone();
+                                        rsx! {
+                                            button {
+                                                class: "mp-btn mp-btn-accent",
+                                                onclick: move |_| create(strategy_for_create.clone()),
+                                                "Create Bot"
+                                            }
+                                        }
+                                    }
                                     {
                                         let sid = detail.id.clone();
                                         let copy = copy_strategy.clone();
@@ -745,7 +949,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                             button {
                                                 class: "mp-btn mp-btn-primary",
                                                 onclick: move |_| copy(sid.clone()),
-                                                "Copy Strategy"
+                                                "Save Snapshot"
                                             }
                                         }
                                     }
@@ -757,13 +961,13 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                                 onclick: move |_| {
                                                     selected_strategy.set(Some(sid.clone()));
                                                 },
-                                                "Rate"
+                                                "Review after saving"
                                             }
                                         }
                                     }
                                     {
                                         let sid = detail.id.clone();
-                                        let lr = load_ratings.clone();
+                                        let mut lr = load_ratings.clone();
                                         rsx! {
                                             button {
                                                 class: "mp-btn mp-btn-outline",
@@ -773,6 +977,96 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                         }
                                     }
                                 }
+                                if *is_admin.read() {
+                                    {
+                                        let strategy = detail.clone();
+                                        let mut open_admin_edit = open_admin_edit.clone();
+                                        rsx! {
+                                            button {
+                                                class: "mp-btn mp-btn-outline",
+                                                onclick: move |_| open_admin_edit(strategy.clone()),
+                                                "Admin Edit"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let Some(ref current) = *admin_edit_strategy.read() {
+                    div { class: "mp-rating-overlay",
+                        onclick: move |_| admin_edit_strategy.set(None),
+                        div {
+                            class: "mp-rating-modal",
+                            style: "max-width: 760px; width: min(760px, 92vw);",
+                            onclick: move |e| e.stop_propagation(),
+                            h3 { "Admin Edit Strategy" }
+                            input { class: "mp-rating-text", value: "{admin_edit_title}", oninput: move |e| admin_edit_title.set(e.value()) }
+                            textarea { class: "mp-rating-text", rows: "3", value: "{admin_edit_description}", oninput: move |e| admin_edit_description.set(e.value()) }
+                            textarea { class: "mp-rating-text", rows: "5", value: "{admin_edit_config}", oninput: move |e| admin_edit_config.set(e.value()) }
+                            select { class: "mp-rating-text", value: "{admin_edit_moderation}", onchange: move |e| admin_edit_moderation.set(e.value()),
+                                option { value: "active", "Active" }
+                                option { value: "pending_review", "Pending review" }
+                                option { value: "removed", "Removed" }
+                            }
+                            label { style: "display:flex; gap:0.45rem; align-items:center; color: var(--text-muted);",
+                                input { r#type: "checkbox", checked: *admin_edit_public.read(), onchange: move |_| {
+                                    let next_value = !*admin_edit_public.read();
+                                    admin_edit_public.set(next_value);
+                                } }
+                                "Publicly visible"
+                            }
+                            select { class: "mp-rating-text", value: "{admin_edit_performance_source}", onchange: move |e| admin_edit_performance_source.set(e.value()),
+                                option { value: "verified_live", "Verified live" }
+                                option { value: "verified_paper", "Verified paper" }
+                                option { value: "backtest", "Backtest" }
+                                option { value: "self_reported", "Self-reported" }
+                            }
+                            select { class: "mp-rating-text", value: "{admin_edit_data_origin}", onchange: move |e| admin_edit_data_origin.set(e.value()),
+                                option { value: "internal_execution_engine", "Internal execution engine" }
+                                option { value: "broker_api", "Broker API" }
+                                option { value: "user_upload", "User upload" }
+                            }
+                            div { style: "display:grid; grid-template-columns: repeat(2, minmax(0,1fr)); gap: 0.75rem;",
+                                input { class: "mp-rating-text", r#type: "number", step: "0.1", placeholder: "Monthly return %", value: "{admin_edit_return}", oninput: move |e| admin_edit_return.set(e.value()) }
+                                input { class: "mp-rating-text", r#type: "number", step: "0.1", placeholder: "Max drawdown %", value: "{admin_edit_drawdown}", oninput: move |e| admin_edit_drawdown.set(e.value()) }
+                                input { class: "mp-rating-text", r#type: "number", step: "0.1", placeholder: "Win rate %", value: "{admin_edit_winrate}", oninput: move |e| admin_edit_winrate.set(e.value()) }
+                                input { class: "mp-rating-text", r#type: "number", placeholder: "Total trades", value: "{admin_edit_trades}", oninput: move |e| admin_edit_trades.set(e.value()) }
+                            }
+                            select { class: "mp-rating-text", value: "{admin_edit_license}", onchange: move |e| admin_edit_license.set(e.value()),
+                                option { value: "personal_use", "Personal use" }
+                                option { value: "no_redistribution", "No redistribution" }
+                                option { value: "modifiable", "Modifiable" }
+                                option { value: "commercial_use_allowed", "Commercial use allowed" }
+                            }
+                            label { style: "display:flex; gap:0.45rem; align-items:center; color: var(--text-muted);",
+                                input { r#type: "checkbox", checked: *admin_edit_allow_modifications.read(), onchange: move |_| {
+                                    let next_value = !*admin_edit_allow_modifications.read();
+                                    admin_edit_allow_modifications.set(next_value);
+                                } }
+                                "Allow modifications"
+                            }
+                            label { style: "display:flex; gap:0.45rem; align-items:center; color: var(--text-muted);",
+                                input { r#type: "checkbox", checked: *admin_edit_allow_redistribution.read(), onchange: move |_| {
+                                    let next_value = !*admin_edit_allow_redistribution.read();
+                                    admin_edit_allow_redistribution.set(next_value);
+                                } }
+                                "Allow redistribution"
+                            }
+                            label { style: "display:flex; gap:0.45rem; align-items:center; color: var(--text-muted);",
+                                input { r#type: "checkbox", checked: *admin_edit_allow_commercial.read(), onchange: move |_| {
+                                    let next_value = !*admin_edit_allow_commercial.read();
+                                    admin_edit_allow_commercial.set(next_value);
+                                } }
+                                "Allow commercial use"
+                            }
+                            p { class: "mp-empty-text", "Editing strategy: {current.title}" }
+                            div { class: "mp-rating-actions",
+                                button { class: "mp-btn mp-btn-primary", onclick: save_admin_strategy, "Save Changes" }
+                                button { class: "mp-btn mp-btn-outline", style: "border-color: rgba(248,113,113,0.45); color: #fecaca;", onclick: delete_admin_strategy, "Delete Strategy" }
+                                button { class: "mp-btn mp-btn-outline", onclick: move |_| admin_edit_strategy.set(None), "Close" }
                             }
                         }
                     }
@@ -794,9 +1088,24 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                     }
                                 }
                             }
+                            select {
+                                class: "mp-rating-text",
+                                value: "{rating_usage_type}",
+                                onchange: move |e| rating_usage_type.set(e.value()),
+                                option { value: "paper", "Paper trading" }
+                                option { value: "live", "Live trading" }
+                            }
+                            input {
+                                class: "mp-rating-text",
+                                r#type: "number",
+                                min: "0",
+                                placeholder: "Days used (optional)",
+                                value: "{rating_duration_days}",
+                                oninput: move |e| rating_duration_days.set(e.value()),
+                            }
                             textarea {
                                 class: "mp-rating-text",
-                                placeholder: "Write a review (optional)...",
+                                placeholder: "Write a review after testing the saved snapshot...",
                                 rows: "3",
                                 value: "{rating_review}",
                                 oninput: move |e| rating_review.set(e.value()),
@@ -805,6 +1114,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                 button { class: "mp-btn mp-btn-primary", onclick: submit_rating, "Submit Rating" }
                                 button { class: "mp-btn mp-btn-outline", onclick: move |_| selected_strategy.set(None), "Cancel" }
                             }
+                            p { class: "mp-empty-text", style: "margin: 0.65rem 0 0;", "Reviews are only accepted after the strategy is saved to your marketplace library." }
                         }
                     }
                 }
@@ -817,7 +1127,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             onclick: move |e| e.stop_propagation(),
                             h3 { "Reviews" }
                             if ratings_list.read().is_empty() {
-                                p { class: "mp-empty-text", "No reviews yet." }
+                                p { class: "mp-empty-text", "No reviews yet. Be the first trader to leave feedback on this setup." }
                             }
                             for r in ratings_list.read().iter() {
                                 div { class: "mp-review-card",
@@ -825,12 +1135,18 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                         for _i in 0..r.rating { span { class: "mp-star-small mp-star-active", "★" } }
                                         for _i in r.rating..5 { span { class: "mp-star-small", "★" } }
                                     }
+                                    p { class: "mp-review-text", style: "margin-bottom: 0.35rem;",
+                                        if r.verified { "Verified use" } else { "Unverified" }
+                                        " • "
+                                        if r.usage_type == "live" { "Live trading" } else { "Paper trading" }
+                                        if let Some(days) = r.duration_days { " • {days} days" }
+                                    }
                                     if let Some(ref review) = r.review {
                                         p { class: "mp-review-text", "{review}" }
                                     }
                                 }
                             }
-                            button { class: "mp-btn mp-btn-outline", onclick: move |_| show_ratings.set(None), "Close" }
+                            button { class: "mp-btn mp-btn-outline", r#type: "button", onclick: move |_| show_ratings.set(None), "Done" }
                         }
                     }
                 }
@@ -842,12 +1158,12 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             let sid2 = strategy.id.clone();
                             let sid3 = strategy.id.clone();
                             let copy = copy_strategy.clone();
-                            let ld = load_detail.clone();
+                                            let mut ld = load_detail.clone();
                             rsx! {
                                 div { class: "mp-card",
                                     div { class: "mp-card-header",
                                         onclick: {
-                                            let ld = ld.clone();
+                                            let mut ld = ld.clone();
                                             let sid = sid.clone();
                                             move |_| ld(sid.clone())
                                         },
@@ -865,23 +1181,11 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                         {strategy.description.chars().take(120).collect::<String>()}
                                         if strategy.description.len() > 120 { "..." }
                                     }
-                                    div { class: "mp-card-metrics",
-                                        if let Some(ret) = strategy.monthly_return_pct {
+                                    if let Some(ret) = strategy.monthly_return_pct {
+                                        div { class: "mp-card-metrics",
                                             div { class: "mp-metric",
                                                 span { class: "mp-metric-value mp-positive", "{ret:.1}%" }
-                                                span { class: "mp-metric-label", "Return" }
-                                            }
-                                        }
-                                        if let Some(dd) = strategy.max_drawdown_pct {
-                                            div { class: "mp-metric",
-                                                span { class: "mp-metric-value mp-negative", "{dd:.1}%" }
-                                                span { class: "mp-metric-label", "Drawdown" }
-                                            }
-                                        }
-                                        if let Some(wr) = strategy.win_rate_pct {
-                                            div { class: "mp-metric",
-                                                span { class: "mp-metric-value", "{wr:.1}%" }
-                                                span { class: "mp-metric-label", "Win Rate" }
+                                                span { class: "mp-metric-label", "{performance_source_label(&strategy.performance_source)}" }
                                             }
                                         }
                                     }
@@ -892,10 +1196,21 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                         }
                                         div { class: "mp-card-actions",
                                             if *is_logged_in.read() {
+                                                {
+                                                    let strategy_for_create = strategy.clone();
+                                                    let create = create_bot_from_strategy.clone();
+                                                    rsx! {
+                                                        button {
+                                                            class: "mp-btn mp-btn-small mp-btn-accent",
+                                                            onclick: move |_| create(strategy_for_create.clone()),
+                                                            "Create Bot"
+                                                        }
+                                                    }
+                                                }
                                                 button {
                                                     class: "mp-btn mp-btn-small mp-btn-primary",
                                                     onclick: move |_| copy(sid2.clone()),
-                                                    "Copy"
+                                                    "Save"
                                                 }
                                                 button {
                                                     class: "mp-btn mp-btn-small mp-btn-outline",
@@ -922,7 +1237,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                     class: "mp-btn mp-btn-small",
                                     disabled: cp <= 1,
                                     onclick: {
-                                        let fetch = fetch.clone();
+                                        let mut fetch = fetch.clone();
                                         move |_| {
                                             current_page.set(cp - 1);
                                             fetch();
@@ -935,7 +1250,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                     class: "mp-btn mp-btn-small",
                                     disabled: cp >= total_pages,
                                     onclick: {
-                                        let fetch = fetch.clone();
+                                        let mut fetch = fetch.clone();
                                         move |_| {
                                             current_page.set(cp + 1);
                                             fetch();
@@ -971,17 +1286,45 @@ struct StrategyItem {
     avg_rating: f64,
     total_ratings: i64,
     total_copies: i64,
+    performance_source: String,
+    performance_data_origin: String,
     monthly_return_pct: Option<f64>,
     max_drawdown_pct: Option<f64>,
     win_rate_pct: Option<f64>,
     total_trades: Option<i64>,
+    license_kind: String,
+    allow_modifications: bool,
+    allow_redistribution: bool,
+    allow_commercial_use: bool,
+    moderation_status: String,
 }
 
 #[derive(Clone, Debug)]
 struct RatingItem {
     rating: i32,
     review: Option<String>,
+    usage_type: String,
+    duration_days: Option<i32>,
+    verified: bool,
     created_at: String,
+}
+
+fn performance_source_label(value: &str) -> &'static str {
+    match value {
+        "verified_live" => "Live, verified",
+        "verified_paper" => "Paper, verified",
+        "backtest" => "Backtested",
+        _ => "Seller-reported",
+    }
+}
+
+fn license_label(value: &str) -> &'static str {
+    match value {
+        "no_redistribution" => "No redistribution",
+        "modifiable" => "Modifiable",
+        "commercial_use_allowed" => "Commercial use allowed",
+        _ => "Personal use only",
+    }
 }
 
 const MARKETPLACE_CSS: &str = r#"

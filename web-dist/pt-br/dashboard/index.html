@@ -12221,7 +12221,7 @@ body {
 
 .market-pulse-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0.75rem;
 }
 
@@ -12644,7 +12644,7 @@ body {
   }
 
   .market-pulse-grid {
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .stats-section,
@@ -13885,6 +13885,25 @@ body {
   overflow: hidden;
 }
 
+.dashboard-page .auth-form.auth-form-register {
+  max-width: min(1180px, calc(100vw - 2rem));
+  padding: 2.25rem 2.35rem;
+  border-radius: 28px;
+  background:
+    radial-gradient(circle at top right, rgba(0, 200, 150, 0.12), transparent 24%),
+    radial-gradient(circle at bottom left, rgba(41, 121, 255, 0.1), transparent 28%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.018));
+  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.38), 0 0 80px rgba(0, 200, 150, 0.05);
+}
+
+.dashboard-page .auth-form.auth-form-register::before {
+  height: 3px;
+}
+
+.dashboard-page .auth-form.auth-form-register #register-form {
+  width: 100%;
+}
+
 .dashboard-page .auth-form::before {
   content: '';
   position: absolute;
@@ -14004,6 +14023,13 @@ body {
   .dashboard-page .auth-form {
     margin: 1.5rem;
     padding: 1.5rem;
+  }
+
+  .dashboard-page .auth-form.auth-form-register {
+    max-width: calc(100vw - 1.5rem);
+    padding: 1.35rem 1rem;
+    margin: 0.75rem;
+    border-radius: 20px;
   }
 
   .dashboard-page .dashboard-hero {
@@ -15024,369 +15050,1033 @@ h1, h2, h3, h4, h5 {
 </head>
 <body>
     <noscript>This application requires JavaScript to run.</noscript>
-    <div id="main"><div class="app-root"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand"><i class="fas fa-chart-line"></i><span style="margin-left: 0.5rem;">EpochalQuant</span></a><button class="navbar-toggler"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav"><ul class="navbar-nav nav-primary"><li class="nav-item"><a href="/pt-br" class="nav-link">Início</a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link">Blog</a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page">Painel</a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle">Mais</summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link">Registrar</a><a href="/pt-br/freebies" class="nav-link">Guias</a><a href="/pt-br/affiliate" class="nav-link">Afiliados</a><a href="/pt-br/reseller" class="nav-link">Revendedores</a><a href="/pt-br/business" class="nav-link">Empresas</a><a href="/pt-br/profile" class="nav-link">Perfil</a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom">Entrar</a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta">Começar</a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select">Idioma</label><select class="language-select" id="language-select" value="pt-br"><option value="en-us">English</option><option value="pt-br" selected=true>Português (BR)</option><option value="es">Español</option></select></div></div></div></div></nav><div class="dashboard-page"><div class="container dashboard-console" style="padding: 7.5rem 0 3rem;"><style>
-                    .dashboard-console {
-                        position: relative;
-                        padding-bottom: 4rem;
-                        scroll-margin-top: 6rem;
+    <div id="main"><div class="app-root" data-node-hydration="792"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/pt-br" class="navbar-brand" data-node-hydration="793,click:1"><i class="fas fa-chart-line" data-node-hydration="794"></i><span style="margin-left: 0.5rem;" data-node-hydration="795"><!--node-id796-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="797,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="798"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="799"><a href="/pt-br" class="nav-link" data-node-hydration="800,click:1"><!--node-id801-->Início<!--#--></a></li><li class="nav-item"><a href="/pt-br/blog" class="nav-link" data-node-hydration="802,click:1"><!--node-id803-->Blog<!--#--></a></li><li class="nav-item"><a href="/pt-br/dashboard" class="nav-link" aria-current="page" data-node-hydration="804,click:1"><!--node-id805-->Painel<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id806-->Mais<!--#--></summary><div class="nav-more-panel"><a href="/pt-br/register" class="nav-link" data-node-hydration="807,click:1"><!--node-id808-->Registrar<!--#--></a><a href="/pt-br/freebies" class="nav-link" data-node-hydration="809,click:1"><!--node-id810-->Guias<!--#--></a><a href="/pt-br/affiliate" class="nav-link" data-node-hydration="811,click:1"><!--node-id812-->Afiliados<!--#--></a><a href="/pt-br/reseller" class="nav-link" data-node-hydration="813,click:1"><!--node-id814-->Revendedores<!--#--></a><a href="/pt-br/business" class="nav-link" data-node-hydration="815,click:1"><!--node-id816-->Empresas<!--#--></a><a href="/pt-br/profile" class="nav-link" data-node-hydration="817,click:1"><!--node-id818-->Perfil<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/pt-br/login" class="btn btn-outline-custom" data-node-hydration="819,click:1"><!--node-id820-->Entrar<!--#--></a><a href="/pt-br/register" class="btn btn-primary-custom nav-cta" data-node-hydration="821,click:1"><!--node-id822-->Começar<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id823-->Idioma<!--#--></label><select class="language-select" id="language-select" value="pt-br" data-node-hydration="824,change:1"><option value="en-us" data-node-hydration="825"><!--node-id826-->English<!--#--></option><option value="pt-br" selected=true data-node-hydration="827"><!--node-id828-->Português (BR)<!--#--></option><option value="es" data-node-hydration="829"><!--node-id830-->Español<!--#--></option></select></div></div></div></div></nav><div class="dashboard-page" data-node-hydration="831"><div class="dex-shell" style="padding-top: 5rem;"><style><!--node-id832-->
+                    .dex-shell {
+                        max-width: 1600px;
+                        margin: 0 auto;
+                        padding: 0 1rem 4rem;
                     }
 
-                    .dashboard-console::before {
-                        content: "";
-                        position: absolute;
-                        inset: 0 0 auto 0;
-                        height: 22rem;
-                        border-radius: 32px;
-                        background:
-                            radial-gradient(circle at top left, rgba(45, 212, 191, 0.16), transparent 34%),
-                            radial-gradient(circle at top right, rgba(96, 165, 250, 0.14), transparent 30%);
-                        pointer-events: none;
-                        z-index: 0;
-                    }
-
-                    .dashboard-console > * {
-                        position: relative;
-                        z-index: 1;
-                    }
-
-                    .dashboard-console #dashboard-bots,
-                    .dashboard-console #dashboard-metrics,
-                    .dashboard-console #dashboard-setup,
-                    .dashboard-console #dashboard-automation,
-                    .dashboard-console #dashboard-operations,
-                    .dashboard-console #dashboard-market {
-                        scroll-margin-top: 8rem;
-                    }
-
-                    .dashboard-shell-header {
+                    .dex-topbar {
                         display: flex;
-                        align-items: flex-start;
+                        align-items: center;
                         justify-content: space-between;
                         gap: 1rem;
+                        padding: 0.9rem 1.4rem;
                         margin-bottom: 1rem;
-                        padding: 1.4rem 1.5rem;
-                        border: 1px solid rgba(148, 163, 184, 0.14);
-                        border-radius: 24px;
-                        background: linear-gradient(145deg, rgba(10, 18, 34, 0.94), rgba(14, 24, 44, 0.9));
-                        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.22);
+                        background: linear-gradient(135deg, rgba(8, 14, 26, 0.98), rgba(10, 20, 36, 0.96));
+                        border: 1px solid rgba(255,255,255,0.07);
+                        border-radius: 18px;
+                        backdrop-filter: blur(16px);
+                        box-shadow: 0 4px 24px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.04);
                     }
 
-                    .dashboard-shell-badges,
-                    .dashboard-jumpbar {
+                    .dex-topbar-left {
+                        display: flex;
+                        align-items: center;
+                        gap: 1rem;
+                    }
+
+                    .dex-logo-badge {
+                        display: flex;
+                        align-items: center;
+                        gap: 0.5rem;
+                        color: #00c896;
+                        font-weight: 800;
+                        font-size: 1.05rem;
+                        letter-spacing: -0.02em;
+                    }
+
+                    .dex-user-info {
+                        display: flex;
+                        flex-direction: column;
+                    }
+
+                    .dex-username {
+                        color: #f8fafc;
+                        font-weight: 700;
+                        font-size: 0.88rem;
+                    }
+
+                    .dex-tier {
+                        color: #00c896;
+                        font-size: 0.72rem;
+                        font-weight: 600;
+                        letter-spacing: 0.04em;
+                        text-transform: uppercase;
+                    }
+
+                    .dex-stats-bar {
+                        display: grid;
+                        grid-template-columns: repeat(4, minmax(0, 1fr));
+                        gap: 0.7rem;
+                        margin-bottom: 1rem;
+                    }
+
+                    .dex-stat {
+                        padding: 0.9rem 1rem 0.9rem 1.1rem;
+                        background: linear-gradient(135deg, rgba(10, 18, 32, 0.95), rgba(6, 12, 22, 0.98));
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-left: 3px solid rgba(0, 200, 150, 0.45);
+                        border-radius: 14px;
+                        position: relative;
+                        overflow: hidden;
+                        transition: border-color 200ms ease, box-shadow 200ms ease, transform 150ms ease;
+                    }
+
+                    .dex-stat:hover {
+                        border-color: rgba(0, 200, 150, 0.35);
+                        border-left-color: rgba(0, 200, 150, 0.8);
+                        box-shadow: 0 4px 20px rgba(0, 200, 150, 0.08), 0 0 0 1px rgba(0,200,150,0.08);
+                        transform: translateY(-1px);
+                    }
+
+                    .dex-stat::after {
+                        content: '';
+                        position: absolute;
+                        inset: 0;
+                        background: linear-gradient(135deg, rgba(0,200,150,0.04) 0%, transparent 60%);
+                        pointer-events: none;
+                    }
+
+                    .dex-stat-val {
+                        display: block;
+                        color: #f8fafc;
+                        font-size: 1.55rem;
+                        font-weight: 800;
+                        letter-spacing: -0.035em;
+                        line-height: 1;
+                        font-family: "IBM Plex Mono", monospace;
+                    }
+
+                    .dex-stat-lbl {
+                        display: block;
+                        color: rgba(148, 163, 184, 0.6);
+                        font-size: 0.7rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.08em;
+                        margin-top: 0.38rem;
+                    }
+
+                    .dex-stat-change {
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 0.2rem;
+                        font-size: 0.7rem;
+                        font-weight: 700;
+                        margin-top: 0.25rem;
+                        padding: 0.1rem 0.4rem;
+                        border-radius: 999px;
+                    }
+
+                    .dex-stat-change.up {
+                        color: #00c896;
+                        background: rgba(0, 200, 150, 0.1);
+                    }
+
+                    .dex-stat-change.down {
+                        color: #ff7070;
+                        background: rgba(255, 112, 112, 0.1);
+                    }
+
+                    .dex-layout {
+                        display: grid;
+                        grid-template-columns: 276px 1fr;
+                        gap: 0.85rem;
+                        align-items: start;
+                        margin-bottom: 1rem;
+                    }
+
+                    .dex-bot-sidebar {
+                        display: flex;
+                        flex-direction: column;
+                        gap: 0.6rem;
+                        position: sticky;
+                        top: 5.5rem;
+                        max-height: calc(100vh - 8rem);
+                        overflow-y: auto;
+                        scrollbar-width: thin;
+                        scrollbar-color: rgba(0,200,150,0.3) transparent;
+                    }
+
+                    .dex-create-btn {
+                        display: flex;
+                        align-items: center;
+                        justify-content: center;
+                        gap: 0.5rem;
+                        width: 100%;
+                        padding: 0.7rem 1rem;
+                        background: linear-gradient(135deg, #00c896, #00a87a);
+                        border: none;
+                        border-radius: 12px;
+                        color: #051510;
+                        font-weight: 700;
+                        font-size: 0.88rem;
+                        cursor: pointer;
+                        transition: opacity 150ms ease, transform 100ms ease;
+                    }
+
+                    .dex-create-btn:hover {
+                        opacity: 0.9;
+                        transform: translateY(-1px);
+                    }
+
+                    .dex-bot-card {
+                        padding: 0.85rem 0.95rem 0.85rem 1rem;
+                        background: rgba(10, 18, 32, 0.85);
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-left: 3px solid rgba(148, 163, 184, 0.2);
+                        border-radius: 14px;
+                        cursor: pointer;
+                        transition: border-color 170ms ease, background 170ms ease, box-shadow 170ms ease, transform 120ms ease;
+                        position: relative;
+                    }
+
+                    .dex-bot-card:hover {
+                        border-color: rgba(0, 200, 150, 0.25);
+                        border-left-color: rgba(0, 200, 150, 0.5);
+                        background: rgba(0, 200, 150, 0.04);
+                        transform: translateX(2px);
+                    }
+
+                    .dex-bot-card.is-selected {
+                        border-color: rgba(0, 200, 150, 0.4);
+                        border-left-color: #00c896;
+                        background: rgba(0, 200, 150, 0.07);
+                        box-shadow: 0 2px 16px rgba(0, 200, 150, 0.1), inset 0 0 0 1px rgba(0,200,150,0.12);
+                    }
+
+                    .dex-bot-card.is-active-bot {
+                        border-left-color: rgba(0, 200, 150, 0.7);
+                    }
+
+                    .dex-bot-card-top {
+                        display: flex;
+                        align-items: center;
+                        justify-content: space-between;
+                        gap: 0.5rem;
+                        margin-bottom: 0.55rem;
+                    }
+
+                    .dex-bot-name {
+                        color: #f8fafc;
+                        font-weight: 700;
+                        font-size: 0.88rem;
+                        white-space: nowrap;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                    }
+
+                    .dex-bot-symbol {
+                        color: rgba(148, 163, 184, 0.7);
+                        font-size: 0.76rem;
+                        margin-top: 0.12rem;
+                    }
+
+                    .dex-status-dot {
+                        display: inline-block;
+                        width: 7px;
+                        height: 7px;
+                        border-radius: 50%;
+                        margin-right: 0.3rem;
+                    }
+
+                    .dex-status-dot.active {
+                        background: #00c896;
+                        box-shadow: 0 0 6px #00c896;
+                        animation: pulse-dot 2s ease-in-out infinite;
+                    }
+
+                    .dex-status-dot.inactive {
+                        background: rgba(148, 163, 184, 0.4);
+                    }
+
+                    @keyframes pulse-dot {
+                        0%, 100% { opacity: 1; }
+                        50% { opacity: 0.4; }
+                    }
+
+                    .dex-bot-params {
+                        display: grid;
+                        grid-template-columns: 1fr 1fr;
+                        gap: 0.3rem;
+                        margin-bottom: 0.55rem;
+                    }
+
+                    .dex-param {
+                        padding: 0.32rem 0.5rem;
+                        background: rgba(255,255,255,0.03);
+                        border-radius: 7px;
+                        display: flex;
+                        flex-direction: column;
+                    }
+
+                    .dex-param-lbl {
+                        color: rgba(148, 163, 184, 0.55);
+                        font-size: 0.66rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.05em;
+                    }
+
+                    .dex-param-val {
+                        color: #f8fafc;
+                        font-size: 0.78rem;
+                        font-weight: 600;
+                        font-family: "IBM Plex Mono", monospace;
+                    }
+
+                    .dex-bot-toggle {
+                        width: 100%;
+                        padding: 0.36rem 0.6rem;
+                        border-radius: 8px;
+                        border: none;
+                        font-size: 0.76rem;
+                        font-weight: 700;
+                        cursor: pointer;
+                        transition: opacity 120ms ease;
+                    }
+
+                    .dex-bot-toggle.start {
+                        background: rgba(0, 200, 150, 0.15);
+                        color: #00c896;
+                        border: 1px solid rgba(0, 200, 150, 0.3);
+                    }
+
+                    .dex-bot-toggle.stop {
+                        background: rgba(255, 80, 80, 0.12);
+                        color: #ff7070;
+                        border: 1px solid rgba(255, 80, 80, 0.25);
+                    }
+
+                    .dex-main-panel {
+                        display: flex;
+                        flex-direction: column;
+                        gap: 0.85rem;
+                        min-width: 0;
+                    }
+
+                    .dex-bot-header {
+                        display: flex;
+                        align-items: center;
+                        justify-content: space-between;
+                        gap: 1rem;
+                        flex-wrap: wrap;
+                        padding: 1rem 1.2rem;
+                        background: linear-gradient(135deg, rgba(8, 14, 26, 0.97), rgba(10, 20, 36, 0.95));
+                        border: 1px solid rgba(255,255,255,0.07);
+                        border-radius: 16px;
+                    }
+
+                    .dex-pair-icon {
+                        width: 42px;
+                        height: 42px;
+                        border-radius: 12px;
+                        background: linear-gradient(135deg, #00c896, #006b50);
+                        display: grid;
+                        place-items: center;
+                        color: #051510;
+                        font-weight: 800;
+                        font-size: 0.82rem;
+                        flex-shrink: 0;
+                    }
+
+                    .dex-pair-name {
+                        color: #f8fafc;
+                        font-weight: 800;
+                        font-size: 1.15rem;
+                        letter-spacing: -0.01em;
+                    }
+
+                    .dex-pair-sub {
+                        color: rgba(148, 163, 184, 0.7);
+                        font-size: 0.76rem;
+                        margin-top: 0.12rem;
+                    }
+
+                    .dex-price-block {
+                        text-align: right;
+                    }
+
+                    .dex-live-price {
+                        color: #f8fafc;
+                        font-size: 1.65rem;
+                        font-weight: 800;
+                        font-family: "IBM Plex Mono", monospace;
+                        letter-spacing: -0.03em;
+                        line-height: 1;
+                        text-shadow: 0 0 20px rgba(0, 200, 150, 0.2);
+                    }
+
+                    .dex-live-price.positive { color: #00c896; }
+                    .dex-live-price.negative { color: #ff7070; }
+
+                    .dex-header-chips {
                         display: flex;
                         flex-wrap: wrap;
                         gap: 0.6rem;
                     }
 
-                    .dashboard-jumpbar {
-                        position: sticky;
-                        top: 6rem;
-                        z-index: 5;
-                        margin-bottom: 1.25rem;
-                        padding: 0.85rem 1rem;
-                        border: 1px solid rgba(148, 163, 184, 0.14);
-                        border-radius: 18px;
-                        background: rgba(7, 12, 24, 0.82);
-                        backdrop-filter: blur(14px);
-                        box-shadow: 0 18px 40px rgba(0, 0, 0, 0.18);
+                    .dex-chip {
+                        padding: 0.32rem 0.7rem;
+                        background: rgba(255,255,255,0.04);
+                        border: 1px solid rgba(255,255,255,0.07);
+                        border-radius: 8px;
+                        display: flex;
+                        flex-direction: column;
+                        align-items: center;
+                        min-width: 72px;
                     }
 
-                    .dashboard-jumpbar a {
-                        color: var(--text-light);
+                    .dex-chip-lbl {
+                        color: rgba(148, 163, 184, 0.55);
+                        font-size: 0.66rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.05em;
+                    }
+
+                    .dex-chip-val {
+                        color: #f8fafc;
+                        font-size: 0.84rem;
+                        font-weight: 700;
+                        font-family: "IBM Plex Mono", monospace;
+                    }
+
+                    .dex-tab-nav {
+                        display: flex;
+                        gap: 0.25rem;
+                        padding: 0.35rem;
+                        background: rgba(4, 8, 18, 0.92);
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-radius: 14px;
+                    }
+
+                    .dex-tab-btn {
+                        padding: 0.52rem 1.15rem;
+                        border-radius: 10px;
+                        border: 1px solid transparent;
+                        background: transparent;
+                        color: rgba(148, 163, 184, 0.65);
                         font-size: 0.84rem;
                         font-weight: 600;
-                        letter-spacing: 0.01em;
-                        text-decoration: none;
-                        padding: 0.48rem 0.8rem;
-                        border: 1px solid rgba(148, 163, 184, 0.16);
-                        border-radius: 999px;
-                        background: rgba(255, 255, 255, 0.03);
-                    }
-
-                    .dashboard-jumpbar a:hover {
-                        border-color: rgba(45, 212, 191, 0.36);
-                        background: rgba(45, 212, 191, 0.08);
-                    }
-
-                    .dashboard-hero {
-                        display: flex;
-                        justify-content: space-between;
-                        align-items: flex-start;
-                        gap: 1rem;
-                        padding: 1.55rem 1.6rem;
-                        border: 1px solid rgba(148, 163, 184, 0.14);
-                        border-radius: 26px;
-                        background: linear-gradient(145deg, rgba(5, 18, 20, 0.98), rgba(15, 20, 34, 0.95));
-                        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.18);
-                    }
-
-                    .dashboard-eyebrow {
-                        color: var(--accent-green);
-                        font-size: 0.78rem;
-                        font-weight: 700;
-                        letter-spacing: 0.09em;
-                        text-transform: uppercase;
-                    }
-
-                    .dashboard-hero-title {
-                        color: var(--text-light);
-                        font-size: clamp(2rem, 3vw, 2.85rem);
-                        font-weight: 800;
-                        letter-spacing: -0.03em;
-                    }
-
-                    .dashboard-section-card,
-                    .dashboard-stat-card {
-                        border: 1px solid rgba(148, 163, 184, 0.14) !important;
-                        background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97)) !important;
-                        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.16);
-                    }
-
-                    .dashboard-section-card {
-                        padding: 1.15rem !important;
-                        border-radius: 22px;
-                    }
-
-                    .dashboard-stat-card {
-                        min-height: 100%;
-                        padding: 1.15rem !important;
-                        border-radius: 20px;
-                    }
-
-                    .dashboard-console .card-header {
-                        display: flex;
-                        align-items: flex-start;
-                        justify-content: space-between;
-                        gap: 1rem;
-                        margin-bottom: 0.95rem;
-                    }
-
-                    .dashboard-console .card-title {
-                        color: #f8fafc;
-                        margin: 0;
-                        font-size: 1.02rem;
+                        cursor: pointer;
+                        transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
+                        white-space: nowrap;
                         letter-spacing: 0.01em;
                     }
 
-                    .dashboard-console .form-control,
-                    .dashboard-console select,
-                    .dashboard-console textarea {
-                        min-height: 44px;
-                        color: var(--text-light);
-                        background: rgba(6, 11, 22, 0.94);
-                        border: 1px solid rgba(148, 163, 184, 0.18);
-                        border-radius: 12px;
-                        box-shadow: none;
+                    .dex-tab-btn:hover {
+                        background: rgba(255,255,255,0.05);
+                        color: #e2e8f0;
+                        border-color: rgba(255,255,255,0.06);
                     }
 
-                    .dashboard-console .form-control:focus,
-                    .dashboard-console select:focus,
-                    .dashboard-console textarea:focus {
-                        border-color: rgba(45, 212, 191, 0.45);
-                        box-shadow: 0 0 0 0.2rem rgba(45, 212, 191, 0.12);
-                        background: rgba(7, 14, 27, 0.98);
+                    .dex-tab-btn.active {
+                        background: linear-gradient(135deg, rgba(0, 200, 150, 0.16), rgba(0, 200, 150, 0.08));
+                        color: #00c896;
+                        border-color: rgba(0, 200, 150, 0.3);
+                        box-shadow: 0 1px 8px rgba(0, 200, 150, 0.12);
                     }
 
-                    .dashboard-console .btn {
-                        border-radius: 999px;
-                        font-weight: 600;
-                        letter-spacing: 0.01em;
+                    .dex-chart-wrap {
+                        background: linear-gradient(180deg, rgba(8, 14, 26, 0.98), rgba(5, 10, 20, 1));
+                        border: 1px solid rgba(255,255,255,0.07);
+                        border-radius: 16px;
+                        overflow: hidden;
                     }
 
-                    .dashboard-console .alert {
-                        border-radius: 14px;
-                        border: 1px solid rgba(148, 163, 184, 0.16);
-                        background: rgba(255, 255, 255, 0.04);
-                        color: var(--text-light);
-                    }
-
-                    .dashboard-console .stats-overview {
+                    .dex-indicator-strip {
                         display: grid;
-                        grid-template-columns: repeat(4, minmax(0, 1fr));
-                        gap: 0.95rem;
+                        grid-template-columns: repeat(6, minmax(0, 1fr));
+                        gap: 0.55rem;
+                        padding: 0.85rem 1rem;
+                        background: rgba(5, 9, 18, 0.95);
+                        border-top: 1px solid rgba(255,255,255,0.05);
                     }
 
-                    .dashboard-console .stat-number {
-                        display: block;
+                    .dex-ind-chip {
+                        padding: 0.52rem 0.75rem;
+                        background: rgba(255,255,255,0.025);
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-radius: 10px;
+                        transition: border-color 150ms ease, background 150ms ease;
+                    }
+
+                    .dex-ind-chip:hover {
+                        background: rgba(255,255,255,0.04);
+                        border-color: rgba(255,255,255,0.1);
+                    }
+
+                    .dex-ind-chip.bullish {
+                        border-color: rgba(0, 200, 150, 0.2);
+                        background: rgba(0, 200, 150, 0.04);
+                    }
+
+                    .dex-ind-chip.bearish {
+                        border-color: rgba(255, 112, 112, 0.2);
+                        background: rgba(255, 112, 112, 0.04);
+                    }
+
+                    .dex-ind-lbl {
+                        color: rgba(148, 163, 184, 0.5);
+                        font-size: 0.65rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.07em;
+                    }
+
+                    .dex-ind-val {
+                        color: #f8fafc;
+                        font-size: 0.88rem;
+                        font-weight: 700;
+                        font-family: "IBM Plex Mono", monospace;
+                        margin-top: 0.15rem;
+                    }
+
+                    .dex-ind-val.bullish { color: #00c896; }
+                    .dex-ind-val.bearish { color: #ff7070; }
+                    .dex-ind-val.neutral { color: #60a5fa; }
+
+                    .dex-indicators-grid {
+                        display: grid;
+                        grid-template-columns: repeat(3, minmax(0, 1fr));
+                        gap: 0.75rem;
+                        padding: 1rem;
+                        background: rgba(6, 10, 20, 0.9);
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-radius: 16px;
+                    }
+
+                    .dex-big-ind {
+                        padding: 1rem 1.1rem;
+                        background: rgba(255,255,255,0.025);
+                        border: 1px solid rgba(255,255,255,0.07);
+                        border-radius: 12px;
+                        transition: border-color 150ms ease, box-shadow 150ms ease;
+                    }
+
+                    .dex-big-ind:hover {
+                        border-color: rgba(255,255,255,0.12);
+                        box-shadow: 0 2px 12px rgba(0,0,0,0.2);
+                    }
+
+                    .dex-big-ind.bullish {
+                        border-color: rgba(0, 200, 150, 0.2);
+                        background: rgba(0, 200, 150, 0.04);
+                    }
+
+                    .dex-big-ind.bearish {
+                        border-color: rgba(255, 112, 112, 0.2);
+                        background: rgba(255, 112, 112, 0.04);
+                    }
+
+                    .dex-big-ind-lbl {
+                        color: rgba(148, 163, 184, 0.55);
+                        font-size: 0.72rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.08em;
+                        margin-bottom: 0.4rem;
+                    }
+
+                    .dex-big-ind-val {
                         color: #f8fafc;
                         font-size: 1.55rem;
                         font-weight: 800;
+                        font-family: "IBM Plex Mono", monospace;
                         letter-spacing: -0.03em;
+                        line-height: 1;
                     }
 
-                    .dashboard-console .stat-label {
-                        display: block;
-                        color: var(--text-muted);
-                        margin-top: 0.2rem;
+                    .dex-big-ind-val.bullish { color: #00c896; }
+                    .dex-big-ind-val.bearish { color: #ff7070; }
+
+                    .dex-big-ind-sub {
+                        color: rgba(148, 163, 184, 0.45);
+                        font-size: 0.75rem;
+                        margin-top: 0.3rem;
+                    }
+
+                    .dex-history-table {
+                        width: 100%;
+                        background: rgba(6, 10, 20, 0.9);
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-radius: 16px;
+                        overflow: hidden;
+                    }
+
+                    .dex-history-head {
+                        display: grid;
+                        grid-template-columns: 1.5fr 0.8fr 1fr 1fr 1fr;
+                        gap: 0.5rem;
+                        padding: 0.7rem 1rem;
+                        background: rgba(255,255,255,0.03);
+                        border-bottom: 1px solid rgba(255,255,255,0.06);
+                    }
+
+                    .dex-history-head span {
+                        color: rgba(148, 163, 184, 0.5);
+                        font-size: 0.7rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.06em;
+                    }
+
+                    .dex-history-row {
+                        display: grid;
+                        grid-template-columns: 1.5fr 0.8fr 1fr 1fr 1fr;
+                        gap: 0.5rem;
+                        padding: 0.65rem 1rem;
+                        border-bottom: 1px solid rgba(255,255,255,0.04);
+                        transition: background 120ms ease;
+                    }
+
+                    .dex-history-row:nth-child(even) {
+                        background: rgba(255,255,255,0.012);
+                    }
+
+                    .dex-history-row:hover {
+                        background: rgba(255,255,255,0.04);
+                    }
+
+                    .dex-history-row span {
+                        color: #cbd5e1;
                         font-size: 0.82rem;
+                        font-family: "IBM Plex Mono", monospace;
+                        display: flex;
+                        align-items: center;
+                    }
+
+                    .dex-history-row span.profit-pos { color: #00c896; }
+                    .dex-history-row span.profit-neg { color: #ff7070; }
+                    .dex-history-row span.side-buy { color: #00c896; font-weight: 700; }
+                    .dex-history-row span.side-sell { color: #ff7070; font-weight: 700; }
+
+                    .dex-trade-panel {
+                        display: grid;
+                        grid-template-columns: 1fr 1fr;
+                        gap: 0.85rem;
+                    }
+
+                    .dex-trade-card {
+                        padding: 1.2rem;
+                        background: rgba(6, 10, 20, 0.9);
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-radius: 16px;
+                    }
+
+                    .dex-trade-card.buy {
+                        border-color: rgba(0, 200, 150, 0.18);
+                    }
+
+                    .dex-trade-card.sell {
+                        border-color: rgba(255, 90, 90, 0.18);
+                    }
+
+                    .dex-trade-title {
+                        font-weight: 700;
+                        font-size: 1rem;
+                        margin-bottom: 1rem;
+                    }
+
+                    .dex-trade-title.buy { color: #00c896; }
+                    .dex-trade-title.sell { color: #ff7070; }
+
+                    .dex-trade-input {
+                        width: 100%;
+                        padding: 0.75rem 1rem;
+                        background: rgba(255,255,255,0.04);
+                        border: 1px solid rgba(255,255,255,0.1);
+                        border-radius: 10px;
+                        color: #f8fafc;
+                        font-size: 0.95rem;
+                        font-family: "IBM Plex Mono", monospace;
+                        margin-bottom: 0.75rem;
+                        box-sizing: border-box;
+                    }
+
+                    .dex-trade-input:focus {
+                        outline: none;
+                        border-color: rgba(0, 200, 150, 0.4);
+                    }
+
+                    .dex-trade-btn {
+                        width: 100%;
+                        padding: 0.75rem 1rem;
+                        border: none;
+                        border-radius: 10px;
+                        font-size: 0.9rem;
+                        font-weight: 700;
+                        cursor: pointer;
+                        transition: opacity 120ms ease, transform 80ms ease;
+                    }
+
+                    .dex-trade-btn:active {
+                        transform: scale(0.98);
+                    }
+
+                    .dex-trade-btn.buy {
+                        background: linear-gradient(135deg, #00c896, #00a07a);
+                        color: #051510;
+                    }
+
+                    .dex-trade-btn.sell {
+                        background: linear-gradient(135deg, #ff6060, #cc3333);
+                        color: #fff;
+                    }
+
+                    .dex-trade-status {
+                        font-size: 0.78rem;
+                        margin-top: 0.5rem;
+                        color: rgba(148, 163, 184, 0.8);
+                    }
+
+                    .dex-research-grid {
+                        display: grid;
+                        grid-template-columns: repeat(2, minmax(0, 1fr));
+                        gap: 0.85rem;
+                    }
+
+                    .dex-research-card {
+                        padding: 1rem 1.05rem;
+                        background: linear-gradient(135deg, rgba(10, 18, 32, 0.95), rgba(6, 12, 22, 0.98));
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-radius: 16px;
+                    }
+
+                    .dex-research-metrics {
+                        display: grid;
+                        grid-template-columns: repeat(2, minmax(0, 1fr));
+                        gap: 0.65rem;
+                        margin-top: 0.85rem;
+                    }
+
+                    .dex-research-metric {
+                        padding: 0.7rem 0.75rem;
+                        border-radius: 12px;
+                        background: rgba(15, 23, 42, 0.7);
+                        border: 1px solid rgba(255,255,255,0.05);
+                    }
+
+                    .dex-research-bars {
+                        display: flex;
+                        flex-direction: column;
+                        gap: 0.5rem;
+                        margin-top: 0.9rem;
+                    }
+
+                    .dex-research-bar {
+                        display: grid;
+                        grid-template-columns: 120px 1fr 56px;
+                        gap: 0.7rem;
+                        align-items: center;
+                    }
+
+                    .dex-research-fill {
+                        height: 10px;
+                        border-radius: 999px;
+                        background: linear-gradient(90deg, rgba(0, 200, 150, 0.45), rgba(77, 208, 225, 0.9));
+                    }
+
+                    .dex-workspace {
+                        background: linear-gradient(180deg, rgba(8, 14, 26, 0.97), rgba(5, 10, 20, 0.99));
+                        border: 1px solid rgba(255,255,255,0.07);
+                        border-radius: 18px;
+                        padding: 1.2rem;
+                        box-shadow: 0 8px 32px rgba(0,0,0,0.2);
+                    }
+
+                    .dex-workspace-tabs {
+                        display: flex;
+                        flex-wrap: wrap;
+                        gap: 0.45rem;
+                        margin-bottom: 1.1rem;
+                        padding-bottom: 1rem;
+                        border-bottom: 1px solid rgba(255,255,255,0.05);
+                    }
+
+                    .dex-workspace-tab {
+                        padding: 0.52rem 1.05rem;
+                        border-radius: 10px;
+                        border: 1px solid rgba(255,255,255,0.07);
+                        background: rgba(255,255,255,0.03);
+                        color: rgba(148, 163, 184, 0.65);
+                        font-weight: 600;
+                        font-size: 0.84rem;
+                        cursor: pointer;
+                        transition: border-color 140ms ease, background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+                        letter-spacing: 0.01em;
+                    }
+
+                    .dex-workspace-tab:hover {
+                        border-color: rgba(0, 200, 150, 0.2);
+                        background: rgba(255,255,255,0.05);
+                        color: #e2e8f0;
+                    }
+
+                    .dex-workspace-tab.active {
+                        border-color: rgba(0, 200, 150, 0.38);
+                        background: linear-gradient(135deg, rgba(0, 200, 150, 0.12), rgba(0, 200, 150, 0.06));
+                        color: #00c896;
+                        box-shadow: 0 1px 10px rgba(0, 200, 150, 0.1);
+                    }
+
+                    .dex-subtab-bar {
+                        display: flex;
+                        flex-wrap: wrap;
+                        gap: 0.4rem;
+                        margin-bottom: 0.9rem;
+                    }
+
+                    .dex-subtab {
+                        padding: 0.42rem 0.8rem;
+                        border-radius: 8px;
+                        border: 1px solid rgba(255,255,255,0.07);
+                        background: rgba(255,255,255,0.02);
+                        color: rgba(148, 163, 184, 0.65);
+                        font-size: 0.8rem;
+                        font-weight: 600;
+                        cursor: pointer;
+                    }
+
+                    .dex-subtab.active {
+                        border-color: rgba(0, 200, 150, 0.35);
+                        background: rgba(0, 200, 150, 0.08);
+                        color: #00c896;
+                    }
+
+                    .dex-empty-state {
+                        display: flex;
+                        flex-direction: column;
+                        align-items: center;
+                        justify-content: center;
+                        gap: 0.75rem;
+                        min-height: 340px;
+                        color: rgba(148, 163, 184, 0.4);
+                        font-size: 0.9rem;
+                        text-align: center;
+                    }
+
+                    .dex-empty-icon {
+                        font-size: 2.5rem;
+                        opacity: 0.35;
+                    }
+
+                    .dex-form-grid {
+                        display: grid;
+                        grid-template-columns: 1fr 1fr;
+                        gap: 0.65rem;
+                    }
+
+                    .dex-form-label {
+                        display: block;
+                        color: rgba(148, 163, 184, 0.6);
+                        font-size: 0.72rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.07em;
+                        margin-bottom: 0.3rem;
+                    }
+
+                    .dex-form-group {
+                        display: flex;
+                        flex-direction: column;
+                    }
+
+                    .dex-form-control {
+                        padding: 0.65rem 0.9rem;
+                        background: rgba(255,255,255,0.04);
+                        border: 1px solid rgba(255,255,255,0.09);
+                        border-radius: 10px;
+                        color: #f8fafc;
+                        font-size: 0.88rem;
+                        width: 100%;
+                        box-sizing: border-box;
+                        transition: border-color 150ms ease, box-shadow 150ms ease;
+                        font-family: "IBM Plex Mono", monospace;
+                    }
+
+                    .dex-form-control:focus {
+                        outline: none;
+                        border-color: rgba(0, 200, 150, 0.45);
+                        box-shadow: 0 0 0 3px rgba(0, 200, 150, 0.08);
+                        background: rgba(0, 200, 150, 0.03);
+                    }
+
+                    .dex-form-control::placeholder {
+                        color: rgba(148, 163, 184, 0.3);
+                    }
+
+                    select.dex-form-control option {
+                        background: #0f1722;
+                        color: #f8fafc;
+                    }
+
+                    .dex-section-title {
+                        color: rgba(148, 163, 184, 0.55);
+                        font-size: 0.72rem;
+                        font-weight: 700;
                         text-transform: uppercase;
                         letter-spacing: 0.08em;
-                    }
-
-                    .dashboard-console .dashboard-grid {
-                        display: grid;
-                        grid-template-columns: minmax(0, 1.6fr) minmax(300px, 0.95fr);
-                        gap: 1rem;
-                        align-items: start;
-                    }
-
-                    .dashboard-console .main-panel,
-                    .dashboard-console .sidebar {
-                        display: grid;
-                        gap: 1rem;
-                    }
-
-                    .dashboard-console .bot-item {
-                        display: flex;
-                        justify-content: space-between;
-                        align-items: center;
-                        gap: 1rem;
-                        padding: 0.95rem 1rem;
-                        margin-bottom: 0.7rem;
-                        border: 1px solid rgba(148, 163, 184, 0.12);
-                        border-radius: 16px;
-                        background: rgba(255, 255, 255, 0.025);
-                        cursor: pointer;
-                        transition: transform 120ms ease, border-color 120ms ease, background 120ms ease;
-                    }
-
-                    .dashboard-console .bot-item:hover {
-                        transform: translateY(-1px);
-                        border-color: rgba(45, 212, 191, 0.28);
-                        background: rgba(45, 212, 191, 0.06);
-                    }
-
-                    .dashboard-console .bot-name {
-                        color: #f8fafc;
-                        font-weight: 700;
-                    }
-
-                    .dashboard-console .bot-symbol {
-                        color: var(--text-muted);
-                        font-size: 0.84rem;
-                        margin-top: 0.18rem;
-                    }
-
-                    .dashboard-console .bot-status {
+                        margin-bottom: 0.65rem;
                         display: flex;
                         align-items: center;
                         gap: 0.5rem;
-                        flex-wrap: wrap;
                     }
 
-                    .dashboard-console .indicator {
-                        padding: 0.9rem 1rem;
-                        border: 1px solid rgba(148, 163, 184, 0.12);
-                        border-radius: 16px;
-                        background: rgba(255, 255, 255, 0.025);
+                    .dex-section-title::after {
+                        content: '';
+                        flex: 1;
+                        height: 1px;
+                        background: rgba(255,255,255,0.05);
                     }
 
-                    .dashboard-console .indicator-grid {
+                    .dex-section-divider {
+                        height: 1px;
+                        background: rgba(255,255,255,0.05);
+                        margin: 0.85rem 0;
+                    }
+
+                    .dex-upsell-overlay {
+                        position: fixed;
+                        inset: 0;
+                        background: rgba(0,0,0,0.7);
                         display: grid;
-                        grid-template-columns: repeat(3, minmax(0, 1fr));
-                        gap: 0.8rem;
+                        place-items: center;
+                        z-index: 1000;
+                        backdrop-filter: blur(6px);
                     }
 
-                    .dashboard-console .indicator-label {
-                        color: var(--text-muted);
-                        font-size: 0.78rem;
-                        font-weight: 700;
-                        letter-spacing: 0.04em;
-                        text-transform: uppercase;
-                    }
-
-                    .dashboard-console .indicator-value {
-                        color: #f8fafc;
-                        font-size: 0.96rem;
-                        font-weight: 600;
-                        margin-top: 0.22rem;
-                    }
-
-                    .dashboard-console .upsell-modal {
-                        width: min(980px, calc(100vw - 2rem));
+                    .dex-upsell-modal {
+                        width: min(860px, calc(100vw - 2rem));
                         max-height: calc(100vh - 4rem);
                         overflow-y: auto;
-                        padding: 1.4rem;
-                        border: 1px solid rgba(148, 163, 184, 0.16);
-                        background: linear-gradient(180deg, rgba(13, 20, 37, 0.98), rgba(8, 14, 28, 0.99));
-                        box-shadow: 0 30px 80px rgba(0, 0, 0, 0.28);
+                        padding: 1.6rem;
+                        background: linear-gradient(180deg, rgba(10, 18, 34, 0.99), rgba(6, 12, 24, 1));
+                        border: 1px solid rgba(0,200,150,0.2);
+                        border-radius: 22px;
+                        box-shadow: 0 32px 80px rgba(0,0,0,0.5), 0 0 0 1px rgba(0,200,150,0.08);
                     }
 
-                    @media (max-width: 991px) {
-                        .dashboard-console .dashboard-grid,
-                        .dashboard-console .stats-overview,
-                        .dashboard-console .indicator-grid {
+                    .dex-upsell-title {
+                        color: #f8fafc;
+                        font-size: 1.35rem;
+                        font-weight: 800;
+                        margin: 0 0 0.5rem;
+                    }
+
+                    .dex-close-btn {
+                        float: right;
+                        background: rgba(255,255,255,0.08);
+                        border: none;
+                        border-radius: 8px;
+                        color: #f8fafc;
+                        padding: 0.3rem 0.65rem;
+                        cursor: pointer;
+                        font-size: 0.85rem;
+                    }
+
+                    .dex-badge-success {
+                        display: inline-flex;
+                        align-items: center;
+                        padding: 0.2rem 0.55rem;
+                        border-radius: 999px;
+                        background: rgba(0, 200, 150, 0.12);
+                        color: #00c896;
+                        font-size: 0.7rem;
+                        font-weight: 700;
+                        letter-spacing: 0.04em;
+                    }
+
+                    .dex-badge-mode {
+                        display: inline-flex;
+                        align-items: center;
+                        padding: 0.2rem 0.55rem;
+                        border-radius: 999px;
+                        background: rgba(96, 165, 250, 0.12);
+                        color: #60a5fa;
+                        font-size: 0.7rem;
+                        font-weight: 700;
+                    }
+
+                    .dex-alert {
+                        padding: 0.7rem 0.95rem 0.7rem 1.1rem;
+                        border-radius: 10px;
+                        background: rgba(0, 200, 150, 0.07);
+                        border: 1px solid rgba(0, 200, 150, 0.2);
+                        border-left: 3px solid #00c896;
+                        color: #86f1c7;
+                        font-size: 0.84rem;
+                        margin-bottom: 0.85rem;
+                        animation: slide-in-down 0.25s ease;
+                    }
+
+                    .dex-alert.error {
+                        background: rgba(255, 80, 80, 0.07);
+                        border-color: rgba(255, 80, 80, 0.2);
+                        border-left-color: #ff7070;
+                        color: #ffa0a0;
+                    }
+
+                    @keyframes slide-in-down {
+                        from { opacity: 0; transform: translateY(-6px); }
+                        to { opacity: 1; transform: translateY(0); }
+                    }
+
+                    .dex-indicator-panel {
+                        padding: 1rem;
+                        background: rgba(6, 10, 20, 0.9);
+                        border: 1px solid rgba(255,255,255,0.06);
+                        border-radius: 16px;
+                    }
+
+                    @media (max-width: 1100px) {
+                        .dex-layout {
+                            grid-template-columns: 240px 1fr;
+                        }
+                        .dex-indicator-strip {
+                            grid-template-columns: repeat(3, minmax(0, 1fr));
+                        }
+                    }
+
+                    @media (max-width: 860px) {
+                        .dex-layout {
                             grid-template-columns: 1fr;
                         }
-
-                        .dashboard-shell-header,
-                        .dashboard-hero,
-                        .dashboard-console .bot-item {
-                            flex-direction: column;
-                            align-items: stretch;
+                        .dex-bot-sidebar {
+                            position: static;
+                            max-height: none;
+                            display: grid;
+                            grid-template-columns: repeat(2, minmax(0, 1fr));
                         }
-
-                        .dashboard-jumpbar {
-                            top: 5.1rem;
+                        .dex-create-btn {
+                            grid-column: 1 / -1;
+                        }
+                        .dex-stats-bar {
+                            grid-template-columns: repeat(2, minmax(0, 1fr));
+                        }
+                        .dex-indicators-grid {
+                            grid-template-columns: repeat(2, minmax(0, 1fr));
+                        }
+                        .dex-trade-panel {
+                            grid-template-columns: 1fr;
+                        }
+                        .dex-research-grid {
+                            grid-template-columns: 1fr;
+                        }
+                        .dex-research-metrics {
+                            grid-template-columns: 1fr;
+                        }
+                        .dex-research-bar {
+                            grid-template-columns: 96px 1fr 44px;
+                        }
+                        .dex-form-grid {
+                            grid-template-columns: 1fr;
                         }
                     }
-                </style><div class="dashboard-shell-header"><div></div></div><div class="dashboard-hero" style="margin-bottom: 1.5rem;"><div><div class="dashboard-eyebrow">Trading workspace</div><h1 class="dashboard-hero-title" style="margin: 0.2rem 0 0.4rem;">Painel</h1><p class="dashboard-hero-copy" style="margin: 0; color: var(--text-muted);">Create bots, watch metrics, run on-chain bots with allowance approval, and manage operations from one dashboard.</p></div></div><div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.5rem; flex-wrap: wrap;"><div><h2 style="margin: 0; color: var(--text-light);">Control center</h2><p style="margin: 0.4rem 0 0; color: var(--text-muted);">Bots, automation, credentials, risk controls, and reporting.</p></div><button class="btn btn-primary-custom">+ Criar Novo Bot</button></div><div class="dashboard-jumpbar" style="margin-bottom: 1rem;"><a href="#dashboard-bots">Bots</a><a href="#dashboard-metrics">Metrics</a><a href="#dashboard-setup">Setup</a><a href="#dashboard-automation">Automation</a><a href="#dashboard-operations">Operations</a><a href="#dashboard-market">Market</a></div><div class="stats-overview" style="margin-bottom: 1.5rem;"><div class="stat-card"><span class="stat-number">0</span><span class="stat-label">Total Bots</span></div><div class="stat-card"><span class="stat-number">0</span><span class="stat-label">Active Bots</span></div><div class="stat-card"><span class="stat-number">$0.00</span><span class="stat-label">Total Profit</span></div><div class="stat-card"><span class="stat-number">0.0%</span><span class="stat-label">Win Rate</span></div></div><div class="card dashboard-section-card" id="dashboard-setup" style="margin-bottom: 1.5rem;"><div class="card-header"><h3 class="card-title">Bot setup checklist</h3><span style="color: var(--text-muted); font-size: 0.9rem;">Everything a user needs to get from zero to a running bot</span></div><div style="display: grid; gap: 0.75rem;"><div class="indicator"><div class="indicator-label">1. Create the bot</div><div class="indicator-value">Use Create New Bot. Pick a broker, symbol, quantity, and strategy inputs.</div></div><div class="indicator"><div class="indicator-label">2. For live exchange or on-chain trading</div><div class="indicator-value">Disable simulation mode and provide stored credentials or inline keys if the broker requires them.</div></div><div class="indicator"><div class="indicator-label">3. For live on-chain bots</div><div class="indicator-value">Choose PancakeSwap or SushiSwap, create the bot, then approve token allowance for the smart contract before starting it.</div></div><div style="display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.25rem;"><button class="btn btn-primary-custom">Create bot now</button><a class="btn btn-outline-custom" href="#dashboard-metrics">Watch metrics</a><a class="btn btn-outline-custom" href="#dashboard-operations">Manage credentials</a></div></div></div><div class="dashboard-grid"><div class="main-panel"><div class="card dashboard-section-card" id="dashboard-bots"><div class="card-header"><h3 class="card-title">Bots</h3><span style="color: var(--text-muted); font-size: 0.9rem;">Create, start, stop, and inspect trading bots</span></div><p style="color: var(--text-muted); margin: 0;">Nenhum bot ainda</p></div><div class="card dashboard-section-card" id="dashboard-metrics"><div class="card-header"><h3 class="card-title">Selected bot metrics</h3></div><div class="indicator-grid"><div class="indicator"><div class="indicator-label">Price</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">RSI</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">MACD</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">EMA</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">VWAP</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">Signal</div><div class="indicator-value">--</div></div></div></div><div class="card dashboard-section-card" id="dashboard-automation"><div class="card-header"><h3 class="card-title">Automation tools</h3><span style="color: var(--text-muted); font-size: 0.9rem;">Build strategies on top of your selected bot setup</span></div><div class="card" style="margin-top: 1rem;"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Create Limit Order</h3><div class="form-grid"><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Bot ID</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Symbol</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Trigger Type</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Trigger Price</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Trigger %</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Trigger MCap</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Side</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Quantity</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Max Slippage</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Expires At (ISO)</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div></div><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;">{
-  &#34;bot_id&#34;: &#34;&#34;,
-  &#34;symbol&#34;: &#34;&#34;,
-  &#34;trigger_type&#34;: &#34;&#34;,
-  &#34;trigger_price&#34;: &#34;&#34;,
-  &#34;trigger_percentage&#34;: &#34;&#34;,
-  &#34;trigger_market_cap&#34;: &#34;&#34;,
-  &#34;side&#34;: &#34;&#34;,
-  &#34;quantity&#34;: &#34;&#34;,
-  &#34;max_slippage&#34;: &#34;&#34;,
-  &#34;expires_at&#34;: &#34;&#34;
-}</pre></div><div class="card" style="margin-top: 1rem;"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Create DCA Strategy</h3><div class="form-grid"><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Bot ID</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Symbol</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Interval Type</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Interval Value</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Amount/Exec</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Total Budget</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Expires At (ISO)</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div></div><button class="btn btn-primary">Create DCA Strategy</button><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;">{
-  &#34;bot_id&#34;: &#34;&#34;,
-  &#34;symbol&#34;: &#34;&#34;,
-  &#34;interval_type&#34;: &#34;&#34;,
-  &#34;interval_value&#34;: &#34;&#34;,
-  &#34;amount_per_execution&#34;: &#34;&#34;,
-  &#34;total_budget&#34;: &#34;&#34;,
-  &#34;expires_at&#34;: &#34;&#34;
-}</pre></div><div class="card" style="margin-top: 1rem;"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Create Copy Trading Config</h3><div class="form-grid"><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Bot ID</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Wallet Address</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Chain</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Copy %</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Max Amount/Trade</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Min Amount/Trade</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Include Tokens (csv)</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Exclude Tokens (csv)</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Slippage Tolerance</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div></div><button class="btn btn-primary">Create Copy Trading Config</button><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;">{
-  &#34;bot_id&#34;: &#34;&#34;,
-  &#34;wallet_address&#34;: &#34;&#34;,
-  &#34;chain&#34;: &#34;&#34;,
-  &#34;copy_percentage&#34;: &#34;&#34;,
-  &#34;max_amount_per_trade&#34;: &#34;&#34;,
-  &#34;min_amount_per_trade&#34;: &#34;&#34;,
-  &#34;include_tokens&#34;: &#34;&#34;,
-  &#34;exclude_tokens&#34;: &#34;&#34;,
-  &#34;slippage_tolerance&#34;: &#34;&#34;
-}</pre></div><div class="card" style="margin-top: 1rem;"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Create Sniper Config</h3><div class="form-grid"><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Bot ID</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Chain</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Dex</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Buy Amount</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Max Slippage</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Gas Price Multiplier</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Auto Sell (true/false)</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Take Profit %</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Stop Loss %</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Trailing Stop %</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Max Retries</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Retry Delay (ms)</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Snipe Delay (ms)</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Max Market Cap</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Min Liquidity</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Max Buy Tax</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Max Sell Tax</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div></div><button class="btn btn-primary">Create Sniper Config</button><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;">{
-  &#34;bot_id&#34;: &#34;&#34;,
-  &#34;chain&#34;: &#34;&#34;,
-  &#34;dex&#34;: &#34;&#34;,
-  &#34;buy_amount&#34;: &#34;&#34;,
-  &#34;max_slippage&#34;: &#34;&#34;,
-  &#34;gas_price_multiplier&#34;: &#34;&#34;,
-  &#34;auto_sell&#34;: &#34;&#34;,
-  &#34;take_profit_percentage&#34;: &#34;&#34;,
-  &#34;stop_loss_percentage&#34;: &#34;&#34;,
-  &#34;trailing_stop_percentage&#34;: &#34;&#34;,
-  &#34;max_retries&#34;: &#34;&#34;,
-  &#34;retry_delay_ms&#34;: &#34;&#34;,
-  &#34;snipe_delay_ms&#34;: &#34;&#34;,
-  &#34;max_market_cap&#34;: &#34;&#34;,
-  &#34;min_liquidity&#34;: &#34;&#34;,
-  &#34;max_buy_tax&#34;: &#34;&#34;,
-  &#34;max_sell_tax&#34;: &#34;&#34;
-}</pre></div><div class="card" style="margin-top: 1rem;"><h3 style="color: var(--accent-green); margin-bottom: 0.5rem;">Portfolio Sources</h3><div class="form-grid"><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Source Type</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Source ID</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Chain</label><select style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""><option value="">Auto Detect</option><option value="ethereum">Ethereum</option><option value="polygon">Polygon</option><option value="arbitrum">Arbitrum</option><option value="optimism">Optimism</option><option value="base">Base</option><option value="bsc">BNB Chain</option></select></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Wallet Address</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Exchange Name</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Protocol Name</label><select style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""><option value="">Auto / from source</option><option value="all">All Supported</option><option value="aave">Aave</option><option value="spark">Spark</option><option value="compound">Compound</option><option value="venus">Venus</option><option value="uniswap">Uniswap V3</option><option value="sushi">SushiSwap LP (V2 pair)</option><option value="pancake">PancakeSwap LP (V2 pair)</option><option value="quickswap">QuickSwap LP (V2 pair)</option><option value="radiant">Radiant (requires env address)</option></select></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">API Key</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">API Secret</label><input style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" value=""/></div></div><div style="display: flex; gap: 0.5rem; flex-wrap: wrap;"><button class="btn btn-primary">Add Source</button><button class="btn btn-secondary">Sync Portfolio</button><button class="btn btn-secondary">Load Summary</button><button class="btn btn-secondary">Load Holdings</button><button class="btn btn-secondary">Load On-chain Investments</button></div><pre style="background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;">{
-  &#34;source_type&#34;: &#34;&#34;,
-  &#34;source_id&#34;: &#34;&#34;,
-  &#34;chain&#34;: &#34;&#34;,
-  &#34;wallet_address&#34;: &#34;&#34;,
-  &#34;exchange_name&#34;: &#34;&#34;,
-  &#34;protocol_name&#34;: &#34;&#34;,
-  &#34;api_key&#34;: &#34;&#34;,
-  &#34;api_secret&#34;: &#34;&#34;
-}</pre></div></div><div class="card dashboard-section-card" id="dashboard-operations"><div class="card-header"><h3 class="card-title">Operations workspace</h3><span style="color: var(--text-muted); font-size: 0.9rem;">Audit, lifecycle, credentials, risk, and reporting</span></div><div style="display: grid; gap: 1rem;"><div class="indicator"><div class="indicator-label" style="margin-bottom: 0.5rem;">Audit events</div><button class="btn btn-secondary">Refresh audit</button></div><div class="indicator"><div class="indicator-label" style="margin-bottom: 0.5rem;">Order lifecycle</div><input class="form-control" type="text" placeholder="Order ID" value=""/><div style="margin-top: 0.5rem;"><button class="btn btn-secondary">Load lifecycle</button></div></div><div class="indicator"><div class="indicator-label" style="margin-bottom: 0.5rem;">Bot reports</div><input class="form-control" type="text" placeholder="Bot ID" value=""/><div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;"><button class="btn btn-secondary">Preview report</button><button class="btn btn-secondary">Download CSV</button></div></div></div></div></div><div class="sidebar"><div id="dashboard-market"><div class="card"><h3 style="color: var(--accent-green); margin-bottom: 1.5rem; display: flex; justify-content: space-between; align-items: center;"><span>Visão do mercado</span><span style="font-size: 0.7rem; color: var(--text-muted); font-weight: normal;">Atualizado Agora mesmo</span></h3><div style="display: flex; flex-direction: column; gap: 1rem;"><div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background-color: var(--primary-dark); border-radius: 6px; border: 1px solid var(--border-color);"><div><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">BTC/USDT</div><div style="font-size: 0.75rem; color: var(--text-muted);">$1250M vol</div></div><div style="text-align: right;"><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">$43250.75</div><div style="font-size: 0.75rem; color: var(--accent-green);">+2.34%</div></div></div><div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background-color: var(--primary-dark); border-radius: 6px; border: 1px solid var(--border-color);"><div><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">ETH/USDT</div><div style="font-size: 0.75rem; color: var(--text-muted);">$890M vol</div></div><div style="text-align: right;"><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">$2650.42</div><div style="font-size: 0.75rem; color: #ff4757;">-1.22%</div></div></div><div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background-color: var(--primary-dark); border-radius: 6px; border: 1px solid var(--border-color);"><div><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">SOL/USDT</div><div style="font-size: 0.75rem; color: var(--text-muted);">$457M vol</div></div><div style="text-align: right;"><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">$98.67</div><div style="font-size: 0.75rem; color: var(--accent-green);">+5.67%</div></div></div><div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background-color: var(--primary-dark); border-radius: 6px; border: 1px solid var(--border-color);"><div><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">ADA/USDT</div><div style="font-size: 0.75rem; color: var(--text-muted);">$123M vol</div></div><div style="text-align: right;"><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">$0.45</div><div style="font-size: 0.75rem; color: #ff4757;">-0.89%</div></div></div><div style="display: flex; justify-content: space-between; align-items: center; padding: 0.75rem; background-color: var(--primary-dark); border-radius: 6px; border: 1px solid var(--border-color);"><div><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">DOGE/USDT</div><div style="font-size: 0.75rem; color: var(--text-muted);">$234M vol</div></div><div style="text-align: right;"><div style="font-weight: 600; color: var(--text-light); font-size: 0.9rem;">$0.08</div><div style="font-size: 0.75rem; color: var(--accent-green);">+3.45%</div></div></div></div><div style="margin-top: 1.5rem; padding-top: 1rem; border-top: 1px solid var(--border-color);"><h4 style="color: var(--accent-green); margin-bottom: 1rem; font-size: 0.9rem;">Resumo do mercado</h4><div style="display: flex; flex-direction: column; gap: 0.5rem;"><div style="display: flex; justify-content: space-between; font-size: 0.8rem;"><span style="color: var(--text-muted);">Valor de mercado total</span><span style="color: var(--text-light);">$1.23T</span></div><div style="display: flex; justify-content: space-between; font-size: 0.8rem;"><span style="color: var(--text-muted);">Volume 24h</span><span style="color: var(--text-light);">$67.8B</span></div><div style="display: flex; justify-content: space-between; font-size: 0.8rem;"><span style="color: var(--text-muted);">Dominância do BTC</span><span style="color: var(--accent-green);">52.3%</span></div><div style="display: flex; justify-content: space-between; font-size: 0.8rem;"><span style="color: var(--text-muted);">Medo &#38; Ganância</span><span style="color: var(--accent-green);">Greed (72)</span></div></div></div><div style="margin-top: 1rem;"><button class="btn-primary" style="width: 100%; padding: 0.75rem; font-size: 0.9rem;">🚀 Trade rápido</button></div></div></div><div class="card dashboard-section-card"><div class="card-header"><h3 class="card-title">Live price</h3></div><div class="card" style="background: radial-gradient(120% 120% at 10% 20%, #1c2b2f 0%, #0f171c 45%, #0b1114 100%); overflow: hidden;"><div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;"><div style="display: flex; align-items: center; gap: 0.75rem;"><div style="width: 38px; height: 38px; border-radius: 12px; background: linear-gradient(135deg, #1dd29b 0%, #12664f 100%); display: grid; place-items: center; color: #051014; font-weight: 700; font-size: 0.9rem;">Mar</div><div><h3 style="margin: 0; color: var(--text-light);">Market</h3><span style="color: var(--text-muted); font-size: 0.8rem;">1m | Candles</span></div></div><div style="display: flex; align-items: center; gap: 0.5rem; color: var(--text-muted); font-size: 0.9rem;"><span>Last</span><span style="color: var(--text-muted); font-weight: 700;">--</span></div></div><div style="height: 220px; display: grid; place-items: center; color: var(--text-muted); font-size: 0.95rem;">Waiting for data...</div></div></div><div class="card dashboard-section-card"><div class="card-header"><h3 class="card-title">Quick actions</h3></div><div style="display: flex; flex-direction: column; gap: 0.6rem;"><a class="btn btn-primary-custom" href="/pt-br/analytics">Open analytics</a><a class="btn btn-outline-custom" href="/pt-br/business/request">Enterprise access</a><a class="btn btn-outline-custom" href="/pt-br/affiliate">Affiliate tools</a></div></div><div></div><div class="card dashboard-section-card"><div class="card-header"><h3 class="card-title">Supported brokers</h3></div></div><div class="card dashboard-section-card"><div class="card-header"><h3 class="card-title">Supported indicators</h3></div><div style="display: grid; gap: 0.55rem;"><div class="indicator"><div class="indicator-label">SMA</div><div class="indicator-value" style="font-size: 0.9rem;">Trend</div><div class="indicator-label" style="color: var(--text-muted);">Simple Moving Average</div></div><div class="indicator"><div class="indicator-label">EMA</div><div class="indicator-value" style="font-size: 0.9rem;">Trend</div><div class="indicator-label" style="color: var(--text-muted);">Exponential Moving Average</div></div><div class="indicator"><div class="indicator-label">MACD</div><div class="indicator-value" style="font-size: 0.9rem;">Trend</div><div class="indicator-label" style="color: var(--text-muted);">Momentum and crossover strength</div></div><div class="indicator"><div class="indicator-label">RSI</div><div class="indicator-value" style="font-size: 0.9rem;">Momentum</div><div class="indicator-label" style="color: var(--text-muted);">Relative Strength Index</div></div><div class="indicator"><div class="indicator-label">VWAP</div><div class="indicator-value" style="font-size: 0.9rem;">Volume</div><div class="indicator-label" style="color: var(--text-muted);">Volume Weighted Average Price</div></div><div class="indicator"><div class="indicator-label">ATR</div><div class="indicator-value" style="font-size: 0.9rem;">Volatility</div><div class="indicator-label" style="color: var(--text-muted);">Average True Range</div></div><div class="indicator"><div class="indicator-label">Bollinger Bands</div><div class="indicator-value" style="font-size: 0.9rem;">Volatility</div><div class="indicator-label" style="color: var(--text-muted);">SMA plus standard deviation bands</div></div><div class="indicator"><div class="indicator-label">Support/Resistance</div><div class="indicator-value" style="font-size: 0.9rem;">Structure</div><div class="indicator-label" style="color: var(--text-muted);">Auto-detected levels</div></div></div></div><div class="card dashboard-section-card"><div class="card-header"><h3 class="card-title">Live indicators</h3></div><div class="indicator-grid"><div class="indicator"><div class="indicator-label">RSI</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">MACD</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">EMA</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">VWAP</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">Buy strength</div><div class="indicator-value">--</div></div><div class="indicator"><div class="indicator-label">Sell strength</div><div class="indicator-value">--</div></div></div></div><div class="card"><div class="card-header"><h3 class="card-title">Trades Recentes</h3></div><div class="loading">Carregando seus bots...</div></div></div></div></div></div></div></div>
+<!--#--></style><div class="dex-topbar"><div class="dex-topbar-left"><div class="dex-logo-badge"><span>⚡</span><span>EpochalQuant</span></div><!--placeholder833--></div><div style="display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;"><!--placeholder834--></div></div><!--placeholder835--><div class="dex-stats-bar"><div class="dex-stat"><span class="dex-stat-val"><!--node-id836-->0<!--#--></span><span class="dex-stat-lbl">Total Bots</span></div><div class="dex-stat"><span class="dex-stat-val"><!--node-id837-->0<!--#--></span><span class="dex-stat-lbl">Active</span></div><div class="dex-stat"><span class="dex-stat-val"><!--node-id838-->$0.00<!--#--></span><span class="dex-stat-lbl">Total P&#38;L</span></div><div class="dex-stat"><span class="dex-stat-val"><!--node-id839-->0.0%<!--#--></span><span class="dex-stat-lbl">Win Rate</span></div></div><div class="dex-layout"><div class="dex-bot-sidebar" data-node-hydration="840"><button class="dex-create-btn" data-node-hydration="841,click:1">＋ Create Bot</button><div style="color: rgba(148,163,184,0.5); font-size: 0.82rem; text-align: center; padding: 1rem 0;" data-node-hydration="842">No bots yet. Create one above.</div></div><div class="dex-main-panel"><div class="dex-bot-header" data-node-hydration="843"><div class="dex-empty-state" style="min-height: 80px;"><div class="dex-empty-icon">📊</div><span>Select a trading bot from the left panel to begin</span></div></div><div class="dex-tab-nav"><button class="dex-tab-btn active" data-node-hydration="844,click:1">📈 Chart</button><button class="dex-tab-btn" data-node-hydration="845,click:1">🔬 Indicators</button><button class="dex-tab-btn" data-node-hydration="846,click:1">📋 History</button><button class="dex-tab-btn" data-node-hydration="847,click:1">🧪 Research</button><button class="dex-tab-btn" data-node-hydration="848,click:1">⚡ Trade</button></div><div class="dex-chart-wrap" data-node-hydration="849"><div class="live-candle-wrapper" style="position: relative;" data-node-hydration="850"><div style="position: absolute; top: 8px; right: 8px; z-index: 10; display: flex; align-items: center; gap: 6px;"><span style="width: 8px; height: 8px; border-radius: 50%; background: #ffc107;" data-node-hydration="851"></span><span style="font-size: 0.7rem; color: var(--text-muted);"><!--node-id852-->Connecting...<!--#--></span></div><div class="card" style="background: linear-gradient(180deg, #0f1720 0%, #0a1118 100%); border-radius: 22px; overflow: hidden; border: 1px solid rgba(255,255,255,0.06);" data-node-hydration="853"><div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem 1rem 0;"><div><h3 style="margin: 0; color: var(--text-light);"><!--node-id854-->BTC/USDT<!--#--></h3><p style="margin: 0.25rem 0 0; color: var(--text-muted); font-size: 0.82rem;"><!--node-id855-->1m live chart<!--#--></p></div><span style="padding: 0.4rem 0.65rem; border-radius: 999px; background: rgba(255,255,255,0.05); color: var(--text-muted); font-size: 0.76rem;">Waiting for live candles</span></div><div style="height: 300px; display: grid; place-items: center; color: var(--text-muted); font-size: 0.95rem;">No candles available yet</div></div></div><div class="dex-indicator-strip"><div class="dex-ind-chip"><div class="dex-ind-lbl">RSI (14)</div><div class="dex-ind-val"><!--node-id856-->--<!--#--></div></div><div class="dex-ind-chip"><div class="dex-ind-lbl">MACD</div><div class="dex-ind-val"><!--node-id857-->--<!--#--></div></div><div class="dex-ind-chip"><div class="dex-ind-lbl">EMA</div><div class="dex-ind-val"><!--node-id858-->--<!--#--></div></div><div class="dex-ind-chip"><div class="dex-ind-lbl">VWAP</div><div class="dex-ind-val"><!--node-id859-->--<!--#--></div></div><div class="dex-ind-chip"><div class="dex-ind-lbl">Buy Str.</div><div class="dex-ind-val"><!--node-id860-->--<!--#--></div></div><div class="dex-ind-chip"><div class="dex-ind-lbl">Signal</div><div class="dex-ind-val" style="" data-node-hydration="861"><!--node-id862-->--<!--#--></div></div></div></div><!--placeholder863--></div></div><div class="dex-workspace"><div class="dex-section-title">Workspace</div><div class="dex-workspace-tabs"><button class="dex-workspace-tab active" data-node-hydration="864,click:1">🔧 Builder</button><button class="dex-workspace-tab" data-node-hydration="865,click:1">🤖 Automation</button><button class="dex-workspace-tab" data-node-hydration="866,click:1">⚙️ Operations</button><button class="dex-workspace-tab" data-node-hydration="867,click:1">🛒 Marketplace</button><!--placeholder868--></div><div data-node-hydration="869"><div class="dex-section-title" style="margin-bottom: 0.65rem;">Build a new trading bot</div><div class="card" data-node-hydration="870"><h3 style="color: var(--accent-green); margin-bottom: 0.75rem;"><!--node-id871-->Criar Bot (avançado)<!--#--></h3><div class="form-group" style="margin-bottom: 0.9rem;"><div style="display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.45rem;"><button type="button" class="btn-primary" style="opacity: 1;" data-node-hydration="872,click:1">Quick Launch</button><button type="button" class="btn-primary" style="opacity: 0.7;" data-node-hydration="873,click:1">Advanced</button></div><small style="display: block; color: var(--text-muted);"><!--node-id874-->Quick Launch keeps only the decisions a new user needs to make. The rest of the bot payload is filled with recommended defaults that you can inspect later in Advanced.<!--#--></small></div><div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.85rem; flex-wrap: wrap;" data-node-hydration="875"><div><div style="font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted);">Launch in 3 minutes</div><div style="color: var(--text-light); font-weight: 700; margin-top: 0.2rem;"><!--node-id876-->Step 1 of 4<!--#--></div></div><div style="display: flex; gap: 0.4rem; flex-wrap: wrap;"><button type="button" class="btn-primary" style="opacity: 1; min-width: 2.2rem;" data-node-hydration="877,click:1"><!--node-id878-->1<!--#--></button><button type="button" class="btn-primary" style="opacity: 0.45; min-width: 2.2rem;" data-node-hydration="879,click:1"><!--node-id880-->2<!--#--></button><button type="button" class="btn-primary" style="opacity: 0.45; min-width: 2.2rem;" data-node-hydration="881,click:1"><!--node-id882-->3<!--#--></button><button type="button" class="btn-primary" style="opacity: 0.45; min-width: 2.2rem;" data-node-hydration="883,click:1"><!--node-id884-->4<!--#--></button></div></div><div style="display: grid; gap: 0.9rem;" data-node-hydration="885"><div><div style="color: var(--text-light); font-weight: 700; margin-bottom: 0.2rem;">1. Pick the market you want to trade</div><p style="margin: 0; color: var(--text-muted);">These are the only core details needed to name the bot and tell it where to trade.</p></div><div class="form-grid"><div class="form-group" data-node-hydration="886"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id887-->Name<!--#--></label><input type="text" inputmode="text" placeholder="Bot name" min="" max="" step="any" required="true" value="" style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" data-node-hydration="888,input:1"/><details style="margin-top: 0.3rem;" data-node-hydration="889"><summary style="cursor: pointer; color: var(--accent-green); font-size: 0.9rem; user-select: none;"><!--node-id890-->O que isso significa?<!--#--></summary><div style="margin-top: 0.45rem; padding: 0.65rem 0.75rem; border-radius: 8px; border: 1px solid var(--border-color); background: rgba(255,255,255,0.03); color: var(--text-muted); line-height: 1.55; font-size: 0.92rem;"><!--node-id891-->Este é o nome exibido do bot no seu painel. Ele serve apenas para identificação, então mudar este campo não altera a estratégia nem a execução das ordens.<!--#--></div></details><small style="display: block; color: var(--accent-red); margin-top: 0.15rem;" data-node-hydration="892"><!--node-id893-->Name is required.<!--#--></small></div><div class="form-group"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;">Broker</label><select value="" style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" data-node-hydration="894,change:1"><option value="">Select a supported broker</option><!--placeholder895--></select><details style="margin-top: 0.3rem;" data-node-hydration="896"><summary style="cursor: pointer; color: var(--accent-green); font-size: 0.9rem; user-select: none;"><!--node-id897-->O que isso significa?<!--#--></summary><div style="margin-top: 0.45rem; padding: 0.65rem 0.75rem; border-radius: 8px; border: 1px solid var(--border-color); background: rgba(255,255,255,0.03); color: var(--text-muted); line-height: 1.55; font-size: 0.92rem;"><!--node-id898-->Esta é a corretora ou exchange onde o bot vai enviar ordens. Escolha a que corresponde às credenciais de API e ao tipo de mercado que você quer operar, como spot ou futuros.<!--#--></div></details><small style="display: block; color: var(--accent-red); margin-top: 0.15rem;" data-node-hydration="899"><!--node-id900-->Broker is required.<!--#--></small></div><div class="form-group" data-node-hydration="901"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id902-->Symbol<!--#--></label><input type="text" inputmode="text" placeholder="e.g. BTCUSDT" min="" max="" step="any" required="true" value="" style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" data-node-hydration="903,input:1"/><details style="margin-top: 0.3rem;" data-node-hydration="904"><summary style="cursor: pointer; color: var(--accent-green); font-size: 0.9rem; user-select: none;"><!--node-id905-->O que isso significa?<!--#--></summary><div style="margin-top: 0.45rem; padding: 0.65rem 0.75rem; border-radius: 8px; border: 1px solid var(--border-color); background: rgba(255,255,255,0.03); color: var(--text-muted); line-height: 1.55; font-size: 0.92rem;"><!--node-id906-->Este é o mercado principal que o bot vai operar. Exemplos: BTCUSDT, ETHUSDT ou BTC-USD. O bot usa esse símbolo para preço, análise e execução das ordens.<!--#--></div></details><small style="display: block; color: var(--accent-red); margin-top: 0.15rem;" data-node-hydration="907"><!--node-id908-->Symbol is required.<!--#--></small></div><div class="form-group" data-node-hydration="909"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id910-->Timeframe<!--#--></label><input type="text" inputmode="text" placeholder="e.g. 5m or 1h" min="" max="" step="any" value="1m" style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" data-node-hydration="911,input:1"/><details style="margin-top: 0.3rem;" data-node-hydration="912"><summary style="cursor: pointer; color: var(--accent-green); font-size: 0.9rem; user-select: none;"><!--node-id913-->O que isso significa?<!--#--></summary><div style="margin-top: 0.45rem; padding: 0.65rem 0.75rem; border-radius: 8px; border: 1px solid var(--border-color); background: rgba(255,255,255,0.03); color: var(--text-muted); line-height: 1.55; font-size: 0.92rem;"><!--node-id914-->Este é o intervalo dos candles usado na análise do bot, como 1m, 5m, 15m ou 1h. Timeframes menores reagem mais rápido, mas costumam ter mais ruído. Timeframes maiores são mais lentos, porém geralmente mais estáveis.<!--#--></div></details><!--placeholder915--></div></div></div><div style="display: flex; gap: 0.6rem; margin-top: 1rem; flex-wrap: wrap;" data-node-hydration="916"><!--placeholder917--><button type="button" class="btn-primary" disabled=true data-node-hydration="918,click:1">Next</button></div><div class="form-group" style="margin-top: 0.75rem;" data-node-hydration="919"><details><summary style="cursor: pointer; color: var(--accent-green); font-weight: 700; margin-bottom: 0.5rem;">See the defaults behind Quick Launch</summary><p style="color: var(--text-muted); margin: 0 0 0.75rem; font-size: 0.92rem;">Quick Launch still sends the full bot payload. It just hides the deeper fields until you need them. You can switch to Advanced at any time.</p><div class="form-grid"><div class="form-group" data-node-hydration="920"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id921-->Sensitivity Buy<!--#--></label><input type="number" inputmode="decimal" placeholder="&#62;= 0" min="0" max="" step="any" value="1.0" style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" data-node-hydration="922,input:1"/><details style="margin-top: 0.3rem;" data-node-hydration="923"><summary style="cursor: pointer; color: var(--accent-green); font-size: 0.9rem; user-select: none;"><!--node-id924-->O que isso significa?<!--#--></summary><div style="margin-top: 0.45rem; padding: 0.65rem 0.75rem; border-radius: 8px; border: 1px solid var(--border-color); background: rgba(255,255,255,0.03); color: var(--text-muted); line-height: 1.55; font-size: 0.92rem;"><!--node-id925-->Isto ajusta o quanto o bot reage aos sinais de compra. Valores mais altos fazem os sinais bullish pesarem mais na decisão final, o que pode facilitar entradas.<!--#--></div></details><!--placeholder926--></div><div class="form-group" data-node-hydration="927"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id928-->Sensitivity Sell<!--#--></label><input type="number" inputmode="decimal" placeholder="&#62;= 0" min="0" max="" step="any" value="1.0" style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" data-node-hydration="929,input:1"/><details style="margin-top: 0.3rem;" data-node-hydration="930"><summary style="cursor: pointer; color: var(--accent-green); font-size: 0.9rem; user-select: none;"><!--node-id931-->O que isso significa?<!--#--></summary><div style="margin-top: 0.45rem; padding: 0.65rem 0.75rem; border-radius: 8px; border: 1px solid var(--border-color); background: rgba(255,255,255,0.03); color: var(--text-muted); line-height: 1.55; font-size: 0.92rem;"><!--node-id932-->Isto ajusta o quanto o bot reage aos sinais de venda. Valores mais altos fazem os sinais bearish pesarem mais na decisão final, o que pode facilitar saídas ou vendas.<!--#--></div></details><!--placeholder933--></div><div class="form-group" data-node-hydration="934"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id935-->Threshold<!--#--></label><input type="number" inputmode="decimal" placeholder="&#62;= 0" min="0" max="" step="any" value="0.95" style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" data-node-hydration="936,input:1"/><details style="margin-top: 0.3rem;" data-node-hydration="937"><summary style="cursor: pointer; color: var(--accent-green); font-size: 0.9rem; user-select: none;"><!--node-id938-->O que isso significa?<!--#--></summary><div style="margin-top: 0.45rem; padding: 0.65rem 0.75rem; border-radius: 8px; border: 1px solid var(--border-color); background: rgba(255,255,255,0.03); color: var(--text-muted); line-height: 1.55; font-size: 0.92rem;"><!--node-id939-->Este é um filtro geral para a força do sinal. Um threshold mais alto normalmente deixa o bot mais seletivo e reduz a frequência de trades. Um threshold mais baixo pode deixá-lo mais ativo, mas também mais sensível a setups fracos.<!--#--></div></details><!--placeholder940--></div><div class="form-group" data-node-hydration="941"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id942-->Stop Loss Partial<!--#--></label><input type="number" inputmode="decimal" placeholder="Default 0.05" min="0" max="" step="any" value="0.05" style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" data-node-hydration="943,input:1"/><!--placeholder944--><!--placeholder945--></div><div class="form-group" data-node-hydration="946"><label style="display:block; color: var(--text-light); margin-bottom: 0.25rem;"><!--node-id947-->Take Profit Partial<!--#--></label><input type="number" inputmode="decimal" placeholder="Default 0.1" min="0" max="" step="any" value="0.1" style="width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;" data-node-hydration="948,input:1"/><!--placeholder949--><!--placeholder950--></div></div></details></div><div class="form-group" style="margin-top: 0.75rem;" data-node-hydration="951"><small style="display: block; color: var(--accent-red); margin-top: 0.15rem;" data-node-hydration="952"><!--node-id953-->Name is required.<!--#--></small><small style="display: block; color: var(--accent-red); margin-top: 0.15rem;" data-node-hydration="954"><!--node-id955-->Broker is required.<!--#--></small><small style="display: block; color: var(--accent-red); margin-top: 0.15rem;" data-node-hydration="956"><!--node-id957-->Symbol is required.<!--#--></small><small style="display: block; color: var(--accent-red); margin-top: 0.15rem;" data-node-hydration="958"><!--node-id959-->Quantity is required.<!--#--></small></div><!--placeholder960--><button class="btn-primary" style="margin-top: 0.75rem;" disabled=true data-node-hydration="961,click:1"><!--node-id962-->Create Bot<!--#--></button></div></div></div><!--placeholder963--></div></div><!--placeholder964--><div id="eq-cookie-banner" style="position: fixed; left: max(0.75rem, env(safe-area-inset-left)); right: max(0.75rem, env(safe-area-inset-right)); bottom: max(0.75rem, env(safe-area-inset-bottom)); z-index: 1200; display: flex; justify-content: center; align-items: flex-end; pointer-events: none;" data-node-hydration="965"><div style="pointer-events: auto; width: min(1120px, 100%); max-height: min(100vh - 1.5rem, 42rem); overflow: auto; padding: 1.1rem; border-radius: 28px; border: 1px solid rgba(148, 163, 184, 0.16); background: radial-gradient(circle at top left, rgba(45, 212, 191, 0.12), transparent 30%), radial-gradient(circle at bottom right, rgba(96, 165, 250, 0.14), transparent 28%), linear-gradient(165deg, rgba(6, 14, 24, 0.98), rgba(10, 20, 28, 0.96)); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.32); backdrop-filter: blur(18px);"><div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; align-items: stretch;"><div style="min-width: 0; padding: 1rem 1.05rem; border-radius: 22px; border: 1px solid rgba(255,255,255,0.06); background: linear-gradient(135deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015));"><div style="display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; margin-bottom: 0.7rem;"><span style="display: inline-flex; align-items: center; padding: 0.26rem 0.58rem; border-radius: 999px; background: rgba(45, 212, 191, 0.14); border: 1px solid rgba(45, 212, 191, 0.2); color: #d9fff5; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;">Privacy controls</span><span style="display: inline-flex; align-items: center; padding: 0.26rem 0.58rem; border-radius: 999px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); color: var(--text-muted); font-size: 0.72rem; font-weight: 600;">Essential cookies always on</span></div><div style="color: var(--text-light); font-weight: 800; font-size: 1.08rem; letter-spacing: -0.02em;">Choose how EpochalQuant uses cookies</div><p style="margin: 0.55rem 0 0; color: var(--text-muted); max-width: 56rem; line-height: 1.6;">Essential cookies keep authentication, security, and trading workflows stable. Optional cookies help us measure product usage and improve the platform.</p><div style="display: flex; gap: 0.55rem; flex-wrap: wrap; margin-top: 0.8rem;"><span style="display: inline-flex; align-items: center; padding: 0.34rem 0.6rem; border-radius: 999px; background: rgba(15, 118, 110, 0.16); border: 1px solid rgba(45, 212, 191, 0.18); color: #defef6; font-size: 0.76rem;">Security</span><span style="display: inline-flex; align-items: center; padding: 0.34rem 0.6rem; border-radius: 999px; background: rgba(30, 41, 59, 0.45); border: 1px solid rgba(148, 163, 184, 0.14); color: #dbe7f3; font-size: 0.76rem;">Preferences</span><span style="display: inline-flex; align-items: center; padding: 0.34rem 0.6rem; border-radius: 999px; background: rgba(30, 41, 59, 0.45); border: 1px solid rgba(148, 163, 184, 0.14); color: #dbe7f3; font-size: 0.76rem;">Analytics</span></div><a href="/pt-br/privacy" style="display: inline-block; margin-top: 0.8rem; color: var(--accent-green-light); font-size: 0.92rem; text-decoration: underline;" data-node-hydration="966">Review privacy policy</a></div><div style="display: grid; gap: 0.7rem; align-content: center; padding: 0.95rem; border-radius: 22px; border: 1px solid rgba(255,255,255,0.07); background: linear-gradient(180deg, rgba(8, 16, 28, 0.84), rgba(12, 18, 26, 0.92));"><div style="color: var(--text-light); font-weight: 700; font-size: 0.98rem;">Your choice</div><p style="margin: 0; color: var(--text-muted); font-size: 0.9rem; line-height: 1.55;">Allow analytics for product insights, or keep only essential cookies.</p><button id="eq-cookie-accept" class="btn btn-primary-custom" type="button" data-node-hydration="967,click:1">Accept analytics cookies</button><button id="eq-cookie-reject" class="btn btn-outline-custom" type="button" data-node-hydration="968,click:1">Use essential only</button></div></div></div></div></div></div>
     <script src="/static/bootstrap_pre.js"></script>
     <script type="module" src="/static/bootstrap.js"></script>
 </body>

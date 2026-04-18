@@ -10,3 +10,4 @@ pub mod org_panel;
 pub mod allowance_approval;
 pub mod billing_cycle_selector;
 pub mod cookie_consent;
+pub mod mobile_app_prompt;

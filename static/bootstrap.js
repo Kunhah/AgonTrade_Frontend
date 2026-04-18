@@ -24,7 +24,8 @@ const hideBootNotice = () => {
   const el = document.getElementById("boot-init-notice");
   if (el) el.remove();
 };
-const BOOTSTRAP_VERSION = "2026-03-14-auth-route-gate-2";
+const BOOTSTRAP_VERSION = "2026-04-17-logout-and-register-fallback";
+const LOGOUT_IN_PROGRESS_STORAGE_KEY = "eq_logout_in_progress";
 
 const currentLangFromPath = () => {
   const m = window.location.pathname.match(/^\/(en-us|pt-br|es)(\/|$)/i);
@@ -115,6 +116,15 @@ const FALLBACK_I18N = {
 const tMsg = (key) => {
   const lang = currentLangFromPath();
   return (FALLBACK_I18N[lang] && FALLBACK_I18N[lang][key]) || FALLBACK_I18N["en-us"][key] || key;
+};
+
+const logoutGuardActive = () => {
+  try {
+    if (window.location.search.includes("logout=1")) return true;
+    return window.sessionStorage?.getItem(LOGOUT_IN_PROGRESS_STORAGE_KEY) === "1";
+  } catch (_) {
+    return window.location.search.includes("logout=1");
+  }
 };
 
 const ensureInlineMessage = (id, level) => {
@@ -342,6 +352,55 @@ const showRegisterSuccess = (message) => {
   if (el) el.textContent = message;
 };
 
+const setRegisterStepFallback = (step) => {
+  const identity = document.getElementById("register-step-identity");
+  const plan = document.getElementById("register-step-plan");
+  if (identity) identity.style.display = step === 1 ? "grid" : "none";
+  if (plan) plan.style.display = step === 2 ? "grid" : "none";
+};
+
+const validateRegisterIdentityStep = (form) => {
+  const username = form.querySelector("#register-username")?.value?.trim() || "";
+  const email = form.querySelector("#register-email")?.value?.trim() || "";
+  const password = form.querySelector("#register-password")?.value || "";
+  const confirm = form.querySelector("#register-confirm-password")?.value || "";
+
+  if (!username) return tMsg("register_username_required");
+  if (!email) return tMsg("register_email_required");
+  if (!email.includes("@") || !email.includes(".")) return tMsg("register_invalid_email");
+  if (!password) return tMsg("register_password_required");
+  if (password.length < 8) return tMsg("register_password_too_short");
+  if (!confirm) return tMsg("register_confirm_password_required");
+  if (password !== confirm) return tMsg("register_password_mismatch");
+  return null;
+};
+
+const initRegisterStepFallback = () => {
+  const form = document.getElementById("register-form");
+  if (!(form instanceof HTMLFormElement)) return;
+  const next = document.getElementById("register-next-step");
+  const back = document.getElementById("register-back-step");
+  if (!(next instanceof HTMLElement) || !(back instanceof HTMLElement)) return;
+
+  next.addEventListener("click", () => {
+    const validationError = validateRegisterIdentityStep(form);
+    if (validationError) {
+      showRegisterError(validationError);
+      postLog("warn", "register-step1-validation", validationError);
+      return;
+    }
+    showRegisterError("");
+    showRegisterSuccess("");
+    setRegisterStepFallback(2);
+    postLog("info", "register-step1-continue", "advanced to plan step");
+  });
+
+  back.addEventListener("click", () => {
+    setRegisterStepFallback(1);
+    postLog("info", "register-step2-back", "returned to identity step");
+  });
+};
+
 const parseJsonSafe = async (response) => {
   const text = await response.text();
   if (!text) return {};
@@ -416,6 +475,10 @@ const fetchCurrentUserWithRefresh = async () => {
 const bootstrapAuthRouteGuard = async () => {
   normalizeAuthRoutePath();
   if (!isDashboardRoute() && !isLoginRoute()) return;
+  if (logoutGuardActive()) {
+    postLog("info", "auth-route-guard-skipped", "logout guard active");
+    return;
+  }
   const lang = currentLangFromPath();
   const user = await fetchCurrentUserWithRefresh();
   window.__eqBootstrapUser = user || null;
@@ -825,6 +888,84 @@ const getCookieValue = (name) => {
   return "";
 };
 
+const COOKIE_CONSENT_KEY = "eq_cookie_consent_v1";
+
+const setCookieConsentFallback = (value) => {
+  try {
+    if (value === "accepted" || value === "rejected") {
+      window.localStorage?.setItem(COOKIE_CONSENT_KEY, value);
+    } else {
+      window.localStorage?.removeItem(COOKIE_CONSENT_KEY);
+    }
+  } catch (_) {}
+  window.__eqAnalyticsConsent = value === "accepted";
+};
+
+const ensureCookieReopenFallback = () => {
+  let chip = document.getElementById("eq-cookie-reopen");
+  if (chip) return chip;
+  chip = document.createElement("button");
+  chip.id = "eq-cookie-reopen";
+  chip.type = "button";
+  chip.className = "btn btn-outline-custom";
+  chip.style.position = "fixed";
+  chip.style.right = "max(0.75rem, env(safe-area-inset-right))";
+  chip.style.bottom = "max(0.75rem, env(safe-area-inset-bottom))";
+  chip.style.zIndex = "1100";
+  chip.style.borderRadius = "999px";
+  chip.style.background = "rgba(8, 15, 26, 0.9)";
+  chip.style.maxWidth = "min(100vw - 1.5rem, 22rem)";
+  chip.addEventListener("click", () => {
+    try {
+      window.localStorage?.removeItem(COOKIE_CONSENT_KEY);
+    } catch (_) {}
+    syncCookieConsentFallback();
+  });
+  document.body.appendChild(chip);
+  return chip;
+};
+
+const syncCookieConsentFallback = () => {
+  const banner = document.getElementById("eq-cookie-banner");
+  let stored = "";
+  try {
+    stored = window.localStorage?.getItem(COOKIE_CONSENT_KEY) || "";
+  } catch (_) {}
+  setCookieConsentFallback(stored || null);
+
+  if (stored === "accepted" || stored === "rejected") {
+    if (banner) banner.style.display = "none";
+    const chip = ensureCookieReopenFallback();
+    chip.textContent = stored === "accepted"
+      ? "Analytics cookies enabled"
+      : "Only essential cookies enabled";
+    chip.style.display = "";
+    return;
+  }
+
+  if (banner) banner.style.display = "";
+  const chip = document.getElementById("eq-cookie-reopen");
+  if (chip) chip.style.display = "none";
+};
+
+const clearAuthStorageFallback = async () => {
+  ["access_token", "refresh_token", "access_token_public", "csrf_token"].forEach((name) => {
+    document.cookie = `${name}=; Path=/; Max-Age=0; SameSite=Lax`;
+  });
+  try {
+    window.localStorage?.removeItem("epochalquant_auth_token");
+  } catch (_) {}
+  window.__eqBootstrapUser = null;
+  try {
+    const csrfToken = getCookieValue("csrf_token");
+    await fetch("/api/auth/logout", {
+      method: "POST",
+      credentials: "include",
+      headers: csrfToken ? { "x-csrf-token": csrfToken } : {},
+    });
+  } catch (_) {}
+};
+
 const vaultErrorDetail = (response, payload) =>
   (payload && typeof payload === "object" && (payload.message || payload.error)) ||
   (typeof payload === "string" && payload) ||
@@ -967,6 +1108,41 @@ const populateUserEditor = (user) => {
   setInputValue("vault-managed-consent-language", user.consent_language || "");
   setInputValue("vault-managed-consent-ip", user.consent_ip || "");
   setInputValue("vault-managed-consent-user-agent", user.consent_user_agent || "");
+  renderUsersFallback();
+};
+
+const clearUserEditorFallback = () => {
+  vaultState.selectedUserId = "";
+  vaultState.selectedBotId = "";
+  vaultState.userBots = [];
+  const label = document.getElementById("vault-selected-user-label");
+  if (label) label.textContent = "No user selected";
+  [
+    "vault-managed-username",
+    "vault-managed-email",
+    "vault-managed-tier",
+    "vault-managed-billing-model",
+    "vault-managed-payment-mode",
+    "vault-managed-default-payment-method",
+    "vault-managed-performance-fee-bps",
+    "vault-managed-roles",
+    "vault-managed-allowed-payment-methods",
+    "vault-managed-enterprise-config",
+    "vault-managed-terms-version",
+    "vault-managed-privacy-version",
+    "vault-managed-consent-language",
+    "vault-managed-consent-ip",
+    "vault-managed-consent-user-agent",
+  ].forEach((id) => setInputValue(id, ""));
+  [
+    "vault-managed-active",
+    "vault-managed-email-verified",
+    "vault-managed-two-factor",
+    "vault-managed-terms-accepted",
+    "vault-managed-privacy-accepted",
+    "vault-managed-risk-acknowledged",
+  ].forEach((id) => setCheckboxValue(id, false));
+  renderUserBotsFallback();
   renderUsersFallback();
 };
 
@@ -1179,7 +1355,10 @@ const renderUsersFallback = () => {
       if (!user) return;
       populateUserEditor(user);
       showUserWorkspaceTab("edit");
-      await loadUserBotsFallback();
+      vaultState.selectedBotId = "";
+      vaultState.userBots = [];
+      renderUserBotsFallback();
+      setVaultStatus("vault-user-bot-status", "User selected. Click Reload bots to fetch bots.", "info");
     });
   });
   listEl.querySelectorAll("[data-user-open]").forEach((button) => {
@@ -1191,7 +1370,10 @@ const renderUsersFallback = () => {
       if (!user) return;
       populateUserEditor(user);
       showUserWorkspaceTab(tab);
-      await loadUserBotsFallback();
+      vaultState.selectedBotId = "";
+      vaultState.userBots = [];
+      renderUserBotsFallback();
+      setVaultStatus("vault-user-bot-status", "User selected. Click Reload bots to fetch bots.", "info");
     });
   });
 };
@@ -1445,12 +1627,47 @@ const loadCouponsFallback = async () => {
 const initVaultFallback = async () => {
   if (!isVaultRoute()) return;
 
+  document.getElementById("vault-logout")?.addEventListener("click", async () => {
+    try {
+      window.sessionStorage?.setItem(LOGOUT_IN_PROGRESS_STORAGE_KEY, "1");
+    } catch (_) {}
+    try {
+      await fetchWithTimeout("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+      });
+    } catch (err) {
+      postLog("warn", "vault-logout-request-failed", String(err));
+    }
+    await clearAuthStorageFallback();
+    window.location.assign(`/${currentLangFromPath()}/login?logout=1`);
+  });
   document.getElementById("vault-user-search")?.addEventListener("input", renderUsersFallback);
   document.getElementById("vault-user-filter")?.addEventListener("change", renderUsersFallback);
   document.getElementById("vault-user-tab-audit")?.addEventListener("click", () => showUserWorkspaceTab("audit"));
   document.getElementById("vault-user-tab-edit")?.addEventListener("click", () => showUserWorkspaceTab("edit"));
   document.getElementById("vault-bot-search")?.addEventListener("input", renderUserBotsFallback);
   document.getElementById("vault-bot-filter")?.addEventListener("change", renderUserBotsFallback);
+  document.getElementById("vault-managed-delete-user")?.addEventListener("click", async () => {
+    if (!vaultState.selectedUserId) {
+      setVaultStatus("vault-user-status", "Select a user first.", "error");
+      return;
+    }
+    if (!window.confirm("Delete this user? This cannot be undone.")) {
+      setVaultStatus("vault-user-status", "User deletion cancelled.", "info");
+      return;
+    }
+    try {
+      setVaultStatus("vault-user-status", "Deleting user...", "info");
+      await vaultApiFetch("DELETE", `/api/vault-9f3c7b/users/${encodeURIComponent(vaultState.selectedUserId)}`);
+      clearUserEditorFallback();
+      setVaultStatus("vault-user-status", "User deleted.", "success");
+      await loadUsersFallback();
+    } catch (err) {
+      setVaultStatus("vault-user-status", String(err), "error");
+    }
+  });
   document.getElementById("vault-managed-save-user")?.addEventListener("click", async () => {
     if (!vaultState.selectedUserId) {
       setVaultStatus("vault-user-status", "Select a user first.", "error");
@@ -1648,6 +1865,21 @@ window.addEventListener("unhandledrejection", (evt) => {
 
 (async () => {
   window.__eqBootStage = "start";
+  syncCookieConsentFallback();
+  document.getElementById("eq-cookie-accept")?.addEventListener("click", () => {
+    setCookieConsentFallback("accepted");
+    syncCookieConsentFallback();
+  });
+  document.getElementById("eq-cookie-reject")?.addEventListener("click", () => {
+    setCookieConsentFallback("rejected");
+    syncCookieConsentFallback();
+  });
+  document.getElementById("eq-cookie-reopen")?.addEventListener("click", () => {
+    try {
+      window.localStorage?.removeItem(COOKIE_CONSENT_KEY);
+    } catch (_) {}
+    syncCookieConsentFallback();
+  });
   postLog("info", "version", BOOTSTRAP_VERSION);
   const hydrationWatchdogMs = 8000;
   setTimeout(() => {
@@ -1659,6 +1891,7 @@ window.addEventListener("unhandledrejection", (evt) => {
   }, hydrationWatchdogMs);
   try {
     await bootstrapAuthRouteGuard();
+    initRegisterStepFallback();
     const main = document.getElementById("main");
     const ssrHtml = main ? main.innerHTML : "";
     const startedAt = performance.now();

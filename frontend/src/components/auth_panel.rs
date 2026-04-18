@@ -27,6 +27,8 @@ use wasm_bindgen_futures::spawn_local;
 const OAUTH_USER_PARAM: &str = "username";
 #[cfg(target_arch = "wasm32")]
 const OAUTH_ERROR_PARAM: &str = "error";
+#[cfg(target_arch = "wasm32")]
+const LOGOUT_IN_PROGRESS_STORAGE_KEY: &str = "eq_logout_in_progress";
 
 #[cfg(target_arch = "wasm32")]
 fn bootstrap_current_user() -> Option<CurrentUserResponse> {
@@ -70,6 +72,39 @@ fn set_bootstrap_user(session: &AuthSession) {
         &wasm_bindgen::JsValue::from_str("__eqBootstrapUser"),
         &user,
     );
+}
+
+#[cfg(target_arch = "wasm32")]
+fn logout_in_progress() -> bool {
+    let Some(window) = web_sys::window() else {
+        return false;
+    };
+    let Ok(Some(storage)) = window.session_storage() else {
+        return false;
+    };
+    matches!(
+        storage
+            .get_item(LOGOUT_IN_PROGRESS_STORAGE_KEY)
+            .ok()
+            .flatten()
+            .as_deref(),
+        Some("1")
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+fn set_logout_in_progress(active: bool) {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Ok(Some(storage)) = window.session_storage() else {
+        return;
+    };
+    if active {
+        let _ = storage.set_item(LOGOUT_IN_PROGRESS_STORAGE_KEY, "1");
+    } else {
+        let _ = storage.remove_item(LOGOUT_IN_PROGRESS_STORAGE_KEY);
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -129,6 +164,11 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
         let restore_session = props.restore_session;
         move || {
             if *did_restore.read() || !restore_session {
+                return;
+            }
+            #[cfg(target_arch = "wasm32")]
+            if logout_in_progress() {
+                did_restore.set(true);
                 return;
             }
             did_restore.set(true);
@@ -247,6 +287,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                                     )),
                                 )
                                 .await;
+                                set_logout_in_progress(false);
                                 set_bootstrap_user(&session);
                                 login.set(LoginState::default());
                                 on_login.call(session);
@@ -373,11 +414,21 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                         oninput: move |e| login.write().password_input = e.value(),
                     }
                 }
-                div { class: "form-group", style: "margin-top: -0.35rem; text-align: right;",
+                div { class: "form-group", style: "margin-top: -0.15rem; display: flex; gap: 0.75rem; align-items: center; justify-content: space-between; flex-wrap: wrap;",
+                    a {
+                        class: "btn btn-link",
+                        href: "{reset_href}",
+                        style: "padding: 0; font-size: 0.9rem; font-weight: 600; color: var(--accent-green); text-decoration: none; display: inline-flex; align-items: center; gap: 0.42rem;",
+                        span {
+                            style: "display: inline-flex; width: 1.28rem; height: 1.28rem; align-items: center; justify-content: center; border-radius: 999px; background: rgba(0, 200, 150, 0.14); border: 1px solid rgba(0, 200, 150, 0.22); font-size: 0.76rem;",
+                            "?"
+                        }
+                        { t(language, "auth.reset.link") }
+                    }
                     button {
                         r#type: "button",
                         class: "btn btn-link",
-                        style: "padding: 0; font-size: 0.92rem;",
+                        style: "padding: 0; font-size: 0.88rem; color: var(--text-muted); text-decoration: underline;",
                         onclick: move |_| {
                             let next_open = !reset_request.read().open;
                             let identifier = login.read().identifier_input.trim().to_string();
@@ -389,26 +440,48 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                                 state.email_input = identifier;
                             }
                         },
-                        { if reset_request.read().open { "Hide password reset" } else { "Forgot password?" } }
+                        { if reset_request.read().open { t(language, "auth.reset.inline.hide") } else { t(language, "auth.reset.inline.open") } }
                     }
                 }
                 if reset_request.read().open {
                     div {
                         class: "form-group",
-                        style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); border-radius: 16px; background: rgba(255,255,255,0.02);",
-                        label { class: "form-label", r#for: "reset-email", "Account e-mail" }
+                        style: "padding: 1rem; border: 1px solid rgba(0, 200, 150, 0.14); border-radius: 18px; background: linear-gradient(180deg, rgba(10, 18, 22, 0.96), rgba(14, 24, 28, 0.92)); box-shadow: inset 0 1px 0 rgba(255,255,255,0.03);",
+                        div {
+                            style: "display: flex; align-items: flex-start; justify-content: space-between; gap: 0.8rem; margin-bottom: 0.9rem; flex-wrap: wrap;",
+                            div {
+                                div { style: "color: var(--accent-green); font-size: 0.76rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;", { t(language, "auth.reset.inline.title") } }
+                                p {
+                                    style: "margin: 0.2rem 0 0; color: var(--text-muted); font-size: 0.93rem;",
+                                    { t(language, "auth.reset.inline.body") }
+                                }
+                            }
+                            button {
+                                r#type: "button",
+                                class: "btn btn-link",
+                                style: "padding: 0; font-size: 0.88rem; color: var(--text-muted); text-decoration: none;",
+                                onclick: move |_| {
+                                    let mut state = reset_request.write();
+                                    state.open = false;
+                                    state.error = None;
+                                    state.status = None;
+                                },
+                                { t(language, "common.close") }
+                            }
+                        }
+                        label { class: "form-label", r#for: "reset-email", { t(language, "auth.reset.email_label") } }
                         input {
                             r#type: "email",
                             id: "reset-email",
                             class: "form-input",
                             autocomplete: "email",
-                            placeholder: "you@example.com",
+                            placeholder: t(language, "auth.reset.email_placeholder"),
                             value: "{reset_request.read().email_input}",
                             oninput: move |e| reset_request.write().email_input = e.value(),
                         }
                         p {
                             style: "margin: 0.65rem 0 0; color: var(--text-muted); font-size: 0.92rem;",
-                            "We will send a secure one-time link so you can choose a new password."
+                            { t(language, "auth.reset.inline.help") }
                         }
                         div { style: "display: flex; gap: 0.75rem; margin-top: 0.9rem; flex-wrap: wrap;",
                             button {
@@ -418,16 +491,17 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                                 disabled: reset_request.read().loading,
                                 {
                                     if reset_request.read().loading {
-                                        "Sending reset link..."
+                                        { t(language, "auth.reset.inline.sending") }
                                     } else {
-                                        "Send reset link"
+                                        { t(language, "auth.reset.inline.send") }
                                     }
                                 }
                             }
                             a {
-                                class: "btn btn-link",
+                                class: "btn btn-outline-custom",
+                                style: "min-width: min(11rem, 100%);",
                                 href: "{reset_href}",
-                                "Open reset page"
+                                { t(language, "auth.reset.inline.open_page") }
                             }
                         }
                         if let Some(msg) = &reset_request.read().status {
@@ -525,9 +599,21 @@ pub fn clear_auth_storage() {
             );
         }
 
-        spawn_local(async move {
-            let _ = rest_text("POST", "/api/auth/logout", None).await;
-        });
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn logout_current_session() {
+    set_logout_in_progress(true);
+    let _ = rest_text("POST", "/api/auth/logout", None).await;
+    clear_auth_storage();
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn redirect_to_login(language: Language) {
+    let target = format!("/{}/login?logout=1", language.as_path());
+    if let Some(window) = window() {
+        let _ = window.location().set_href(&target);
     }
 }
 
@@ -758,14 +844,8 @@ async fn perform_login(
     let response = match rest_text("POST", "/api/auth/login", Some(body.to_string())).await {
         Ok(value) => value,
         Err(err) => {
-            log_auth(&format!("login:failure_body {}", err));
-            send_frontend_log(
-                "login",
-                "warn",
-                "response_body",
-                Some(err.clone()),
-            )
-            .await;
+            log_auth("login:request_failed");
+            send_frontend_log("login", "warn", "request_failed", None).await;
             return Err(parse_login_error(language, err));
         }
     };

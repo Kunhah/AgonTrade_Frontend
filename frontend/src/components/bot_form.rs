@@ -1,11 +1,10 @@
 use dioxus::prelude::*;
 use crate::i18n::{t, Language};
 use serde::{Serialize, Deserialize};
+use serde_json::Value;
 use std::collections::BTreeMap;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
-#[cfg(target_arch = "wasm32")]
-use serde_json::Value;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_text;
 
@@ -20,6 +19,56 @@ pub struct StoredCredentialOption {
 pub struct SupportedBrokerOption {
     pub slug: String,
     pub label: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QuickLaunchRisk {
+    Conservative,
+    Balanced,
+    Aggressive,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum QuickLaunchStyle {
+    Trend,
+    Swing,
+    Scalping,
+}
+
+impl QuickLaunchRisk {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Conservative => "Conservative",
+            Self::Balanced => "Balanced",
+            Self::Aggressive => "Aggressive",
+        }
+    }
+
+    fn summary(self) -> &'static str {
+        match self {
+            Self::Conservative => "Lower trade frequency with tighter risk settings.",
+            Self::Balanced => "Recommended default for most new users.",
+            Self::Aggressive => "Faster entries and looser thresholds for higher activity.",
+        }
+    }
+}
+
+impl QuickLaunchStyle {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Trend => "Trend follow",
+            Self::Swing => "Swing",
+            Self::Scalping => "Scalping",
+        }
+    }
+
+    fn summary(self) -> &'static str {
+        match self {
+            Self::Trend => "Slower timeframe with smoother signal confirmation.",
+            Self::Swing => "Mid-speed setup for day-to-multi-day moves.",
+            Self::Scalping => "Fast reactions on short candles with tighter exits.",
+        }
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -142,6 +191,15 @@ pub fn BotForm(
     let language_ctx = use_context::<Signal<Language>>();
     let language = *language_ctx.read();
     let mut form = use_signal(BotFormState::default);
+    let mut creation_mode = use_signal(|| "wizard".to_string());
+    let mut quick_step = use_signal(|| 1usize);
+    let mut quick_risk = use_signal(|| QuickLaunchRisk::Balanced);
+    let mut quick_style = use_signal(|| QuickLaunchStyle::Swing);
+    let mut advanced_payload = use_signal(|| {
+        bot_payload_from_form(&BotFormState::default())
+            .and_then(|value| serde_json::to_string_pretty(&value).map_err(|err| err.to_string()))
+            .unwrap_or_else(|_| "{}".to_string())
+    });
     let mut status = use_signal(|| Option::<String>::None);
     let is_submitting = use_signal(|| false);
     let form_state = form.read();
@@ -158,6 +216,8 @@ pub fn BotForm(
         }
         serde_json::to_string_pretty(&preview).unwrap_or_default()
     };
+    let creation_mode_value = creation_mode.read().clone();
+    let quick_step_value = *quick_step.read();
     let indicator_valid = || {
         let binding = form.read();
         let raw = binding.indicator_config.trim();
@@ -291,444 +351,334 @@ pub fn BotForm(
     }
     let can_submit = validation_errors.is_empty();
     let submit_disabled = !can_submit || *is_submitting.read();
+    let wizard_total_steps = 4usize;
+    let can_advance_wizard = match quick_step_value {
+        1 => !name.is_empty() && !broker.is_empty() && !symbol.is_empty(),
+        2 => !form_state.quantity.trim().is_empty(),
+        3 => true,
+        _ => true,
+    };
+    let selected_broker_label = brokers
+        .iter()
+        .find(|item| item.slug == broker)
+        .map(|item| item.label.clone())
+        .unwrap_or_else(|| "No broker selected".to_string());
+    let credential_summary = if has_stored_credential {
+        credentials
+            .iter()
+            .find(|item| item.credential_id == form_state.credential_id)
+            .map(|item| format!("Using stored credential: {} ({})", item.label, item.broker))
+            .unwrap_or_else(|| "Using stored credential".to_string())
+    } else if has_inline_credentials {
+        "Using inline exchange credentials".to_string()
+    } else if form_state.simulation_mode {
+        "Paper trading selected. No live exchange credential required.".to_string()
+    } else {
+        "Live trading selected. Add a stored credential or inline API key + secret.".to_string()
+    };
+    let sizing_summary = match position_sizing_mode.as_str() {
+        "percent_of_equity" => format!(
+            "{} of available balance per trade",
+            if form_state.balance_allocation_pct.trim().is_empty() {
+                "--".to_string()
+            } else {
+                form_state.balance_allocation_pct.trim().to_string()
+            }
+        ),
+        "risk_per_trade" => format!(
+            "{} of equity risked per trade",
+            if form_state.risk_per_trade_pct.trim().is_empty() {
+                "--".to_string()
+            } else {
+                form_state.risk_per_trade_pct.trim().to_string()
+            }
+        ),
+        _ => format!("Fixed quantity of {}", form_state.quantity.trim()),
+    };
+    let bot_name_summary = if name.is_empty() {
+        "Unnamed bot".to_string()
+    } else {
+        name.clone()
+    };
+    let symbol_summary = if symbol.is_empty() {
+        "--".to_string()
+    } else {
+        symbol.clone()
+    };
+    let mode_summary = if form_state.simulation_mode {
+        "Paper".to_string()
+    } else {
+        "Live".to_string()
+    };
 
     rsx! {
         div { class: "card",
             h3 { style: "color: var(--accent-green); margin-bottom: 0.75rem;", {t(language, "bot_form.title")} }
-            div { class: "form-grid",
-                {input_field(
-                    language,
-                    "Name",
-                    "text",
-                    "text",
-                    Some("Bot name"),
-                    form_state.name.clone(),
-                    field_errors.get("Name").cloned(),
-                    None,
-                    None,
-                    Some("any"),
-                    form,
-                    |f, v| f.name = v,
-                    Some("bot_form.help.name")
-                )}
-                div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Broker" }
-                    select {
-                        value: "{form_state.broker}",
-                        style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                        onchange: move |evt| {
-                            form.with_mut(|f| f.broker = evt.value());
-                        },
-                        option { value: "", "Select a supported broker" }
-                        for broker in brokers.iter() {
-                            option { value: "{broker.slug}", "{broker.label}" }
-                        }
+            div { class: "form-group", style: "margin-bottom: 0.9rem;",
+                div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.45rem;",
+                    button {
+                        r#type: "button",
+                        class: "btn-primary",
+                        style: if creation_mode_value == "wizard" { "opacity: 1;" } else { "opacity: 0.7;" },
+                        onclick: move |_| creation_mode.set("wizard".to_string()),
+                        "Quick Launch"
                     }
-                    {help_disclosure(language, "bot_form.help.broker")}
-                    if let Some(msg) = field_errors.get("Broker").cloned() {
-                        small { style: "display: block; color: var(--accent-red); margin-top: 0.15rem;", "{msg}" }
+                    button {
+                        r#type: "button",
+                        class: "btn-primary",
+                        style: if creation_mode_value == "advanced" { "opacity: 1;" } else { "opacity: 0.7;" },
+                        onclick: move |_| {
+                            let next = bot_payload_from_form(&form.read())
+                                .and_then(|value| serde_json::to_string_pretty(&value).map_err(|err| err.to_string()))
+                                .unwrap_or_else(|_| "{}".to_string());
+                            advanced_payload.set(next);
+                            creation_mode.set("advanced".to_string());
+                        },
+                        "Advanced"
                     }
                 }
-                {input_field(
-                    language,
-                    "Symbol",
-                    "text",
-                    "text",
-                    Some("e.g. BTCUSDT"),
-                    form_state.symbol.clone(),
-                    field_errors.get("Symbol").cloned(),
-                    None,
-                    None,
-                    Some("any"),
-                    form,
-                    |f, v| f.symbol = v,
-                    Some("bot_form.help.symbol")
-                )}
-                {input_field(
-                    language,
-                    "Watchlist",
-                    "text",
-                    "text",
-                    Some("Comma-separated symbols"),
-                    form_state.watchlist.clone(),
-                    field_errors.get("Watchlist").cloned(),
-                    None,
-                    None,
-                    Some("any"),
-                    form,
-                    |f, v| f.watchlist = v,
-                    Some("bot_form.help.watchlist")
-                )}
-                {input_field(
-                    language,
-                    "Quantity",
-                    "number",
-                    "decimal",
-                    Some("Trade size"),
-                    form_state.quantity.clone(),
-                    field_errors.get("Quantity").cloned(),
-                    Some("0.0000001"),
-                    None,
-                    Some("any"),
-                    form,
-                    |f, v| f.quantity = v,
-                    Some("bot_form.help.quantity")
-                )}
-                div { class: "form-group",
-                    label { style: "display: flex; align-items: center; gap: 0.5rem; color: var(--text-light); margin-bottom: 0.25rem;",
-                        input {
-                            r#type: "checkbox",
-                            checked: form_state.simulation_mode,
-                            onchange: move |_| {
-                                let current = form.read().simulation_mode;
-                                form.with_mut(|f| f.simulation_mode = !current);
+                small { style: "display: block; color: var(--text-muted);",
+                    if creation_mode_value == "wizard" {
+                        "Quick Launch keeps only the decisions a new user needs to make. The rest of the bot payload is filled with recommended defaults that you can inspect later in Advanced."
+                    } else {
+                        "Advanced mode exposes the full bot creation payload so every parameter can be edited directly."
+                    }
+                }
+            }
+            if creation_mode_value == "wizard" {
+                div { style: "display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: 0.85rem; flex-wrap: wrap;",
+                    div {
+                        div { style: "font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-muted);", "Launch in 3 minutes" }
+                        div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.2rem;", "Step {quick_step_value} of {wizard_total_steps}" }
+                    }
+                    div { style: "display: flex; gap: 0.4rem; flex-wrap: wrap;" ,
+                        for step in 1..=wizard_total_steps {
+                            button {
+                                r#type: "button",
+                                class: "btn-primary",
+                                style: if step == quick_step_value { "opacity: 1; min-width: 2.2rem;" } else { "opacity: 0.45; min-width: 2.2rem;" },
+                                onclick: move |_| quick_step.set(step),
+                                "{step}"
                             }
                         }
-                        "Simulation mode"
+                    }
+                }
+                if quick_step_value == 1 {
+                    div { style: "display: grid; gap: 0.9rem;",
+                        div {
+                            div { style: "color: var(--text-light); font-weight: 700; margin-bottom: 0.2rem;", "1. Pick the market you want to trade" }
+                            p { style: "margin: 0; color: var(--text-muted);", "These are the only core details needed to name the bot and tell it where to trade." }
+                        }
+                        div { class: "form-grid",
+                            {input_field(language, "Name", "text", "text", Some("Bot name"), form_state.name.clone(), field_errors.get("Name").cloned(), None, None, Some("any"), form, |f, v| f.name = v, Some("bot_form.help.name"))}
+                            div { class: "form-group",
+                                label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Broker" }
+                                select {
+                                    value: "{form_state.broker}",
+                                    style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
+                                    onchange: move |evt| form.with_mut(|f| f.broker = evt.value()),
+                                    option { value: "", "Select a supported broker" }
+                                    for broker in brokers.iter() {
+                                        option { value: "{broker.slug}", "{broker.label}" }
+                                    }
+                                }
+                                {help_disclosure(language, "bot_form.help.broker")}
+                                if let Some(msg) = field_errors.get("Broker").cloned() {
+                                    small { style: "display: block; color: var(--accent-red); margin-top: 0.15rem;", "{msg}" }
+                                }
+                            }
+                            {input_field(language, "Symbol", "text", "text", Some("e.g. BTCUSDT"), form_state.symbol.clone(), field_errors.get("Symbol").cloned(), None, None, Some("any"), form, |f, v| f.symbol = v, Some("bot_form.help.symbol"))}
+                            {input_field(language, "Timeframe", "text", "text", Some("e.g. 5m or 1h"), form_state.timeframe.clone(), field_errors.get("Timeframe").cloned(), None, None, Some("any"), form, |f, v| f.timeframe = v, Some("bot_form.help.timeframe"))}
+                        }
+                    }
+                } else if quick_step_value == 2 {
+                    div { style: "display: grid; gap: 0.9rem;",
+                        div {
+                            div { style: "color: var(--text-light); font-weight: 700; margin-bottom: 0.2rem;", "2. Choose how much the bot is allowed to trade" }
+                            p { style: "margin: 0; color: var(--text-muted);", "Start in paper mode if you are still testing. Switch to live only when you are ready and have exchange credentials." }
+                        }
+                        div { class: "form-grid",
+                            {input_field(language, "Quantity", "number", "decimal", Some("Trade size"), form_state.quantity.clone(), field_errors.get("Quantity").cloned(), Some("0.0000001"), None, Some("any"), form, |f, v| f.quantity = v, Some("bot_form.help.quantity"))}
+                            div { class: "form-group",
+                                label { style: "display: flex; align-items: center; gap: 0.5rem; color: var(--text-light); margin-bottom: 0.25rem;",
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: form_state.simulation_mode,
+                                        onchange: move |_| {
+                                            let current = form.read().simulation_mode;
+                                            form.with_mut(|f| f.simulation_mode = !current);
+                                        }
+                                    }
+                                    "Simulation mode"
+                                }
+                                small { style: "display: block; color: var(--text-muted); margin-top: 0.25rem;",
+                                    "Recommended for your first launch. The bot will react to live data without placing real exchange orders."
+                                }
+                            }
+                            div { class: "form-group",
+                                label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Position Sizing Mode" }
+                                select {
+                                    value: "{position_sizing_mode}",
+                                    style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
+                                    onchange: move |evt| form.with_mut(|f| f.position_sizing_mode = evt.value()),
+                                    option { value: "fixed_quantity", {t(language, "bot_form.option.fixed_quantity")} }
+                                    option { value: "percent_of_equity", {t(language, "bot_form.option.percent_of_equity")} }
+                                    option { value: "risk_per_trade", {t(language, "bot_form.option.risk_per_trade")} }
+                                }
+                                {help_disclosure(language, "bot_form.help.position_sizing_mode")}
+                            }
+                            {input_field(language, "Balance Allocation %", "number", "decimal", Some("0.10 = 10%"), form_state.balance_allocation_pct.clone(), field_errors.get("Balance Allocation %").cloned(), Some("0.000001"), Some("1"), Some("any"), form, |f, v| f.balance_allocation_pct = v, Some("bot_form.help.balance_allocation_pct"))}
+                            {input_field(language, "Risk Per Trade %", "number", "decimal", Some("0.01 = 1%"), form_state.risk_per_trade_pct.clone(), field_errors.get("Risk Per Trade %").cloned(), Some("0.000001"), Some("1"), Some("any"), form, |f, v| f.risk_per_trade_pct = v, Some("bot_form.help.risk_per_trade_pct"))}
+                            {input_field(language, "Leverage", "number", "decimal", Some("1 for spot"), form_state.leverage.clone(), field_errors.get("Leverage").cloned(), Some("1"), None, Some("any"), form, |f, v| f.leverage = v, Some("bot_form.help.leverage"))}
+                        }
+                        div { style: "padding: 0.75rem; border-radius: 10px; background: rgba(255,255,255,0.03); color: var(--text-muted);" ,
+                            "Current sizing summary: {sizing_summary}"
+                        }
+                    }
+                } else if quick_step_value == 3 {
+                    div { style: "display: grid; gap: 0.9rem;",
+                        div {
+                            div { style: "color: var(--text-light); font-weight: 700; margin-bottom: 0.2rem;", "3. Choose a trading style and risk preset" }
+                            p { style: "margin: 0; color: var(--text-muted);", "This adjusts hidden defaults like signal sensitivity, stop loss, take profit, and timeframe behavior so new users do not need to tune dozens of parameters manually." }
+                        }
+                        div {
+                            label { style: "display:block; color: var(--text-light); margin-bottom: 0.45rem;", "Strategy style" }
+                            div { style: "display: grid; gap: 0.6rem;" ,
+                                for style in [QuickLaunchStyle::Trend, QuickLaunchStyle::Swing, QuickLaunchStyle::Scalping] {
+                                    button {
+                                        r#type: "button",
+                                        class: "btn-primary",
+                                        style: if *quick_style.read() == style { "opacity: 1; text-align: left; justify-content: flex-start;" } else { "opacity: 0.65; text-align: left; justify-content: flex-start;" },
+                                        onclick: move |_| {
+                                            quick_style.set(style);
+                                            form.with_mut(|f| apply_quick_launch_preset(f, *quick_risk.read(), style));
+                                        },
+                                        "{style.label()} • {style.summary()}"
+                                    }
+                                }
+                            }
+                        }
+                        div {
+                            label { style: "display:block; color: var(--text-light); margin-bottom: 0.45rem;", "Risk preset" }
+                            div { style: "display: grid; gap: 0.6rem;" ,
+                                for risk in [QuickLaunchRisk::Conservative, QuickLaunchRisk::Balanced, QuickLaunchRisk::Aggressive] {
+                                    button {
+                                        r#type: "button",
+                                        class: "btn-primary",
+                                        style: if *quick_risk.read() == risk { "opacity: 1; text-align: left; justify-content: flex-start;" } else { "opacity: 0.65; text-align: left; justify-content: flex-start;" },
+                                        onclick: move |_| {
+                                            quick_risk.set(risk);
+                                            form.with_mut(|f| apply_quick_launch_preset(f, risk, *quick_style.read()));
+                                        },
+                                        "{risk.label()} • {risk.summary()}"
+                                    }
+                                }
+                            }
+                        }
+                        div { class: "form-grid",
+                            {input_field(language, "Watchlist", "text", "text", Some("Optional comma-separated symbols"), form_state.watchlist.clone(), field_errors.get("Watchlist").cloned(), None, None, Some("any"), form, |f, v| f.watchlist = v, Some("bot_form.help.watchlist"))}
+                            {input_field(language, "Margin Type", "text", "text", Some("isolated or cross"), form_state.margin_type.clone(), field_errors.get("Margin Type").cloned(), None, None, Some("any"), form, |f, v| f.margin_type = v, Some("bot_form.help.margin_type"))}
+                            {input_field(language, "Position Side", "text", "text", Some("long or short"), form_state.position_side.clone(), field_errors.get("Position Side").cloned(), None, None, Some("any"), form, |f, v| f.position_side = v, Some("bot_form.help.position_side"))}
+                        }
+                    }
+                } else {
+                    div { style: "display: grid; gap: 0.9rem;",
+                        div {
+                            div { style: "color: var(--text-light); font-weight: 700; margin-bottom: 0.2rem;", "4. Connect exchange access and review" }
+                            p { style: "margin: 0; color: var(--text-muted);", "Use a stored credential if you already added exchange access. Inline keys are available if you need a one-off live setup." }
+                        }
+                        div { class: "form-grid",
+                            div { class: "form-group",
+                                label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Stored Credential" }
+                                select {
+                                    value: "{form_state.credential_id}",
+                                    style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
+                                    onchange: move |evt| form.with_mut(|f| f.credential_id = evt.value()),
+                                    option { value: "", "None" }
+                                    for credential in credentials.iter() {
+                                        option { value: "{credential.credential_id}", "{credential.label} ({credential.broker})" }
+                                    }
+                                }
+                                if let Some(msg) = field_errors.get("Credential").cloned() {
+                                    small { style: "display: block; color: var(--accent-red); margin-top: 0.15rem;", "{msg}" }
+                                }
+                            }
+                            {input_field(language, "API Key", "password", "text", Some("Optional inline key"), form_state.api_key.clone(), field_errors.get("API Key").cloned(), None, None, Some("any"), form, |f, v| f.api_key = v, None)}
+                            {input_field(language, "Secret Key", "password", "text", Some("Optional inline secret"), form_state.secret_key.clone(), field_errors.get("Secret Key").cloned(), None, None, Some("any"), form, |f, v| f.secret_key = v, None)}
+                            {input_field(language, "Passphrase", "password", "text", Some("Coinbase only"), form_state.passphrase.clone(), field_errors.get("Passphrase").cloned(), None, None, Some("any"), form, |f, v| f.passphrase = v, None)}
+                        }
+                        div { style: "padding: 0.9rem; border-radius: 12px; border: 1px solid var(--border-color); background: rgba(255,255,255,0.03); display: grid; gap: 0.45rem;" ,
+                            div { style: "color: var(--text-light); font-weight: 700;", "Review" }
+                            div { style: "color: var(--text-muted);", "Bot: {bot_name_summary}" }
+                            div { style: "color: var(--text-muted);", "Market: {selected_broker_label} • {symbol_summary} • {form_state.timeframe}" }
+                            div { style: "color: var(--text-muted);", "Mode: {mode_summary}" }
+                            div { style: "color: var(--text-muted);", "Sizing: {sizing_summary}" }
+                            div { style: "color: var(--text-muted);", "Preset: {quick_style.read().label()} • {quick_risk.read().label()}" }
+                            div { style: "color: var(--text-muted);", "{credential_summary}" }
+                        }
+                    }
+                }
+                div { style: "display: flex; gap: 0.6rem; margin-top: 1rem; flex-wrap: wrap;" ,
+                    if quick_step_value > 1 {
+                        button {
+                            r#type: "button",
+                            class: "btn-primary",
+                            style: "opacity: 0.7;",
+                            onclick: move |_| quick_step.set(quick_step_value.saturating_sub(1)),
+                            "Back"
+                        }
+                    }
+                    if quick_step_value < wizard_total_steps {
+                        button {
+                            r#type: "button",
+                            class: "btn-primary",
+                            disabled: !can_advance_wizard,
+                            onclick: move |_| {
+                                if can_advance_wizard {
+                                    quick_step.set((quick_step_value + 1).min(wizard_total_steps));
+                                }
+                            },
+                            "Next"
+                        }
+                    }
+                }
+                div { class: "form-group", style: "margin-top: 0.75rem;" ,
+                    details {
+                        summary {
+                            style: "cursor: pointer; color: var(--accent-green); font-weight: 700; margin-bottom: 0.5rem;",
+                            "See the defaults behind Quick Launch"
+                        }
+                        p { style: "color: var(--text-muted); margin: 0 0 0.75rem; font-size: 0.92rem;",
+                            "Quick Launch still sends the full bot payload. It just hides the deeper fields until you need them. You can switch to Advanced at any time."
+                        }
+                        div { class: "form-grid",
+                            {input_field(language, "Sensitivity Buy", "number", "decimal", Some(">= 0"), form_state.sensitivity_buy.clone(), field_errors.get("Sensitivity Buy").cloned(), Some("0"), None, Some("any"), form, |f, v| f.sensitivity_buy = v, Some("bot_form.help.sensitivity_buy"))}
+                            {input_field(language, "Sensitivity Sell", "number", "decimal", Some(">= 0"), form_state.sensitivity_sell.clone(), field_errors.get("Sensitivity Sell").cloned(), Some("0"), None, Some("any"), form, |f, v| f.sensitivity_sell = v, Some("bot_form.help.sensitivity_sell"))}
+                            {input_field(language, "Threshold", "number", "decimal", Some(">= 0"), form_state.threshold.clone(), field_errors.get("Threshold").cloned(), Some("0"), None, Some("any"), form, |f, v| f.threshold = v, Some("bot_form.help.threshold"))}
+                            {input_field(language, "Stop Loss Partial", "number", "decimal", Some("Default 0.05"), form_state.stop_loss_partial.clone(), field_errors.get("Stop Loss Partial").cloned(), Some("0"), None, Some("any"), form, |f, v| f.stop_loss_partial = v, None)}
+                            {input_field(language, "Take Profit Partial", "number", "decimal", Some("Default 0.1"), form_state.take_profit_partial.clone(), field_errors.get("Take Profit Partial").cloned(), Some("0"), None, Some("any"), form, |f, v| f.take_profit_partial = v, None)}
+                        }
+                    }
+                }
+            } else {
+                div { class: "form-group", style: "margin-top: 0.75rem;",
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Advanced Bot Payload (JSON)" }
+                    textarea {
+                        value: "{advanced_payload.read()}",
+                        rows: "24",
+                        style: "width: 100%; padding: 0.75rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px; font-family: monospace;",
+                        oninput: move |evt| advanced_payload.set(evt.value())
                     }
                     small { style: "display: block; color: var(--text-muted); margin-top: 0.25rem;",
-                        "Leave enabled for paper trading. Disable it and provide credentials to place live orders."
+                        "Edit the full create-bot payload directly. This is the complete real bot configuration sent to `/api/bots`, including nested `indicator_config` values."
                     }
                 }
-                div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Position Sizing Mode" }
-                    select {
-                        value: "{position_sizing_mode}",
-                        style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                        onchange: move |evt| {
-                            form.with_mut(|f| f.position_sizing_mode = evt.value());
-                        },
-                        option { value: "fixed_quantity", {t(language, "bot_form.option.fixed_quantity")} }
-                        option { value: "percent_of_equity", {t(language, "bot_form.option.percent_of_equity")} }
-                        option { value: "risk_per_trade", {t(language, "bot_form.option.risk_per_trade")} }
-                    }
-                    {help_disclosure(language, "bot_form.help.position_sizing_mode")}
-                    if let Some(msg) = field_errors.get("Position Sizing Mode").cloned() {
-                        small { style: "display: block; color: var(--accent-red); margin-top: 0.15rem;", "{msg}" }
-                    }
+                div { class: "form-group", style: "margin-top: 1rem; font-size: 0.9rem; color: var(--text-muted);",
+                    "Simple form snapshot:"
                 }
-                {input_field(
-                    language,
-                    "Balance Allocation %",
-                    "number",
-                    "decimal",
-                    Some("0.01 to 1.0"),
-                    form_state.balance_allocation_pct.clone(),
-                    field_errors.get("Balance Allocation %").cloned(),
-                    Some("0.000001"),
-                    Some("1"),
-                    Some("any"),
-                    form,
-                    |f, v| f.balance_allocation_pct = v,
-                    Some("bot_form.help.balance_allocation_pct")
-                )}
-                {input_field(
-                    language,
-                    "Risk Per Trade %",
-                    "number",
-                    "decimal",
-                    Some("0.01 to 1.0"),
-                    form_state.risk_per_trade_pct.clone(),
-                    field_errors.get("Risk Per Trade %").cloned(),
-                    Some("0.000001"),
-                    Some("1"),
-                    Some("any"),
-                    form,
-                    |f, v| f.risk_per_trade_pct = v,
-                    Some("bot_form.help.risk_per_trade_pct")
-                )}
-                {input_field(
-                    language,
-                    "Leverage",
-                    "number",
-                    "decimal",
-                    Some(">= 1"),
-                    form_state.leverage.clone(),
-                    field_errors.get("Leverage").cloned(),
-                    Some("1"),
-                    None,
-                    Some("any"),
-                    form,
-                    |f, v| f.leverage = v,
-                    Some("bot_form.help.leverage")
-                )}
-                {input_field(
-                    language,
-                    "Margin Type",
-                    "text",
-                    "text",
-                    Some("isolated or cross"),
-                    form_state.margin_type.clone(),
-                    field_errors.get("Margin Type").cloned(),
-                    None,
-                    None,
-                    Some("any"),
-                    form,
-                    |f, v| f.margin_type = v,
-                    Some("bot_form.help.margin_type")
-                )}
-                {input_field(
-                    language,
-                    "Position Side",
-                    "text",
-                    "text",
-                    Some("long or short"),
-                    form_state.position_side.clone(),
-                    field_errors.get("Position Side").cloned(),
-                    None,
-                    None,
-                    Some("any"),
-                    form,
-                    |f, v| f.position_side = v,
-                    Some("bot_form.help.position_side")
-                )}
-                {input_field(
-                    language,
-                    "Timeframe",
-                    "text",
-                    "text",
-                    Some("e.g. 1m, 5m, 1h"),
-                    form_state.timeframe.clone(),
-                    field_errors.get("Timeframe").cloned(),
-                    None,
-                    None,
-                    Some("any"),
-                    form,
-                    |f, v| f.timeframe = v,
-                    Some("bot_form.help.timeframe")
-                )}
-                {input_field(
-                    language,
-                    "Sensitivity Buy",
-                    "number",
-                    "decimal",
-                    Some(">= 0"),
-                    form_state.sensitivity_buy.clone(),
-                    field_errors.get("Sensitivity Buy").cloned(),
-                    Some("0"),
-                    None,
-                    Some("any"),
-                    form,
-                    |f, v| f.sensitivity_buy = v,
-                    Some("bot_form.help.sensitivity_buy")
-                )}
-                {input_field(
-                    language,
-                    "Sensitivity Sell",
-                    "number",
-                    "decimal",
-                    Some(">= 0"),
-                    form_state.sensitivity_sell.clone(),
-                    field_errors.get("Sensitivity Sell").cloned(),
-                    Some("0"),
-                    None,
-                    Some("any"),
-                    form,
-                    |f, v| f.sensitivity_sell = v,
-                    Some("bot_form.help.sensitivity_sell")
-                )}
-                {input_field(
-                    language,
-                    "Threshold",
-                    "number",
-                    "decimal",
-                    Some(">= 0"),
-                    form_state.threshold.clone(),
-                    field_errors.get("Threshold").cloned(),
-                    Some("0"),
-                    None,
-                    Some("any"),
-                    form,
-                    |f, v| f.threshold = v,
-                    Some("bot_form.help.threshold")
-                )}
-                div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Stored Credential" }
-                    select {
-                        value: "{form_state.credential_id}",
-                        style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                        onchange: move |evt| {
-                            form.with_mut(|f| f.credential_id = evt.value());
-                        },
-                        option { value: "", "None" }
-                        for credential in credentials.iter() {
-                            option {
-                                value: "{credential.credential_id}",
-                                "{credential.label} ({credential.broker})"
-                            }
-                        }
-                    }
-                    if let Some(msg) = field_errors.get("Credential").cloned() {
-                        small { style: "display: block; color: var(--accent-red); margin-top: 0.15rem;", "{msg}" }
-                    }
+                pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.75rem; border-radius: 6px; overflow-x: auto; font-size: 0.8rem;",
+                    "{as_json()}"
                 }
-                {input_field(
-                    language,
-                    "API Key",
-                    "password",
-                    "text",
-                    Some("Optional inline key"),
-                    form_state.api_key.clone(),
-                    field_errors.get("API Key").cloned(),
-                    None,
-                    None,
-                    Some("any"),
-                    form,
-                    |f, v| f.api_key = v,
-                    None
-                )}
-                {input_field(
-                    language,
-                    "Secret Key",
-                    "password",
-                    "text",
-                    Some("Optional inline secret"),
-                    form_state.secret_key.clone(),
-                    field_errors.get("Secret Key").cloned(),
-                    None,
-                    None,
-                    Some("any"),
-                    form,
-                    |f, v| f.secret_key = v,
-                    None
-                )}
-                {input_field(
-                    language,
-                    "Passphrase",
-                    "password",
-                    "text",
-                    Some("Coinbase only"),
-                    form_state.passphrase.clone(),
-                    field_errors.get("Passphrase").cloned(),
-                    None,
-                    None,
-                    Some("any"),
-                    form,
-                    |f, v| f.passphrase = v,
-                    None
-                )}
-            }
-            div { class: "form-group", style: "margin-top: 0.75rem;" ,
-                details {
-                    open: true,
-                    summary {
-                        style: "cursor: pointer; color: var(--accent-green); font-weight: 700; margin-bottom: 0.5rem;",
-                        "Risk exits and trailing logic"
-                    }
-                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem; font-size: 0.92rem;",
-                        "These percentages define how the bot scales out or protects capital across partial exits, lower-half average exits, last exits, and trailing behavior."
-                    }
-                    div { class: "form-grid",
-                        {input_field(language, "Stop Loss Partial", "number", "decimal", Some("Default 0.05"), form_state.stop_loss_partial.clone(), field_errors.get("Stop Loss Partial").cloned(), Some("0"), None, Some("any"), form, |f, v| f.stop_loss_partial = v, None)}
-                        {input_field(language, "Stop Loss Lower Half Average", "number", "decimal", Some("Default 0.05"), form_state.stop_loss_lower_half_average.clone(), field_errors.get("Stop Loss Lower Half Average").cloned(), Some("0"), None, Some("any"), form, |f, v| f.stop_loss_lower_half_average = v, None)}
-                        {input_field(language, "Stop Loss Last", "number", "decimal", Some("Default 0.05"), form_state.stop_loss_last.clone(), field_errors.get("Stop Loss Last").cloned(), Some("0"), None, Some("any"), form, |f, v| f.stop_loss_last = v, None)}
-                        {input_field(language, "Stop Loss Trailing Start", "number", "decimal", Some("Default 0.02"), form_state.stop_loss_trailing_start.clone(), field_errors.get("Stop Loss Trailing Start").cloned(), Some("0"), None, Some("any"), form, |f, v| f.stop_loss_trailing_start = v, None)}
-                        {input_field(language, "Stop Loss Trailing End", "number", "decimal", Some("Default 0.01"), form_state.stop_loss_trailing_end.clone(), field_errors.get("Stop Loss Trailing End").cloned(), Some("0"), None, Some("any"), form, |f, v| f.stop_loss_trailing_end = v, None)}
-                        {input_field(language, "Take Profit Partial", "number", "decimal", Some("Default 0.1"), form_state.take_profit_partial.clone(), field_errors.get("Take Profit Partial").cloned(), Some("0"), None, Some("any"), form, |f, v| f.take_profit_partial = v, None)}
-                        {input_field(language, "Take Profit Lower Half Average", "number", "decimal", Some("Default 0.15"), form_state.take_profit_lower_half_average.clone(), field_errors.get("Take Profit Lower Half Average").cloned(), Some("0"), None, Some("any"), form, |f, v| f.take_profit_lower_half_average = v, None)}
-                        {input_field(language, "Take Profit Last", "number", "decimal", Some("Default 0.2"), form_state.take_profit_last.clone(), field_errors.get("Take Profit Last").cloned(), Some("0"), None, Some("any"), form, |f, v| f.take_profit_last = v, None)}
-                        {input_field(language, "Take Profit Trailing Start", "number", "decimal", Some("Default 0.05"), form_state.take_profit_trailing_start.clone(), field_errors.get("Take Profit Trailing Start").cloned(), Some("0"), None, Some("any"), form, |f, v| f.take_profit_trailing_start = v, None)}
-                        {input_field(language, "Take Profit Trailing End", "number", "decimal", Some("Default 0.03"), form_state.take_profit_trailing_end.clone(), field_errors.get("Take Profit Trailing End").cloned(), Some("0"), None, Some("any"), form, |f, v| f.take_profit_trailing_end = v, None)}
-                    }
-                }
-            }
-            div { class: "form-group", style: "margin-top: 0.75rem;" ,
-                details {
-                    summary {
-                        style: "cursor: pointer; color: var(--accent-green); font-weight: 700; margin-bottom: 0.5rem;",
-                        "Indicator periods"
-                    }
-                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem; font-size: 0.92rem;",
-                        "These values control how much history each indicator uses. Leave the defaults unless you know you want a different signal horizon."
-                    }
-                    div { class: "form-grid",
-                        {input_field(language, "EMA Short Period", "number", "numeric", Some("Default 200"), form_state.ema_short_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.ema_short_period = v, None)}
-                        {input_field(language, "EMA Long Period", "number", "numeric", Some("Default 1000"), form_state.ema_long_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.ema_long_period = v, None)}
-                        {input_field(language, "Bollinger Period", "number", "numeric", Some("Default 250"), form_state.bollinger_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.bollinger_period = v, None)}
-                        {input_field(language, "Signal Period", "number", "numeric", Some("Default 9"), form_state.signal_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.signal_period = v, None)}
-                        {input_field(language, "Tenkan Period", "number", "numeric", Some("Default 9"), form_state.tenkan_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.tenkan_period = v, None)}
-                        {input_field(language, "Kijun Period", "number", "numeric", Some("Default 26"), form_state.kijun_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.kijun_period = v, None)}
-                        {input_field(language, "Senkou Span B Period", "number", "numeric", Some("Default 52"), form_state.senkou_span_b_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.senkou_span_b_period = v, None)}
-                        {input_field(language, "Chikou Span Period", "number", "numeric", Some("Default 26"), form_state.chikou_span_period.clone(), None, Some("1"), None, Some("1"), form, |f, v| f.chikou_span_period = v, None)}
-                    }
-                }
-            }
-            div { class: "form-group", style: "margin-top: 0.75rem;" ,
-                details {
-                    summary {
-                        style: "cursor: pointer; color: var(--accent-green); font-weight: 700; margin-bottom: 0.5rem;",
-                        "Indicator weights and advanced routing"
-                    }
-                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem; font-size: 0.92rem;",
-                        "Use these to rebalance how strongly each indicator contributes to the final signal and to attach the bot to an optional strategy or org."
-                    }
-                    div { class: "form-grid",
-                        {input_field(language, "EMA Exponent", "number", "decimal", Some("Default 1.0"), form_state.ema_exponent.clone(), None, Some("0"), None, Some("any"), form, |f, v| f.ema_exponent = v, None)}
-                        {input_field(language, "Bollinger Exponent", "number", "decimal", Some("Default 1.15"), form_state.bollinger_exponent.clone(), None, Some("0"), None, Some("any"), form, |f, v| f.bollinger_exponent = v, None)}
-                        {input_field(language, "MACD Exponent", "number", "decimal", Some("Default 1.25"), form_state.macd_exponent.clone(), None, Some("0"), None, Some("any"), form, |f, v| f.macd_exponent = v, None)}
-                        {input_field(language, "RSI Exponent", "number", "decimal", Some("Default 1.15"), form_state.rsi_exponent.clone(), None, Some("0"), None, Some("any"), form, |f, v| f.rsi_exponent = v, None)}
-                        {input_field(language, "VWAP Exponent", "number", "decimal", Some("Default 3.0"), form_state.vwap_exponent.clone(), None, Some("0"), None, Some("any"), form, |f, v| f.vwap_exponent = v, None)}
-                        {input_field(language, "Ichimoku Exponent", "number", "decimal", Some("Default 1.5"), form_state.ichimoku_exponent.clone(), None, Some("0"), None, Some("any"), form, |f, v| f.ichimoku_exponent = v, None)}
-                        {input_field(language, "Selling Exponent", "number", "decimal", Some("Default 2.5"), form_state.selling_exponent.clone(), None, Some("0"), None, Some("any"), form, |f, v| f.selling_exponent = v, None)}
-                        {input_field(language, "Strategy ID", "text", "text", Some("Optional UUID"), form_state.strategy_id.clone(), None, None, None, Some("any"), form, |f, v| f.strategy_id = v, None)}
-                        {input_field(language, "Org ID", "text", "text", Some("Optional UUID"), form_state.org_id.clone(), None, None, None, Some("any"), form, |f, v| f.org_id = v, None)}
-                    }
-                }
-            }
-            div { class: "form-group", style: "margin-top: 0.5rem;",
-                label { style: "display: flex; align-items: center; gap: 0.5rem; color: var(--text-light);",
-                    input {
-                        r#type: "checkbox",
-                        checked: form_state.only_best_signal,
-                        onchange: move |_| {
-                            let current = form.read().only_best_signal;
-                            form.with_mut(|f| f.only_best_signal = !current);
-                        }
-                    }
-                    "Only buy best signal from watchlist"
-                }
-                small { style: "display: block; color: var(--text-muted); margin-top: 0.25rem;",
-                    "When enabled, the bot scans the watchlist and buys only the top-ranked signal."
-                }
-            }
-            div { class: "form-group", style: "margin-top: 0.5rem;",
-                label { style: "display: flex; align-items: center; gap: 0.5rem; color: var(--text-light);",
-                    input {
-                        r#type: "checkbox",
-                        checked: form_state.is_minimal,
-                        onchange: move |_| {
-                            let current = form.read().is_minimal;
-                            form.with_mut(|f| f.is_minimal = !current);
-                        }
-                    }
-                    "Minimal bot profile"
-                }
-                small { style: "display: block; color: var(--text-muted); margin-top: 0.25rem;",
-                    "Enable this only if you want the backend to treat the bot as a reduced/minimal profile."
-                }
-            }
-            div { class: "form-group", style: "margin-top: 0.75rem;",
-                label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Indicator Config (JSON)" }
-                textarea {
-                    value: "{form_state.indicator_config}",
-                    rows: "4",
-                    style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                    oninput: move |evt| {
-                        form.with_mut(|f| f.indicator_config = evt.value());
-                    }
-                }
-                {help_disclosure(language, "bot_form.help.indicator_config")}
-                if !indicator_valid() {
-                    small { style: "display: block; color: var(--accent-red); margin-top: 0.25rem;",
-                        "Invalid JSON. Please fix or clear the field."
-                    }
-                }
-            }
-            div { class: "form-group", style: "margin-top: 1rem; font-size: 0.9rem; color: var(--text-muted);",
-                "Payload preview:"
-            }
-            pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.75rem; border-radius: 6px; overflow-x: auto; font-size: 0.8rem;",
-                "{as_json()}"
             }
             if !can_submit {
                 div { class: "form-group", style: "margin-top: 0.75rem;",
@@ -758,14 +708,34 @@ pub fn BotForm(
                         let mut form = form.clone();
                         let mut status = status.clone();
                         let mut is_submitting = is_submitting.clone();
+                        let mode = creation_mode.read().clone();
+                        let advanced = advanced_payload.read().clone();
                         let on_created = on_created.clone();
                         is_submitting.set(true);
                         status.set(None);
                         spawn_local(async move {
-                            match create_bot(&payload).await {
+                            if mode == "wizard" {
+                                form.with_mut(|draft| apply_quick_launch_preset(draft, *quick_risk.read(), *quick_style.read()));
+                            }
+                            let result = if mode == "advanced" {
+                                create_bot_from_json(&advanced).await
+                            } else {
+                                let mut adjusted = payload.clone();
+                                apply_quick_launch_preset(&mut adjusted, *quick_risk.read(), *quick_style.read());
+                                create_bot(&adjusted).await
+                            };
+                            match result {
                                 Ok(message) => {
                                     status.set(Some(message.clone()));
                                     form.set(BotFormState::default());
+                                    quick_step.set(1);
+                                    quick_risk.set(QuickLaunchRisk::Balanced);
+                                    quick_style.set(QuickLaunchStyle::Swing);
+                                    advanced_payload.set(
+                                        bot_payload_from_form(&BotFormState::default())
+                                            .and_then(|value| serde_json::to_string_pretty(&value).map_err(|err| err.to_string()))
+                                            .unwrap_or_else(|_| "{}".to_string())
+                                    );
                                     on_created.call(message);
                                 }
                                 Err(err) => {
@@ -782,6 +752,75 @@ pub fn BotForm(
                 },
                 { if *is_submitting.read() { "Creating..." } else { "Create Bot" } }
             }
+        }
+    }
+}
+
+fn apply_quick_launch_preset(
+    form: &mut BotFormState,
+    risk: QuickLaunchRisk,
+    style: QuickLaunchStyle,
+) {
+    match style {
+        QuickLaunchStyle::Trend => {
+            form.timeframe = "1h".to_string();
+            form.ema_short_period = "100".to_string();
+            form.ema_long_period = "300".to_string();
+            form.signal_period = "9".to_string();
+        }
+        QuickLaunchStyle::Swing => {
+            form.timeframe = "15m".to_string();
+            form.ema_short_period = "55".to_string();
+            form.ema_long_period = "200".to_string();
+            form.signal_period = "9".to_string();
+        }
+        QuickLaunchStyle::Scalping => {
+            form.timeframe = "5m".to_string();
+            form.ema_short_period = "21".to_string();
+            form.ema_long_period = "89".to_string();
+            form.signal_period = "7".to_string();
+        }
+    }
+
+    match risk {
+        QuickLaunchRisk::Conservative => {
+            form.sensitivity_buy = "0.85".to_string();
+            form.sensitivity_sell = "1.1".to_string();
+            form.threshold = "1.1".to_string();
+            form.stop_loss_partial = "0.03".to_string();
+            form.stop_loss_lower_half_average = "0.03".to_string();
+            form.stop_loss_last = "0.03".to_string();
+            form.take_profit_partial = "0.06".to_string();
+            form.take_profit_lower_half_average = "0.09".to_string();
+            form.take_profit_last = "0.12".to_string();
+            form.take_profit_trailing_start = "0.03".to_string();
+            form.take_profit_trailing_end = "0.015".to_string();
+        }
+        QuickLaunchRisk::Balanced => {
+            form.sensitivity_buy = "1.0".to_string();
+            form.sensitivity_sell = "1.0".to_string();
+            form.threshold = "0.95".to_string();
+            form.stop_loss_partial = "0.05".to_string();
+            form.stop_loss_lower_half_average = "0.05".to_string();
+            form.stop_loss_last = "0.05".to_string();
+            form.take_profit_partial = "0.10".to_string();
+            form.take_profit_lower_half_average = "0.15".to_string();
+            form.take_profit_last = "0.20".to_string();
+            form.take_profit_trailing_start = "0.05".to_string();
+            form.take_profit_trailing_end = "0.03".to_string();
+        }
+        QuickLaunchRisk::Aggressive => {
+            form.sensitivity_buy = "1.2".to_string();
+            form.sensitivity_sell = "0.9".to_string();
+            form.threshold = "0.82".to_string();
+            form.stop_loss_partial = "0.07".to_string();
+            form.stop_loss_lower_half_average = "0.07".to_string();
+            form.stop_loss_last = "0.07".to_string();
+            form.take_profit_partial = "0.14".to_string();
+            form.take_profit_lower_half_average = "0.20".to_string();
+            form.take_profit_last = "0.28".to_string();
+            form.take_profit_trailing_start = "0.08".to_string();
+            form.take_profit_trailing_end = "0.05".to_string();
         }
     }
 }
@@ -847,17 +886,14 @@ fn help_disclosure(language: Language, body_key: &'static str) -> Element {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
 fn parse_f64(field: &str, value: &str) -> Result<f64, String> {
     value.trim().parse::<f64>().map_err(|_| format!("Invalid {field}"))
 }
 
-#[cfg(target_arch = "wasm32")]
 fn parse_i32(field: &str, value: &str) -> Result<i32, String> {
     value.trim().parse::<i32>().map_err(|_| format!("Invalid {field}"))
 }
 
-#[cfg(target_arch = "wasm32")]
 fn optional_string(value: &str) -> Option<String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -867,7 +903,6 @@ fn optional_string(value: &str) -> Option<String> {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
 fn optional_f64(field: &str, value: &str) -> Result<Option<f64>, String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -877,7 +912,6 @@ fn optional_f64(field: &str, value: &str) -> Result<Option<f64>, String> {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
 fn optional_i32(field: &str, value: &str) -> Result<Option<i32>, String> {
     let trimmed = value.trim();
     if trimmed.is_empty() {
@@ -887,8 +921,7 @@ fn optional_i32(field: &str, value: &str) -> Result<Option<i32>, String> {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-async fn create_bot(form: &BotFormState) -> Result<String, String> {
+fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
     let quantity = parse_f64("Quantity", &form.quantity)?;
     let position_sizing_mode = if form.position_sizing_mode.trim().is_empty() {
         "fixed_quantity".to_string()
@@ -993,9 +1026,25 @@ async fn create_bot(form: &BotFormState) -> Result<String, String> {
     body.insert("secret_key".to_string(), serde_json::to_value(optional_string(&form.secret_key)).unwrap());
     body.insert("passphrase".to_string(), serde_json::to_value(optional_string(&form.passphrase)).unwrap());
     body.insert("indicator_config".to_string(), serde_json::to_value(indicator_config).unwrap());
-    let body = Value::Object(body);
+    Ok(Value::Object(body))
+}
 
+#[cfg(target_arch = "wasm32")]
+async fn create_bot(form: &BotFormState) -> Result<String, String> {
+    let body = bot_payload_from_form(form)?;
     let text = grpc_text("POST", "/api/bots", Some(body.to_string())).await?;
+    parse_bot_create_response(&text)
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_bot_from_json(raw: &str) -> Result<String, String> {
+    let body: Value =
+        serde_json::from_str(raw).map_err(|err| format!("Advanced bot payload is invalid JSON: {err}"))?;
+    let text = grpc_text("POST", "/api/bots", Some(body.to_string())).await?;
+    parse_bot_create_response(&text)
+}
+
+fn parse_bot_create_response(text: &str) -> Result<String, String> {
     if let Ok(value) = serde_json::from_str::<Value>(&text) {
         if value.get("success").and_then(|v| v.as_bool()) == Some(false) {
             if let Some(error) = value.get("error").and_then(|v| v.as_str()) {

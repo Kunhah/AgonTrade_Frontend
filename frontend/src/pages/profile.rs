@@ -1,17 +1,18 @@
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 use dioxus_router::Link;
+use serde::{Deserialize, Serialize};
 
 use crate::app::Route;
 use crate::i18n::Language;
 use crate::seo::{apply_seo, profile_seo};
 
 #[cfg(target_arch = "wasm32")]
-use serde::Deserialize;
-#[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
+#[cfg(target_arch = "wasm32")]
+use crate::utils::http::{rest_request_bytes, rest_text};
 #[cfg(target_arch = "wasm32")]
 use crate::utils::navigation::{navigate_to_checkout_url, navigate_to_internal_path};
 #[cfg(target_arch = "wasm32")]
@@ -22,7 +23,78 @@ struct ProfileState {
     username: String,
     email: String,
     confirmed: bool,
+    email_verified: bool,
+    two_factor_enabled: bool,
     tier: i32,
+}
+
+#[derive(Clone, Debug)]
+struct NotificationSettingsState {
+    email_enabled: bool,
+    telegram_enabled: bool,
+    telegram_chat_id: String,
+    discord_enabled: bool,
+    discord_webhook_url: String,
+    trial_notifications: bool,
+    upgrade_notifications: bool,
+    incident_notifications: bool,
+    support_notifications: bool,
+    bot_alert_notifications: bool,
+    pnl_gain_threshold_pct: String,
+    pnl_loss_threshold_pct: String,
+}
+
+impl Default for NotificationSettingsState {
+    fn default() -> Self {
+        Self {
+            email_enabled: true,
+            telegram_enabled: false,
+            telegram_chat_id: String::new(),
+            discord_enabled: false,
+            discord_webhook_url: String::new(),
+            trial_notifications: true,
+            upgrade_notifications: true,
+            incident_notifications: true,
+            support_notifications: true,
+            bot_alert_notifications: true,
+            pnl_gain_threshold_pct: String::new(),
+            pnl_loss_threshold_pct: String::new(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Default)]
+struct UsageItem {
+    label: &'static str,
+    used: i64,
+    limit: i64,
+}
+
+#[derive(Clone, Debug, Default)]
+struct UsageSnapshot {
+    tier_label: String,
+    resets_at: Option<String>,
+    items: Vec<UsageItem>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct RecentInvoice {
+    invoice_id: String,
+    chain: String,
+    token_symbol: String,
+    amount_display: String,
+    recipient: String,
+    status_url: String,
+    expires_at: String,
+}
+
+#[derive(Clone, Debug, Default)]
+struct IncidentSummary {
+    title: String,
+    message: String,
+    severity: String,
+    status: String,
+    created_at: String,
 }
 
 #[derive(Clone, Copy)]
@@ -52,12 +124,23 @@ pub fn ProfilePage(lang: Language) -> Element {
     let mut payment_method = use_signal(|| "card".to_string());
     let checkout_loading = use_signal(|| false);
     let checkout_status = use_signal(|| Option::<String>::None);
+    let billing_portal_loading = use_signal(|| false);
+    let security_loading = use_signal(|| false);
+    let export_loading = use_signal(|| false);
+    let delete_loading = use_signal(|| false);
+    let usage_snapshot = use_signal(UsageSnapshot::default);
+    let usage_loading = use_signal(|| false);
+    let recent_invoices = use_signal(Vec::<RecentInvoice>::new);
+    let mut notification_settings = use_signal(NotificationSettingsState::default);
+    let notification_status = use_signal(|| Option::<String>::None);
+    let notification_loading = use_signal(|| false);
+    let incidents = use_signal(Vec::<IncidentSummary>::new);
     let plans = upgrade_plans();
 
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![profile, loading, error, is_authed];
+            to_owned![profile, loading, error, is_authed, usage_snapshot, usage_loading, recent_invoices, notification_settings, incidents];
             move || {
                 loading.set(true);
                 spawn_local(async move {
@@ -68,8 +151,22 @@ pub fn ProfilePage(lang: Language) -> Element {
                                 username: current.username,
                                 email: current.email,
                                 confirmed: current.confirmed,
+                                email_verified: current.email_verified,
+                                two_factor_enabled: current.two_factor_enabled,
                                 tier: current.tier,
                             });
+                            usage_loading.set(true);
+                            if let Ok(snapshot) = fetch_tier_usage().await {
+                                usage_snapshot.set(snapshot);
+                            }
+                            if let Ok(settings) = fetch_notification_preferences().await {
+                                notification_settings.set(NotificationSettingsState::from(settings));
+                            }
+                            if let Ok(items) = fetch_notification_incidents().await {
+                                incidents.set(items);
+                            }
+                            usage_loading.set(false);
+                            recent_invoices.set(load_recent_invoices());
                         }
                         Err(err) => {
                             is_authed.set(false);
@@ -124,24 +221,343 @@ pub fn ProfilePage(lang: Language) -> Element {
                                 }
                             }
                             if *active_tab.read() == "account" {
-                                div { class: "indicator-grid",
-                                    div { class: "indicator",
-                                        div { class: "indicator-label", "Username" }
-                                        div { class: "indicator-value", "{profile.read().username}" }
-                                    }
-                                    div { class: "indicator",
-                                        div { class: "indicator-label", "Email" }
-                                        div { class: "indicator-value", "{profile.read().email}" }
-                                    }
-                                    div { class: "indicator",
-                                        div { class: "indicator-label", "Email status" }
-                                        div { class: "indicator-value",
-                                            { if profile.read().confirmed { "Confirmed" } else { "Unconfirmed" } }
+                                div { style: "display: grid; gap: 1rem;" ,
+                                    div { class: "indicator-grid",
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", "Username" }
+                                            div { class: "indicator-value", "{profile.read().username}" }
+                                        }
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", "Email" }
+                                            div { class: "indicator-value", "{profile.read().email}" }
+                                        }
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", "Email status" }
+                                            div { class: "indicator-value",
+                                                { if profile.read().email_verified || profile.read().confirmed { "Verified" } else { "Unverified" } }
+                                            }
+                                        }
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", "Current plan" }
+                                            div { class: "indicator-value", "{tier_label(profile.read().tier)}" }
+                                        }
+                                        div { class: "indicator",
+                                            div { class: "indicator-label", "2FA" }
+                                            div { class: "indicator-value",
+                                                { if profile.read().two_factor_enabled { "Enabled" } else { "Disabled" } }
+                                            }
                                         }
                                     }
-                                    div { class: "indicator",
-                                        div { class: "indicator-label", "Current plan" }
-                                        div { class: "indicator-value", "{tier_label(profile.read().tier)}" }
+                                    div {
+                                        class: "card",
+                                        style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
+                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", "Security center" }
+                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", "Review login protection and the current verification state for this account." }
+                                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.8rem; margin-bottom: 0.9rem;" ,
+                                            div {
+                                                div { style: "font-size: 0.8rem; color: var(--text-muted);", "Email verification" }
+                                                div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.2rem;", if profile.read().email_verified || profile.read().confirmed { "Verified" } else { "Pending" } }
+                                            }
+                                            div {
+                                                div { style: "font-size: 0.8rem; color: var(--text-muted);", "Two-factor auth" }
+                                                div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.2rem;", if profile.read().two_factor_enabled { "Enabled" } else { "Disabled" } }
+                                            }
+                                            div {
+                                                div { style: "font-size: 0.8rem; color: var(--text-muted);", "Recommended posture" }
+                                                div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.2rem;", if profile.read().two_factor_enabled { "Protected" } else { "Turn on 2FA" } }
+                                            }
+                                        }
+                                        div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;" ,
+                                            button {
+                                                class: "btn btn-outline-custom",
+                                                disabled: *security_loading.read(),
+                                                onclick: {
+                                                    let security_loading = security_loading.clone();
+                                                    let checkout_status = checkout_status.clone();
+                                                    let profile = profile.clone();
+                                                    move |_| launch_two_factor_update(
+                                                        !profile.read().two_factor_enabled,
+                                                        security_loading,
+                                                        checkout_status,
+                                                        profile,
+                                                    )
+                                                },
+                                                {
+                                                    if *security_loading.read() {
+                                                        "Saving security settings..."
+                                                    } else if profile.read().two_factor_enabled {
+                                                        "Disable 2FA"
+                                                    } else {
+                                                        "Enable 2FA"
+                                                    }
+                                                }
+                                            }
+                                            span { style: "color: var(--text-muted); font-size: 0.9rem;", "Login already supports OTP verification. This toggle controls whether the extra verification step is required for your account." }
+                                        }
+                                    }
+                                    div {
+                                        class: "card",
+                                        style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
+                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", "Notifications and support" }
+                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", "Choose where trial updates, upgrade confirmations, incidents, and support messages should reach you." }
+                                        if let Some(msg) = notification_status.read().clone() {
+                                            div { class: "alert alert-info", style: "margin: 0 0 0.9rem;", "{msg}" }
+                                        }
+                                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.8rem; margin-bottom: 0.9rem;" ,
+                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                                input { r#type: "checkbox", checked: notification_settings.read().email_enabled, onchange: move |evt| notification_settings.with_mut(|s| s.email_enabled = event_checked(&evt)) }
+                                                "Email"
+                                            }
+                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                                input { r#type: "checkbox", checked: notification_settings.read().telegram_enabled, onchange: move |evt| notification_settings.with_mut(|s| s.telegram_enabled = event_checked(&evt)) }
+                                                "Telegram"
+                                            }
+                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                                input { r#type: "checkbox", checked: notification_settings.read().discord_enabled, onchange: move |evt| notification_settings.with_mut(|s| s.discord_enabled = event_checked(&evt)) }
+                                                "Discord"
+                                            }
+                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                                input { r#type: "checkbox", checked: notification_settings.read().trial_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.trial_notifications = event_checked(&evt)) }
+                                                "Trial nudges"
+                                            }
+                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                                input { r#type: "checkbox", checked: notification_settings.read().upgrade_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.upgrade_notifications = event_checked(&evt)) }
+                                                "Upgrade alerts"
+                                            }
+                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                                input { r#type: "checkbox", checked: notification_settings.read().incident_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.incident_notifications = event_checked(&evt)) }
+                                                "Incident updates"
+                                            }
+                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                                input { r#type: "checkbox", checked: notification_settings.read().support_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.support_notifications = event_checked(&evt)) }
+                                                "Support messages"
+                                            }
+                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                                input { r#type: "checkbox", checked: notification_settings.read().bot_alert_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.bot_alert_notifications = event_checked(&evt)) }
+                                                "Bot alerts"
+                                            }
+                                        }
+                                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem; margin-bottom: 0.9rem;",
+                                            div {
+                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", "Telegram chat ID" }
+                                                input {
+                                                    class: "form-control",
+                                                    value: "{notification_settings.read().telegram_chat_id}",
+                                                    placeholder: "e.g. 123456789",
+                                                    oninput: move |evt| notification_settings.with_mut(|s| s.telegram_chat_id = evt.value()),
+                                                }
+                                            }
+                                            div {
+                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", "Discord webhook URL" }
+                                                input {
+                                                    class: "form-control",
+                                                    value: "{notification_settings.read().discord_webhook_url}",
+                                                    placeholder: "https://discord.com/api/webhooks/...",
+                                                    oninput: move |evt| notification_settings.with_mut(|s| s.discord_webhook_url = evt.value()),
+                                                }
+                                            }
+                                            div {
+                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", "PnL gain threshold %" }
+                                                input {
+                                                    class: "form-control",
+                                                    value: "{notification_settings.read().pnl_gain_threshold_pct}",
+                                                    placeholder: "e.g. 5",
+                                                    oninput: move |evt| notification_settings.with_mut(|s| s.pnl_gain_threshold_pct = evt.value()),
+                                                }
+                                            }
+                                            div {
+                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", "PnL loss threshold %" }
+                                                input {
+                                                    class: "form-control",
+                                                    value: "{notification_settings.read().pnl_loss_threshold_pct}",
+                                                    placeholder: "e.g. 3",
+                                                    oninput: move |evt| notification_settings.with_mut(|s| s.pnl_loss_threshold_pct = evt.value()),
+                                                }
+                                            }
+                                        }
+                                        div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;",
+                                            button {
+                                                class: "btn btn-outline-custom",
+                                                disabled: *notification_loading.read(),
+                                                onclick: {
+                                                    let notification_loading = notification_loading.clone();
+                                                    let notification_status = notification_status.clone();
+                                                    let notification_settings = notification_settings.clone();
+                                                    move |_| launch_notification_preferences_save(notification_settings, notification_loading, notification_status)
+                                                },
+                                                { if *notification_loading.read() { "Saving..." } else { "Save notification settings" } }
+                                            }
+                                            button {
+                                                class: "btn btn-outline-custom",
+                                                disabled: *notification_loading.read(),
+                                                onclick: {
+                                                    let notification_loading = notification_loading.clone();
+                                                    let notification_status = notification_status.clone();
+                                                    move |_| launch_notification_test(notification_loading, notification_status)
+                                                },
+                                                "Send test notification"
+                                            }
+                                        }
+                                        if !incidents.read().is_empty() {
+                                            div { style: "margin-top: 1rem; display: grid; gap: 0.7rem;",
+                                                for item in incidents.read().iter().take(4) {
+                                                    div { style: "padding: 0.8rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.02);",
+                                                        div { style: "display: flex; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;",
+                                                            div { style: "color: var(--text-light); font-weight: 700;", "{item.title}" }
+                                                            div { style: "color: var(--text-muted); font-size: 0.85rem;", "{item.severity} · {item.status}" }
+                                                        }
+                                                        div { style: "color: var(--text-muted); margin-top: 0.3rem;", "{item.message}" }
+                                                        div { style: "color: var(--text-muted); margin-top: 0.25rem; font-size: 0.82rem;", "{item.created_at}" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    div {
+                                        class: "card",
+                                        style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
+                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", "Plan usage and limits" }
+                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", "See how close this workspace is to the current tier limits. Resets happen daily for usage-based counters." }
+                                        if *usage_loading.read() {
+                                            p { style: "margin: 0; color: var(--text-muted);", "Loading usage..." }
+                                        } else {
+                                            if !usage_snapshot.read().tier_label.is_empty() {
+                                                p { style: "margin: 0 0 0.75rem; color: var(--text-muted);", "Tier snapshot: {usage_snapshot.read().tier_label}" }
+                                            }
+                                            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.8rem;" ,
+                                                for item in usage_snapshot.read().items.iter() {
+                                                    div {
+                                                        style: "padding: 0.8rem; border-radius: 16px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.02);",
+                                                        div { style: "font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;", "{item.label}" }
+                                                        div { style: "font-size: 1.15rem; font-weight: 700; color: var(--text-light); margin-top: 0.25rem;", "{item.used} / {item.limit}" }
+                                                    }
+                                                }
+                                            }
+                                            if let Some(resets_at) = usage_snapshot.read().resets_at.clone() {
+                                                p { style: "margin: 0.85rem 0 0; color: var(--text-muted); font-size: 0.9rem;", "Resets at {resets_at}" }
+                                            }
+                                        }
+                                    }
+                                    if profile.read().tier > 0 {
+                                        div {
+                                            class: "card",
+                                            style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
+                                            h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", "Subscription" }
+                                            p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", "Open billing settings to manage payment details or cancel your subscription." }
+                                            button {
+                                                class: "btn btn-outline-custom",
+                                                disabled: *billing_portal_loading.read(),
+                                                onclick: {
+                                                    let billing_portal_loading = billing_portal_loading.clone();
+                                                    let checkout_status = checkout_status.clone();
+                                                    move |_| {
+                                                        launch_billing_portal(
+                                                            billing_portal_loading,
+                                                            checkout_status,
+                                                        );
+                                                    }
+                                                },
+                                                {
+                                                    if *billing_portal_loading.read() {
+                                                        "Opening billing portal..."
+                                                    } else {
+                                                        "Manage or cancel subscription"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    div {
+                                        class: "card",
+                                        style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
+                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", "Billing history and invoices" }
+                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", "Open the billing portal for full card history. Recent crypto invoices created in this browser are listed below for quick access." }
+                                        div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem;" ,
+                                            button {
+                                                class: "btn btn-outline-custom",
+                                                disabled: *billing_portal_loading.read(),
+                                                onclick: {
+                                                    let billing_portal_loading = billing_portal_loading.clone();
+                                                    let checkout_status = checkout_status.clone();
+                                                    move |_| {
+                                                        launch_billing_portal(
+                                                            billing_portal_loading,
+                                                            checkout_status,
+                                                        );
+                                                    }
+                                                },
+                                                {
+                                                    if *billing_portal_loading.read() {
+                                                        "Opening billing portal..."
+                                                    } else {
+                                                        "Open billing portal"
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        if recent_invoices.read().is_empty() {
+                                            p { style: "margin: 0; color: var(--text-muted);", "No recent local crypto invoices found in this browser yet." }
+                                        } else {
+                                            div { style: "display: grid; gap: 0.7rem;" ,
+                                                for invoice in recent_invoices.read().iter() {
+                                                    a {
+                                                        href: format!("/{}/payment/crypto/{}", language.as_path(), invoice.invoice_id),
+                                                        style: "display: block; padding: 0.85rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.02); text-decoration: none;",
+                                                        div { style: "display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap;" ,
+                                                            div {
+                                                                div { style: "color: var(--text-light); font-weight: 700;", "{invoice.token_symbol} on {invoice.chain}" }
+                                                                div { style: "color: var(--text-muted); margin-top: 0.2rem;", "{invoice.amount_display}" }
+                                                            }
+                                                            div { style: "color: var(--text-muted); font-size: 0.9rem;", "{invoice.invoice_id}" }
+                                                        }
+                                                        div { style: "color: var(--text-muted); margin-top: 0.45rem; font-size: 0.9rem;", "Recipient: {invoice.recipient}" }
+                                                        div { style: "color: var(--text-muted); margin-top: 0.2rem; font-size: 0.9rem;", "Expires at: {invoice.expires_at}" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    div {
+                                        class: "card",
+                                        style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
+                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", "Privacy controls" }
+                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", "Export a copy of your account data or permanently delete your account and stored bot records." }
+                                        div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap;",
+                                            button {
+                                                class: "btn btn-outline-custom",
+                                                disabled: *export_loading.read(),
+                                                onclick: {
+                                                    let export_loading = export_loading.clone();
+                                                    let checkout_status = checkout_status.clone();
+                                                    move |_| launch_account_export(export_loading, checkout_status)
+                                                },
+                                                {
+                                                    if *export_loading.read() {
+                                                        "Preparing export..."
+                                                    } else {
+                                                        "Download account export"
+                                                    }
+                                                }
+                                            }
+                                            button {
+                                                class: "btn btn-outline-custom",
+                                                disabled: *delete_loading.read(),
+                                                style: "border-color: rgba(248,113,113,0.45); color: #fecaca;",
+                                                onclick: {
+                                                    let delete_loading = delete_loading.clone();
+                                                    let checkout_status = checkout_status.clone();
+                                                    let language = language;
+                                                    move |_| launch_account_delete(language, delete_loading, checkout_status)
+                                                },
+                                                {
+                                                    if *delete_loading.read() {
+                                                        "Deleting account..."
+                                                    } else {
+                                                        "Delete account"
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             } else {
@@ -258,13 +674,106 @@ pub fn ProfilePage(lang: Language) -> Element {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
 #[derive(Debug, Deserialize)]
 struct CurrentUserResponse {
+    #[serde(default)]
     username: String,
+    #[serde(default)]
     email: String,
+    #[serde(default)]
     confirmed: bool,
+    #[serde(default)]
+    email_verified: bool,
+    #[serde(default)]
+    two_factor_enabled: bool,
+    #[serde(default)]
     tier: i32,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct NotificationPreferencesResponse {
+    #[serde(default)]
+    email_enabled: bool,
+    #[serde(default)]
+    telegram_enabled: bool,
+    #[serde(default)]
+    telegram_chat_id: Option<String>,
+    #[serde(default)]
+    discord_enabled: bool,
+    #[serde(default)]
+    discord_webhook_url: Option<String>,
+    #[serde(default)]
+    trial_notifications: bool,
+    #[serde(default)]
+    upgrade_notifications: bool,
+    #[serde(default)]
+    incident_notifications: bool,
+    #[serde(default)]
+    support_notifications: bool,
+    #[serde(default)]
+    bot_alert_notifications: bool,
+    #[serde(default)]
+    pnl_gain_threshold_pct: Option<f64>,
+    #[serde(default)]
+    pnl_loss_threshold_pct: Option<f64>,
+}
+
+impl From<NotificationPreferencesResponse> for NotificationSettingsState {
+    fn from(value: NotificationPreferencesResponse) -> Self {
+        Self {
+            email_enabled: value.email_enabled,
+            telegram_enabled: value.telegram_enabled,
+            telegram_chat_id: value.telegram_chat_id.unwrap_or_default(),
+            discord_enabled: value.discord_enabled,
+            discord_webhook_url: value.discord_webhook_url.unwrap_or_default(),
+            trial_notifications: value.trial_notifications,
+            upgrade_notifications: value.upgrade_notifications,
+            incident_notifications: value.incident_notifications,
+            support_notifications: value.support_notifications,
+            bot_alert_notifications: value.bot_alert_notifications,
+            pnl_gain_threshold_pct: value
+                .pnl_gain_threshold_pct
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+            pnl_loss_threshold_pct: value
+                .pnl_loss_threshold_pct
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+        }
+    }
+}
+
+impl NotificationSettingsState {
+    fn to_request(&self) -> NotificationPreferencesResponse {
+        NotificationPreferencesResponse {
+            email_enabled: self.email_enabled,
+            telegram_enabled: self.telegram_enabled,
+            telegram_chat_id: if self.telegram_chat_id.trim().is_empty() { None } else { Some(self.telegram_chat_id.trim().to_string()) },
+            discord_enabled: self.discord_enabled,
+            discord_webhook_url: if self.discord_webhook_url.trim().is_empty() { None } else { Some(self.discord_webhook_url.trim().to_string()) },
+            trial_notifications: self.trial_notifications,
+            upgrade_notifications: self.upgrade_notifications,
+            incident_notifications: self.incident_notifications,
+            support_notifications: self.support_notifications,
+            bot_alert_notifications: self.bot_alert_notifications,
+            pnl_gain_threshold_pct: parse_optional_threshold(&self.pnl_gain_threshold_pct),
+            pnl_loss_threshold_pct: parse_optional_threshold(&self.pnl_loss_threshold_pct),
+        }
+    }
+}
+
+#[derive(Debug, Deserialize)]
+struct IncidentResponse {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    message: String,
+    #[serde(default)]
+    severity: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    created_at: String,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -272,6 +781,133 @@ async fn fetch_current_user() -> Result<CurrentUserResponse, String> {
     grpc_json("GET", "/api/users/me", None)
         .await
         .map_err(|_| "Failed to fetch profile".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_tier_usage() -> Result<UsageSnapshot, String> {
+    let value: serde_json::Value = grpc_json("GET", "/api/tier/usage", None).await?;
+    Ok(parse_usage_snapshot(&value))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_tier_usage() -> Result<UsageSnapshot, String> {
+    Ok(UsageSnapshot::default())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn parse_usage_snapshot(value: &serde_json::Value) -> UsageSnapshot {
+    let mut items = Vec::new();
+    if let Some(usage) = value.get("usage").and_then(|item| item.as_object()) {
+        for (key, label) in [
+            ("active_bots", "Active bots"),
+            ("api_calls_today", "API calls"),
+            ("backtests_today", "Backtests"),
+            ("copy_trading_wallets", "Copy wallets"),
+            ("limit_orders", "Limit orders"),
+            ("dca_strategies", "DCA strategies"),
+            ("sniper_configs", "Sniper configs"),
+            ("trading_calls", "Trade calls"),
+        ] {
+            if let Some(entry) = usage.get(key) {
+                items.push(UsageItem {
+                    label,
+                    used: entry.get("used").and_then(json_to_i64).unwrap_or_default(),
+                    limit: entry.get("limit").and_then(json_to_i64).unwrap_or_default(),
+                });
+            }
+        }
+    }
+    UsageSnapshot {
+        tier_label: value
+            .get("tier")
+            .and_then(|item| item.as_str())
+            .unwrap_or_default()
+            .to_string(),
+        resets_at: value
+            .get("resets_at")
+            .and_then(|item| item.as_str())
+            .map(|item| item.to_string()),
+        items,
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn load_recent_invoices() -> Vec<RecentInvoice> {
+    let Some(window) = web_sys::window() else {
+        return Vec::new();
+    };
+    let Some(storage) = window.local_storage().ok().flatten() else {
+        return Vec::new();
+    };
+    let length = storage.length().ok().unwrap_or(0);
+    let mut invoices = Vec::new();
+    for idx in 0..length {
+        let Some(key) = storage.key(idx).ok().flatten() else {
+            continue;
+        };
+        if !key.starts_with("crypto_invoice_") {
+            continue;
+        }
+        let Some(raw) = storage.get_item(&key).ok().flatten() else {
+            continue;
+        };
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+            continue;
+        };
+        invoices.push(RecentInvoice {
+            invoice_id: key.trim_start_matches("crypto_invoice_").to_string(),
+            chain: value
+                .get("chain")
+                .and_then(|item| item.as_str())
+                .unwrap_or("--")
+                .to_string(),
+            token_symbol: value
+                .get("token_symbol")
+                .and_then(|item| item.as_str())
+                .unwrap_or("--")
+                .to_string(),
+            amount_display: value
+                .get("amount_display")
+                .and_then(|item| item.as_str())
+                .unwrap_or("--")
+                .to_string(),
+            recipient: value
+                .get("recipient")
+                .and_then(|item| item.as_str())
+                .unwrap_or("--")
+                .to_string(),
+            status_url: value
+                .get("status_url")
+                .and_then(|item| item.as_str())
+                .unwrap_or_default()
+                .to_string(),
+            expires_at: value
+                .get("expires_at")
+                .and_then(|item| item.as_str())
+                .unwrap_or("--")
+                .to_string(),
+        });
+    }
+    invoices.sort_by(|a, b| b.expires_at.cmp(&a.expires_at));
+    invoices
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn load_recent_invoices() -> Vec<RecentInvoice> {
+    Vec::new()
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn update_two_factor_enabled(enabled: bool) -> Result<CurrentUserResponse, String> {
+    let body = serde_json::json!({
+        "two_factor_enabled": enabled,
+    });
+    grpc_json("PUT", "/api/users/me", Some(body.to_string())).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn update_two_factor_enabled(_enabled: bool) -> Result<CurrentUserResponse, String> {
+    Err("Two-factor settings are only supported in the web build.".to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -304,6 +940,17 @@ async fn start_profile_checkout(
         return Ok(());
     }
     Err("Missing checkout url".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn open_billing_portal() -> Result<(), String> {
+    let value: serde_json::Value =
+        grpc_json("POST", "/api/payment/customer-portal", Some("{}".to_string())).await?;
+    if let Some(url) = value.get("url").and_then(|v| v.as_str()) {
+        navigate_to_checkout_url(url)?;
+        return Ok(());
+    }
+    Err("Missing billing portal url".to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -343,6 +990,353 @@ fn launch_profile_checkout(
     ));
 }
 
+#[cfg(target_arch = "wasm32")]
+fn launch_billing_portal(
+    mut billing_portal_loading: Signal<bool>,
+    mut checkout_status: Signal<Option<String>>,
+) {
+    billing_portal_loading.set(true);
+    checkout_status.set(Some("Opening billing portal...".to_string()));
+    spawn_local(async move {
+        let result = open_billing_portal().await;
+        if let Err(err) = result {
+            checkout_status.set(Some(err));
+        }
+        billing_portal_loading.set(false);
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn launch_billing_portal(
+    mut billing_portal_loading: Signal<bool>,
+    mut checkout_status: Signal<Option<String>>,
+) {
+    billing_portal_loading.set(false);
+    checkout_status.set(Some(
+        "Billing portal is only available in the web build.".to_string(),
+    ));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn launch_two_factor_update(
+    enabled: bool,
+    mut security_loading: Signal<bool>,
+    mut checkout_status: Signal<Option<String>>,
+    mut profile: Signal<ProfileState>,
+) {
+    security_loading.set(true);
+    checkout_status.set(Some(if enabled {
+        "Enabling two-factor authentication...".to_string()
+    } else {
+        "Disabling two-factor authentication...".to_string()
+    }));
+    spawn_local(async move {
+        match update_two_factor_enabled(enabled).await {
+            Ok(next) => {
+                profile.set(ProfileState {
+                    username: next.username,
+                    email: next.email,
+                    confirmed: next.confirmed,
+                    email_verified: next.email_verified,
+                    two_factor_enabled: next.two_factor_enabled,
+                    tier: next.tier,
+                });
+                checkout_status.set(Some(if enabled {
+                    "Two-factor authentication enabled.".to_string()
+                } else {
+                    "Two-factor authentication disabled.".to_string()
+                }));
+            }
+            Err(err) => checkout_status.set(Some(err)),
+        }
+        security_loading.set(false);
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn launch_two_factor_update(
+    _enabled: bool,
+    mut security_loading: Signal<bool>,
+    mut checkout_status: Signal<Option<String>>,
+    _profile: Signal<ProfileState>,
+) {
+    security_loading.set(false);
+    checkout_status.set(Some(
+        "Two-factor settings are only available in the web build.".to_string(),
+    ));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn launch_account_export(
+    mut export_loading: Signal<bool>,
+    mut checkout_status: Signal<Option<String>>,
+) {
+    export_loading.set(true);
+    checkout_status.set(Some("Preparing account export...".to_string()));
+    spawn_local(async move {
+        let result = download_account_export().await;
+        match result {
+            Ok(()) => checkout_status.set(Some("Account export downloaded.".to_string())),
+            Err(err) => checkout_status.set(Some(err)),
+        }
+        export_loading.set(false);
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn launch_account_export(
+    mut export_loading: Signal<bool>,
+    mut checkout_status: Signal<Option<String>>,
+) {
+    export_loading.set(false);
+    checkout_status.set(Some(
+        "Account export is only available in the web build.".to_string(),
+    ));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn launch_account_delete(
+    language: Language,
+    mut delete_loading: Signal<bool>,
+    mut checkout_status: Signal<Option<String>>,
+) {
+    let confirmed = web_sys::window()
+        .and_then(|window| {
+            window
+                .confirm_with_message(
+                    "Delete your account permanently? This also removes your stored bot records.",
+                )
+                .ok()
+        })
+        .unwrap_or(false);
+    if !confirmed {
+        checkout_status.set(Some("Account deletion canceled.".to_string()));
+        return;
+    }
+    delete_loading.set(true);
+    checkout_status.set(Some("Deleting account...".to_string()));
+    spawn_local(async move {
+        let result = delete_current_account(language).await;
+        if let Err(err) = result {
+            checkout_status.set(Some(err));
+        }
+        delete_loading.set(false);
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn launch_account_delete(
+    _language: Language,
+    mut delete_loading: Signal<bool>,
+    mut checkout_status: Signal<Option<String>>,
+) {
+    delete_loading.set(false);
+    checkout_status.set(Some(
+        "Account deletion is only available in the web build.".to_string(),
+    ));
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn download_account_export() -> Result<(), String> {
+    use wasm_bindgen::JsCast;
+
+    let bytes = rest_request_bytes("GET", "/api/users/me/export", None).await?;
+    let array = js_sys::Uint8Array::from(bytes.as_slice());
+    let parts = js_sys::Array::new();
+    parts.push(&array.buffer());
+    let blob = web_sys::Blob::new_with_u8_array_sequence(&parts)
+        .map_err(|_| "Failed to prepare export file".to_string())?;
+    let url = web_sys::Url::create_object_url_with_blob(&blob)
+        .map_err(|_| "Failed to prepare export download".to_string())?;
+    let window = web_sys::window().ok_or("No window".to_string())?;
+    let document = window.document().ok_or("No document".to_string())?;
+    let anchor = document
+        .create_element("a")
+        .map_err(|_| "Failed to create download element".to_string())?;
+    anchor
+        .set_attribute("href", &url)
+        .map_err(|_| "Failed to create download link".to_string())?;
+    anchor
+        .set_attribute("download", "epochalquant-account-export.json")
+        .map_err(|_| "Failed to name export file".to_string())?;
+    let body = document.body().ok_or("No document body".to_string())?;
+    body.append_child(&anchor)
+        .map_err(|_| "Failed to attach download link".to_string())?;
+    let anchor: web_sys::HtmlElement = anchor
+        .dyn_into()
+        .map_err(|_| "Failed to cast download link".to_string())?;
+    anchor.click();
+    let _ = body.remove_child(&anchor);
+    let _ = web_sys::Url::revoke_object_url(&url);
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn delete_current_account(language: Language) -> Result<(), String> {
+    let _ = rest_text("DELETE", "/api/users/me", None).await?;
+    navigate_to_internal_path(&format!("/{}/login", language.as_path()))?;
+    Ok(())
+}
+
+fn event_checked(evt: &Event<FormData>) -> bool {
+    evt.checked()
+}
+
+fn parse_optional_threshold(raw: &str) -> Option<f64> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        trimmed
+            .parse::<f64>()
+            .ok()
+            .filter(|value| value.is_finite() && *value >= 0.0)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_notification_preferences() -> Result<NotificationPreferencesResponse, String> {
+    grpc_json("GET", "/api/notifications/preferences", None)
+        .await
+        .map_err(|_| "Failed to fetch notification preferences".to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_notification_preferences() -> Result<NotificationPreferencesResponse, String> {
+    Ok(NotificationPreferencesResponse {
+        email_enabled: true,
+        telegram_enabled: false,
+        telegram_chat_id: None,
+        discord_enabled: false,
+        discord_webhook_url: None,
+        trial_notifications: true,
+        upgrade_notifications: true,
+        incident_notifications: true,
+        support_notifications: true,
+        bot_alert_notifications: true,
+        pnl_gain_threshold_pct: None,
+        pnl_loss_threshold_pct: None,
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn save_notification_preferences(
+    payload: &NotificationPreferencesResponse,
+) -> Result<NotificationPreferencesResponse, String> {
+    grpc_json(
+        "PUT",
+        "/api/notifications/preferences",
+        Some(
+            serde_json::to_string(payload)
+                .map_err(|_| "Failed to encode notification preferences".to_string())?,
+        ),
+    )
+    .await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn save_notification_preferences(
+    _payload: &NotificationPreferencesResponse,
+) -> Result<NotificationPreferencesResponse, String> {
+    Err("Notification settings are only available in the web build.".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn send_notification_test() -> Result<(), String> {
+    let body = serde_json::json!({
+        "title": "EpochalQuant notification test",
+        "message": "This test verifies your current notification channels.",
+    });
+    let _: serde_json::Value =
+        grpc_json("POST", "/api/notifications/test", Some(body.to_string())).await?;
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn send_notification_test() -> Result<(), String> {
+    Err("Notification testing is only available in the web build.".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_notification_incidents() -> Result<Vec<IncidentSummary>, String> {
+    let items: Vec<IncidentResponse> = grpc_json("GET", "/api/notifications/incidents", None).await?;
+    Ok(items
+        .into_iter()
+        .map(|item| IncidentSummary {
+            title: item.title,
+            message: item.message,
+            severity: item.severity,
+            status: item.status,
+            created_at: item.created_at,
+        })
+        .collect())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_notification_incidents() -> Result<Vec<IncidentSummary>, String> {
+    Ok(Vec::new())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn launch_notification_preferences_save(
+    mut settings: Signal<NotificationSettingsState>,
+    mut loading: Signal<bool>,
+    mut status: Signal<Option<String>>,
+) {
+    loading.set(true);
+    status.set(Some("Saving notification settings...".to_string()));
+    let payload = settings.read().clone().to_request();
+    spawn_local(async move {
+        match save_notification_preferences(&payload).await {
+            Ok(saved) => {
+                settings.set(NotificationSettingsState::from(saved));
+                status.set(Some("Notification settings saved.".to_string()));
+            }
+            Err(err) => status.set(Some(err)),
+        }
+        loading.set(false);
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn launch_notification_preferences_save(
+    _settings: Signal<NotificationSettingsState>,
+    mut loading: Signal<bool>,
+    mut status: Signal<Option<String>>,
+) {
+    loading.set(false);
+    status.set(Some(
+        "Notification settings are only available in the web build.".to_string(),
+    ));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn launch_notification_test(
+    mut loading: Signal<bool>,
+    mut status: Signal<Option<String>>,
+) {
+    loading.set(true);
+    status.set(Some("Sending test notification...".to_string()));
+    spawn_local(async move {
+        match send_notification_test().await {
+            Ok(()) => status.set(Some("Test notification sent.".to_string())),
+            Err(err) => status.set(Some(err)),
+        }
+        loading.set(false);
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn launch_notification_test(
+    mut loading: Signal<bool>,
+    mut status: Signal<Option<String>>,
+) {
+    loading.set(false);
+    status.set(Some(
+        "Notification testing is only available in the web build.".to_string(),
+    ));
+}
+
 fn initial_profile_tab() -> String {
     query_param("tab")
         .filter(|value| matches!(value.as_str(), "account" | "upgrade"))
@@ -358,6 +1352,15 @@ fn tier_label(tier: i32) -> &'static str {
         5 => "Fund",
         6 => "Enterprise",
         _ => "Starter",
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn json_to_i64(value: &serde_json::Value) -> Option<i64> {
+    match value {
+        serde_json::Value::Number(number) => number.as_i64(),
+        serde_json::Value::String(text) => text.parse::<i64>().ok(),
+        _ => None,
     }
 }
 

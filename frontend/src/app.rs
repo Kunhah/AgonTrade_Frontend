@@ -20,6 +20,7 @@ use web_sys::{
 
 use crate::{
     components::cookie_consent::CookieConsentBanner,
+    components::mobile_app_prompt::MobileAppPrompt,
     i18n::{
         available_languages, detect_preferred_language, language_from_path, match_supported_language,
         t, Language,
@@ -53,6 +54,113 @@ pub const STYLE_CSS: &str = include_str!("../../css/style.css");
 pub const RESPONSIVE_CSS: &str = include_str!("../../css/responsive.css");
 pub const FONT_AWESOME_CSS: &str = include_str!("../../css/font-awesome.min.css");
 pub const LANDING_CSS: &str = include_str!("../../css/landing.css");
+pub const MOBILE_FIXES_CSS: &str = r#"
+:root {
+  --mobile-safe-top: env(safe-area-inset-top, 0px);
+  --mobile-safe-right: env(safe-area-inset-right, 0px);
+  --mobile-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --mobile-safe-left: env(safe-area-inset-left, 0px);
+}
+
+html,
+body {
+  min-height: 100%;
+  min-height: 100dvh;
+}
+
+body {
+  padding-left: var(--mobile-safe-left);
+  padding-right: var(--mobile-safe-right);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+.app-root,
+.dashboard-page,
+.main-content {
+  min-width: 0;
+}
+
+.app-root {
+  overflow-x: clip;
+}
+
+img,
+svg,
+canvas,
+iframe {
+  max-width: 100%;
+}
+
+.dashboard-page .main-content {
+  padding-bottom: calc(1.5rem + var(--mobile-safe-bottom));
+}
+
+@media (max-width: 991px) {
+  .navbar {
+    padding-top: calc(0.75rem + var(--mobile-safe-top));
+  }
+
+  .navbar-compact .container {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .navbar-compact .navbar-collapse {
+    max-height: calc(100dvh - 6.5rem - var(--mobile-safe-top) - var(--mobile-safe-bottom));
+    overflow-y: auto;
+  }
+
+  .nav-more-panel {
+    min-width: 0;
+  }
+
+  .language-switch,
+  .language-select,
+  .nav-actions .btn {
+    width: 100%;
+  }
+}
+
+@media (max-width: 767px) {
+  .dashboard-page .container {
+    width: min(100%, 100vw - 1rem - var(--mobile-safe-left) - var(--mobile-safe-right));
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  .dashboard-page .auth-form {
+    width: 100%;
+    max-width: none;
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .dashboard-page .auth-form {
+    padding: 1.15rem;
+    border-radius: 18px;
+  }
+
+  .dashboard-page .auth-form.auth-form-register {
+    max-width: 100%;
+    margin-left: 0;
+    margin-right: 0;
+    padding: 1.15rem 0.95rem;
+  }
+
+  .dashboard-page .form-input,
+  .dashboard-page .btn,
+  .dashboard-page select.form-input {
+    min-height: 2.75rem;
+  }
+}
+"#;
 pub const VAULT_ROUTE_SEGMENT: &str = "vault-9f3c7b";
 pub const VAULT_API_PREFIX: &str = "/api/vault-9f3c7b";
 
@@ -480,6 +588,7 @@ fn AppShell() -> Element {
                 }
             }
             Outlet::<Route> {}
+            MobileAppPrompt { lang: language }
             CookieConsentBanner { lang: language }
         }
     }
@@ -972,6 +1081,7 @@ fn GlobalStyles() -> Element {
         style { "{STYLE_CSS}" }
         style { "{RESPONSIVE_CSS}" }
         style { "{LANDING_CSS}" }
+        style { "{MOBILE_FIXES_CSS}" }
     }
 }
 

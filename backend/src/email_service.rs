@@ -397,6 +397,41 @@ impl EmailService {
         self.send_email(&[email.to_string()], subject, &html).await
     }
 
+    pub async fn send_custom_email(
+        &self,
+        email: &str,
+        subject: &str,
+        heading: &str,
+        body: &str,
+        action_url: Option<&str>,
+        action_label: Option<&str>,
+    ) -> Result<(), EmailError> {
+        validate_email(email)?;
+        let action_html = match action_url {
+            Some(url) if !url.trim().is_empty() => format!(
+                r#"<p style="margin:24px 0 0;"><a href="{url}" style="display:inline-block;padding:12px 18px;border-radius:10px;background:#16a34a;color:#04130a;text-decoration:none;font-weight:700;">{}</a></p>"#,
+                action_label.unwrap_or("Open workspace"),
+            ),
+            _ => String::new(),
+        };
+        let html = format!(
+            r#"<!DOCTYPE html>
+<html>
+<body style="margin:0;background:#0b1220;color:#e5eef8;font-family:Arial,sans-serif;">
+  <div style="max-width:640px;margin:0 auto;padding:32px 20px;">
+    <div style="background:#111827;border:1px solid rgba(255,255,255,0.08);border-radius:18px;padding:28px;">
+      <div style="font-size:12px;letter-spacing:0.1em;text-transform:uppercase;color:#7dd3fc;margin-bottom:14px;">EpochalQuant</div>
+      <h1 style="margin:0 0 14px;font-size:28px;line-height:1.15;color:#f8fafc;">{heading}</h1>
+      <p style="margin:0;color:#cbd5e1;font-size:15px;line-height:1.7;">{body}</p>
+      {action_html}
+    </div>
+  </div>
+</body>
+</html>"#
+        );
+        self.send_email(&[email.to_string()], subject, &html).await
+    }
+
     pub async fn send_freebies_email(
         &self,
         email: &str,

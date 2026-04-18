@@ -62,10 +62,11 @@ pub fn TradingBotCard(
                 div { 
                     style: "display: flex; gap: 0.5rem;",
                     button { 
+                        r#type: "button",
                         style: if bot.is_active {
-                            "background-color: #ff4757; color: white; border: none; padding: 0.5rem 1rem; border-radius: 4px; font-size: 0.8rem;"
+                            "background-color: #ff4757; color: white; border: none; padding: 0.6rem 1.15rem; border-radius: 12px; font-size: 0.8rem;"
                         } else {
-                            "background-color: var(--accent-green); color: var(--primary-dark); border: none; padding: 0.5rem 1rem; border-radius: 4px; font-size: 0.8rem;"
+                            "background-color: var(--accent-green); color: var(--primary-dark); border: none; padding: 0.6rem 1.15rem; border-radius: 12px; font-size: 0.8rem;"
                         },
                         onclick: move |e| {
                             e.stop_propagation();
@@ -74,12 +75,13 @@ pub fn TradingBotCard(
                         "{toggle_label}"
                     }
                     button { 
-                        style: "background-color: transparent; color: var(--text-muted); border: 1px solid var(--border-color); padding: 0.5rem; border-radius: 4px; font-size: 0.8rem;",
+                        r#type: "button",
+                        style: "background-color: transparent; color: var(--text-muted); border: 1px solid var(--border-color); padding: 0.6rem 1rem; border-radius: 12px; font-size: 0.8rem;",
                         onclick: move |e| {
                             e.stop_propagation();
                             // TODO: Implement edit functionality
                         },
-                        "⚙️"
+                        { t(language, "bot.actions.edit") }
                     }
                 }
             }
@@ -150,16 +152,19 @@ pub fn TradingBotCard(
                         style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
                         button { 
                             class: "btn-primary",
+                            r#type: "button",
                             style: "font-size: 0.8rem; padding: 0.5rem 1rem;",
                             { t(language, "bot.actions.view_details") }
                         }
                         button { 
                             class: "btn-primary",
+                            r#type: "button",
                             style: "font-size: 0.8rem; padding: 0.5rem 1rem; background-color: transparent; border: 1px solid var(--accent-green);",
                             { t(language, "bot.actions.edit") }
                         }
                         button { 
                             class: "btn-primary",
+                            r#type: "button",
                             style: "font-size: 0.8rem; padding: 0.5rem 1rem; background-color: transparent; border: 1px solid var(--accent-green);",
                             { t(language, "bot.actions.download") }
                         }

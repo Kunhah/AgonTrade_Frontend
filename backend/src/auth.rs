@@ -105,9 +105,16 @@ pub struct CurrentUserResponse {
     pub username: String,
     pub email: String,
     pub confirmed: bool,
+    pub email_verified: bool,
+    pub two_factor_enabled: bool,
     pub tier: i32,
     pub is_admin: bool,
     pub post_login_path: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CurrentUserUpdateRequest {
+    pub two_factor_enabled: Option<bool>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -322,6 +329,7 @@ struct UserRecord {
     password_reset_token_hash: Option<String>,
     password_reset_sent_at: Option<DateTime<Utc>>,
     password_reset_expires_at: Option<DateTime<Utc>>,
+    access_tokens_invalid_before: Option<DateTime<Utc>>,
     two_factor_enabled: bool,
     last_login_ip: Option<String>,
     last_machine_fingerprint: Option<String>,
@@ -997,6 +1005,7 @@ impl AuthService {
         }
 
         let next_hash = hash_password(password).map_err(map_password_error)?;
+        let now = Utc::now();
         sqlx::query(
             r#"
             UPDATE users
@@ -1004,11 +1013,13 @@ impl AuthService {
                 password_reset_token_hash = NULL,
                 password_reset_sent_at = NULL,
                 password_reset_expires_at = NULL,
-                updated_at = NOW()
-            WHERE id = $2
+                access_tokens_invalid_before = $2,
+                updated_at = $2
+            WHERE id = $3
             "#,
         )
         .bind(next_hash)
+        .bind(now)
         .bind(user_id)
         .execute(&self.pool)
         .await
@@ -1055,6 +1066,7 @@ impl AuthService {
             .fetch_user(&claims.username)
             .await?
             .ok_or(AuthError::InvalidCredentials)?;
+        self.assert_access_token_active(&claims, &user)?;
         if !user.is_active {
             return Err(AuthError::InvalidCredentials);
         }
@@ -1064,10 +1076,45 @@ impl AuthService {
             username: user.username,
             email: user.email,
             confirmed: user.confirmed,
+            email_verified: user.confirmed,
+            two_factor_enabled: user.two_factor_enabled,
             tier: user.tier.as_i32(),
             is_admin,
             post_login_path,
         })
+    }
+
+    pub async fn update_current_user(
+        &self,
+        token: &str,
+        patch: CurrentUserUpdateRequest,
+    ) -> Result<CurrentUserResponse, AuthError> {
+        let claims = validate_access_token(token)?;
+        let user = self
+            .fetch_user(&claims.username)
+            .await?
+            .ok_or(AuthError::InvalidCredentials)?;
+        self.assert_access_token_active(&claims, &user)?;
+        if !user.is_active {
+            return Err(AuthError::InvalidCredentials);
+        }
+
+        let next_two_factor_enabled = patch.two_factor_enabled.unwrap_or(user.two_factor_enabled);
+        sqlx::query(
+            r#"
+            UPDATE users
+            SET two_factor_enabled = $1,
+                updated_at = NOW()
+            WHERE id = $2
+            "#,
+        )
+        .bind(next_two_factor_enabled)
+        .bind(user.id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        self.get_current_user(token).await
     }
 
     pub async fn get_user_identity(&self, token: &str) -> Result<UserIdentity, AuthError> {
@@ -1076,6 +1123,7 @@ impl AuthService {
             .fetch_user(&claims.username)
             .await?
             .ok_or(AuthError::InvalidCredentials)?;
+        self.assert_access_token_active(&claims, &user)?;
         if !user.is_active {
             return Err(AuthError::InvalidCredentials);
         }
@@ -1356,6 +1404,10 @@ impl AuthService {
         Ok(())
     }
 
+    pub async fn delete_current_user(&self, user_id: Uuid) -> Result<(), AuthError> {
+        self.delete_user_by_id(user_id).await
+    }
+
     pub async fn set_subscription_tier_by_email(
         &self,
         email: &str,
@@ -1531,7 +1583,7 @@ impl AuthService {
             r#"
             SELECT id, username, email, password_hash, tier, roles, is_active, email_verified,
                    confirmation_token, password_reset_token_hash, password_reset_sent_at,
-                   password_reset_expires_at, two_factor_enabled, last_login_ip, last_machine_fingerprint,
+                   password_reset_expires_at, access_tokens_invalid_before, two_factor_enabled, last_login_ip, last_machine_fingerprint,
                    terms_accepted, privacy_accepted, risk_acknowledged, terms_version,
                    privacy_version, consent_language, consent_ip, consent_user_agent
             FROM users
@@ -1630,6 +1682,21 @@ impl AuthService {
         Ok(())
     }
 
+    fn assert_access_token_active(
+        &self,
+        claims: &Claims,
+        user: &UserRecord,
+    ) -> Result<(), AuthError> {
+        if let Some(invalidated_before) = user.access_tokens_invalid_before {
+            let issued_at =
+                DateTime::from_timestamp(claims.iat, 0).ok_or(AuthError::InvalidCredentials)?;
+            if issued_at <= invalidated_before {
+                return Err(AuthError::InvalidCredentials);
+            }
+        }
+        Ok(())
+    }
+
     async fn revoke_refresh_session_by_jti(&self, token_id: &str) -> Result<(), AuthError> {
         let now = Utc::now();
         sqlx::query("UPDATE auth_sessions SET revoked_at = $1, last_seen_at = $1 WHERE token = $2")
@@ -1658,7 +1725,7 @@ impl AuthService {
             r#"
             SELECT id, username, email, password_hash, tier, roles, is_active, email_verified,
                    confirmation_token, password_reset_token_hash, password_reset_sent_at,
-                   password_reset_expires_at, two_factor_enabled, last_login_ip, last_machine_fingerprint,
+                   password_reset_expires_at, access_tokens_invalid_before, two_factor_enabled, last_login_ip, last_machine_fingerprint,
                    terms_accepted, privacy_accepted, risk_acknowledged, terms_version,
                    privacy_version, consent_language, consent_ip, consent_user_agent
             FROM users
@@ -2117,6 +2184,7 @@ fn user_record_from_row(row: sqlx::postgres::PgRow) -> UserRecord {
         password_reset_token_hash: row.try_get("password_reset_token_hash").ok(),
         password_reset_sent_at: row.try_get("password_reset_sent_at").ok(),
         password_reset_expires_at: row.try_get("password_reset_expires_at").ok(),
+        access_tokens_invalid_before: row.try_get("access_tokens_invalid_before").ok(),
         two_factor_enabled: row.try_get("two_factor_enabled").unwrap_or(false),
         last_login_ip: row.try_get("last_login_ip").ok(),
         last_machine_fingerprint: row.try_get("last_machine_fingerprint").ok(),
@@ -2164,6 +2232,7 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_token_hash TEXT",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_sent_at TIMESTAMPTZ",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_expires_at TIMESTAMPTZ",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS access_tokens_invalid_before TIMESTAMPTZ",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_secret TEXT",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ",

@@ -16,8 +16,9 @@ const AUTH_HANDLER_TIMEOUT: Duration = Duration::from_secs(12);
 use crate::affiliate::AffiliateRegisterRequest;
 use crate::auth::{
     self, AuthService, ConfirmationResponse, CurrentUserResponse, LoginRequest as AuthLoginRequest,
-    PasswordResetConfirmRequest, PasswordResetRequest, PasswordResetResponse, RegisterRequest,
-    RegisterResponse, TrialActivateRequest, TrialActivateResponse,
+    CurrentUserUpdateRequest, PasswordResetConfirmRequest, PasswordResetRequest,
+    PasswordResetResponse, RegisterRequest, RegisterResponse, TrialActivateRequest,
+    TrialActivateResponse,
 };
 use crate::business_metrics::MetricsDelta;
 use crate::contexts::identity::application::IdentityApplication;
@@ -378,9 +379,32 @@ pub async fn current_user_handler(
     }
 }
 
+pub async fn current_user_update_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Json(payload): Json<CurrentUserUpdateRequest>,
+) -> Result<Json<CurrentUserResponse>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, String::new()))?;
+    match tokio::time::timeout(
+        AUTH_HANDLER_TIMEOUT,
+        auth_service.update_current_user(&token, payload),
+    )
+    .await
+    {
+        Ok(Ok(resp)) => Ok(Json(resp)),
+        Ok(Err(err)) => Err(map_auth_error_public(err)),
+        Err(_) => Err((
+            StatusCode::GATEWAY_TIMEOUT,
+            "current user update timed out".to_string(),
+        )),
+    }
+}
+
 pub async fn trial_activate_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
     Extension(business_metrics): Extension<Arc<crate::business_metrics::BusinessMetricsService>>,
+    Extension(notification_service): Extension<Arc<crate::notification_service::NotificationService>>,
+    Extension(email_service): Extension<Arc<crate::email_service::EmailService>>,
     Json(payload): Json<TrialActivateRequest>,
 ) -> Result<Json<TrialActivateResponse>, (StatusCode, String)> {
     let email = payload.email.clone();
@@ -392,6 +416,14 @@ pub async fn trial_activate_handler(
             delta.trials_started = 1;
             let event_id = format!("trial_started:{}", email.trim().to_lowercase());
             let _ = business_metrics.apply_delta(&event_id, &month, delta).await;
+            let _ = notification_service
+                .notify_trial_started_by_email(
+                    &email,
+                    None,
+                    resp.trial_ends_at,
+                    email_service.as_ref(),
+                )
+                .await;
             Ok(Json(resp))
         }
         Err(err) => {

@@ -37,6 +37,7 @@ pub struct DCAForm {
 #[derive(Default, Clone, Serialize, Deserialize)]
 pub struct CopyTradingForm {
     pub bot_id: String,
+    pub source_bot_id: String,
     pub wallet_address: String,
     pub chain: String,
     pub copy_percentage: String,
@@ -176,7 +177,8 @@ pub fn CopyTradingFormCard() -> Element {
         div { class: "card", style: "margin-top: 1rem;",
             h3 { style: "color: var(--accent-green); margin-bottom: 0.5rem;", "Create Copy Trading Config" }
             div { class: "form-grid",
-                {field_copy("Bot ID", form, |f, v| f.bot_id = v)}
+                {field_copy("Follower Bot ID", form, |f, v| f.bot_id = v)}
+                {field_copy("Source Bot ID", form, |f, v| f.source_bot_id = v)}
                 {field_copy("Wallet Address", form, |f, v| f.wallet_address = v)}
                 {field_copy("Chain", form, |f, v| f.chain = v)}
                 {field_copy("Copy %", form, |f, v| f.copy_percentage = v)}
@@ -185,6 +187,9 @@ pub fn CopyTradingFormCard() -> Element {
                 {field_copy("Include Tokens (csv)", form, |f, v| f.include_tokens = v)}
                 {field_copy("Exclude Tokens (csv)", form, |f, v| f.exclude_tokens = v)}
                 {field_copy("Slippage Tolerance", form, |f, v| f.slippage_tolerance = v)}
+            }
+            p { class: "indicator-label", style: "margin-bottom: 0.75rem; color: var(--text-muted);",
+                "Set `Source Bot ID` to mirror an existing bot's buy/sell activity. Leave it empty to follow an on-chain wallet instead."
             }
             button {
                 class: "btn btn-primary",
@@ -459,7 +464,8 @@ fn field_copy<F: Fn(&mut CopyTradingForm, String) + 'static>(
 
 fn value_for_copy(label: &str, form: &CopyTradingForm) -> String {
     match label {
-        "Bot ID" => form.bot_id.clone(),
+        "Follower Bot ID" => form.bot_id.clone(),
+        "Source Bot ID" => form.source_bot_id.clone(),
         "Wallet Address" => form.wallet_address.clone(),
         "Chain" => form.chain.clone(),
         "Copy %" => form.copy_percentage.clone(),
@@ -666,10 +672,14 @@ async fn create_dca_strategy(form: &DCAForm) -> Result<String, String> {
 #[cfg(target_arch = "wasm32")]
 async fn create_copy_trading_config(form: &CopyTradingForm) -> Result<String, String> {
     let bot_id = validate_resource_id("bot_id", &form.bot_id)?;
+    let source_bot_id = optional_string(&form.source_bot_id)
+        .map(|value| validate_resource_id("source_bot_id", &value))
+        .transpose()?;
     let body = serde_json::json!({
         "bot_id": bot_id,
-        "wallet_address": form.wallet_address,
-        "chain": form.chain,
+        "source_bot_id": source_bot_id,
+        "wallet_address": optional_string(&form.wallet_address),
+        "chain": optional_string(&form.chain),
         "copy_percentage": form.copy_percentage,
         "max_amount_per_trade": form.max_amount_per_trade,
         "min_amount_per_trade": form.min_amount_per_trade,

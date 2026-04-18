@@ -151,7 +151,7 @@ pub fn HomePage(lang: Language) -> Element {
                 t(language, "home.pricing.features.bot1"),
                 t(language, "home.pricing.features.sim2"),
                 t(language, "home.pricing.features.backtest2"),
-                t(language, "home.pricing.features.community"),
+                t(language, "home.pricing.features.cap0"),
             ],
             cta: t(language, "home.cta.start"),
             primary: false,
@@ -170,7 +170,7 @@ pub fn HomePage(lang: Language) -> Element {
                 t(language, "home.pricing.features.bot3"),
                 t(language, "home.pricing.features.sim10"),
                 t(language, "home.pricing.features.backtest10"),
-                t(language, "home.pricing.features.email"),
+                t(language, "home.pricing.features.cap2500"),
             ],
             cta: t(language, "home.pricing.cta.get_started"),
             primary: false,
@@ -189,7 +189,7 @@ pub fn HomePage(lang: Language) -> Element {
                 t(language, "home.pricing.features.bot10"),
                 t(language, "home.pricing.features.sim50"),
                 t(language, "home.pricing.features.backtest50"),
-                t(language, "home.pricing.features.priority"),
+                t(language, "home.pricing.features.cap10000"),
             ],
             cta: t(language, "home.pricing.cta.get_started"),
             primary: true,
@@ -208,45 +208,7 @@ pub fn HomePage(lang: Language) -> Element {
                 t(language, "home.pricing.features.bot25"),
                 t(language, "home.pricing.features.sim200"),
                 t(language, "home.pricing.features.backtest200"),
-                t(language, "home.pricing.features.support247"),
-            ],
-            cta: t(language, "home.pricing.cta.get_started"),
-            primary: false,
-            featured: false,
-            contact: false,
-        },
-        PricingPlan {
-            id: "vip",
-            tier: t(language, "home.pricing.vip.tier"),
-            monthly_amount: "$277.70",
-            monthly_value: Some(277.7),
-            annual_amount: "$2,832.54",
-            period: t(language, "home.pricing.vip.period"),
-            yearly_hint: Some("$231.42/mo billed annually"),
-            features: vec![
-                t(language, "home.pricing.features.bot50"),
-                t(language, "home.pricing.features.sim1000"),
-                t(language, "home.pricing.features.backtest1000"),
-                t(language, "home.pricing.features.manager"),
-            ],
-            cta: t(language, "home.pricing.cta.get_started"),
-            primary: false,
-            featured: false,
-            contact: false,
-        },
-        PricingPlan {
-            id: "fund",
-            tier: t(language, "home.pricing.fund.tier"),
-            monthly_amount: "$477.70",
-            monthly_value: Some(477.7),
-            annual_amount: "$4,872.54",
-            period: t(language, "home.pricing.fund.period"),
-            yearly_hint: Some("$398.08/mo billed annually"),
-            features: vec![
-                "100 Trading Bots",
-                "5,000 Monte Carlo Simulations",
-                "5,000 Backtests/Day",
-                "Monthly volume cap $1,000,000",
+                t(language, "home.pricing.features.cap25000"),
             ],
             cta: t(language, "home.pricing.cta.get_started"),
             primary: false,
@@ -700,35 +662,35 @@ pub fn HomePage(lang: Language) -> Element {
                                 { t(language, "home.footer.description") }
                             }
                             div { class: "social-links mt-4",
-                                a { href: "#", aria_label: "Twitter", i { class: "fab fa-twitter" } }
-                                a { href: "#", aria_label: "Discord", i { class: "fab fa-discord" } }
-                                a { href: "#", aria_label: "Telegram", i { class: "fab fa-telegram" } }
-                                a { href: "#", aria_label: "GitHub", i { class: "fab fa-github" } }
+                                a { href: format!("/{}/business-request", lang_path), aria_label: "Contact sales", title: "Contact sales", i { class: "fas fa-envelope" } }
+                                a { href: format!("/{}/affiliate", lang_path), aria_label: "Affiliate program", title: "Affiliate program", i { class: "fas fa-users" } }
+                                a { href: format!("/{}/blog", lang_path), aria_label: "Blog", title: "Blog", i { class: "fas fa-newspaper" } }
+                                a { href: format!("/{}/privacy", lang_path), aria_label: "Security and privacy", title: "Security and privacy", i { class: "fas fa-shield-alt" } }
                             }
                         }
                         { footer_col(t(language, "home.footer.product"), vec![
                             ("#features".to_string(), t(language, "home.nav.features")),
                             ("#pricing".to_string(), t(language, "home.nav.pricing")),
                             (format!("/{}/dashboard", lang_path), t(language, "dashboard.title")),
-                            ("#".to_string(), t(language, "home.footer.api_docs")),
+                            (format!("/{}/analytics", lang_path), t(language, "home.footer.api_docs")),
                         ]) }
                         { footer_col(t(language, "home.footer.company"), vec![
-                            ("#".to_string(), t(language, "home.footer.about")),
-                            ("#".to_string(), t(language, "home.footer.blog")),
-                            ("#".to_string(), t(language, "home.footer.careers")),
-                            ("#".to_string(), t(language, "home.footer.contact")),
+                            ("#features".to_string(), t(language, "home.footer.about")),
+                            (format!("/{}/blog", lang_path), t(language, "home.footer.blog")),
+                            (format!("/{}/register", lang_path), t(language, "home.footer.careers")),
+                            (format!("/{}/business-request", lang_path), t(language, "home.footer.contact")),
                         ]) }
                         { footer_col(t(language, "home.footer.resources"), vec![
-                            ("#".to_string(), t(language, "home.footer.help")),
-                            ("#".to_string(), t(language, "home.footer.community")),
-                            ("#".to_string(), t(language, "home.footer.guide")),
-                            ("#".to_string(), t(language, "home.footer.security")),
+                            (format!("/{}/freebies", lang_path), t(language, "home.footer.help")),
+                            (format!("/{}/affiliate", lang_path), t(language, "home.footer.community")),
+                            ("#pricing".to_string(), t(language, "home.footer.guide")),
+                            (format!("/{}/privacy", lang_path), t(language, "home.footer.security")),
                         ]) }
                         { footer_col(t(language, "home.footer.legal"), vec![
                             (format!("/{}/privacy", lang_path), t(language, "home.footer.privacy")),
                             (format!("/{}/terms", lang_path), t(language, "home.footer.terms")),
-                            ("#".to_string(), t(language, "home.footer.cookie")),
-                            ("#".to_string(), t(language, "home.footer.compliance")),
+                            (format!("/{}/privacy", lang_path), t(language, "home.footer.cookie")),
+                            (format!("/{}/terms", lang_path), t(language, "home.footer.compliance")),
                         ]) }
                     }
                     hr { style: "border-color: rgba(255,255,255,0.1); margin: 3rem 0 2rem;" }

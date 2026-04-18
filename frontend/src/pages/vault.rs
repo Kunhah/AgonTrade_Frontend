@@ -23,7 +23,7 @@ use web_sys::{Headers, Request, RequestInit, Response};
 #[cfg(target_arch = "wasm32")]
 use crate::app::Route;
 #[cfg(target_arch = "wasm32")]
-use crate::components::auth_panel::clear_auth_storage;
+use crate::components::auth_panel::{logout_current_session, redirect_to_login};
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::{grpc_bytes, grpc_json, grpc_text};
 #[cfg(target_arch = "wasm32")]
@@ -238,11 +238,6 @@ struct VaultUpdateUserPayload {
     terms_accepted: Option<bool>,
     privacy_accepted: Option<bool>,
     risk_acknowledged: Option<bool>,
-    terms_version: Option<String>,
-    privacy_version: Option<String>,
-    consent_language: Option<String>,
-    consent_ip: Option<String>,
-    consent_user_agent: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -315,9 +310,22 @@ struct VaultHotLeadUser {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+struct VaultHotLeadEmail {
+    email: String,
+    lead_score: i32,
+    lead_bucket: String,
+    last_activity_at: Option<i64>,
+    newsletter_subscribed: bool,
+    free_trial_started: bool,
+    business_requests: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 struct VaultHotLeadsResponse {
     bucket: String,
     users: Vec<VaultHotLeadUser>,
+    #[serde(default)]
+    emails: Vec<VaultHotLeadEmail>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
@@ -748,7 +756,11 @@ pub fn VaultPage(lang: Language) -> Element {
     let mut bot_search_query = use_signal(String::new);
     let mut bot_filter_mode = use_signal(|| "all".to_string());
     let mut admin_audit_query = use_signal(String::new);
-    let hot_leads = use_signal(|| Vec::<VaultHotLeadUser>::new());
+    let hot_leads = use_signal(|| VaultHotLeadsResponse {
+        bucket: "hot".to_string(),
+        users: Vec::new(),
+        emails: Vec::new(),
+    });
     let hot_leads_status = use_signal(|| Option::<String>::None);
     let vault_access_error = use_signal(|| Option::<String>::None);
 
@@ -1066,8 +1078,12 @@ pub fn VaultPage(lang: Language) -> Element {
             vault_access_error.set(None);
             #[cfg(target_arch = "wasm32")]
             {
-                clear_auth_storage();
-                navigator.replace(Route::LoginRoute { lang: language });
+                let navigator = navigator.clone();
+                spawn_local(async move {
+                    logout_current_session().await;
+                    let _ = navigator;
+                    redirect_to_login(language);
+                });
             }
         }
     };
@@ -1179,6 +1195,16 @@ pub fn VaultPage(lang: Language) -> Element {
         move |code: String| {
             #[cfg(target_arch = "wasm32")]
             {
+                let confirmed = web_sys::window()
+                    .and_then(|window| {
+                        window
+                            .confirm_with_message(&format!("Delete coupon {code}?"))
+                            .ok()
+                    })
+                    .unwrap_or(false);
+                if !confirmed {
+                    return;
+                }
                 spawn_local(async move {
                     match delete_coupon(code.clone()).await {
                         Ok(()) => {
@@ -1770,6 +1796,16 @@ pub fn VaultPage(lang: Language) -> Element {
         move |slug: String| {
             #[cfg(target_arch = "wasm32")]
             {
+                let confirmed = web_sys::window()
+                    .and_then(|window| {
+                        window
+                            .confirm_with_message(&format!("Delete blog post {slug}?"))
+                            .ok()
+                    })
+                    .unwrap_or(false);
+                if !confirmed {
+                    return;
+                }
                 spawn_local(async move {
                     match delete_blog_post(slug.clone()).await {
                         Ok(()) => {
@@ -2044,7 +2080,7 @@ pub fn VaultPage(lang: Language) -> Element {
             move || {
                 spawn_local(async move {
                     match fetch_hot_leads().await {
-                        Ok(response) => hot_leads.set(response.users),
+                        Ok(response) => hot_leads.set(response),
                         Err(err) => hot_leads_status.set(Some(err)),
                     }
                 });
@@ -2232,6 +2268,18 @@ pub fn VaultPage(lang: Language) -> Element {
         move |email: String| {
             #[cfg(target_arch = "wasm32")]
             {
+                let confirmed = web_sys::window()
+                    .and_then(|window| {
+                        window
+                            .confirm_with_message(&format!(
+                                "Delete reseller whitelist entry for {email}?"
+                            ))
+                            .ok()
+                    })
+                    .unwrap_or(false);
+                if !confirmed {
+                    return;
+                }
                 spawn_local(async move {
                     reseller_whitelist_error.set(None);
                     reseller_whitelist_status.set(None);
@@ -2323,6 +2371,18 @@ pub fn VaultPage(lang: Language) -> Element {
         move |email: String| {
             #[cfg(target_arch = "wasm32")]
             {
+                let confirmed = web_sys::window()
+                    .and_then(|window| {
+                        window
+                            .confirm_with_message(&format!(
+                                "Delete affiliate whitelist entry for {email}?"
+                            ))
+                            .ok()
+                    })
+                    .unwrap_or(false);
+                if !confirmed {
+                    return;
+                }
                 spawn_local(async move {
                     affiliate_whitelist_error.set(None);
                     affiliate_whitelist_status.set(None);
@@ -2908,15 +2968,6 @@ pub fn VaultPage(lang: Language) -> Element {
                     terms_accepted: Some(*managed_terms_accepted_edit.read()),
                     privacy_accepted: Some(*managed_privacy_accepted_edit.read()),
                     risk_acknowledged: Some(*managed_risk_acknowledged_edit.read()),
-                    terms_version: Some(managed_terms_version_edit.read().trim().to_string()),
-                    privacy_version: Some(managed_privacy_version_edit.read().trim().to_string()),
-                    consent_language: Some(
-                        managed_consent_language_edit.read().trim().to_string(),
-                    ),
-                    consent_ip: Some(managed_consent_ip_edit.read().trim().to_string()),
-                    consent_user_agent: Some(
-                        managed_consent_user_agent_edit.read().trim().to_string(),
-                    ),
                 };
                 managed_users_status.set(Some("Saving user changes...".to_string()));
                 spawn_local(async move {
@@ -2948,6 +2999,19 @@ pub fn VaultPage(lang: Language) -> Element {
                 let user_id = managed_selected_user_id.read().trim().to_string();
                 if user_id.is_empty() {
                     managed_users_status.set(Some("Select a user first.".to_string()));
+                    return;
+                }
+                let confirmed = web_sys::window()
+                    .and_then(|window| {
+                        window
+                            .confirm_with_message(
+                                "Delete this user account? This action cannot be undone.",
+                            )
+                            .ok()
+                    })
+                    .unwrap_or(false);
+                if !confirmed {
+                    managed_users_status.set(Some("User deletion cancelled.".to_string()));
                     return;
                 }
                 managed_users_status.set(Some("Deleting user...".to_string()));
@@ -3058,6 +3122,17 @@ pub fn VaultPage(lang: Language) -> Element {
                     managed_user_bots_status.set(Some("Select a user first.".to_string()));
                     return;
                 }
+                let confirmed = web_sys::window()
+                    .and_then(|window| {
+                        window
+                            .confirm_with_message("Delete this bot from the selected user?")
+                            .ok()
+                    })
+                    .unwrap_or(false);
+                if !confirmed {
+                    managed_user_bots_status.set(Some("Bot deletion cancelled.".to_string()));
+                    return;
+                }
                 managed_user_bots_status.set(Some("Deleting bot...".to_string()));
                 spawn_local(async move {
                     match delete_managed_user_bot(&user_id, &bot_id).await {
@@ -3087,7 +3162,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 spawn_local(async move {
                     match fetch_hot_leads().await {
                         Ok(response) => {
-                            hot_leads.set(response.users);
+                            hot_leads.set(response);
                             hot_leads_status.set(Some("Hot leads loaded.".to_string()));
                         }
                         Err(err) => hot_leads_status.set(Some(err)),
@@ -3456,9 +3531,9 @@ pub fn VaultPage(lang: Language) -> Element {
                     p { style: "color: var(--text-muted); margin: 0.25rem 0 0;", "Review users, bots, pricing, content, and business metrics from one console." }
                 }
                 div { class: "vault-header-badges",
-                    span { class: "badge badge-warning", "SOC2-ready" }
-                    span { class: "badge badge-success", "SSO + MFA enforced" }
-                    button { class: "btn btn-outline-custom", onclick: logout, { t(language, "nav.logout") } }
+                    span { class: "badge badge-warning", "SOC 2 Ready" }
+                    span { class: "badge badge-success", "SSO + MFA Enforced" }
+                    button { id: "vault-logout", class: "btn btn-outline-custom", onclick: logout, { t(language, "nav.logout") } }
                 }
             }
 
@@ -4033,37 +4108,37 @@ pub fn VaultPage(lang: Language) -> Element {
                     }
                     div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem;" ,
                         div {
-                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Terms version" }
-                            input { id: "vault-managed-terms-version", class: "form-control", value: "{managed_terms_version_edit.read()}", oninput: move |evt| managed_terms_version_edit.set(evt.value()) }
+                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Terms version (read-only audit record)" }
+                            input { id: "vault-managed-terms-version", class: "form-control", value: "{managed_terms_version_edit.read()}", readonly: true }
                         }
                         div {
-                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Privacy version" }
-                            input { id: "vault-managed-privacy-version", class: "form-control", value: "{managed_privacy_version_edit.read()}", oninput: move |evt| managed_privacy_version_edit.set(evt.value()) }
+                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Privacy version (read-only audit record)" }
+                            input { id: "vault-managed-privacy-version", class: "form-control", value: "{managed_privacy_version_edit.read()}", readonly: true }
                         }
                         div {
-                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Consent language" }
-                            input { id: "vault-managed-consent-language", class: "form-control", value: "{managed_consent_language_edit.read()}", oninput: move |evt| managed_consent_language_edit.set(evt.value()) }
+                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Consent language (read-only audit record)" }
+                            input { id: "vault-managed-consent-language", class: "form-control", value: "{managed_consent_language_edit.read()}", readonly: true }
                         }
                         div {
-                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Consent IP" }
-                            input { id: "vault-managed-consent-ip", class: "form-control", value: "{managed_consent_ip_edit.read()}", oninput: move |evt| managed_consent_ip_edit.set(evt.value()) }
+                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Consent IP (read-only audit record)" }
+                            input { id: "vault-managed-consent-ip", class: "form-control", value: "{managed_consent_ip_edit.read()}", readonly: true }
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Consent user agent" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Consent user agent (read-only audit record)" }
                         textarea {
                             id: "vault-managed-consent-user-agent",
                             class: "form-control",
                             rows: "2",
                             value: "{managed_consent_user_agent_edit.read()}",
-                            oninput: move |evt| managed_consent_user_agent_edit.set(evt.value()),
+                            readonly: true,
                         }
                     }
                 }
                 div { style: "display: flex; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap;",
                     button { class: "btn btn-outline-custom", onclick: refresh_managed_users_action, "Refresh users" }
                     button { id: "vault-managed-save-user", class: "btn btn-primary-custom", onclick: save_managed_user_action, "Save user" }
-                    button { class: "btn btn-outline-danger", onclick: delete_managed_user_action, "Delete user" }
+                    button { id: "vault-managed-delete-user", class: "btn btn-outline-danger", onclick: delete_managed_user_action, "Delete user" }
                     button {
                         class: "btn btn-outline-custom",
                         onclick: reset_own_login_device_action,
@@ -4076,17 +4151,39 @@ pub fn VaultPage(lang: Language) -> Element {
                         h5 { style: "color: var(--text-light); margin: 0;", "Lead Hotness" }
                         button { class: "btn btn-outline-custom btn-sm", onclick: refresh_hot_leads_action, "Refresh hot leads" }
                     }
+                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Measured from tracked intent signals: account creation, login recency, pricing-page visits, business requests, product setup actions, trade activity, and 30-day API usage. Paid tiers are treated as customers, while email-only prospects are scored from newsletter, trial, pricing, and business-request events." }
                     if let Some(status) = hot_leads_status.read().clone() {
                         div { class: "alert alert-secondary", style: "margin-bottom: 0.75rem;", "{status}" }
                     }
-                    if hot_leads.read().is_empty() {
+                    if hot_leads.read().users.is_empty() && hot_leads.read().emails.is_empty() {
                         p { style: "color: var(--text-muted); margin: 0;", "No hot lead data loaded." }
                     } else {
                         div { style: "display: grid; gap: 0.4rem;",
-                            for lead in hot_leads.read().iter().take(25) {
-                                div { style: "display: flex; justify-content: space-between; gap: 0.75rem; border: 1px solid var(--border-color); border-radius: 8px; padding: 0.5rem;",
-                                    div { style: "color: var(--text-light); font-size: 0.9rem;", "{lead.user_id}" }
-                                    div { style: "color: var(--text-muted); font-size: 0.9rem;", "{lead.tier} • {lead.lead_bucket} • score={lead.lead_score}" }
+                            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.25rem;",
+                                span { style: "color: #d9fff5; font-size: 0.8rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: rgba(45,212,191,0.14); border: 1px solid rgba(45,212,191,0.22);", "{hot_leads.read().users.len()} registered leads" }
+                                span { style: "color: #d9fff5; font-size: 0.8rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: rgba(59,130,246,0.14); border: 1px solid rgba(59,130,246,0.22);", "{hot_leads.read().emails.len()} email-only prospects" }
+                                span { style: "color: var(--text-muted); font-size: 0.8rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);", "Showing very hot + hot buckets" }
+                            }
+                            for lead in hot_leads.read().users.iter().take(15) {
+                                div { style: "display: grid; gap: 0.3rem; border: 1px solid var(--border-color); border-radius: 10px; padding: 0.6rem; background: rgba(255,255,255,0.02);",
+                                    div { style: "display: flex; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;",
+                                        div {
+                                            div { style: "color: var(--text-light); font-size: 0.9rem; font-weight: 600;", "{lead.email.clone().unwrap_or_else(|| lead.user_id.clone())}" }
+                                            div { style: "color: var(--text-muted); font-size: 0.82rem;", "{lead_hotness_summary(lead)}" }
+                                        }
+                                        div { style: "color: var(--text-muted); font-size: 0.85rem; text-align: right;", "{lead.tier} • {lead.lead_bucket} • score {lead.lead_score}/100" }
+                                    }
+                                }
+                            }
+                            for lead in hot_leads.read().emails.iter().take(10) {
+                                div { style: "display: grid; gap: 0.3rem; border: 1px solid rgba(59,130,246,0.18); border-radius: 10px; padding: 0.6rem; background: rgba(59,130,246,0.04);",
+                                    div { style: "display: flex; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;",
+                                        div {
+                                            div { style: "color: var(--text-light); font-size: 0.9rem; font-weight: 600;", "{lead.email}" }
+                                            div { style: "color: var(--text-muted); font-size: 0.82rem;", "{email_lead_hotness_summary(lead)}" }
+                                        }
+                                        div { style: "color: var(--text-muted); font-size: 0.85rem; text-align: right;", "{lead.lead_bucket} • score {lead.lead_score}/100" }
+                                    }
                                 }
                             }
                         }
@@ -4981,6 +5078,24 @@ pub fn VaultPage(lang: Language) -> Element {
                     div { style: "display: grid; gap: 0.75rem;",
                         {business_metrics.read().iter().cloned().map(|metric| {
                             let tier_summary = format_tier_purchases(&metric.tier_purchases);
+                            let total_purchases = total_tier_purchases(&metric.tier_purchases);
+                            let trial_conversion_rate =
+                                safe_ratio_percent(metric.trials_converted, metric.trials_started);
+                            let net_collection_rate = safe_money_ratio(metric.revenue_net, metric.revenue_gross)
+                                .map(|value| value * 100.0);
+                            let refund_rate = safe_money_ratio(
+                                metric.refunds + metric.chargebacks,
+                                metric.revenue_gross,
+                            )
+                            .map(|value| value * 100.0);
+                            let arpa = if metric.active_subscriptions > 0 {
+                                Some(metric.revenue_net / metric.active_subscriptions as f64)
+                            } else {
+                                None
+                            };
+                            let net_subscriber_change = metric.new_subscriptions
+                                + metric.reactivated_subscriptions
+                                - metric.canceled_subscriptions;
                             rsx! {
                                 div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.9rem; display: grid; gap: 0.6rem;",
                                     div { style: "display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;",
@@ -4995,6 +5110,9 @@ pub fn VaultPage(lang: Language) -> Element {
                                         div {
                                             span { style: "color: var(--text-muted); font-size: 0.85rem;", "Revenue (gross/net)" }
                                             div { style: "color: var(--text-light); font-weight: 600;", "{format_money(metric.revenue_gross)} / {format_money(metric.revenue_net)}" }
+                                            if let Some(net_collection_rate) = net_collection_rate {
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Collection rate: {format_percent(net_collection_rate)}" }
+                                            }
                                         }
                                         div {
                                             span { style: "color: var(--text-muted); font-size: 0.85rem;", "MRR / ARR" }
@@ -5007,10 +5125,13 @@ pub fn VaultPage(lang: Language) -> Element {
                                         div {
                                             span { style: "color: var(--text-muted); font-size: 0.85rem;", "Active subs" }
                                             div { style: "color: var(--text-light); font-weight: 600;", "{metric.active_subscriptions}" }
+                                            if let Some(arpa) = arpa {
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Net revenue per active sub: {format_money(arpa)}" }
+                                            }
                                         }
                                         div {
-                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "New / Canceled" }
-                                            div { style: "color: var(--text-light); font-weight: 600;", "{metric.new_subscriptions} / {metric.canceled_subscriptions}" }
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "New / Canceled / Net" }
+                                            div { style: "color: var(--text-light); font-weight: 600;", "{metric.new_subscriptions} / {metric.canceled_subscriptions} / {net_subscriber_change}" }
                                         }
                                         div {
                                             span { style: "color: var(--text-muted); font-size: 0.85rem;", "Reactivated" }
@@ -5019,10 +5140,16 @@ pub fn VaultPage(lang: Language) -> Element {
                                         div {
                                             span { style: "color: var(--text-muted); font-size: 0.85rem;", "Trials (start/convert)" }
                                             div { style: "color: var(--text-light); font-weight: 600;", "{metric.trials_started} / {metric.trials_converted}" }
+                                            if let Some(trial_conversion_rate) = trial_conversion_rate {
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Trial conversion: {format_percent(trial_conversion_rate)}" }
+                                            }
                                         }
                                         div {
                                             span { style: "color: var(--text-muted); font-size: 0.85rem;", "Refunds / Chargebacks" }
                                             div { style: "color: var(--text-light); font-weight: 600;", "{format_money(metric.refunds)} / {format_money(metric.chargebacks)}" }
+                                            if let Some(refund_rate) = refund_rate {
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Revenue lost: {format_percent(refund_rate)}" }
+                                            }
                                         }
                                         if let Some(arpu) = metric.arpu {
                                             div {
@@ -5044,7 +5171,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                         }
                                     }
                                     if !tier_summary.is_empty() {
-                                        div { style: "color: var(--text-muted); font-size: 0.85rem;", "Tier purchases: {tier_summary}" }
+                                        div { style: "color: var(--text-muted); font-size: 0.85rem;", "Tier purchases ({total_purchases}): {tier_summary}" }
                                     }
                                     if let Some(notes) = metric.notes.clone() {
                                         div { style: "color: var(--text-light); font-size: 0.9rem;", "{notes}" }
@@ -5309,6 +5436,98 @@ fn format_money(value: f64) -> String {
 
 fn format_percent(value: f64) -> String {
     format!("{:.2}%", value)
+}
+
+fn format_relative_millis(timestamp_ms: Option<i64>) -> String {
+    let Some(timestamp_ms) = timestamp_ms else {
+        return "activity time unavailable".to_string();
+    };
+
+    #[cfg(target_arch = "wasm32")]
+    let now_ms = js_sys::Date::now() as i64;
+    #[cfg(not(target_arch = "wasm32"))]
+    let now_ms = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|duration| duration.as_millis() as i64)
+        .unwrap_or(timestamp_ms);
+
+    let delta_ms = (now_ms - timestamp_ms).max(0);
+    let minutes = delta_ms / 60_000;
+    if minutes < 60 {
+        return format!("{minutes}m ago");
+    }
+
+    let hours = minutes / 60;
+    if hours < 48 {
+        return format!("{hours}h ago");
+    }
+
+    let days = hours / 24;
+    format!("{days}d ago")
+}
+
+fn lead_hotness_summary(lead: &VaultHotLeadUser) -> String {
+    let mut drivers: Vec<String> = Vec::new();
+    if lead.tier == "free" {
+        drivers.push("free-tier prospect".to_string());
+    } else {
+        drivers.push("existing customer".to_string());
+    }
+    if let Some(email) = &lead.email {
+        if !email.is_empty() {
+            drivers.push("contactable".to_string());
+        }
+    }
+    drivers.push(
+        match lead.lead_bucket.as_str() {
+            "very_hot" => "strong recent buying intent",
+            "hot" => "qualified and recently active",
+            "warm" => "engaged but not sales-ready",
+            "customer" => "already paying",
+            _ => "low intent",
+        }
+        .to_string(),
+    );
+    drivers.push(format_relative_millis(lead.last_activity_at));
+    drivers.join(" • ")
+}
+
+fn email_lead_hotness_summary(lead: &VaultHotLeadEmail) -> String {
+    let mut drivers: Vec<String> = Vec::new();
+    if lead.newsletter_subscribed {
+        drivers.push("newsletter".to_string());
+    }
+    if lead.free_trial_started {
+        drivers.push("trial".to_string());
+    }
+    if lead.business_requests > 0 {
+        drivers.push("business request".to_string());
+    }
+    if drivers.is_empty() {
+        drivers.push("pricing interest".to_string());
+    }
+    drivers.push(format_relative_millis(lead.last_activity_at));
+    drivers.join(" • ")
+}
+
+fn safe_ratio_percent(numerator: i32, denominator: i32) -> Option<f64> {
+    if denominator <= 0 {
+        None
+    } else {
+        Some(numerator as f64 * 100.0 / denominator as f64)
+    }
+}
+
+fn safe_money_ratio(numerator: f64, denominator: f64) -> Option<f64> {
+    if denominator <= 0.0 {
+        None
+    } else {
+        Some(numerator / denominator)
+    }
+}
+
+fn total_tier_purchases(value: &HashMap<String, i32>) -> i32 {
+    value.values().copied().sum()
 }
 
 fn parse_margin_types(input: &str) -> Option<Vec<String>> {
@@ -5751,11 +5970,11 @@ async fn delete_managed_user(user_id: &str) -> Result<(), String> {
     let url = vault_api(&format!("users/{user_id}"));
     match preferred_transport() {
         ApiTransport::Grpc => {
-            let _: serde_json::Value = grpc_json("DELETE", &url, None).await?;
+            let _ = grpc_text("DELETE", &url, None).await?;
             Ok(())
         }
         ApiTransport::Rest => {
-            let _: serde_json::Value = rest_json("DELETE", &url, None).await?;
+            let _ = rest_text("DELETE", &url, None).await?;
             Ok(())
         }
         ApiTransport::Graphql => Err("Managed user delete not available via GraphQL.".into()),
@@ -5872,11 +6091,11 @@ async fn delete_managed_user_bot(user_id: &str, bot_id: &str) -> Result<(), Stri
     let url = vault_api(&format!("users/{user_id}/bots/{bot_id}"));
     match preferred_transport() {
         ApiTransport::Grpc => {
-            let _: serde_json::Value = grpc_json("DELETE", &url, None).await?;
+            let _ = grpc_text("DELETE", &url, None).await?;
             Ok(())
         }
         ApiTransport::Rest => {
-            let _: serde_json::Value = rest_json("DELETE", &url, None).await?;
+            let _ = rest_text("DELETE", &url, None).await?;
             Ok(())
         }
         ApiTransport::Graphql => Err("Managed bot delete not available via GraphQL.".into()),
@@ -5920,12 +6139,29 @@ async fn update_managed_user_bot(
 
 #[cfg(target_arch = "wasm32")]
 async fn fetch_hot_leads() -> Result<VaultHotLeadsResponse, String> {
-    let url = vault_api("leads/hot?bucket=hot&limit=100");
-    match preferred_transport() {
-        ApiTransport::Grpc => grpc_json("GET", &url, None).await,
-        ApiTransport::Rest => rest_json("GET", &url, None).await,
-        ApiTransport::Graphql => Err("Hot leads not available via GraphQL.".into()),
+    async fn fetch_hot_lead_bucket(bucket: &str) -> Result<VaultHotLeadsResponse, String> {
+        let url = vault_api(&format!("leads/hot?bucket={bucket}&limit=100"));
+        match preferred_transport() {
+            ApiTransport::Grpc => grpc_json("GET", &url, None).await,
+            ApiTransport::Rest => rest_json("GET", &url, None).await,
+            ApiTransport::Graphql => Err("Hot leads not available via GraphQL.".into()),
+        }
     }
+
+    let mut very_hot = fetch_hot_lead_bucket("very_hot").await?;
+    let mut hot = fetch_hot_lead_bucket("hot").await?;
+
+    very_hot.users.append(&mut hot.users);
+    very_hot.emails.append(&mut hot.emails);
+    very_hot
+        .users
+        .sort_by(|a, b| b.lead_score.cmp(&a.lead_score).then_with(|| b.last_activity_at.cmp(&a.last_activity_at)));
+    very_hot
+        .emails
+        .sort_by(|a, b| b.lead_score.cmp(&a.lead_score).then_with(|| b.last_activity_at.cmp(&a.last_activity_at)));
+    very_hot.bucket = "very_hot+hot".to_string();
+
+    Ok(very_hot)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -6108,7 +6344,7 @@ async fn delete_reseller_whitelist_entry(email: &str) -> Result<(), String> {
             Ok(())
         }
         ApiTransport::Rest => {
-            let _: serde_json::Value = rest_json("POST", &url, Some(body)).await?;
+            let _ = rest_text("POST", &url, Some(body)).await?;
             Ok(())
         }
         ApiTransport::Graphql => Err("Reseller whitelist not available via GraphQL.".into()),
@@ -6157,11 +6393,11 @@ async fn delete_affiliate_whitelist_entry(email: &str) -> Result<(), String> {
     let body = serde_json::json!({ "email": email }).to_string();
     match preferred_transport() {
         ApiTransport::Grpc => {
-            let _: serde_json::Value = grpc_json("POST", &url, Some(body)).await?;
+            let _ = grpc_text("POST", &url, Some(body)).await?;
             Ok(())
         }
         ApiTransport::Rest => {
-            let _: serde_json::Value = rest_json("POST", &url, Some(body)).await?;
+            let _ = rest_text("POST", &url, Some(body)).await?;
             Ok(())
         }
         ApiTransport::Graphql => Err("Affiliate whitelist not available via GraphQL.".into()),

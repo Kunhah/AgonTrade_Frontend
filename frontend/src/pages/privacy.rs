@@ -24,7 +24,7 @@ fn privacy_copy(lang: Language) -> PolicyCopy {
             title: "Política de Privacidade",
             subtitle: "Esta política explica como a EpochalQuant coleta, usa, compartilha e protege seus dados ao utilizar nossos serviços.",
             last_updated: "Última atualização: 27 de janeiro de 2026",
-            ai_notice: "Aviso importante: este texto foi gerado com auxílio de IA como rascunho inicial e será revisado e atualizado periodicamente pela equipe da EpochalQuant.",
+            ai_notice: "Este texto é revisado periodicamente pela equipe da EpochalQuant e pode ser atualizado quando recursos, processos ou requisitos legais mudarem.",
             sections: vec![
                 PolicySection {
                     title: "Resumo",
@@ -152,7 +152,7 @@ fn privacy_copy(lang: Language) -> PolicyCopy {
             title: "Política de Privacidad",
             subtitle: "Esta política explica cómo EpochalQuant recopila, usa, comparte y protege tus datos al usar nuestros servicios.",
             last_updated: "Última actualización: 27 de enero de 2026",
-            ai_notice: "Aviso importante: este texto fue generado con ayuda de IA como borrador inicial y será revisado y actualizado periódicamente por el equipo de EpochalQuant.",
+            ai_notice: "Este texto es revisado periódicamente por el equipo de EpochalQuant y puede actualizarse cuando cambien funciones, procesos o requisitos legales.",
             sections: vec![
                 PolicySection {
                     title: "Resumen",
@@ -280,7 +280,7 @@ fn privacy_copy(lang: Language) -> PolicyCopy {
             title: "Privacy Policy",
             subtitle: "This policy explains how EpochalQuant collects, uses, shares, and protects your data when you use our services.",
             last_updated: "Last updated: January 27, 2026",
-            ai_notice: "Important notice: this text is an AI-assisted initial draft and will be reviewed and updated periodically by the EpochalQuant team.",
+            ai_notice: "This text is reviewed periodically by the EpochalQuant team and may be updated when features, processes, or legal requirements change.",
             sections: vec![
                 PolicySection {
                     title: "Summary",

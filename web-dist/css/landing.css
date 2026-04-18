@@ -731,7 +731,7 @@ body {
 
 .market-pulse-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0.75rem;
 }
 
@@ -1154,7 +1154,7 @@ body {
   }
 
   .market-pulse-grid {
-    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .stats-section,
@@ -2395,6 +2395,25 @@ body {
   overflow: hidden;
 }
 
+.dashboard-page .auth-form.auth-form-register {
+  max-width: min(1180px, calc(100vw - 2rem));
+  padding: 2.25rem 2.35rem;
+  border-radius: 28px;
+  background:
+    radial-gradient(circle at top right, rgba(0, 200, 150, 0.12), transparent 24%),
+    radial-gradient(circle at bottom left, rgba(41, 121, 255, 0.1), transparent 28%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.018));
+  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.38), 0 0 80px rgba(0, 200, 150, 0.05);
+}
+
+.dashboard-page .auth-form.auth-form-register::before {
+  height: 3px;
+}
+
+.dashboard-page .auth-form.auth-form-register #register-form {
+  width: 100%;
+}
+
 .dashboard-page .auth-form::before {
   content: '';
   position: absolute;
@@ -2514,6 +2533,13 @@ body {
   .dashboard-page .auth-form {
     margin: 1.5rem;
     padding: 1.5rem;
+  }
+
+  .dashboard-page .auth-form.auth-form-register {
+    max-width: calc(100vw - 1.5rem);
+    padding: 1.35rem 1rem;
+    margin: 0.75rem;
+    border-radius: 20px;
   }
 
   .dashboard-page .dashboard-hero {

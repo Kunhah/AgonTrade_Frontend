@@ -1,0 +1,1769 @@
+use std::{env, sync::Arc, time::Duration};
+
+use axum::{
+    extract::{Json, Query},
+    http::{HeaderMap, StatusCode},
+    response::IntoResponse,
+    Extension,
+};
+use chrono::{DateTime, Utc};
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use sqlx::{PgPool, Row};
+use thiserror::Error;
+use tokio::time::sleep;
+use uuid::Uuid;
+
+use crate::{
+    auth::{AuthService, UserIdentity},
+    email_service::{EmailService, TrialEmailDay},
+    event_bus::{EventBus, EventEnvelope},
+    shared::postgres,
+};
+
+#[derive(Debug, Error)]
+pub enum NotificationError {
+    #[error("database error: {0}")]
+    Database(String),
+    #[error("validation error: {0}")]
+    Validation(String),
+    #[error("delivery error: {0}")]
+    Delivery(String),
+    #[error("unauthorized")]
+    Unauthorized,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotificationPreferences {
+    pub email_enabled: bool,
+    pub telegram_enabled: bool,
+    pub telegram_chat_id: Option<String>,
+    pub discord_enabled: bool,
+    pub discord_webhook_url: Option<String>,
+    pub trial_notifications: bool,
+    pub upgrade_notifications: bool,
+    pub incident_notifications: bool,
+    pub support_notifications: bool,
+    pub bot_alert_notifications: bool,
+    pub pnl_gain_threshold_pct: Option<f64>,
+    pub pnl_loss_threshold_pct: Option<f64>,
+    pub updated_at: DateTime<Utc>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+pub struct UpdateNotificationPreferencesRequest {
+    pub email_enabled: Option<bool>,
+    pub telegram_enabled: Option<bool>,
+    pub telegram_chat_id: Option<String>,
+    pub discord_enabled: Option<bool>,
+    pub discord_webhook_url: Option<String>,
+    pub trial_notifications: Option<bool>,
+    pub upgrade_notifications: Option<bool>,
+    pub incident_notifications: Option<bool>,
+    pub support_notifications: Option<bool>,
+    pub bot_alert_notifications: Option<bool>,
+    pub pnl_gain_threshold_pct: Option<f64>,
+    pub pnl_loss_threshold_pct: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct NotificationHistoryItem {
+    pub id: Uuid,
+    pub event_type: String,
+    pub category: String,
+    pub channel: String,
+    pub severity: String,
+    pub subject: String,
+    pub message: String,
+    pub status: String,
+    pub provider_message_id: Option<String>,
+    pub error_message: Option<String>,
+    pub metadata: Value,
+    pub created_at: DateTime<Utc>,
+    pub delivered_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct IncidentRecord {
+    pub id: Uuid,
+    pub title: String,
+    pub message: String,
+    pub severity: String,
+    pub status: String,
+    pub created_at: DateTime<Utc>,
+    pub updated_at: DateTime<Utc>,
+    pub resolved_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct NotificationTestRequest {
+    pub title: Option<String>,
+    pub message: Option<String>,
+    pub channels: Option<Vec<String>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AdminBroadcastRequest {
+    pub event_type: Option<String>,
+    pub category: String,
+    pub severity: Option<String>,
+    pub title: String,
+    pub message: String,
+    pub action_url: Option<String>,
+    pub channels: Option<Vec<String>>,
+    pub tier_at_least: Option<i32>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct AdminIncidentRequest {
+    pub title: String,
+    pub message: String,
+    pub severity: Option<String>,
+    pub status: Option<String>,
+    pub broadcast: Option<bool>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct HistoryQuery {
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Clone)]
+pub struct NotificationService {
+    pool: PgPool,
+    client: Client,
+    telegram_bot_token: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct NotificationTarget {
+    user_id: Uuid,
+    username: String,
+    email: String,
+    tier: i32,
+    prefs: NotificationPreferences,
+}
+
+#[derive(Debug, Clone)]
+struct NotificationEvent {
+    event_type: String,
+    category: String,
+    severity: String,
+    title: String,
+    message: String,
+    action_url: Option<String>,
+    metadata: Value,
+}
+
+impl NotificationService {
+    pub async fn new_from_env() -> Result<Self, NotificationError> {
+        dotenvy::dotenv().ok();
+        let database_url = env::var("POSTGRES_DATABASE_URL")
+            .or_else(|_| env::var("DATABASE_URL"))
+            .map_err(|_| {
+                NotificationError::Validation(
+                    "POSTGRES_DATABASE_URL or DATABASE_URL must be set".into(),
+                )
+            })?;
+        let pool = postgres::connect(&database_url, 1, 10)
+            .await
+            .map_err(|e| NotificationError::Database(e.to_string()))?;
+        initialize_schema(&pool).await?;
+        let telegram_bot_token = env::var("TELEGRAM_NOTIFICATION_BOT_TOKEN")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .or_else(|| env::var("TELOXIDE_TOKEN").ok().filter(|value| !value.trim().is_empty()));
+        Ok(Self {
+            pool,
+            client: Client::new(),
+            telegram_bot_token,
+        })
+    }
+
+    pub async fn get_preferences(
+        &self,
+        user_id: Uuid,
+    ) -> Result<NotificationPreferences, NotificationError> {
+        self.ensure_preferences(user_id).await?;
+        let row = sqlx::query(
+            r#"
+            SELECT email_enabled, telegram_enabled, telegram_chat_id,
+                   discord_enabled, discord_webhook_url, trial_notifications,
+                   upgrade_notifications, incident_notifications, support_notifications,
+                   bot_alert_notifications, pnl_gain_threshold_pct, pnl_loss_threshold_pct, updated_at
+            FROM notification_preferences
+            WHERE user_id = $1
+            "#,
+        )
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        Ok(map_preferences_row(&row))
+    }
+
+    pub async fn update_preferences(
+        &self,
+        user_id: Uuid,
+        patch: UpdateNotificationPreferencesRequest,
+    ) -> Result<NotificationPreferences, NotificationError> {
+        self.ensure_preferences(user_id).await?;
+        let current = self.get_preferences(user_id).await?;
+        let telegram_chat_id = patch
+            .telegram_chat_id
+            .map(|value| normalize_optional_string(Some(value)))
+            .unwrap_or(current.telegram_chat_id.clone());
+        let discord_webhook_url = patch
+            .discord_webhook_url
+            .map(|value| normalize_optional_string(Some(value)))
+            .unwrap_or(current.discord_webhook_url.clone());
+        let next_gain_threshold = patch
+            .pnl_gain_threshold_pct
+            .or(current.pnl_gain_threshold_pct)
+            .filter(|value| value.is_finite() && *value >= 0.0);
+        let next_loss_threshold = patch
+            .pnl_loss_threshold_pct
+            .or(current.pnl_loss_threshold_pct)
+            .filter(|value| value.is_finite() && *value >= 0.0);
+
+        sqlx::query(
+            r#"
+            UPDATE notification_preferences
+            SET email_enabled = $1,
+                telegram_enabled = $2,
+                telegram_chat_id = $3,
+                discord_enabled = $4,
+                discord_webhook_url = $5,
+                trial_notifications = $6,
+                upgrade_notifications = $7,
+                incident_notifications = $8,
+                support_notifications = $9,
+                bot_alert_notifications = $10,
+                pnl_gain_threshold_pct = $11,
+                pnl_loss_threshold_pct = $12,
+                updated_at = NOW()
+            WHERE user_id = $13
+            "#,
+        )
+        .bind(patch.email_enabled.unwrap_or(current.email_enabled))
+        .bind(patch.telegram_enabled.unwrap_or(current.telegram_enabled))
+        .bind(telegram_chat_id)
+        .bind(patch.discord_enabled.unwrap_or(current.discord_enabled))
+        .bind(discord_webhook_url)
+        .bind(patch.trial_notifications.unwrap_or(current.trial_notifications))
+        .bind(patch.upgrade_notifications.unwrap_or(current.upgrade_notifications))
+        .bind(patch.incident_notifications.unwrap_or(current.incident_notifications))
+        .bind(patch.support_notifications.unwrap_or(current.support_notifications))
+        .bind(
+            patch
+                .bot_alert_notifications
+                .unwrap_or(current.bot_alert_notifications),
+        )
+        .bind(next_gain_threshold)
+        .bind(next_loss_threshold)
+        .bind(user_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+        self.get_preferences(user_id).await
+    }
+
+    pub async fn list_history(
+        &self,
+        user_id: Uuid,
+        limit: i64,
+    ) -> Result<Vec<NotificationHistoryItem>, NotificationError> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, event_type, category, channel, severity, subject, message, status,
+                   provider_message_id, error_message, metadata, created_at, delivered_at
+            FROM notification_deliveries
+            WHERE user_id = $1
+            ORDER BY created_at DESC
+            LIMIT $2
+            "#,
+        )
+        .bind(user_id)
+        .bind(limit.clamp(1, 100))
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+        Ok(rows.into_iter().map(map_delivery_row).collect())
+    }
+
+    pub async fn list_incidents(&self) -> Result<Vec<IncidentRecord>, NotificationError> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, title, message, severity, status, created_at, updated_at, resolved_at
+            FROM notification_incidents
+            ORDER BY created_at DESC
+            LIMIT 50
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        Ok(rows.into_iter().map(map_incident_row).collect())
+    }
+
+    pub async fn send_test_notification(
+        &self,
+        user: &UserIdentity,
+        email_service: &EmailService,
+        payload: NotificationTestRequest,
+    ) -> Result<(), NotificationError> {
+        let event = NotificationEvent {
+            event_type: "test_notification".to_string(),
+            category: "support".to_string(),
+            severity: "info".to_string(),
+            title: payload
+                .title
+                .unwrap_or_else(|| "EpochalQuant notification test".to_string()),
+            message: payload.message.unwrap_or_else(|| {
+                "This is a test message from your notification center.".to_string()
+            }),
+            action_url: None,
+            metadata: json!({ "kind": "test" }),
+        };
+        self.notify_user_by_id(user.user_id, Some(payload.channels.unwrap_or_default()), &event, email_service)
+            .await
+    }
+
+    pub async fn notify_trial_started_by_email(
+        &self,
+        email: &str,
+        username_hint: Option<&str>,
+        trial_ends_at: Option<DateTime<Utc>>,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let Some(target) = self.lookup_target_by_email(email).await? else {
+            return Ok(());
+        };
+        let message = if let Some(ends_at) = trial_ends_at {
+            format!(
+                "Your free trial is active. Launch a bot, track performance, and review the workspace before {}.",
+                ends_at.format("%Y-%m-%d %H:%M UTC")
+            )
+        } else {
+            "Your free trial is active. Launch a bot and validate your setup quickly.".to_string()
+        };
+        let event = NotificationEvent {
+            event_type: "trial_started".to_string(),
+            category: "trial".to_string(),
+            severity: "info".to_string(),
+            title: format!(
+                "Trial activated for {}",
+                username_hint.unwrap_or(target.username.as_str())
+            ),
+            message,
+            action_url: Some("/en-us/dashboard".to_string()),
+            metadata: json!({ "kind": "trial_started" }),
+        };
+        self.notify_target(target, None, &event, email_service).await
+    }
+
+    pub async fn notify_plan_upgraded_by_email(
+        &self,
+        email: &str,
+        tier_name: &str,
+        billing_period: &str,
+        amount_cents: Option<i64>,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let Some(target) = self.lookup_target_by_email(email).await? else {
+            return Ok(());
+        };
+        let amount = amount_cents
+            .map(|value| format!("${:.2}", value as f64 / 100.0))
+            .unwrap_or_else(|| "your new billing amount".to_string());
+        let event = NotificationEvent {
+            event_type: "plan_upgraded".to_string(),
+            category: "upgrade".to_string(),
+            severity: "success".to_string(),
+            title: format!("Plan upgraded to {}", tier_name),
+            message: format!(
+                "Your workspace is now on the {} plan with {} billing. Charge recorded: {}.",
+                tier_name, billing_period, amount
+            ),
+            action_url: Some("/en-us/profile".to_string()),
+            metadata: json!({
+                "tier_name": tier_name,
+                "billing_period": billing_period,
+                "amount_cents": amount_cents,
+            }),
+        };
+        self.notify_target(target, None, &event, email_service).await
+    }
+
+    pub async fn create_incident(
+        &self,
+        author: &UserIdentity,
+        payload: AdminIncidentRequest,
+        email_service: &EmailService,
+    ) -> Result<IncidentRecord, NotificationError> {
+        let id = Uuid::new_v4();
+        let severity = payload.severity.unwrap_or_else(|| "warning".to_string());
+        let status = payload.status.unwrap_or_else(|| "investigating".to_string());
+        let resolved_at = if status.eq_ignore_ascii_case("resolved") {
+            Some(Utc::now())
+        } else {
+            None
+        };
+        let row = sqlx::query(
+            r#"
+            INSERT INTO notification_incidents (id, title, message, severity, status, created_by, resolved_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7)
+            RETURNING id, title, message, severity, status, created_at, updated_at, resolved_at
+            "#,
+        )
+        .bind(id)
+        .bind(payload.title)
+        .bind(payload.message)
+        .bind(severity)
+        .bind(status)
+        .bind(author.user_id)
+        .bind(resolved_at)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        let incident = map_incident_row(row);
+
+        if payload.broadcast.unwrap_or(true) {
+            let event = NotificationEvent {
+                event_type: format!("incident:{}", incident.id),
+                category: "incident".to_string(),
+                severity: incident.severity.clone(),
+                title: incident.title.clone(),
+                message: incident.message.clone(),
+                action_url: Some("/en-us/profile".to_string()),
+                metadata: json!({ "incident_id": incident.id, "status": incident.status }),
+            };
+            self.broadcast(&event, None, None, email_service).await?;
+        }
+
+        Ok(incident)
+    }
+
+    pub async fn broadcast_admin_message(
+        &self,
+        payload: AdminBroadcastRequest,
+        email_service: &EmailService,
+    ) -> Result<usize, NotificationError> {
+        let event = NotificationEvent {
+            event_type: payload
+                .event_type
+                .unwrap_or_else(|| format!("broadcast:{}", Uuid::new_v4())),
+            category: payload.category,
+            severity: payload.severity.unwrap_or_else(|| "info".to_string()),
+            title: payload.title,
+            message: payload.message,
+            action_url: payload.action_url,
+            metadata: json!({ "kind": "admin_broadcast" }),
+        };
+        self.broadcast(&event, payload.channels, payload.tier_at_least, email_service)
+            .await
+    }
+
+    pub async fn run_trial_nudge_worker(self: Arc<Self>, email_service: Arc<EmailService>) {
+        loop {
+            if let Err(err) = self.dispatch_due_trial_nudges(email_service.as_ref()).await {
+                tracing::warn!("trial nudge worker failed: {}", err);
+            }
+            sleep(Duration::from_secs(60 * 60 * 6)).await;
+        }
+    }
+
+    pub async fn run_bot_event_worker(self: Arc<Self>, email_service: Arc<EmailService>) {
+        loop {
+            if let Err(err) = self.dispatch_bot_events(email_service.as_ref()).await {
+                tracing::warn!("bot notification worker failed: {}", err);
+            }
+            sleep(Duration::from_secs(45)).await;
+        }
+    }
+
+    pub async fn run_bot_event_stream_worker(
+        self: Arc<Self>,
+        event_bus: EventBus,
+        email_service: Arc<EmailService>,
+    ) {
+        loop {
+            if let Err(err) = event_bus.ensure_group().await {
+                tracing::warn!("bot event stream group setup failed: {}", err);
+                sleep(Duration::from_secs(5)).await;
+                continue;
+            }
+
+            match event_bus.read(25, 5_000).await {
+                Ok(events) => {
+                    for event in events {
+                        let stream_id = event.stream_id.clone();
+                        match self
+                            .dispatch_stream_bot_event(event.envelope, email_service.as_ref())
+                            .await
+                        {
+                            Ok(()) => {
+                                if let Err(err) = event_bus.ack(&stream_id).await {
+                                    tracing::warn!(
+                                        "failed to ack bot event stream entry {}: {}",
+                                        stream_id,
+                                        err
+                                    );
+                                }
+                            }
+                            Err(err) => {
+                                tracing::warn!(
+                                    "bot event stream entry {} failed delivery: {}",
+                                    stream_id,
+                                    err
+                                );
+                            }
+                        }
+                    }
+                }
+                Err(err) => {
+                    tracing::warn!("bot event stream read failed: {}", err);
+                    sleep(Duration::from_secs(5)).await;
+                }
+            }
+        }
+    }
+
+    async fn dispatch_stream_bot_event(
+        &self,
+        envelope: EventEnvelope,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        match envelope.event_type.as_str() {
+            "order.lifecycle_changed" => {
+                self.dispatch_stream_order_lifecycle_event(envelope, email_service)
+                    .await
+            }
+            "audit.event_recorded" => self.dispatch_stream_audit_event(envelope, email_service).await,
+            _ => Ok(()),
+        }
+    }
+
+    async fn dispatch_stream_order_lifecycle_event(
+        &self,
+        envelope: EventEnvelope,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let Some(user_id) = envelope.user_id else {
+            return Ok(());
+        };
+        let status = envelope
+            .payload
+            .get("status")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default();
+        if !matches!(status, "rejected" | "failed" | "cancelled" | "expired") {
+            return Ok(());
+        }
+
+        let event_key = format!("order_failure:{}", envelope.event_id);
+        if self.has_event_delivery(user_id, &event_key).await? {
+            return Ok(());
+        }
+
+        let metadata = envelope
+            .payload
+            .get("metadata")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        let symbol = metadata
+            .get("symbol")
+            .and_then(|value| value.as_str())
+            .unwrap_or("--");
+        let bot_id = metadata
+            .get("bot_id")
+            .and_then(|value| value.as_str())
+            .unwrap_or("--");
+        let order_id = envelope
+            .payload
+            .get("order_id")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default();
+        let reason = envelope
+            .payload
+            .get("reason")
+            .and_then(|value| value.as_str())
+            .unwrap_or("No additional reason was provided.");
+
+        let event = NotificationEvent {
+            event_type: event_key,
+            category: "bot_alert".to_string(),
+            severity: "error".to_string(),
+            title: format!("Order failed for {}", symbol),
+            message: format!(
+                "Bot {} recorded a {} lifecycle event on order {}. {}",
+                bot_id, status, order_id, reason
+            ),
+            action_url: Some("/en-us/dashboard".to_string()),
+            metadata,
+        };
+        self.notify_user_by_id(user_id, None, &event, email_service)
+            .await
+    }
+
+    async fn dispatch_stream_audit_event(
+        &self,
+        envelope: EventEnvelope,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let Some(user_id) = envelope.user_id else {
+            return Ok(());
+        };
+        let action = envelope
+            .payload
+            .get("action")
+            .and_then(|value| value.as_str())
+            .unwrap_or_default();
+        if action != "trade.sell" {
+            return Ok(());
+        }
+        let Some(target) = self.lookup_target_by_id(user_id).await? else {
+            return Ok(());
+        };
+        if !target.prefs.bot_alert_notifications {
+            return Ok(());
+        }
+
+        let metadata = envelope
+            .payload
+            .get("metadata")
+            .cloned()
+            .unwrap_or_else(|| json!({}));
+        let profit_loss = metadata
+            .get("net_profit_loss")
+            .and_then(parse_decimalish)
+            .unwrap_or(0.0);
+        let total_amount = metadata
+            .get("total_amount")
+            .and_then(parse_decimalish)
+            .unwrap_or(0.0);
+        let pnl_pct = if total_amount.abs() > f64::EPSILON {
+            (profit_loss / total_amount) * 100.0
+        } else {
+            0.0
+        };
+        let symbol = metadata
+            .get("symbol")
+            .and_then(|value| value.as_str())
+            .unwrap_or("--");
+        let trade_id = metadata
+            .get("trade_id")
+            .and_then(|value| value.as_str())
+            .unwrap_or("--");
+        let explicit_exit = metadata
+            .get("exit_reason")
+            .and_then(|value| value.as_str())
+            .or_else(|| metadata.get("exit_event").and_then(|value| value.as_str()))
+            .and_then(notification_exit_alert);
+
+        if let Some(exit_alert) = explicit_exit {
+            let event_key = format!("{}:{}", exit_alert.event_key_prefix, envelope.event_id);
+            if !self.has_event_delivery(user_id, &event_key).await? {
+                let event = NotificationEvent {
+                    event_type: event_key,
+                    category: "bot_alert".to_string(),
+                    severity: exit_alert.severity.to_string(),
+                    title: format!("{} on {}", exit_alert.title_prefix, symbol),
+                    message: format!(
+                        "Trade {} closed because {}. Realized P/L: {:.4} ({:.2}%).",
+                        trade_id, exit_alert.message_reason, profit_loss, pnl_pct
+                    ),
+                    action_url: Some("/en-us/dashboard".to_string()),
+                    metadata: metadata.clone(),
+                };
+                self.notify_target(target.clone(), None, &event, email_service)
+                    .await?;
+            }
+        }
+
+        if explicit_exit.is_none() && profit_loss < 0.0 {
+            let event_key = format!("loss_exit:{}", envelope.event_id);
+            if !self.has_event_delivery(user_id, &event_key).await? {
+                let event = NotificationEvent {
+                    event_type: event_key,
+                    category: "bot_alert".to_string(),
+                    severity: "warning".to_string(),
+                    title: format!("Loss exit on {}", symbol),
+                    message: format!(
+                        "Trade {} closed with a realized loss of {:.4} ({:.2}%). This may reflect a stop-loss or defensive exit.",
+                        trade_id, profit_loss, pnl_pct
+                    ),
+                    action_url: Some("/en-us/dashboard".to_string()),
+                    metadata: metadata.clone(),
+                };
+                self.notify_target(target.clone(), None, &event, email_service)
+                    .await?;
+            }
+        }
+
+        if let Some(threshold) = target.prefs.pnl_gain_threshold_pct {
+            let event_key = format!("pnl_gain:{}", envelope.event_id);
+            if pnl_pct >= threshold && !self.has_event_delivery(user_id, &event_key).await? {
+                let event = NotificationEvent {
+                    event_type: event_key,
+                    category: "bot_alert".to_string(),
+                    severity: "success".to_string(),
+                    title: format!("PnL gain threshold reached on {}", symbol),
+                    message: format!(
+                        "Trade {} realized {:.4} profit ({:.2}%), crossing your gain threshold of {:.2}%.",
+                        trade_id, profit_loss, pnl_pct, threshold
+                    ),
+                    action_url: Some("/en-us/dashboard".to_string()),
+                    metadata: metadata.clone(),
+                };
+                self.notify_target(target.clone(), None, &event, email_service)
+                    .await?;
+            }
+        }
+
+        if let Some(threshold) = target.prefs.pnl_loss_threshold_pct {
+            let event_key = format!("pnl_loss:{}", envelope.event_id);
+            if pnl_pct <= -threshold && !self.has_event_delivery(user_id, &event_key).await? {
+                let event = NotificationEvent {
+                    event_type: event_key,
+                    category: "bot_alert".to_string(),
+                    severity: "warning".to_string(),
+                    title: format!("PnL loss threshold reached on {}", symbol),
+                    message: format!(
+                        "Trade {} realized {:.4} profit/loss ({:.2}%), crossing your loss threshold of -{:.2}%.",
+                        trade_id, profit_loss, pnl_pct, threshold
+                    ),
+                    action_url: Some("/en-us/dashboard".to_string()),
+                    metadata,
+                };
+                self.notify_target(target, None, &event, email_service).await?;
+            }
+        }
+
+        Ok(())
+    }
+
+    async fn dispatch_due_trial_nudges(
+        &self,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let rows = sqlx::query(
+            r#"
+            SELECT u.id, u.username, u.email, u.tier, ut.started_at, ut.ends_at
+            FROM user_trials ut
+            JOIN users u ON u.id = ut.user_id
+            WHERE ut.converted_at IS NULL
+              AND ut.ends_at > NOW()
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+        for row in rows {
+            let user_id: Uuid = row.try_get("id").map_err(db_err)?;
+            let username: String = row.try_get("username").map_err(db_err)?;
+            let email: String = row.try_get("email").map_err(db_err)?;
+            let tier: i32 = row.try_get("tier").map_err(db_err)?;
+            let started_at: DateTime<Utc> = row.try_get("started_at").map_err(db_err)?;
+            let elapsed_days = (Utc::now().date_naive() - started_at.date_naive()).num_days();
+            let Some(day) = trial_nudge_day(elapsed_days) else {
+                continue;
+            };
+            let event_type = format!("trial_nudge_day_{}", elapsed_days);
+            if self.has_event_delivery(user_id, &event_type).await? {
+                continue;
+            }
+            let target = NotificationTarget {
+                user_id,
+                username,
+                email,
+                tier,
+                prefs: self.get_preferences(user_id).await?,
+            };
+            let event = NotificationEvent {
+                event_type,
+                category: "trial".to_string(),
+                severity: "info".to_string(),
+                title: "Trial reminder".to_string(),
+                message: match elapsed_days {
+                    1 => "Your trial is live. Keep momentum and launch your first monitored strategy.".to_string(),
+                    3 => "Use the middle of the trial to tune risk controls and check reports.".to_string(),
+                    5 => "Your trial window is narrowing. Review plan limits and lock in the setup you want to keep.".to_string(),
+                    _ => "Your trial ends soon. Upgrade before the trial expires to avoid interruptions.".to_string(),
+                },
+                action_url: Some("/en-us/profile".to_string()),
+                metadata: json!({ "day": elapsed_days }),
+            };
+            self.notify_target(target.clone(), None, &event, email_service).await?;
+            if target.prefs.email_enabled && target.prefs.trial_notifications {
+                if let Err(err) = email_service
+                    .send_trial_sequence_email(&target.email, &target.username, day)
+                    .await
+                {
+                    tracing::warn!("trial nudge email failed for {}: {}", target.email, err);
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    async fn dispatch_bot_events(
+        &self,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let lifecycle_rows = sqlx::query(
+            r#"
+            SELECT user_id, order_id, event_id, status, reason, metadata
+            FROM order_lifecycle_events
+            WHERE created_at >= NOW() - INTERVAL '20 minutes'
+            ORDER BY created_at DESC
+            LIMIT 250
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+        for row in lifecycle_rows {
+            let user_id: Uuid = row.try_get("user_id").map_err(db_err)?;
+            let event_id: Uuid = row.try_get("event_id").map_err(db_err)?;
+            let status: String = row.try_get("status").map_err(db_err)?;
+            if !matches!(status.as_str(), "rejected" | "failed" | "cancelled" | "expired") {
+                continue;
+            }
+
+            let event_key = format!("order_failure:{event_id}");
+            if self.has_event_delivery(user_id, &event_key).await? {
+                continue;
+            }
+
+            let order_id: String = row.try_get("order_id").unwrap_or_default();
+            let reason: Option<String> = row.try_get("reason").ok();
+            let metadata: Value = row.try_get("metadata").unwrap_or_else(|_| json!({}));
+            let symbol = metadata
+                .get("symbol")
+                .and_then(|value| value.as_str())
+                .unwrap_or("--");
+            let bot_id = metadata
+                .get("bot_id")
+                .and_then(|value| value.as_str())
+                .unwrap_or("--");
+
+            let event = NotificationEvent {
+                event_type: event_key,
+                category: "bot_alert".to_string(),
+                severity: "error".to_string(),
+                title: format!("Order failed for {}", symbol),
+                message: format!(
+                    "Bot {} recorded a {} lifecycle event on order {}. {}",
+                    bot_id,
+                    status,
+                    order_id,
+                    reason.unwrap_or_else(|| "No additional reason was provided.".to_string())
+                ),
+                action_url: Some("/en-us/dashboard".to_string()),
+                metadata,
+            };
+            self.notify_user_by_id(user_id, None, &event, email_service)
+                .await?;
+        }
+
+        let audit_rows = sqlx::query(
+            r#"
+            SELECT user_id, event_id, action, metadata
+            FROM audit_events
+            WHERE created_at >= NOW() - INTERVAL '20 minutes'
+            ORDER BY created_at DESC
+            LIMIT 250
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+        for row in audit_rows {
+            let user_id: Uuid = row.try_get("user_id").map_err(db_err)?;
+            let event_id: Uuid = row.try_get("event_id").map_err(db_err)?;
+            let action: String = row.try_get("action").map_err(db_err)?;
+            if action != "trade.sell" {
+                continue;
+            }
+            let Some(target) = self.lookup_target_by_id(user_id).await? else {
+                continue;
+            };
+            if !target.prefs.bot_alert_notifications {
+                continue;
+            }
+
+            let metadata: Value = row.try_get("metadata").unwrap_or_else(|_| json!({}));
+            let profit_loss = metadata
+                .get("net_profit_loss")
+                .and_then(parse_decimalish)
+                .unwrap_or(0.0);
+            let total_amount = metadata
+                .get("total_amount")
+                .and_then(parse_decimalish)
+                .unwrap_or(0.0);
+            let pnl_pct = if total_amount.abs() > f64::EPSILON {
+                (profit_loss / total_amount) * 100.0
+            } else {
+                0.0
+            };
+            let symbol = metadata
+                .get("symbol")
+                .and_then(|value| value.as_str())
+                .unwrap_or("--");
+            let trade_id = metadata
+                .get("trade_id")
+                .and_then(|value| value.as_str())
+                .unwrap_or("--");
+            let explicit_exit = metadata
+                .get("exit_reason")
+                .and_then(|value| value.as_str())
+                .or_else(|| metadata.get("exit_event").and_then(|value| value.as_str()))
+                .and_then(notification_exit_alert);
+
+            if let Some(exit_alert) = explicit_exit {
+                let event_key = format!("{}:{event_id}", exit_alert.event_key_prefix);
+                if !self.has_event_delivery(user_id, &event_key).await? {
+                    let event = NotificationEvent {
+                        event_type: event_key,
+                        category: "bot_alert".to_string(),
+                        severity: exit_alert.severity.to_string(),
+                        title: format!("{} on {}", exit_alert.title_prefix, symbol),
+                        message: format!(
+                            "Trade {} closed because {}. Realized P/L: {:.4} ({:.2}%).",
+                            trade_id, exit_alert.message_reason, profit_loss, pnl_pct
+                        ),
+                        action_url: Some("/en-us/dashboard".to_string()),
+                        metadata: metadata.clone(),
+                    };
+                    self.notify_target(target.clone(), None, &event, email_service)
+                        .await?;
+                }
+            }
+
+            if explicit_exit.is_none() && profit_loss < 0.0 {
+                let event_key = format!("loss_exit:{event_id}");
+                if !self.has_event_delivery(user_id, &event_key).await? {
+                    let event = NotificationEvent {
+                        event_type: event_key,
+                        category: "bot_alert".to_string(),
+                        severity: "warning".to_string(),
+                        title: format!("Loss exit on {}", symbol),
+                        message: format!(
+                            "Trade {} closed with a realized loss of {:.4} ({:.2}%). This may reflect a stop-loss or defensive exit.",
+                            trade_id, profit_loss, pnl_pct
+                        ),
+                        action_url: Some("/en-us/dashboard".to_string()),
+                        metadata: metadata.clone(),
+                    };
+                    self.notify_target(target.clone(), None, &event, email_service)
+                        .await?;
+                }
+            }
+
+            if let Some(threshold) = target.prefs.pnl_gain_threshold_pct {
+                let event_key = format!("pnl_gain:{event_id}");
+                if pnl_pct >= threshold && !self.has_event_delivery(user_id, &event_key).await? {
+                    let event = NotificationEvent {
+                        event_type: event_key,
+                        category: "bot_alert".to_string(),
+                        severity: "success".to_string(),
+                        title: format!("PnL gain threshold reached on {}", symbol),
+                        message: format!(
+                            "Trade {} realized {:.4} profit ({:.2}%), crossing your gain threshold of {:.2}%.",
+                            trade_id, profit_loss, pnl_pct, threshold
+                        ),
+                        action_url: Some("/en-us/dashboard".to_string()),
+                        metadata: metadata.clone(),
+                    };
+                    self.notify_target(target.clone(), None, &event, email_service)
+                        .await?;
+                }
+            }
+
+            if let Some(threshold) = target.prefs.pnl_loss_threshold_pct {
+                let event_key = format!("pnl_loss:{event_id}");
+                if pnl_pct <= -threshold && !self.has_event_delivery(user_id, &event_key).await? {
+                    let event = NotificationEvent {
+                        event_type: event_key,
+                        category: "bot_alert".to_string(),
+                        severity: "warning".to_string(),
+                        title: format!("PnL loss threshold reached on {}", symbol),
+                        message: format!(
+                            "Trade {} realized {:.4} profit/loss ({:.2}%), crossing your loss threshold of -{:.2}%.",
+                            trade_id, profit_loss, pnl_pct, threshold
+                        ),
+                        action_url: Some("/en-us/dashboard".to_string()),
+                        metadata,
+                    };
+                    self.notify_target(target, None, &event, email_service).await?;
+                }
+            }
+        }
+
+        Ok(())
+    }
+
+    async fn broadcast(
+        &self,
+        event: &NotificationEvent,
+        channels: Option<Vec<String>>,
+        tier_at_least: Option<i32>,
+        email_service: &EmailService,
+    ) -> Result<usize, NotificationError> {
+        let rows = sqlx::query(
+            r#"
+            SELECT u.id, u.username, u.email, u.tier,
+                   p.email_enabled, p.telegram_enabled, p.telegram_chat_id,
+                   p.discord_enabled, p.discord_webhook_url, p.trial_notifications,
+                   p.upgrade_notifications, p.incident_notifications,
+                   p.support_notifications, p.bot_alert_notifications,
+                   p.pnl_gain_threshold_pct, p.pnl_loss_threshold_pct, p.updated_at
+            FROM users u
+            JOIN notification_preferences p ON p.user_id = u.id
+            WHERE u.is_active = TRUE
+              AND ($1::INT IS NULL OR u.tier >= $1)
+              AND u.email IS NOT NULL
+            "#,
+        )
+        .bind(tier_at_least)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+        let mut sent = 0usize;
+        for row in rows {
+            let target = NotificationTarget {
+                user_id: row.try_get("id").map_err(db_err)?,
+                username: row.try_get("username").map_err(db_err)?,
+                email: row.try_get("email").map_err(db_err)?,
+                tier: row.try_get("tier").map_err(db_err)?,
+                prefs: map_preferences_row(&row),
+            };
+            if self
+                .notify_target(target, channels.clone(), event, email_service)
+                .await
+                .is_ok()
+            {
+                sent += 1;
+            }
+        }
+        Ok(sent)
+    }
+
+    async fn notify_user_by_id(
+        &self,
+        user_id: Uuid,
+        channels: Option<Vec<String>>,
+        event: &NotificationEvent,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let Some(target) = self.lookup_target_by_id(user_id).await? else {
+            return Ok(());
+        };
+        self.notify_target(target, channels, event, email_service).await
+    }
+
+    pub async fn notify_bot_stopped(
+        &self,
+        user_id: Uuid,
+        bot_id: Uuid,
+        bot_name: Option<&str>,
+        symbol: Option<&str>,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let event = NotificationEvent {
+            event_type: format!("bot_stopped:{bot_id}:{}", Utc::now().timestamp_millis()),
+            category: "bot_alert".to_string(),
+            severity: "info".to_string(),
+            title: match bot_name {
+                Some(name) if !name.is_empty() => format!("Bot stopped: {name}"),
+                _ => "Bot stopped".to_string(),
+            },
+            message: match (bot_name, symbol) {
+                (Some(name), Some(sym)) if !name.is_empty() => {
+                    format!("{name} for {sym} has been stopped.")
+                }
+                (_, Some(sym)) => format!("A bot for {sym} has been stopped."),
+                _ => "A bot has been stopped.".to_string(),
+            },
+            action_url: Some("/en-us/dashboard".to_string()),
+            metadata: json!({ "bot_id": bot_id, "bot_name": bot_name, "symbol": symbol }),
+        };
+        self.notify_user_by_id(user_id, None, &event, email_service).await
+    }
+
+    async fn notify_target(
+        &self,
+        target: NotificationTarget,
+        channels: Option<Vec<String>>,
+        event: &NotificationEvent,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let requested = normalize_channels(channels);
+        let mut last_error = None;
+
+        if should_send_channel("email", &requested)
+            && target.prefs.email_enabled
+            && category_enabled(&target.prefs, &event.category)
+            && !target.email.trim().is_empty()
+        {
+            match self
+                .deliver_email(&target, event, email_service)
+                .await
+            {
+                Ok(()) => {}
+                Err(err) => last_error = Some(err.to_string()),
+            }
+        }
+
+        if should_send_channel("telegram", &requested)
+            && target.prefs.telegram_enabled
+            && category_enabled(&target.prefs, &event.category)
+        {
+            match self.deliver_telegram(&target, event).await {
+                Ok(()) => {}
+                Err(err) => last_error = Some(err.to_string()),
+            }
+        }
+
+        if should_send_channel("discord", &requested)
+            && target.prefs.discord_enabled
+            && category_enabled(&target.prefs, &event.category)
+        {
+            match self.deliver_discord(&target, event).await {
+                Ok(()) => {}
+                Err(err) => last_error = Some(err.to_string()),
+            }
+        }
+
+        if let Some(err) = last_error {
+            return Err(NotificationError::Delivery(err));
+        }
+
+        Ok(())
+    }
+
+    async fn deliver_email(
+        &self,
+        target: &NotificationTarget,
+        event: &NotificationEvent,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let id = self.insert_delivery(target.user_id, event, "email").await?;
+        match email_service
+            .send_custom_email(
+                &target.email,
+                &event.title,
+                &event.title,
+                &event.message,
+                event.action_url.as_deref(),
+                Some("Open workspace"),
+            )
+            .await
+        {
+            Ok(()) => self
+                .mark_delivery_success(id, None)
+                .await
+                .map_err(|e| NotificationError::Database(e.to_string())),
+            Err(err) => {
+                self.mark_delivery_failure(id, &err.to_string()).await?;
+                Err(NotificationError::Delivery(err.to_string()))
+            }
+        }
+    }
+
+    async fn deliver_telegram(
+        &self,
+        target: &NotificationTarget,
+        event: &NotificationEvent,
+    ) -> Result<(), NotificationError> {
+        let bot_token = self.telegram_bot_token.as_ref().ok_or_else(|| {
+            NotificationError::Validation(
+                "Telegram delivery unavailable: missing TELEGRAM_NOTIFICATION_BOT_TOKEN".into(),
+            )
+        })?;
+        let chat_id = target
+            .prefs
+            .telegram_chat_id
+            .as_deref()
+            .ok_or_else(|| NotificationError::Validation("Telegram chat id is missing".into()))?;
+        let id = self.insert_delivery(target.user_id, event, "telegram").await?;
+        let text = render_chat_message(event);
+        let response = self
+            .client
+            .post(format!("https://api.telegram.org/bot{}/sendMessage", bot_token))
+            .json(&json!({
+                "chat_id": chat_id,
+                "text": text,
+                "disable_web_page_preview": true,
+            }))
+            .send()
+            .await
+            .map_err(|e| NotificationError::Delivery(e.to_string()))?;
+        if !response.status().is_success() {
+            let body = response.text().await.unwrap_or_default();
+            self.mark_delivery_failure(id, &body).await?;
+            return Err(NotificationError::Delivery(body));
+        }
+        self.mark_delivery_success(id, None).await?;
+        Ok(())
+    }
+
+    async fn deliver_discord(
+        &self,
+        target: &NotificationTarget,
+        event: &NotificationEvent,
+    ) -> Result<(), NotificationError> {
+        let webhook_url = target
+            .prefs
+            .discord_webhook_url
+            .as_deref()
+            .ok_or_else(|| NotificationError::Validation("Discord webhook URL is missing".into()))?;
+        let id = self.insert_delivery(target.user_id, event, "discord").await?;
+        let response = self
+            .client
+            .post(webhook_url)
+            .json(&json!({ "content": render_chat_message(event) }))
+            .send()
+            .await
+            .map_err(|e| NotificationError::Delivery(e.to_string()))?;
+        if !response.status().is_success() {
+            let body = response.text().await.unwrap_or_default();
+            self.mark_delivery_failure(id, &body).await?;
+            return Err(NotificationError::Delivery(body));
+        }
+        self.mark_delivery_success(id, None).await?;
+        Ok(())
+    }
+
+    async fn lookup_target_by_id(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Option<NotificationTarget>, NotificationError> {
+        self.ensure_preferences(user_id).await?;
+        let row = sqlx::query(
+            r#"
+            SELECT u.id, u.username, u.email, u.tier,
+                   p.email_enabled, p.telegram_enabled, p.telegram_chat_id,
+                   p.discord_enabled, p.discord_webhook_url, p.trial_notifications,
+                   p.upgrade_notifications, p.incident_notifications,
+                   p.support_notifications, p.bot_alert_notifications,
+                   p.pnl_gain_threshold_pct, p.pnl_loss_threshold_pct, p.updated_at
+            FROM users u
+            JOIN notification_preferences p ON p.user_id = u.id
+            WHERE u.id = $1
+            "#,
+        )
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        Ok(row.map(|row| NotificationTarget {
+            user_id: row.try_get("id").unwrap_or(user_id),
+            username: row.try_get("username").unwrap_or_default(),
+            email: row.try_get("email").unwrap_or_default(),
+            tier: row.try_get("tier").unwrap_or_default(),
+            prefs: map_preferences_row(&row),
+        }))
+    }
+
+    async fn lookup_target_by_email(
+        &self,
+        email: &str,
+    ) -> Result<Option<NotificationTarget>, NotificationError> {
+        let normalized = email.trim().to_lowercase();
+        if normalized.is_empty() {
+            return Ok(None);
+        }
+        let row = sqlx::query("SELECT id FROM users WHERE lower(email) = $1")
+            .bind(&normalized)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| NotificationError::Database(e.to_string()))?;
+        match row {
+            Some(row) => {
+                let user_id: Uuid = row.try_get("id").map_err(db_err)?;
+                self.lookup_target_by_id(user_id).await
+            }
+            None => Ok(None),
+        }
+    }
+
+    async fn ensure_preferences(&self, user_id: Uuid) -> Result<(), NotificationError> {
+        sqlx::query(
+            r#"
+            INSERT INTO notification_preferences (user_id)
+            VALUES ($1)
+            ON CONFLICT (user_id) DO NOTHING
+            "#,
+        )
+        .bind(user_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    async fn insert_delivery(
+        &self,
+        user_id: Uuid,
+        event: &NotificationEvent,
+        channel: &str,
+    ) -> Result<Uuid, NotificationError> {
+        let id = Uuid::new_v4();
+        sqlx::query(
+            r#"
+            INSERT INTO notification_deliveries
+                (id, user_id, event_type, category, channel, severity, subject, message, status, metadata)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'pending', $9)
+            "#,
+        )
+        .bind(id)
+        .bind(user_id)
+        .bind(&event.event_type)
+        .bind(&event.category)
+        .bind(channel)
+        .bind(&event.severity)
+        .bind(&event.title)
+        .bind(&event.message)
+        .bind(&event.metadata)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        Ok(id)
+    }
+
+    async fn mark_delivery_success(
+        &self,
+        id: Uuid,
+        provider_message_id: Option<String>,
+    ) -> Result<(), NotificationError> {
+        sqlx::query(
+            "UPDATE notification_deliveries SET status = 'sent', provider_message_id = $1, delivered_at = NOW() WHERE id = $2",
+        )
+        .bind(provider_message_id)
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    async fn mark_delivery_failure(
+        &self,
+        id: Uuid,
+        error_message: &str,
+    ) -> Result<(), NotificationError> {
+        sqlx::query(
+            "UPDATE notification_deliveries SET status = 'failed', error_message = $1 WHERE id = $2",
+        )
+        .bind(error_message)
+        .bind(id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    async fn has_event_delivery(
+        &self,
+        user_id: Uuid,
+        event_type: &str,
+    ) -> Result<bool, NotificationError> {
+        let row = sqlx::query(
+            "SELECT 1 FROM notification_deliveries WHERE user_id = $1 AND event_type = $2 AND status = 'sent' LIMIT 1",
+        )
+        .bind(user_id)
+        .bind(event_type)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        Ok(row.is_some())
+    }
+}
+
+pub async fn preferences_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(notification_service): Extension<Arc<NotificationService>>,
+    headers: HeaderMap,
+) -> Result<Json<NotificationPreferences>, (StatusCode, String)> {
+    let identity = current_identity(&auth_service, &headers).await?;
+    notification_service
+        .get_preferences(identity.user_id)
+        .await
+        .map(Json)
+        .map_err(map_notification_error)
+}
+
+pub async fn preferences_update_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(notification_service): Extension<Arc<NotificationService>>,
+    headers: HeaderMap,
+    Json(payload): Json<UpdateNotificationPreferencesRequest>,
+) -> Result<Json<NotificationPreferences>, (StatusCode, String)> {
+    let identity = current_identity(&auth_service, &headers).await?;
+    notification_service
+        .update_preferences(identity.user_id, payload)
+        .await
+        .map(Json)
+        .map_err(map_notification_error)
+}
+
+pub async fn history_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(notification_service): Extension<Arc<NotificationService>>,
+    headers: HeaderMap,
+    Query(query): Query<HistoryQuery>,
+) -> Result<Json<Vec<NotificationHistoryItem>>, (StatusCode, String)> {
+    let identity = current_identity(&auth_service, &headers).await?;
+    notification_service
+        .list_history(identity.user_id, query.limit.unwrap_or(25))
+        .await
+        .map(Json)
+        .map_err(map_notification_error)
+}
+
+pub async fn incidents_handler(
+    Extension(notification_service): Extension<Arc<NotificationService>>,
+) -> Result<Json<Vec<IncidentRecord>>, (StatusCode, String)> {
+    notification_service
+        .list_incidents()
+        .await
+        .map(Json)
+        .map_err(map_notification_error)
+}
+
+pub async fn test_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(notification_service): Extension<Arc<NotificationService>>,
+    Extension(email_service): Extension<Arc<EmailService>>,
+    headers: HeaderMap,
+    Json(payload): Json<NotificationTestRequest>,
+) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let identity = current_identity(&auth_service, &headers).await?;
+    notification_service
+        .send_test_notification(&identity, email_service.as_ref(), payload)
+        .await
+        .map_err(map_notification_error)?;
+    Ok(Json(json!({ "success": true })))
+}
+
+pub async fn admin_broadcast_handler(
+    Extension(notification_service): Extension<Arc<NotificationService>>,
+    Extension(email_service): Extension<Arc<EmailService>>,
+    Json(payload): Json<AdminBroadcastRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let sent = notification_service
+        .broadcast_admin_message(payload, email_service.as_ref())
+        .await
+        .map_err(map_notification_error)?;
+    Ok(Json(json!({ "success": true, "sent": sent })))
+}
+
+pub async fn admin_incident_create_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(notification_service): Extension<Arc<NotificationService>>,
+    Extension(email_service): Extension<Arc<EmailService>>,
+    headers: HeaderMap,
+    Json(payload): Json<AdminIncidentRequest>,
+) -> Result<Json<IncidentRecord>, (StatusCode, String)> {
+    let identity = current_identity(&auth_service, &headers).await?;
+    notification_service
+        .create_incident(&identity, payload, email_service.as_ref())
+        .await
+        .map(Json)
+        .map_err(map_notification_error)
+}
+
+fn map_preferences_row(row: &sqlx::postgres::PgRow) -> NotificationPreferences {
+    NotificationPreferences {
+        email_enabled: row.try_get("email_enabled").unwrap_or(true),
+        telegram_enabled: row.try_get("telegram_enabled").unwrap_or(false),
+        telegram_chat_id: row.try_get("telegram_chat_id").ok(),
+        discord_enabled: row.try_get("discord_enabled").unwrap_or(false),
+        discord_webhook_url: row.try_get("discord_webhook_url").ok(),
+        trial_notifications: row.try_get("trial_notifications").unwrap_or(true),
+        upgrade_notifications: row.try_get("upgrade_notifications").unwrap_or(true),
+        incident_notifications: row.try_get("incident_notifications").unwrap_or(true),
+        support_notifications: row.try_get("support_notifications").unwrap_or(true),
+        bot_alert_notifications: row.try_get("bot_alert_notifications").unwrap_or(true),
+        pnl_gain_threshold_pct: row.try_get("pnl_gain_threshold_pct").ok(),
+        pnl_loss_threshold_pct: row.try_get("pnl_loss_threshold_pct").ok(),
+        updated_at: row.try_get("updated_at").unwrap_or_else(|_| Utc::now()),
+    }
+}
+
+fn map_delivery_row(row: sqlx::postgres::PgRow) -> NotificationHistoryItem {
+    NotificationHistoryItem {
+        id: row.try_get("id").unwrap_or_else(|_| Uuid::new_v4()),
+        event_type: row.try_get("event_type").unwrap_or_default(),
+        category: row.try_get("category").unwrap_or_default(),
+        channel: row.try_get("channel").unwrap_or_default(),
+        severity: row.try_get("severity").unwrap_or_default(),
+        subject: row.try_get("subject").unwrap_or_default(),
+        message: row.try_get("message").unwrap_or_default(),
+        status: row.try_get("status").unwrap_or_default(),
+        provider_message_id: row.try_get("provider_message_id").ok(),
+        error_message: row.try_get("error_message").ok(),
+        metadata: row.try_get("metadata").unwrap_or_else(|_| json!({})),
+        created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),
+        delivered_at: row.try_get("delivered_at").ok(),
+    }
+}
+
+fn map_incident_row(row: sqlx::postgres::PgRow) -> IncidentRecord {
+    IncidentRecord {
+        id: row.try_get("id").unwrap_or_else(|_| Uuid::new_v4()),
+        title: row.try_get("title").unwrap_or_default(),
+        message: row.try_get("message").unwrap_or_default(),
+        severity: row.try_get("severity").unwrap_or_default(),
+        status: row.try_get("status").unwrap_or_default(),
+        created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),
+        updated_at: row.try_get("updated_at").unwrap_or_else(|_| Utc::now()),
+        resolved_at: row.try_get("resolved_at").ok(),
+    }
+}
+
+fn render_chat_message(event: &NotificationEvent) -> String {
+    match &event.action_url {
+        Some(url) => format!("{}\n\n{}\n\nOpen: {}", event.title, event.message, url),
+        None => format!("{}\n\n{}", event.title, event.message),
+    }
+}
+
+fn normalize_optional_string(value: Option<String>) -> Option<String> {
+    value.and_then(|item| {
+        let trimmed = item.trim();
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed.to_string())
+        }
+    })
+}
+
+fn normalize_channels(channels: Option<Vec<String>>) -> Vec<String> {
+    channels
+        .unwrap_or_default()
+        .into_iter()
+        .map(|item| item.trim().to_ascii_lowercase())
+        .filter(|item| !item.is_empty())
+        .collect()
+}
+
+fn should_send_channel(channel: &str, requested: &[String]) -> bool {
+    requested.is_empty() || requested.iter().any(|item| item == channel)
+}
+
+fn category_enabled(prefs: &NotificationPreferences, category: &str) -> bool {
+    match category {
+        "trial" => prefs.trial_notifications,
+        "upgrade" => prefs.upgrade_notifications,
+        "incident" => prefs.incident_notifications,
+        "bot_alert" => prefs.bot_alert_notifications,
+        _ => prefs.support_notifications,
+    }
+}
+
+fn trial_nudge_day(elapsed_days: i64) -> Option<TrialEmailDay> {
+    match elapsed_days {
+        1 => Some(TrialEmailDay::Day1),
+        3 => Some(TrialEmailDay::Day3),
+        5 => Some(TrialEmailDay::Day5),
+        7 => Some(TrialEmailDay::Day7),
+        _ => None,
+    }
+}
+
+fn db_err(err: sqlx::Error) -> NotificationError {
+    NotificationError::Database(err.to_string())
+}
+
+fn map_notification_error(err: NotificationError) -> (StatusCode, String) {
+    match err {
+        NotificationError::Validation(message) => (StatusCode::BAD_REQUEST, message),
+        NotificationError::Unauthorized => (StatusCode::UNAUTHORIZED, "Unauthorized".into()),
+        NotificationError::Database(message) | NotificationError::Delivery(message) => {
+            (StatusCode::INTERNAL_SERVER_ERROR, message)
+        }
+    }
+}
+
+async fn current_identity(
+    auth_service: &AuthService,
+    headers: &HeaderMap,
+) -> Result<UserIdentity, (StatusCode, String)> {
+    let token = extract_auth_token(headers)?;
+    auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))
+}
+
+fn extract_auth_token(headers: &HeaderMap) -> Result<String, (StatusCode, String)> {
+    if let Some(auth_header) = headers
+        .get("authorization")
+        .and_then(|header| header.to_str().ok())
+    {
+        if let Some(token) = auth_header.strip_prefix("Bearer ") {
+            return Ok(token.to_string());
+        }
+    }
+
+    if let Some(cookie_header) = headers.get(axum::http::header::COOKIE).and_then(|v| v.to_str().ok()) {
+        for part in cookie_header.split(';').map(|value| value.trim()) {
+            if let Some(token) = part.strip_prefix("access_token=") {
+                return Ok(token.to_string());
+            }
+        }
+    }
+
+    Err((StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))
+}
+
+async fn initialize_schema(pool: &PgPool) -> Result<(), NotificationError> {
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS notification_preferences (
+            user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            email_enabled BOOLEAN NOT NULL DEFAULT TRUE,
+            telegram_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+            telegram_chat_id TEXT,
+            discord_enabled BOOLEAN NOT NULL DEFAULT FALSE,
+            discord_webhook_url TEXT,
+            trial_notifications BOOLEAN NOT NULL DEFAULT TRUE,
+            upgrade_notifications BOOLEAN NOT NULL DEFAULT TRUE,
+            incident_notifications BOOLEAN NOT NULL DEFAULT TRUE,
+            support_notifications BOOLEAN NOT NULL DEFAULT TRUE,
+            bot_alert_notifications BOOLEAN NOT NULL DEFAULT TRUE,
+            pnl_gain_threshold_pct DOUBLE PRECISION,
+            pnl_loss_threshold_pct DOUBLE PRECISION,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+    for statement in [
+        "ALTER TABLE notification_preferences ADD COLUMN IF NOT EXISTS pnl_gain_threshold_pct DOUBLE PRECISION",
+        "ALTER TABLE notification_preferences ADD COLUMN IF NOT EXISTS pnl_loss_threshold_pct DOUBLE PRECISION",
+    ] {
+        sqlx::query(statement)
+            .execute(pool)
+            .await
+            .map_err(|e| NotificationError::Database(e.to_string()))?;
+    }
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS notification_deliveries (
+            id UUID PRIMARY KEY,
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            event_type TEXT NOT NULL,
+            category TEXT NOT NULL,
+            channel TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            subject TEXT NOT NULL,
+            message TEXT NOT NULL,
+            status TEXT NOT NULL,
+            provider_message_id TEXT,
+            error_message TEXT,
+            metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            delivered_at TIMESTAMPTZ
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS notification_incidents (
+            id UUID PRIMARY KEY,
+            title TEXT NOT NULL,
+            message TEXT NOT NULL,
+            severity TEXT NOT NULL,
+            status TEXT NOT NULL,
+            created_by UUID REFERENCES users(id) ON DELETE SET NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            resolved_at TIMESTAMPTZ
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+    for statement in [
+        "CREATE INDEX IF NOT EXISTS notification_deliveries_user_idx ON notification_deliveries(user_id, created_at DESC)",
+        "CREATE INDEX IF NOT EXISTS notification_deliveries_event_idx ON notification_deliveries(user_id, event_type, status)",
+        "CREATE INDEX IF NOT EXISTS notification_incidents_created_idx ON notification_incidents(created_at DESC)",
+    ] {
+        sqlx::query(statement)
+            .execute(pool)
+            .await
+            .map_err(|e| NotificationError::Database(e.to_string()))?;
+    }
+
+    Ok(())
+}
+
+fn parse_decimalish(value: &Value) -> Option<f64> {
+    match value {
+        Value::Number(number) => number.as_f64(),
+        Value::String(text) => text.parse::<f64>().ok(),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct ExitAlertDescriptor {
+    event_key_prefix: &'static str,
+    title_prefix: &'static str,
+    message_reason: &'static str,
+    severity: &'static str,
+}
+
+fn notification_exit_alert(exit_reason: &str) -> Option<ExitAlertDescriptor> {
+    match exit_reason {
+        "stop_loss" | "stop_loss_triggered" => Some(ExitAlertDescriptor {
+            event_key_prefix: "stop_loss",
+            title_prefix: "Stop-loss triggered",
+            message_reason: "the stop-loss was triggered",
+            severity: "warning",
+        }),
+        "take_profit" | "take_profit_hit" => Some(ExitAlertDescriptor {
+            event_key_prefix: "take_profit",
+            title_prefix: "Take-profit hit",
+            message_reason: "the take-profit target was hit",
+            severity: "success",
+        }),
+        "trailing_stop" | "trailing_stop_triggered" => Some(ExitAlertDescriptor {
+            event_key_prefix: "trailing_stop",
+            title_prefix: "Trailing stop triggered",
+            message_reason: "the trailing stop was triggered",
+            severity: "warning",
+        }),
+        "risk" | "risk_exit" => Some(ExitAlertDescriptor {
+            event_key_prefix: "risk_exit",
+            title_prefix: "Risk exit triggered",
+            message_reason: "a risk control closed the position",
+            severity: "warning",
+        }),
+        _ => None,
+    }
+}

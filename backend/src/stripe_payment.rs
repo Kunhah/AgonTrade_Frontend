@@ -20,7 +20,8 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 use stripe::{
-    CheckoutSession, CheckoutSessionMode, Client, CreateCheckoutSession,
+    BillingPortalSession, CheckoutSession, CheckoutSessionMode, Client, CreateBillingPortalSession,
+    Customer, ListCustomers, CreateCheckoutSession,
     CreateCheckoutSessionLineItems, CreateCheckoutSessionLineItemsPriceData,
     CreateCheckoutSessionLineItemsPriceDataRecurring,
     CreateCheckoutSessionLineItemsPriceDataRecurringInterval,
@@ -33,6 +34,7 @@ use uuid::Uuid;
 pub struct StripeService {
     client: Client,
     webhook_secret: String,
+    app_base_url: String,
     success_url: String,
     cancel_url: String,
 }
@@ -63,6 +65,7 @@ impl StripeService {
                 Ok(Self {
                     client: Client::new(sk.clone()),
                     webhook_secret: ws.clone(),
+                    app_base_url: base_url,
                     success_url,
                     cancel_url,
                 })
@@ -99,6 +102,11 @@ pub struct CreateCheckoutRequest {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct CheckoutResponse {
     pub session_id: String,
+    pub url: String,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+pub struct BillingPortalResponse {
     pub url: String,
 }
 
@@ -511,6 +519,40 @@ pub async fn create_checkout_session(
     Ok(Json(response))
 }
 
+pub async fn create_billing_portal_session(
+    Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> Result<impl IntoResponse, StatusCode> {
+    let stripe_service = stripe_service.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let token = extract_auth_token_from_headers(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+
+    let mut customer_params = ListCustomers::new();
+    customer_params.email = Some(&identity.email);
+    customer_params.limit = Some(10);
+    let customers = Customer::list(&stripe_service.client, &customer_params)
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+    let customer = customers
+        .data
+        .into_iter()
+        .find(|customer| customer.email.as_deref() == Some(identity.email.as_str()))
+        .ok_or(StatusCode::NOT_FOUND)?;
+
+    let mut params = CreateBillingPortalSession::new(customer.id);
+    let return_url = format!("{}/en-us/profile", stripe_service.app_base_url.trim_end_matches('/'));
+    params.return_url = Some(&return_url);
+    let session = BillingPortalSession::create(&stripe_service.client, params)
+        .await
+        .map_err(|_| StatusCode::BAD_GATEWAY)?;
+
+    Ok(Json(BillingPortalResponse { url: session.url }))
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct WebhookEvent {
     pub event_type: String,
@@ -524,6 +566,7 @@ pub async fn handle_webhook(
     Extension(affiliate_service): Extension<Arc<AffiliateService>>,
     Extension(reseller_service): Extension<Arc<ResellerService>>,
     Extension(email_service): Extension<Arc<EmailService>>,
+    Extension(notification_service): Extension<Arc<crate::notification_service::NotificationService>>,
     Extension(auth_service): Extension<Arc<AuthService>>,
     Extension(bot_user_sync): Extension<Option<Arc<BotUserSyncService>>>,
     Extension(business_metrics): Extension<Arc<BusinessMetricsService>>,
@@ -632,6 +675,15 @@ pub async fn handle_webhook(
                     {
                         tracing::warn!("subscription email failed: {}", err);
                     }
+                    let _ = notification_service
+                        .notify_plan_upgraded_by_email(
+                            &email,
+                            tier_name,
+                            billing_period,
+                            session.amount_total,
+                            email_service.as_ref(),
+                        )
+                        .await;
 
                     if let Ok(converted) = auth_service.mark_trial_converted_by_email(&email).await
                     {

@@ -27,6 +27,19 @@ fn main() {
     eprintln!("The web feature is intended for wasm32-unknown-unknown. Build with --target wasm32-unknown-unknown or enable the desktop/mobile features.");
 }
 
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    feature = "ssg",
+    not(feature = "desktop"),
+    not(feature = "mobile"),
+    not(feature = "web")
+))]
+fn main() {
+    eprintln!(
+        "The SSG feature exposes the `ssg` binary. Run `cargo run --bin ssg --features ssg` for static site generation."
+    );
+}
+
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 fn main() {
     console_error_panic_hook::set_once();

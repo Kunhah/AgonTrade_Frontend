@@ -238,6 +238,17 @@ pub fn AffiliatePage(lang: Language) -> Element {
                     }
                 }
             }
+
+            section { class: "affiliate-section reveal-on-scroll",
+                div { class: "container",
+                    div { class: "glass-card", style: "padding: 1.15rem 1.2rem; border-radius: 18px;" ,
+                        h3 { style: "margin: 0 0 0.45rem; color: var(--text-light);", "Affiliate disclosure rules" }
+                        p { style: "margin: 0; color: var(--text-muted); line-height: 1.65;",
+                            "If you promote EpochalQuant, you must clearly disclose that you may receive commissions from referrals. Do not make misleading earnings, performance, or guaranteed-results claims in posts, videos, messages, or reviews."
+                        }
+                    }
+                }
+            }
         }
     }
 }

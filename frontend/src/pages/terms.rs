@@ -24,7 +24,7 @@ fn terms_copy(lang: Language) -> TermsCopy {
             title: "Termos de Serviço",
             subtitle: "Estes termos regulam o uso da plataforma EpochalQuant e serviços relacionados.",
             last_updated: "Última atualização: 22 de fevereiro de 2026",
-            ai_notice: "Aviso importante: este texto foi gerado com auxílio de IA como rascunho inicial e será revisado e atualizado periodicamente pela equipe da EpochalQuant.",
+            ai_notice: "Este texto é revisado periodicamente pela equipe da EpochalQuant e pode ser atualizado quando recursos, processos ou requisitos legais mudarem.",
             sections: vec![
                 TermsSection {
                     title: "Aceitação dos termos",
@@ -85,6 +85,22 @@ fn terms_copy(lang: Language) -> TermsCopy {
                     ],
                 },
                 TermsSection {
+                    title: "Marketplace e licenças de estratégia",
+                    bullets: vec![
+                        "Ao publicar uma estratégia, você declara que tem direitos para compartilhar a configuração e o conteúdo enviado.",
+                        "Salvar uma estratégia no marketplace concede apenas uma licença limitada, pessoal e revogável para uso interno na plataforma.",
+                        "É proibido revender, redistribuir ou republicar estratégias de terceiros sem autorização.",
+                        "Podemos remover conteúdo, limitar acesso e atender denúncias de infração, fraude, abuso ou violação de direitos.",
+                    ],
+                },
+                TermsSection {
+                    title: "Afiliados e promoções",
+                    bullets: vec![
+                        "Participantes de programas de indicação ou afiliação devem divulgar claramente quando receberem comissão ou outro benefício.",
+                        "É proibido fazer promessas enganosas, garantias de retorno ou declarações não comprovadas em campanhas e publicações.",
+                    ],
+                },
+                TermsSection {
                     title: "Disponibilidade e mudanças",
                     bullets: vec![
                         "Podemos modificar, suspender ou descontinuar recursos para melhorar o serviço.",
@@ -139,7 +155,7 @@ fn terms_copy(lang: Language) -> TermsCopy {
             title: "Términos de Servicio",
             subtitle: "Estos términos regulan el uso de la plataforma EpochalQuant y servicios relacionados.",
             last_updated: "Última actualización: 22 de febrero de 2026",
-            ai_notice: "Aviso importante: este texto fue generado con ayuda de IA como borrador inicial y será revisado y actualizado periódicamente por el equipo de EpochalQuant.",
+            ai_notice: "Este texto es revisado periódicamente por el equipo de EpochalQuant y puede actualizarse cuando cambien funciones, procesos o requisitos legales.",
             sections: vec![
                 TermsSection {
                     title: "Aceptación de los términos",
@@ -200,6 +216,22 @@ fn terms_copy(lang: Language) -> TermsCopy {
                     ],
                 },
                 TermsSection {
+                    title: "Marketplace y licencias de estrategias",
+                    bullets: vec![
+                        "Al publicar una estrategia, declaras que tienes derechos para compartir la configuración y el contenido enviado.",
+                        "Guardar una estrategia en el marketplace otorga solo una licencia limitada, personal y revocable para uso interno en la plataforma.",
+                        "Está prohibido revender, redistribuir o republicar estrategias de terceros sin autorización.",
+                        "Podemos retirar contenido, limitar acceso y atender reportes de infracción, fraude, abuso o violación de derechos.",
+                    ],
+                },
+                TermsSection {
+                    title: "Afiliados y promociones",
+                    bullets: vec![
+                        "Quienes participen en programas de referencia o afiliación deben divulgar claramente cuando reciban comisión u otro beneficio.",
+                        "Está prohibido realizar promesas engañosas, garantías de rentabilidad o declaraciones no verificadas en campañas y publicaciones.",
+                    ],
+                },
+                TermsSection {
                     title: "Disponibilidad y cambios",
                     bullets: vec![
                         "Podemos modificar, suspender o descontinuar funciones para mejorar el servicio.",
@@ -254,7 +286,7 @@ fn terms_copy(lang: Language) -> TermsCopy {
             title: "Terms of Service",
             subtitle: "These terms govern use of the EpochalQuant platform and related services.",
             last_updated: "Last updated: February 22, 2026",
-            ai_notice: "Important notice: this text is an AI-assisted initial draft and will be reviewed and updated periodically by the EpochalQuant team.",
+            ai_notice: "This text is reviewed periodically by the EpochalQuant team and may be updated when features, processes, or legal requirements change.",
             sections: vec![
                 TermsSection {
                     title: "Acceptance of terms",
@@ -312,6 +344,22 @@ fn terms_copy(lang: Language) -> TermsCopy {
                     bullets: vec![
                         "Third-party integrations may be subject to their own terms.",
                         "We are not responsible for third-party services or data.",
+                    ],
+                },
+                TermsSection {
+                    title: "Marketplace content and strategy licenses",
+                    bullets: vec![
+                        "When you publish a strategy, you represent that you have the rights needed to share the submitted configuration and content.",
+                        "Saving a marketplace strategy grants only a limited, personal, revocable license for internal use on the platform.",
+                        "You may not resell, redistribute, or republish another user's strategy without permission.",
+                        "We may remove content, restrict access, and respond to infringement, fraud, abuse, or rights-violation reports.",
+                    ],
+                },
+                TermsSection {
+                    title: "Affiliates and promotions",
+                    bullets: vec![
+                        "Anyone participating in referral or affiliate programs must clearly disclose when they receive commissions or other incentives.",
+                        "Misleading earnings claims, guaranteed-return statements, and unsubstantiated promotional claims are prohibited.",
                     ],
                 },
                 TermsSection {

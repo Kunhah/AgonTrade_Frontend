@@ -48,10 +48,12 @@ mod contexts;
 mod coupons;
 mod crypto_payment;
 mod email_service;
+mod event_bus;
 mod grpc;
 mod oauth;
 mod passwords;
 mod marketplace;
+mod notification_service;
 mod reseller;
 mod shared;
 mod statistics;
@@ -62,7 +64,6 @@ use affiliate::{
     AffiliateLinkRequest, AffiliateRegisterRequest, AffiliateService, AffiliateWhitelistEntry,
     AffiliateWhitelistUpsertRequest,
 };
-use marketplace::MarketplaceService;
 use api_client::{
     ApiClient, CreateDCAStrategy, CreateLimitOrder, DCAStrategyResponse, LimitOrderResponse,
     UpdateDCAStrategy, UpdateLimitOrder,
@@ -72,11 +73,14 @@ use blog::BlogService;
 use bot_user_sync::BotUserSyncService;
 use business_metrics::BusinessMetricsService;
 use contexts::billing::presentation as billing_routes;
+use contexts::identity::domain::map_auth_error_public;
 use contexts::identity::presentation as identity_routes;
 use contexts::reseller::presentation as reseller_routes;
 use coupons::CouponService;
 use crypto_payment::CryptoPaymentService;
 use email_service::EmailService;
+use marketplace::MarketplaceService;
+use notification_service::NotificationService;
 use reseller::ResellerService;
 use stripe_payment::StripeService;
 use websocket_proxy::websocket_handler;
@@ -570,10 +574,37 @@ async fn main() {
             .expect("Failed to init marketplace service"),
     );
     println!("📦 MarketplaceService initialized with Postgres database");
+    let notification_service = Arc::new(
+        NotificationService::new_from_env()
+            .await
+            .expect("Failed to init notification service"),
+    );
+    tokio::spawn(notification_service.clone().run_trial_nudge_worker(email_service.clone()));
+    let bot_event_stream_enabled = std::env::var("BOT_EVENT_STREAM_ENABLED")
+        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        .unwrap_or(true);
+    let bot_event_polling_fallback = std::env::var("BOT_EVENT_DB_POLLING_FALLBACK")
+        .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    if bot_event_stream_enabled {
+        match event_bus::EventBus::from_env() {
+            Ok(event_bus) => {
+                tokio::spawn(notification_service.clone().run_bot_event_stream_worker(
+                    event_bus,
+                    email_service.clone(),
+                ));
+            }
+            Err(err) => {
+                tracing::warn!("bot event stream disabled: {}", err);
+            }
+        }
+    }
+    if bot_event_polling_fallback || !bot_event_stream_enabled {
+        tokio::spawn(notification_service.clone().run_bot_event_worker(email_service.clone()));
+    }
 
-    // ServeDir points to your Dioxus build output folder
-    // Serve the wasm/web build output (scripts/build_web.sh writes to web-dist/ at repo root).
-    // Use environment variable for Docker deployments, fallback to compile-time path for development
+    // ServeDir points to the Dioxus build output folder.
+    // Local builds write to EpochalQuant_Frontend/web-dist; Docker can override via WEB_DIST_DIR.
     let web_dist_dir = std::env::var("WEB_DIST_DIR")
         .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../web-dist").to_string());
     let web_dist_index = format!("{}/index.html", web_dist_dir);
@@ -843,6 +874,23 @@ async fn main() {
         .route("/db/valkey/diagnostics", get(admin_valkey_diagnostics_handler))
         .route("/leads/hot", get(admin_hot_leads_handler))
         .route("/affiliate/link", post(affiliate_link_handler))
+        .route(
+            "/marketplace/strategies",
+            get(admin_marketplace_list_handler),
+        )
+        .route(
+            "/marketplace/strategies/{id}",
+            put(admin_marketplace_update_handler).delete(admin_marketplace_delete_handler),
+        )
+        .route(
+            "/notifications/broadcast",
+            post(notification_service::admin_broadcast_handler),
+        )
+        .route(
+            "/notifications/incidents",
+            post(notification_service::admin_incident_create_handler)
+                .get(notification_service::incidents_handler),
+        )
         .route("/affiliates/whitelist", get(admin_list_affiliate_whitelist_handler))
         .route("/affiliates/whitelist", post(admin_upsert_affiliate_whitelist_handler))
         .route(
@@ -857,10 +905,33 @@ async fn main() {
     let app = Router::new()
         // Rate-limited auth routes
         .nest("/api/auth", auth_routes)
-        .route("/api/users/me", get(identity_routes::current_user_handler))
+        .route(
+            "/api/users/me",
+            get(identity_routes::current_user_handler)
+                .put(identity_routes::current_user_update_handler)
+                .delete(current_user_delete_handler),
+        )
+        .route("/api/users/me/export", get(current_user_export_handler))
         .route(
             "/api/trial/activate",
             post(identity_routes::trial_activate_handler),
+        )
+        .route(
+            "/api/notifications/preferences",
+            get(notification_service::preferences_handler)
+                .put(notification_service::preferences_update_handler),
+        )
+        .route(
+            "/api/notifications/history",
+            get(notification_service::history_handler),
+        )
+        .route(
+            "/api/notifications/test",
+            post(notification_service::test_handler),
+        )
+        .route(
+            "/api/notifications/incidents",
+            get(notification_service::incidents_handler),
         )
         .route("/api/bots", get(proxy_get_bots))
         .route("/api/bots", post(proxy_create_bot))
@@ -1086,6 +1157,7 @@ async fn main() {
         .layer(Extension(affiliate_service))
         .layer(Extension(reseller_service))
         .layer(Extension(marketplace_service))
+        .layer(Extension(notification_service))
         .layer(Extension(business_metrics_service))
         .layer(Extension(admin_trap_guard))
         .layer(cors)
@@ -1148,7 +1220,16 @@ async fn frontend_log_handler(Json(payload): Json<FrontendLog>) -> Result<Status
 
 fn redact_frontend_log_secrets(input: &str) -> String {
     let mut out = input.to_string();
-    for key in ["password", "otp", "identifier"] {
+    for key in [
+        "password",
+        "otp",
+        "identifier",
+        "email",
+        "username",
+        "access_token",
+        "refresh_token",
+        "token",
+    ] {
         out = redact_query_key_value(&out, key);
     }
     out
@@ -1906,6 +1987,7 @@ async fn marketplace_list_handler(
     headers: HeaderMap,
     Query(query): Query<marketplace::ListStrategiesQuery>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    let wants_mine = query.mine.unwrap_or(false);
     let user_id = if let Ok(token) = extract_auth_token(&headers) {
         auth_service
             .get_user_identity(&token)
@@ -1915,6 +1997,12 @@ async fn marketplace_list_handler(
     } else {
         None
     };
+    if wants_mine && user_id.is_none() {
+        return Err((
+            StatusCode::UNAUTHORIZED,
+            "Authentication required to view your strategies".to_string(),
+        ));
+    }
     let result = marketplace
         .list_strategies(query, user_id)
         .await
@@ -1924,10 +2012,21 @@ async fn marketplace_list_handler(
 
 async fn marketplace_get_handler(
     Extension(marketplace): Extension<Arc<MarketplaceService>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
+    let viewer_user_id = if let Ok(token) = extract_auth_token(&headers) {
+        auth_service
+            .get_user_identity(&token)
+            .await
+            .ok()
+            .map(|u| u.user_id)
+    } else {
+        None
+    };
     let strategy = marketplace
-        .get_strategy(id)
+        .get_strategy_for_viewer(id, viewer_user_id)
         .await
         .map_err(|e| (StatusCode::NOT_FOUND, e))?;
     Ok(Json(serde_json::to_value(strategy).unwrap_or_default()))
@@ -2051,6 +2150,99 @@ async fn marketplace_my_copies_handler(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Json(serde_json::to_value(copies).unwrap_or_default()))
+}
+
+async fn admin_marketplace_list_handler(
+    Extension(marketplace): Extension<Arc<MarketplaceService>>,
+) -> Result<Json<Value>, StatusCode> {
+    let strategies = marketplace
+        .admin_list_strategies(200)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(serde_json::to_value(strategies).unwrap_or_default()))
+}
+
+async fn admin_marketplace_update_handler(
+    Extension(marketplace): Extension<Arc<MarketplaceService>>,
+    Path(id): Path<Uuid>,
+    Json(req): Json<marketplace::UpdateStrategyRequest>,
+) -> Result<Json<Value>, StatusCode> {
+    let strategy = marketplace
+        .admin_update_strategy(id, req)
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    Ok(Json(serde_json::to_value(strategy).unwrap_or_default()))
+}
+
+async fn admin_marketplace_delete_handler(
+    Extension(marketplace): Extension<Arc<MarketplaceService>>,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode, StatusCode> {
+    marketplace
+        .admin_delete_strategy(id)
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+async fn current_user_export_handler(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, "Unauthorized".to_string()))?;
+    let auth_account = auth_service
+        .get_current_user(&token)
+        .await
+        .map_err(map_auth_error_public)?;
+    let trading_account = api_client
+        .get_json(&token, "/api/users/me")
+        .await
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to load trading profile".to_string(),
+            )
+        })?;
+    let bots = api_client
+        .get_json(&token, "/api/bots")
+        .await
+        .unwrap_or_else(|_| serde_json::json!([]));
+
+    Ok(Json(serde_json::json!({
+        "exported_at": chrono::Utc::now(),
+        "auth_account": auth_account,
+        "trading_account": trading_account,
+        "bots": bots,
+    })))
+}
+
+async fn current_user_delete_handler(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> Result<Response, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, "Unauthorized".to_string()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(map_auth_error_public)?;
+    api_client
+        .delete_json(&token, "/api/users/me")
+        .await
+        .map_err(|_| {
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "Failed to delete trading account".to_string(),
+            )
+        })?;
+    auth_service
+        .delete_current_user(identity.user_id)
+        .await
+        .map_err(map_auth_error_public)?;
+    Ok(identity_routes::logout_handler(Extension(auth_service), headers)
+        .await
+        .into_response())
 }
 
 async fn admin_list_users_handler(
@@ -2180,11 +2372,6 @@ fn sanitize_admin_user_update_payload(payload: Value) -> Result<Value, StatusCod
         "terms_accepted",
         "privacy_accepted",
         "risk_acknowledged",
-        "terms_version",
-        "privacy_version",
-        "consent_language",
-        "consent_ip",
-        "consent_user_agent",
     ] {
         if let Some(value) = object.get(key) {
             sanitized.insert(key.to_string(), value.clone());
@@ -2250,26 +2437,11 @@ async fn sync_admin_auth_user(
         risk_acknowledged: sanitized
             .get("risk_acknowledged")
             .and_then(|value| value.as_bool()),
-        terms_version: sanitized
-            .get("terms_version")
-            .and_then(|value| value.as_str())
-            .map(|value| value.to_string()),
-        privacy_version: sanitized
-            .get("privacy_version")
-            .and_then(|value| value.as_str())
-            .map(|value| value.to_string()),
-        consent_language: sanitized
-            .get("consent_language")
-            .and_then(|value| value.as_str())
-            .map(|value| value.to_string()),
-        consent_ip: sanitized
-            .get("consent_ip")
-            .and_then(|value| value.as_str())
-            .map(|value| value.to_string()),
-        consent_user_agent: sanitized
-            .get("consent_user_agent")
-            .and_then(|value| value.as_str())
-            .map(|value| value.to_string()),
+        terms_version: None,
+        privacy_version: None,
+        consent_language: None,
+        consent_ip: None,
+        consent_user_agent: None,
     };
     match auth_service
         .admin_sync_user(current.email.as_deref(), Some(current.username.as_str()), patch)
@@ -2568,12 +2740,33 @@ async fn proxy_start_bot(
 
 async fn proxy_stop_bot(
     Extension(api_client): Extension<Arc<ApiClient>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(notification_service): Extension<Arc<NotificationService>>,
+    Extension(email_service): Extension<Arc<EmailService>>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| StatusCode::UNAUTHORIZED)?;
+    let bot_snapshot = api_client.get_json(&token, &format!("/api/bots/{id}")).await.ok();
     match api_client.stop_bot(&token, id).await {
-        Ok(response) => Ok(Json(response)),
+        Ok(response) => {
+            let bot_name = bot_snapshot
+                .as_ref()
+                .and_then(|value| value.get("name"))
+                .and_then(|value| value.as_str());
+            let symbol = bot_snapshot
+                .as_ref()
+                .and_then(|value| value.get("symbol"))
+                .and_then(|value| value.as_str());
+            let _ = notification_service
+                .notify_bot_stopped(identity.user_id, id, bot_name, symbol, email_service.as_ref())
+                .await;
+            Ok(Json(response))
+        }
         Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
