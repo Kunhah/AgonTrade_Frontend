@@ -19,6 +19,7 @@ dioxus-web = { version = "0.7.3", optional = true }
 dioxus-router = "0.7.3"
 dioxus-ssr = { version = "0.7.3", optional = true }
 dioxus-history = { version = "0.7.3", optional = true }
+dioxus-desktop = { version = "0.7.1", optional = true }
 # Optional utilities
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.149"
@@ -44,6 +45,7 @@ required-features = ["ssg"]
 dioxus-desktop = { version = "0.7.1", optional = true }
 async-std = { version = "1.12", features = ["attributes"] }
 reqwest = { version = "0.12.24", default-features = false, features = ["blocking", "json", "rustls-tls"] }
+tokio = { version = "1.0", default-features = false }
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 dioxus-mobile = { version = "0.7.0-alpha.2" }
@@ -54,6 +56,7 @@ getrandom = { version = "0.4.2", features = ["wasm_js"] }
 console_error_panic_hook = "0.1.7"
 js-sys = "0.3"
 wasm-bindgen-futures = "0.4.45"
+tokio = { version = "1.0", default-features = false }
 web-sys = { version = "0.3", features = [
     "Blob",
     "Clipboard",

@@ -136,12 +136,17 @@ pub fn HomePage(lang: Language) -> Element {
             label: "Pay with crypto",
             detail: "Send stablecoins from your wallet via our crypto gateway",
         },
+        PaymentMethod {
+            id: "performance",
+            label: "Pay tied to performance",
+            detail: "Only pay when your strategy generates profit.",
+        },
     ];
 
     let plans: Vec<PricingPlan> = vec![
         PricingPlan {
             id: "free",
-            tier: t(language, "home.pricing.free.tier"),
+            tier: "Free",
             monthly_amount: "$0",
             monthly_value: Some(0.0),
             annual_amount: "$0",
@@ -151,7 +156,7 @@ pub fn HomePage(lang: Language) -> Element {
                 t(language, "home.pricing.features.bot1"),
                 t(language, "home.pricing.features.sim2"),
                 t(language, "home.pricing.features.backtest2"),
-                t(language, "home.pricing.features.cap0"),
+                t(language, "home.pricing.features.volume1000"),
             ],
             cta: t(language, "home.cta.start"),
             primary: false,
@@ -170,7 +175,7 @@ pub fn HomePage(lang: Language) -> Element {
                 t(language, "home.pricing.features.bot3"),
                 t(language, "home.pricing.features.sim10"),
                 t(language, "home.pricing.features.backtest10"),
-                t(language, "home.pricing.features.cap2500"),
+                t(language, "home.pricing.features.volume10000"),
             ],
             cta: t(language, "home.pricing.cta.get_started"),
             primary: false,
@@ -189,7 +194,7 @@ pub fn HomePage(lang: Language) -> Element {
                 t(language, "home.pricing.features.bot10"),
                 t(language, "home.pricing.features.sim50"),
                 t(language, "home.pricing.features.backtest50"),
-                t(language, "home.pricing.features.cap10000"),
+                t(language, "home.pricing.features.volume35000"),
             ],
             cta: t(language, "home.pricing.cta.get_started"),
             primary: true,
@@ -208,7 +213,45 @@ pub fn HomePage(lang: Language) -> Element {
                 t(language, "home.pricing.features.bot25"),
                 t(language, "home.pricing.features.sim200"),
                 t(language, "home.pricing.features.backtest200"),
-                t(language, "home.pricing.features.cap25000"),
+                t(language, "home.pricing.features.volume100000"),
+            ],
+            cta: t(language, "home.pricing.cta.get_started"),
+            primary: false,
+            featured: false,
+            contact: false,
+        },
+        PricingPlan {
+            id: "vip",
+            tier: t(language, "home.pricing.vip.tier"),
+            monthly_amount: "$277.70",
+            monthly_value: Some(277.7),
+            annual_amount: "$2,832.54",
+            period: t(language, "home.pricing.vip.period"),
+            yearly_hint: Some("$231.42/mo billed annually"),
+            features: vec![
+                t(language, "home.pricing.features.bot50"),
+                t(language, "home.pricing.features.sim1000"),
+                t(language, "home.pricing.features.backtest1000"),
+                t(language, "home.pricing.features.volume350000"),
+            ],
+            cta: t(language, "home.pricing.cta.get_started"),
+            primary: false,
+            featured: false,
+            contact: false,
+        },
+        PricingPlan {
+            id: "fund",
+            tier: t(language, "home.pricing.fund.tier"),
+            monthly_amount: "$477.70",
+            monthly_value: Some(477.7),
+            annual_amount: "$4,872.54",
+            period: t(language, "home.pricing.fund.period"),
+            yearly_hint: Some("$398.08/mo billed annually"),
+            features: vec![
+                t(language, "home.pricing.features.unlimited"),
+                t(language, "home.pricing.features.sim1000"),
+                t(language, "home.pricing.features.backtest1000"),
+                t(language, "home.pricing.features.volume800000"),
             ],
             cta: t(language, "home.pricing.cta.get_started"),
             primary: false,
@@ -224,10 +267,11 @@ pub fn HomePage(lang: Language) -> Element {
             period: t(language, "home.pricing.enterprise.period"),
             yearly_hint: None,
             features: vec![
-                t(language, "home.pricing.features.tailored_bots"),
-                t(language, "home.pricing.features.commercial_usage"),
-                t(language, "home.pricing.features.risk_compliance_panels"),
-                t(language, "home.pricing.features.enterprise_deployments"),
+                "Fund management tools",
+                "Custom infrastructure deployment",
+                "Dedicated support team",
+                "White-label & API solutions",
+                t(language, "home.pricing.features.volume_unlimited"),
             ],
             cta: t(language, "home.pricing.cta.contact"),
             primary: false,
@@ -852,6 +896,9 @@ fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingCyc
                             ") vs "
                             span { style: "text-decoration: line-through; opacity: 0.85;", {format!("${regular_total:.2}/yr")} }
                         }
+                    }
+                    p { style: "margin-top: 0.2rem; margin-bottom: 0.7rem; color: rgba(148,163,184,0.9); font-size: 0.88rem;",
+                        "Annual billing: 12 months for the price of 10."
                     }
                 }
                 ul { class: "pricing-features",

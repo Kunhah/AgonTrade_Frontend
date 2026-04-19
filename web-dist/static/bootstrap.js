@@ -24,7 +24,8 @@ const hideBootNotice = () => {
   const el = document.getElementById("boot-init-notice");
   if (el) el.remove();
 };
-const BOOTSTRAP_VERSION = "2026-03-14-auth-route-gate-2";
+const BOOTSTRAP_VERSION = "2026-04-17-logout-and-register-fallback";
+const LOGOUT_IN_PROGRESS_STORAGE_KEY = "eq_logout_in_progress";
 
 const currentLangFromPath = () => {
   const m = window.location.pathname.match(/^\/(en-us|pt-br|es)(\/|$)/i);
@@ -115,6 +116,15 @@ const FALLBACK_I18N = {
 const tMsg = (key) => {
   const lang = currentLangFromPath();
   return (FALLBACK_I18N[lang] && FALLBACK_I18N[lang][key]) || FALLBACK_I18N["en-us"][key] || key;
+};
+
+const logoutGuardActive = () => {
+  try {
+    if (window.location.search.includes("logout=1")) return true;
+    return window.sessionStorage?.getItem(LOGOUT_IN_PROGRESS_STORAGE_KEY) === "1";
+  } catch (_) {
+    return window.location.search.includes("logout=1");
+  }
 };
 
 const ensureInlineMessage = (id, level) => {
@@ -342,6 +352,55 @@ const showRegisterSuccess = (message) => {
   if (el) el.textContent = message;
 };
 
+const setRegisterStepFallback = (step) => {
+  const identity = document.getElementById("register-step-identity");
+  const plan = document.getElementById("register-step-plan");
+  if (identity) identity.style.display = step === 1 ? "grid" : "none";
+  if (plan) plan.style.display = step === 2 ? "grid" : "none";
+};
+
+const validateRegisterIdentityStep = (form) => {
+  const username = form.querySelector("#register-username")?.value?.trim() || "";
+  const email = form.querySelector("#register-email")?.value?.trim() || "";
+  const password = form.querySelector("#register-password")?.value || "";
+  const confirm = form.querySelector("#register-confirm-password")?.value || "";
+
+  if (!username) return tMsg("register_username_required");
+  if (!email) return tMsg("register_email_required");
+  if (!email.includes("@") || !email.includes(".")) return tMsg("register_invalid_email");
+  if (!password) return tMsg("register_password_required");
+  if (password.length < 8) return tMsg("register_password_too_short");
+  if (!confirm) return tMsg("register_confirm_password_required");
+  if (password !== confirm) return tMsg("register_password_mismatch");
+  return null;
+};
+
+const initRegisterStepFallback = () => {
+  const form = document.getElementById("register-form");
+  if (!(form instanceof HTMLFormElement)) return;
+  const next = document.getElementById("register-next-step");
+  const back = document.getElementById("register-back-step");
+  if (!(next instanceof HTMLElement) || !(back instanceof HTMLElement)) return;
+
+  next.addEventListener("click", () => {
+    const validationError = validateRegisterIdentityStep(form);
+    if (validationError) {
+      showRegisterError(validationError);
+      postLog("warn", "register-step1-validation", validationError);
+      return;
+    }
+    showRegisterError("");
+    showRegisterSuccess("");
+    setRegisterStepFallback(2);
+    postLog("info", "register-step1-continue", "advanced to plan step");
+  });
+
+  back.addEventListener("click", () => {
+    setRegisterStepFallback(1);
+    postLog("info", "register-step2-back", "returned to identity step");
+  });
+};
+
 const parseJsonSafe = async (response) => {
   const text = await response.text();
   if (!text) return {};
@@ -416,6 +475,10 @@ const fetchCurrentUserWithRefresh = async () => {
 const bootstrapAuthRouteGuard = async () => {
   normalizeAuthRoutePath();
   if (!isDashboardRoute() && !isLoginRoute()) return;
+  if (logoutGuardActive()) {
+    postLog("info", "auth-route-guard-skipped", "logout guard active");
+    return;
+  }
   const lang = currentLangFromPath();
   const user = await fetchCurrentUserWithRefresh();
   window.__eqBootstrapUser = user || null;
@@ -1565,8 +1628,20 @@ const initVaultFallback = async () => {
   if (!isVaultRoute()) return;
 
   document.getElementById("vault-logout")?.addEventListener("click", async () => {
+    try {
+      window.sessionStorage?.setItem(LOGOUT_IN_PROGRESS_STORAGE_KEY, "1");
+    } catch (_) {}
+    try {
+      await fetchWithTimeout("/api/auth/logout", {
+        method: "POST",
+        credentials: "include",
+        cache: "no-store",
+      });
+    } catch (err) {
+      postLog("warn", "vault-logout-request-failed", String(err));
+    }
     await clearAuthStorageFallback();
-    window.location.assign(`/${currentLangFromPath()}/login`);
+    window.location.assign(`/${currentLangFromPath()}/login?logout=1`);
   });
   document.getElementById("vault-user-search")?.addEventListener("input", renderUsersFallback);
   document.getElementById("vault-user-filter")?.addEventListener("change", renderUsersFallback);
@@ -1816,6 +1891,7 @@ window.addEventListener("unhandledrejection", (evt) => {
   }, hydrationWatchdogMs);
   try {
     await bootstrapAuthRouteGuard();
+    initRegisterStepFallback();
     const main = document.getElementById("main");
     const ssrHtml = main ? main.innerHTML : "";
     const startedAt = performance.now();

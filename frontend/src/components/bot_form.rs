@@ -8,6 +8,151 @@ use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_text;
 
+const BOT_FORM_CSS: &str = r#"
+    .bot-form-shell {
+        position: relative;
+        overflow: hidden;
+    }
+
+    .bot-form-shell::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background:
+            radial-gradient(circle at top right, rgba(0, 182, 133, 0.10), transparent 28%),
+            linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px);
+        background-size: auto, 44px 44px;
+        mask-image: linear-gradient(180deg, rgba(0,0,0,0.38), transparent 88%);
+        pointer-events: none;
+    }
+
+    .bot-form-shell > * {
+        position: relative;
+        z-index: 1;
+    }
+
+    .bot-form-toggle {
+        min-width: 11rem;
+        padding: 0.95rem 1.15rem;
+        border-radius: 18px;
+        border: 1px solid rgba(255,255,255,0.08);
+        background: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.015));
+        color: rgba(226, 232, 240, 0.78);
+        font-weight: 700;
+        letter-spacing: 0.02em;
+        transition: transform 140ms ease, border-color 140ms ease, background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+    }
+
+    .bot-form-toggle:hover {
+        transform: translateY(-1px);
+        border-color: rgba(0, 182, 133, 0.22);
+        color: #f8fafc;
+    }
+
+    .bot-form-toggle.is-active {
+        border-color: rgba(0, 182, 133, 0.34);
+        background:
+            linear-gradient(135deg, rgba(0, 182, 133, 0.18), rgba(0, 182, 133, 0.07)),
+            linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
+        color: #f8fafc;
+        box-shadow: inset 0 0 0 1px rgba(0, 182, 133, 0.10), 0 10px 26px rgba(0, 0, 0, 0.20);
+    }
+
+    .bot-form-step-btn {
+        min-width: 3.4rem;
+        min-height: 3.4rem;
+        padding: 0.8rem 1rem;
+        border-radius: 18px;
+        border: 1px solid rgba(255,255,255,0.07);
+        background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.015));
+        color: rgba(148,163,184,0.76);
+        font-family: "IBM Plex Mono", monospace;
+        font-weight: 700;
+        transition: transform 140ms ease, border-color 140ms ease, background 140ms ease, color 140ms ease, box-shadow 140ms ease;
+    }
+
+    .bot-form-step-btn:hover {
+        transform: translateY(-1px);
+        color: #f8fafc;
+        border-color: rgba(0, 182, 133, 0.24);
+    }
+
+    .bot-form-step-btn.is-active {
+        border-color: rgba(0, 182, 133, 0.36);
+        background:
+            linear-gradient(135deg, rgba(0, 182, 133, 0.18), rgba(0, 182, 133, 0.08)),
+            linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
+        color: #f8fafc;
+        box-shadow: inset 0 0 0 1px rgba(0, 182, 133, 0.10), 0 8px 20px rgba(0, 0, 0, 0.18);
+    }
+
+    .bot-form-choice-btn {
+        width: 100%;
+        padding: 1rem 1.2rem;
+        border-radius: 22px;
+        border: 1px solid rgba(255,255,255,0.08);
+        background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.015));
+        color: rgba(226,232,240,0.78);
+        font-weight: 700;
+        text-align: left;
+        justify-content: flex-start;
+        line-height: 1.45;
+        transition: transform 150ms ease, border-color 150ms ease, background 150ms ease, color 150ms ease, box-shadow 150ms ease;
+    }
+
+    .bot-form-choice-btn:hover {
+        transform: translateX(3px);
+        color: #f8fafc;
+        border-color: rgba(0, 182, 133, 0.22);
+    }
+
+    .bot-form-choice-btn.is-active {
+        border-color: rgba(0, 182, 133, 0.34);
+        background:
+            linear-gradient(135deg, rgba(0, 182, 133, 0.18), rgba(0, 182, 133, 0.07)),
+            linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
+        color: #f8fafc;
+        box-shadow: inset 0 0 0 1px rgba(0, 182, 133, 0.10), 0 12px 28px rgba(0, 0, 0, 0.18);
+    }
+
+    .bot-form-nav-btn {
+        min-width: 10rem;
+        padding: 0.9rem 1.25rem;
+        border-radius: 18px;
+        border: 1px solid rgba(0, 182, 133, 0.26);
+        background: linear-gradient(135deg, rgba(0, 182, 133, 0.18), rgba(0, 182, 133, 0.06));
+        color: #f8fafc;
+        font-weight: 700;
+        transition: transform 140ms ease, opacity 140ms ease, box-shadow 140ms ease;
+    }
+
+    .bot-form-nav-btn:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
+    }
+
+    .bot-form-nav-btn.secondary {
+        border-color: rgba(255,255,255,0.08);
+        background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.015));
+        color: rgba(226,232,240,0.8);
+    }
+
+    .bot-form-submit-btn {
+        margin-top: 0.95rem;
+        min-width: 13rem;
+        padding: 1rem 1.4rem;
+        border-radius: 22px;
+        border: 1px solid rgba(0, 182, 133, 0.32);
+        background:
+            linear-gradient(135deg, rgba(0, 182, 133, 0.24), rgba(0, 182, 133, 0.08)),
+            linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
+        color: #f8fafc;
+        font-weight: 800;
+        letter-spacing: 0.02em;
+        box-shadow: inset 0 0 0 1px rgba(0, 182, 133, 0.10), 0 12px 30px rgba(0, 0, 0, 0.22);
+    }
+"#;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoredCredentialOption {
     pub credential_id: String,
@@ -412,21 +557,20 @@ pub fn BotForm(
     };
 
     rsx! {
-        div { class: "card",
+        div { class: "card bot-form-shell",
+            style { {BOT_FORM_CSS} }
             h3 { style: "color: var(--accent-green); margin-bottom: 0.75rem;", {t(language, "bot_form.title")} }
             div { class: "form-group", style: "margin-bottom: 0.9rem;",
                 div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.45rem;",
                     button {
                         r#type: "button",
-                        class: "btn-primary",
-                        style: if creation_mode_value == "wizard" { "opacity: 1;" } else { "opacity: 0.7;" },
+                        class: if creation_mode_value == "wizard" { "btn-primary bot-form-toggle is-active" } else { "btn-primary bot-form-toggle" },
                         onclick: move |_| creation_mode.set("wizard".to_string()),
                         "Quick Launch"
                     }
                     button {
                         r#type: "button",
-                        class: "btn-primary",
-                        style: if creation_mode_value == "advanced" { "opacity: 1;" } else { "opacity: 0.7;" },
+                        class: if creation_mode_value == "advanced" { "btn-primary bot-form-toggle is-active" } else { "btn-primary bot-form-toggle" },
                         onclick: move |_| {
                             let next = bot_payload_from_form(&form.read())
                                 .and_then(|value| serde_json::to_string_pretty(&value).map_err(|err| err.to_string()))
@@ -455,8 +599,7 @@ pub fn BotForm(
                         for step in 1..=wizard_total_steps {
                             button {
                                 r#type: "button",
-                                class: "btn-primary",
-                                style: if step == quick_step_value { "opacity: 1; min-width: 2.2rem;" } else { "opacity: 0.45; min-width: 2.2rem;" },
+                                class: if step == quick_step_value { "btn-primary bot-form-step-btn is-active" } else { "btn-primary bot-form-step-btn" },
                                 onclick: move |_| quick_step.set(step),
                                 "{step}"
                             }
@@ -547,8 +690,7 @@ pub fn BotForm(
                                 for style in [QuickLaunchStyle::Trend, QuickLaunchStyle::Swing, QuickLaunchStyle::Scalping] {
                                     button {
                                         r#type: "button",
-                                        class: "btn-primary",
-                                        style: if *quick_style.read() == style { "opacity: 1; text-align: left; justify-content: flex-start;" } else { "opacity: 0.65; text-align: left; justify-content: flex-start;" },
+                                        class: if *quick_style.read() == style { "btn-primary bot-form-choice-btn is-active" } else { "btn-primary bot-form-choice-btn" },
                                         onclick: move |_| {
                                             quick_style.set(style);
                                             form.with_mut(|f| apply_quick_launch_preset(f, *quick_risk.read(), style));
@@ -564,8 +706,7 @@ pub fn BotForm(
                                 for risk in [QuickLaunchRisk::Conservative, QuickLaunchRisk::Balanced, QuickLaunchRisk::Aggressive] {
                                     button {
                                         r#type: "button",
-                                        class: "btn-primary",
-                                        style: if *quick_risk.read() == risk { "opacity: 1; text-align: left; justify-content: flex-start;" } else { "opacity: 0.65; text-align: left; justify-content: flex-start;" },
+                                        class: if *quick_risk.read() == risk { "btn-primary bot-form-choice-btn is-active" } else { "btn-primary bot-form-choice-btn" },
                                         onclick: move |_| {
                                             quick_risk.set(risk);
                                             form.with_mut(|f| apply_quick_launch_preset(f, risk, *quick_style.read()));
@@ -622,8 +763,7 @@ pub fn BotForm(
                     if quick_step_value > 1 {
                         button {
                             r#type: "button",
-                            class: "btn-primary",
-                            style: "opacity: 0.7;",
+                            class: "btn-primary bot-form-nav-btn secondary",
                             onclick: move |_| quick_step.set(quick_step_value.saturating_sub(1)),
                             "Back"
                         }
@@ -631,7 +771,7 @@ pub fn BotForm(
                     if quick_step_value < wizard_total_steps {
                         button {
                             r#type: "button",
-                            class: "btn-primary",
+                            class: "btn-primary bot-form-nav-btn",
                             disabled: !can_advance_wizard,
                             onclick: move |_| {
                                 if can_advance_wizard {
@@ -695,8 +835,7 @@ pub fn BotForm(
                 }
             }
             button {
-                class: "btn-primary",
-                style: "margin-top: 0.75rem;",
+                class: "btn-primary bot-form-submit-btn",
                 disabled: submit_disabled,
                 onclick: move |_| {
                     if submit_disabled {
@@ -750,7 +889,7 @@ pub fn BotForm(
                         status.set(Some("Bot creation is only supported in the web build.".to_string()));
                     }
                 },
-                { if *is_submitting.read() { "Creating..." } else { "Create Bot" } }
+                { if *is_submitting.read() { "Creating..." } else { "+ Create Bot" } }
             }
         }
     }

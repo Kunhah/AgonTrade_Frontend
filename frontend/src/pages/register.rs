@@ -584,6 +584,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                                                 option { value: "link", "Link" }
                                                 option { value: "paypal", "PayPal" }
                                                 option { value: "crypto", "Crypto" }
+                                                option { value: "performance", "Pay tied to performance" }
                                             }
                                         }
                                     }
@@ -742,12 +743,12 @@ fn register_tier_options() -> Vec<RegisterTierOption> {
     vec![
         RegisterTierOption {
             id: "free",
-            name: "Starter",
+            name: "Free",
             price: "$0",
             summary: "Open your account with the free workspace and one bot slot.",
             featured: false,
             accent: "rgba(125, 211, 252, 0.48)",
-            bullets: ["1 active bot", "2 Monte Carlo simulations", "Monthly spending cap: $0"],
+            bullets: ["1 active bot", "2 Monte Carlo simulations", "Monthly trading volume: $1,000"],
         },
         RegisterTierOption {
             id: "basic",
@@ -756,7 +757,7 @@ fn register_tier_options() -> Vec<RegisterTierOption> {
             summary: "More bots, more research depth, and a clean step up from Starter.",
             featured: false,
             accent: "rgba(96, 165, 250, 0.48)",
-            bullets: ["Expanded bot capacity", "10 Monte Carlo simulations", "Monthly spending cap: $2,500"],
+            bullets: ["Expanded bot capacity", "10 Monte Carlo simulations", "Monthly trading volume: $10,000"],
         },
         RegisterTierOption {
             id: "pro",
@@ -765,7 +766,7 @@ fn register_tier_options() -> Vec<RegisterTierOption> {
             summary: "Best balance of bot capacity, simulations, and execution features.",
             featured: true,
             accent: "rgba(52, 211, 153, 0.72)",
-            bullets: ["Balanced execution limits", "50 Monte Carlo simulations", "Monthly spending cap: $10,000"],
+            bullets: ["Balanced execution limits", "50 Monte Carlo simulations", "Monthly trading volume: $35,000"],
         },
         RegisterTierOption {
             id: "advanced",
@@ -774,7 +775,16 @@ fn register_tier_options() -> Vec<RegisterTierOption> {
             summary: "Higher limits and stronger research depth for active operators.",
             featured: false,
             accent: "rgba(250, 204, 21, 0.48)",
-            bullets: ["Higher execution ceilings", "200 Monte Carlo simulations", "Monthly spending cap: $25,000"],
+            bullets: ["Higher execution ceilings", "200 Monte Carlo simulations", "Monthly trading volume: $100,000"],
+        },
+        RegisterTierOption {
+            id: "vip",
+            name: "VIP",
+            price: "$277.70/mo",
+            summary: "Large-scale retail access with premium limits and expanded operational headroom.",
+            featured: false,
+            accent: "rgba(168, 85, 247, 0.48)",
+            bullets: ["50 Trading Bots", "1000 Monte Carlo simulations", "Monthly trading volume: $350,000"],
         }
     ]
 }
@@ -817,7 +827,7 @@ fn initial_selected_billing() -> String {
 
 fn initial_selected_payment_method() -> String {
     query_param("payment_method")
-        .filter(|value| matches!(value.as_str(), "card" | "link" | "paypal" | "crypto"))
+        .filter(|value| matches!(value.as_str(), "card" | "link" | "paypal" | "crypto" | "performance"))
         .unwrap_or_else(|| "card".to_string())
 }
 

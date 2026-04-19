@@ -122,6 +122,7 @@ pub fn ProfilePage(lang: Language) -> Element {
     let mut active_tab = use_signal(initial_profile_tab);
     let mut billing_period = use_signal(|| "monthly".to_string());
     let mut payment_method = use_signal(|| "card".to_string());
+    let mut selected_upgrade_plan = use_signal(|| Option::<String>::None);
     let checkout_loading = use_signal(|| false);
     let checkout_status = use_signal(|| Option::<String>::None);
     let billing_portal_loading = use_signal(|| false);
@@ -590,6 +591,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                     option { value: "link", "Link" }
                                                     option { value: "paypal", "PayPal" }
                                                     option { value: "crypto", "Crypto" }
+                                                    option { value: "performance", "Pay tied to performance" }
                                                 }
                                             }
                                         }
@@ -605,13 +607,21 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                 let payment_method = payment_method.clone();
                                                 let checkout_loading = checkout_loading.clone();
                                                 let checkout_status = checkout_status.clone();
+                                                let mut selected_upgrade_plan = selected_upgrade_plan.clone();
                                                 let language = language;
+                                                let is_selected = selected_upgrade_plan
+                                                    .read()
+                                                    .as_ref()
+                                                    .map(|value| value == plan.id)
+                                                    .unwrap_or(false);
                                                 rsx! {
                                                     div {
+                                                        onclick: move |_| selected_upgrade_plan.set(Some(plan.id.to_string())),
                                                         style: format!(
-                                                            "position: relative; border-radius: 22px; padding: 1rem; min-height: 220px; border: 1px solid {}; background: {}; display: flex; flex-direction: column; gap: 0.55rem;",
+                                                            "position: relative; border-radius: 22px; padding: 1rem; min-height: 220px; border: 1px solid {}; background: {}; display: flex; flex-direction: column; gap: 0.55rem; {}",
                                                             if plan.featured { "rgba(0,182,133,0.45)" } else { "rgba(255,255,255,0.08)" },
                                                             if plan.featured { "linear-gradient(180deg, rgba(12,33,31,0.96), rgba(10,16,22,0.94))" } else { "rgba(13,16,22,0.82)" },
+                                                            if is_selected { "box-shadow: 0 0 0 2px rgba(0,182,133,0.25);" } else { "" },
                                                         ),
                                                         if plan.featured {
                                                             span { style: "position: absolute; top: 0.9rem; right: 0.9rem; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.08em; border-radius: 999px; padding: 0.2rem 0.55rem; color: #04140f; background: #33d69f; border: 1px solid rgba(255,255,255,0.24);", "MOST POPULAR" }
@@ -619,6 +629,9 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                         div { style: "font-size: 0.85rem; color: var(--text-muted);", "Plan" }
                                                         h4 { style: "margin: 0; color: var(--text-light);", "{plan.name}" }
                                                         div { style: "font-size: 1.4rem; font-weight: 700; color: var(--accent-green);", "{display_upgrade_price(plan, billing_period.read().as_str())}" }
+                                                        if billing_period.read().as_str() == "annual" && plan.id != "enterprise" {
+                                                            p { style: "margin: 0; color: rgba(148,163,184,0.9); font-size: 0.9rem; line-height: 1.3;", "Annual billing: 12 months for the price of 10." }
+                                                        }
                                                         p { style: "margin: 0; color: var(--text-muted); line-height: 1.45;", "{plan.summary}" }
                                                         div { style: "margin-top: auto;" ,
                                                             if profile.read().tier == plan.tier_value {
@@ -631,6 +644,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                                     disabled: *checkout_loading.read(),
                                                                     style: "width: 100%;",
                                                                     onclick: move |_| {
+                                                                        selected_upgrade_plan.set(Some(plan.id.to_string()));
                                                                         let tier = plan.id.to_string();
                                                                         let billing = billing_period.read().clone();
                                                                         let payment = payment_method.read().clone();
@@ -1370,7 +1384,7 @@ fn upgrade_plans() -> Vec<UpgradePlan> {
             id: "basic",
             name: "Basic",
             monthly_price: "$27.70/mo",
-            summary: "Three bots, more backtests, and a stronger starter operating range.",
+            summary: "Three bots, more backtests, and a stronger starter operating range. Monthly trading volume: $10,000.",
             tier_value: 1,
             featured: false,
         },
@@ -1378,7 +1392,7 @@ fn upgrade_plans() -> Vec<UpgradePlan> {
             id: "pro",
             name: "Pro",
             monthly_price: "$77.70/mo",
-            summary: "The most balanced plan for active users. More bots, more simulations, and better execution depth.",
+            summary: "The most balanced plan for active users. More bots, more simulations, and better execution depth. Monthly trading volume: $35,000.",
             tier_value: 2,
             featured: true,
         },
@@ -1386,7 +1400,7 @@ fn upgrade_plans() -> Vec<UpgradePlan> {
             id: "advanced",
             name: "Advanced",
             monthly_price: "$147.70/mo",
-            summary: "Higher throughput, stronger research limits, and better support posture.",
+            summary: "Higher throughput, stronger research limits, and better support posture. Monthly trading volume: $100,000.",
             tier_value: 3,
             featured: false,
         },
@@ -1394,7 +1408,7 @@ fn upgrade_plans() -> Vec<UpgradePlan> {
             id: "vip",
             name: "VIP",
             monthly_price: "$277.70/mo",
-            summary: "Large-scale retail access with premium limits and expanded operational headroom.",
+            summary: "Large-scale retail access with premium limits and expanded operational headroom. Monthly trading volume: $350,000.",
             tier_value: 4,
             featured: false,
         },
@@ -1402,7 +1416,7 @@ fn upgrade_plans() -> Vec<UpgradePlan> {
             id: "fund",
             name: "Fund",
             monthly_price: "$477.70/mo",
-            summary: "Fund-level trading capacity with highest allowance and support.",
+            summary: "Fund-level trading capacity with highest allowance and support. Monthly trading volume: $800,000.",
             tier_value: 5,
             featured: false,
         },
@@ -1410,7 +1424,7 @@ fn upgrade_plans() -> Vec<UpgradePlan> {
             id: "enterprise",
             name: "Enterprise",
             monthly_price: "Custom",
-            summary: "Custom infrastructure, negotiated billing, and sales-assisted onboarding.",
+            summary: "Custom infrastructure, negotiated billing, and sales-assisted onboarding. Monthly trading volume: Unlimited.",
             tier_value: 6,
             featured: false,
         },

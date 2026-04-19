@@ -1,8 +1,6 @@
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 use serde::Deserialize;
-
-#[cfg(target_arch = "wasm32")]
 use serde_json::Value;
 
 #[cfg(target_arch = "wasm32")]
@@ -47,6 +45,43 @@ impl Default for DataSource {
     }
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BotSignalSnapshot {
+    pub buy_strength: Option<f64>,
+    pub sell_strength: Option<f64>,
+    pub recommendation: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BotIchimokuSnapshot {
+    pub tenkan_sen: Option<f64>,
+    pub kijun_sen: Option<f64>,
+    pub senkou_span_a: Option<f64>,
+    pub senkou_span_b: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BotRealtimeSnapshot {
+    pub msg_type: Option<String>,
+    pub symbol: Option<String>,
+    pub price: Option<f64>,
+    pub volume: Option<f64>,
+    pub change_24h: Option<f64>,
+    pub rsi: Option<f64>,
+    pub vwap: Option<f64>,
+    pub macd: Option<f64>,
+    pub signal: Option<f64>,
+    pub ema_short: Option<f64>,
+    pub ema_long: Option<f64>,
+    pub bollinger_upper: Option<f64>,
+    pub bollinger_lower: Option<f64>,
+    pub ichimoku: BotIchimokuSnapshot,
+    pub signals: BotSignalSnapshot,
+    pub trade_type: Option<String>,
+    pub trade_quantity: Option<f64>,
+    pub trade_price: Option<f64>,
+}
+
 #[derive(Debug, Clone, Deserialize)]
 struct BinanceKlineEvent {
     #[serde(rename = "e")]
@@ -79,6 +114,10 @@ struct BinanceKline {
 struct TradingBotCandleMessage {
     #[serde(rename = "type")]
     msg_type: Option<String>,
+    bot_name: Option<String>,
+    symbol: Option<String>,
+    timestamp: Option<String>,
+    data: Option<TradingBotTickData>,
     candle: Option<TradingBotCandle>,
     candles: Option<Vec<TradingBotCandle>>,
 }
@@ -91,6 +130,26 @@ struct TradingBotCandle {
     low: f64,
     close: f64,
     volume: f64,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct TradingBotTickData {
+    price: Option<Value>,
+    volume: Option<Value>,
+    change_24h: Option<Value>,
+    change_percent_24h: Option<Value>,
+    rsi: Option<Value>,
+    vwap: Option<Value>,
+    macd: Option<Value>,
+    signal: Option<Value>,
+    ema_short: Option<Value>,
+    ema_long: Option<Value>,
+    bollinger_upper: Option<Value>,
+    bollinger_lower: Option<Value>,
+    ichimoku: Option<Value>,
+    signals: Option<Value>,
+    trade_type: Option<String>,
+    quantity: Option<Value>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -139,6 +198,7 @@ impl Drop for WsHandle {
 pub fn LiveCandleGraph(
     #[props(default = DataSource::Mock)] source: DataSource,
     #[props(default = 260)] height: u32,
+    #[props(default)] on_bot_snapshot: Option<EventHandler<BotRealtimeSnapshot>>,
 ) -> Element {
     let mut candles = use_signal(Vec::<Candle>::new);
     let mut connection_status = use_signal(|| "Connecting...");
@@ -329,7 +389,26 @@ pub fn LiveCandleGraph(
                     display_pair.set("Bot Data".to_string());
                     display_timeframe.set("Live".to_string());
                     connection_status.set("Connecting...");
-                    if let Some(handle) = create_bot_ws(ws_url.clone(), candles, connection_status) {
+                    spawn_local({
+                        let mut candles = candles.clone();
+                        let mut status = connection_status.clone();
+                        async move {
+                            TimeoutFuture::new(4000).await;
+                            let status_value = *status.read();
+                            if candles.read().is_empty()
+                                && (status_value == "Connecting..." || status_value == "Error")
+                            {
+                                candles.set(mock_live_candles());
+                                status.set("Offline preview");
+                            }
+                        }
+                    });
+                    if let Some(handle) = create_bot_ws(
+                        ws_url.clone(),
+                        candles,
+                        connection_status,
+                        on_bot_snapshot.clone(),
+                    ) {
                         ws_handle.set(Some(Rc::new(RefCell::new(Some(handle)))));
                     } else {
                         connection_status.set("Error");
@@ -1127,6 +1206,7 @@ fn create_bot_ws(
     ws_url: String,
     mut candles: Signal<Vec<Candle>>,
     mut status: Signal<&'static str>,
+    on_bot_snapshot: Option<EventHandler<BotRealtimeSnapshot>>,
 ) -> Option<WsHandle> {
     log_ws("bot", &format!("connecting url={}", ws_url));
     let ws = match WebSocket::new(&ws_url) {
@@ -1147,6 +1227,10 @@ fn create_bot_ws(
     let on_message = Closure::wrap(Box::new(move |e: MessageEvent| {
         if let Some(txt) = extract_text_from_message(&e) {
             if let Ok(msg) = serde_json::from_str::<TradingBotCandleMessage>(&txt) {
+                let snapshot = bot_snapshot_from_message(&msg);
+                if let Some(handler) = on_bot_snapshot.as_ref() {
+                    handler.call(snapshot.clone());
+                }
                 if let Some(bot_candles) = msg.candles {
                     let new_candles: Vec<Candle> = bot_candles.into_iter().map(Into::into).collect();
                     candles.set(new_candles);
@@ -1157,6 +1241,25 @@ fn create_bot_ws(
                         current.remove(0);
                     }
                     candles.set(current);
+                } else if matches!(
+                    msg.msg_type.as_deref(),
+                    Some("market_data") | Some("technical_indicators")
+                ) {
+                    let price = msg
+                        .data
+                        .as_ref()
+                        .and_then(|data| data.price.as_ref())
+                        .and_then(|value| Some(value_to_f64(Some(value))))
+                        .unwrap_or_default();
+                    let volume = msg
+                        .data
+                        .as_ref()
+                        .and_then(|data| data.volume.as_ref())
+                        .and_then(|value| Some(value_to_f64(Some(value))))
+                        .unwrap_or_default();
+                    if price > 0.0 {
+                        upsert_tick_candle(candles.clone(), price, volume, 60);
+                    }
                 }
             }
         }
@@ -1222,6 +1325,75 @@ fn value_to_f64(value: Option<&Value>) -> f64 {
             }
         }
         None => 0.0,
+    }
+}
+
+fn value_to_option_f64(value: Option<&Value>) -> Option<f64> {
+    value.and_then(|v| {
+        if let Some(num) = v.as_f64() {
+            Some(num)
+        } else {
+            v.as_str().and_then(|txt| txt.parse().ok())
+        }
+    })
+}
+
+fn bot_snapshot_from_message(msg: &TradingBotCandleMessage) -> BotRealtimeSnapshot {
+    let ichimoku = msg
+        .data
+        .as_ref()
+        .and_then(|data| data.ichimoku.as_ref())
+        .cloned()
+        .unwrap_or(Value::Null);
+    let signals = msg
+        .data
+        .as_ref()
+        .and_then(|data| data.signals.as_ref())
+        .cloned()
+        .unwrap_or(Value::Null);
+
+    BotRealtimeSnapshot {
+        msg_type: msg.msg_type.clone(),
+        symbol: msg.symbol.clone(),
+        price: value_to_option_f64(msg.data.as_ref().and_then(|data| data.price.as_ref())),
+        volume: value_to_option_f64(msg.data.as_ref().and_then(|data| data.volume.as_ref())),
+        change_24h: value_to_option_f64(
+            msg.data
+                .as_ref()
+                .and_then(|data| data.change_percent_24h.as_ref().or(data.change_24h.as_ref())),
+        ),
+        rsi: value_to_option_f64(msg.data.as_ref().and_then(|data| data.rsi.as_ref())),
+        vwap: value_to_option_f64(msg.data.as_ref().and_then(|data| data.vwap.as_ref())),
+        macd: value_to_option_f64(msg.data.as_ref().and_then(|data| data.macd.as_ref())),
+        signal: value_to_option_f64(msg.data.as_ref().and_then(|data| data.signal.as_ref())),
+        ema_short: value_to_option_f64(msg.data.as_ref().and_then(|data| data.ema_short.as_ref())),
+        ema_long: value_to_option_f64(msg.data.as_ref().and_then(|data| data.ema_long.as_ref())),
+        bollinger_upper: value_to_option_f64(
+            msg.data.as_ref().and_then(|data| data.bollinger_upper.as_ref()),
+        ),
+        bollinger_lower: value_to_option_f64(
+            msg.data.as_ref().and_then(|data| data.bollinger_lower.as_ref()),
+        ),
+        ichimoku: BotIchimokuSnapshot {
+            tenkan_sen: value_to_option_f64(ichimoku.get("tenkan_sen")),
+            kijun_sen: value_to_option_f64(ichimoku.get("kijun_sen")),
+            senkou_span_a: value_to_option_f64(ichimoku.get("senkou_span_a")),
+            senkou_span_b: value_to_option_f64(ichimoku.get("senkou_span_b")),
+        },
+        signals: BotSignalSnapshot {
+            buy_strength: value_to_option_f64(signals.get("buy_strength")),
+            sell_strength: value_to_option_f64(signals.get("sell_strength")),
+            recommendation: signals
+                .get("recommendation")
+                .and_then(|value| value.as_str())
+                .map(|value| value.to_string()),
+        },
+        trade_type: msg
+            .data
+            .as_ref()
+            .and_then(|data| data.trade_type.clone()),
+        trade_quantity: value_to_option_f64(msg.data.as_ref().and_then(|data| data.quantity.as_ref())),
+        trade_price: value_to_option_f64(msg.data.as_ref().and_then(|data| data.price.as_ref())),
     }
 }
 

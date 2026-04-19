@@ -16,7 +16,7 @@ use crate::components::allowance_approval::AllowanceApprovalCard;
 #[cfg(target_arch = "wasm32")]
 use crate::components::allowance_approval::looks_like_allowance_error;
 use crate::components::bot_form::{BotForm, StoredCredentialOption, SupportedBrokerOption};
-use crate::components::live_candle_graph::{DataSource, LiveCandleGraph};
+use crate::components::live_candle_graph::{BotRealtimeSnapshot, DataSource, LiveCandleGraph};
 use crate::components::market_data::MarketDataWidget;
 use crate::components::org_panel::OrgPanel;
 use crate::components::strategy_forms::{
@@ -50,36 +50,116 @@ const DASHBOARD_CSS: &str = r#"
                         border: 1px solid rgba(255,255,255,0.05);
                         border-radius: 28px;
                         box-shadow: 0 28px 64px rgba(0,0,0,0.42);
+                        position: relative;
+                        overflow: hidden;
+                    }
+
+                    .dex-shell::before {
+                        content: '';
+                        position: absolute;
+                        inset: 0;
+                        background:
+                            linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px),
+                            linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px);
+                        background-size: 48px 48px;
+                        mask-image: linear-gradient(180deg, rgba(0,0,0,0.45), transparent 85%);
+                        pointer-events: none;
+                    }
+
+                    .dex-shell::after {
+                        content: '';
+                        position: absolute;
+                        top: 0;
+                        left: 1.2rem;
+                        right: 1.2rem;
+                        height: 1px;
+                        background: linear-gradient(90deg, transparent, rgba(0, 200, 150, 0.35), transparent);
+                        pointer-events: none;
                     }
 
                     .dex-topbar {
-                        display: flex;
-                        align-items: center;
-                        justify-content: space-between;
+                        display: grid;
+                        grid-template-columns: minmax(0, 1.3fr) minmax(280px, 0.7fr);
                         gap: 1rem;
-                        padding: 0.9rem 1.4rem;
-                        margin-bottom: 1rem;
-                        background: linear-gradient(135deg, rgba(8, 14, 26, 0.98), rgba(10, 20, 36, 0.96));
+                        padding: 1.15rem 1.4rem 1.2rem;
+                        margin-bottom: 1.2rem;
+                        background:
+                            linear-gradient(135deg, rgba(8, 14, 26, 0.98), rgba(10, 20, 36, 0.96)),
+                            radial-gradient(circle at top right, rgba(0, 200, 150, 0.09), transparent 40%);
                         border: 1px solid rgba(255,255,255,0.07);
-                        border-radius: 18px;
+                        border-radius: 22px;
                         backdrop-filter: blur(16px);
                         box-shadow: 0 4px 24px rgba(0,0,0,0.3), inset 0 1px 0 rgba(255,255,255,0.04);
+                        position: relative;
+                        overflow: hidden;
                     }
 
                     .dex-topbar-left {
                         display: flex;
-                        align-items: center;
+                        align-items: flex-start;
                         gap: 1rem;
+                    }
+
+                    .dex-topbar-identity {
+                        display: flex;
+                        gap: 1rem;
+                        align-items: flex-start;
+                    }
+
+                    .dex-topbar-mark {
+                        width: 54px;
+                        height: 54px;
+                        border-radius: 18px;
+                        border: 1px solid rgba(0, 200, 150, 0.22);
+                        background:
+                            linear-gradient(135deg, rgba(0, 200, 150, 0.18), rgba(0, 200, 150, 0.06)),
+                            linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
+                        color: #00c896;
+                        display: grid;
+                        place-items: center;
+                        font-size: 1.1rem;
+                        font-weight: 800;
+                        letter-spacing: -0.04em;
+                        box-shadow: inset 0 1px 0 rgba(255,255,255,0.05);
+                        flex-shrink: 0;
                     }
 
                     .dex-logo-badge {
                         display: flex;
-                        align-items: center;
-                        gap: 0.5rem;
-                        color: #00c896;
+                        align-items: flex-start;
+                        gap: 0.2rem;
+                        color: #f8fafc;
                         font-weight: 800;
-                        font-size: 1.05rem;
-                        letter-spacing: -0.02em;
+                        font-size: 1.7rem;
+                        letter-spacing: -0.04em;
+                        flex-direction: column;
+                        line-height: 0.98;
+                    }
+
+                    .dex-logo-kicker {
+                        color: rgba(148, 163, 184, 0.74);
+                        font-size: 0.68rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.18em;
+                    }
+
+                    .dex-logo-name {
+                        color: #f8fafc;
+                    }
+
+                    .dex-topbar-stack {
+                        display: flex;
+                        flex-direction: column;
+                        min-width: 0;
+                    }
+
+                    .dex-topbar-copy {
+                        margin-top: 0.7rem;
+                        max-width: 38rem;
+                        color: rgba(226, 232, 240, 0.76);
+                        font-size: 0.95rem;
+                        line-height: 1.7;
                     }
 
                     .dex-user-info {
@@ -101,19 +181,127 @@ const DASHBOARD_CSS: &str = r#"
                         text-transform: uppercase;
                     }
 
+                    .dex-topbar-meta {
+                        display: flex;
+                        align-items: center;
+                        gap: 0.75rem;
+                        flex-wrap: wrap;
+                        margin-top: 0.95rem;
+                    }
+
+                    .dex-topbar-nav {
+                        display: flex;
+                        gap: 0.55rem;
+                        flex-wrap: wrap;
+                    }
+
+                    .dex-topbar-link {
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 0.45rem;
+                        padding: 0.72rem 0.98rem;
+                        border-radius: 14px;
+                        border: 1px solid rgba(255,255,255,0.07);
+                        background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.015));
+                        color: rgba(226,232,240,0.82);
+                        text-decoration: none;
+                        font-size: 0.82rem;
+                        font-weight: 700;
+                        letter-spacing: 0.03em;
+                        transition: transform 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease;
+                    }
+
+                    .dex-topbar-link:hover {
+                        transform: translateY(-1px);
+                        color: #f8fafc;
+                        border-color: rgba(0, 200, 150, 0.22);
+                        box-shadow: 0 10px 24px rgba(0,0,0,0.16);
+                    }
+
+                    .dex-topbar-link.is-quiet {
+                        color: rgba(148,163,184,0.88);
+                    }
+
+                    .dex-topbar-panel {
+                        min-height: 100%;
+                        padding: 1rem 1.05rem;
+                        border-radius: 18px;
+                        border: 1px solid rgba(255,255,255,0.07);
+                        background:
+                            linear-gradient(180deg, rgba(255,255,255,0.045), rgba(255,255,255,0.02)),
+                            radial-gradient(circle at top right, rgba(0, 200, 150, 0.1), transparent 45%);
+                        display: flex;
+                        flex-direction: column;
+                        justify-content: space-between;
+                        gap: 1rem;
+                    }
+
+                    .dex-topbar-panel-kicker {
+                        color: rgba(148, 163, 184, 0.65);
+                        font-size: 0.68rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.14em;
+                    }
+
+                    .dex-topbar-panel-title {
+                        color: #f8fafc;
+                        font-size: 1rem;
+                        font-weight: 700;
+                        letter-spacing: -0.02em;
+                        margin-top: 0.3rem;
+                    }
+
+                    .dex-topbar-panel-copy {
+                        color: rgba(226, 232, 240, 0.7);
+                        font-size: 0.84rem;
+                        line-height: 1.6;
+                        margin-top: 0.45rem;
+                    }
+
+                    .dex-topbar-panel-grid {
+                        display: grid;
+                        grid-template-columns: repeat(2, minmax(0, 1fr));
+                        gap: 0.75rem;
+                    }
+
+                    .dex-topbar-metric {
+                        padding-top: 0.75rem;
+                        border-top: 1px solid rgba(255,255,255,0.07);
+                    }
+
+                    .dex-topbar-metric-value {
+                        color: #f8fafc;
+                        font-size: 1.15rem;
+                        font-weight: 800;
+                        letter-spacing: -0.03em;
+                        font-family: "IBM Plex Mono", monospace;
+                    }
+
+                    .dex-topbar-metric-label {
+                        color: rgba(148, 163, 184, 0.62);
+                        font-size: 0.66rem;
+                        font-weight: 700;
+                        text-transform: uppercase;
+                        letter-spacing: 0.12em;
+                        margin-top: 0.2rem;
+                    }
+
                     .dex-stats-bar {
                         display: grid;
                         grid-template-columns: repeat(4, minmax(0, 1fr));
-                        gap: 0.7rem;
-                        margin-bottom: 1rem;
+                        gap: 0.85rem;
+                        margin-bottom: 1.25rem;
                     }
 
                     .dex-stat {
-                        padding: 0.9rem 1rem 0.9rem 1.1rem;
-                        background: linear-gradient(135deg, rgba(10, 18, 32, 0.95), rgba(6, 12, 22, 0.98));
+                        padding: 1rem 1rem 1rem 1.1rem;
+                        background:
+                            linear-gradient(135deg, rgba(10, 18, 32, 0.95), rgba(6, 12, 22, 0.98)),
+                            linear-gradient(180deg, rgba(255,255,255,0.02), transparent);
                         border: 1px solid rgba(255,255,255,0.06);
                         border-left: 3px solid rgba(0, 200, 150, 0.45);
-                        border-radius: 14px;
+                        border-radius: 18px;
                         position: relative;
                         overflow: hidden;
                         transition: border-color 200ms ease, box-shadow 200ms ease, transform 150ms ease;
@@ -178,9 +366,9 @@ const DASHBOARD_CSS: &str = r#"
                     .dex-layout {
                         display: grid;
                         grid-template-columns: 276px 1fr;
-                        gap: 0.85rem;
+                        gap: 1rem;
                         align-items: start;
-                        margin-bottom: 1rem;
+                        margin-bottom: 1.15rem;
                     }
 
                     .dex-bot-sidebar {
@@ -198,23 +386,63 @@ const DASHBOARD_CSS: &str = r#"
                     .dex-create-btn {
                         display: flex;
                         align-items: center;
-                        justify-content: center;
-                        gap: 0.5rem;
+                        justify-content: flex-start;
+                        gap: 0.8rem;
                         width: 100%;
-                        padding: 0.9rem 1.4rem;
-                        background: linear-gradient(135deg, #00c896, #00a87a);
-                        border: none;
-                        border-radius: 20px;
-                        color: #051510;
+                        padding: 1rem 1.05rem;
+                        background:
+                            linear-gradient(135deg, rgba(0, 200, 150, 0.22), rgba(0, 200, 150, 0.08)),
+                            linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
+                        border: 1px solid rgba(0, 200, 150, 0.28);
+                        border-radius: 22px;
+                        color: #f8fafc;
                         font-weight: 700;
                         font-size: 0.88rem;
                         cursor: pointer;
-                        transition: opacity 150ms ease, transform 100ms ease;
+                        transition: opacity 150ms ease, transform 100ms ease, box-shadow 150ms ease, border-color 150ms ease;
+                        text-align: left;
+                        box-shadow: inset 0 0 0 1px rgba(0, 200, 150, 0.08), 0 12px 28px rgba(0,0,0,0.2);
                     }
 
                     .dex-create-btn:hover {
-                        opacity: 0.9;
                         transform: translateY(-1px);
+                        border-color: rgba(0, 200, 150, 0.42);
+                        box-shadow: inset 0 0 0 1px rgba(0, 200, 150, 0.12), 0 16px 34px rgba(0,0,0,0.24);
+                    }
+
+                    .dex-create-plus {
+                        width: 42px;
+                        height: 42px;
+                        border-radius: 14px;
+                        border: 1px solid rgba(0, 200, 150, 0.26);
+                        background: rgba(255,255,255,0.06);
+                        color: #00c896;
+                        display: grid;
+                        place-items: center;
+                        font-size: 1.3rem;
+                        font-weight: 800;
+                        flex-shrink: 0;
+                        box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+                    }
+
+                    .dex-create-copy {
+                        display: flex;
+                        flex-direction: column;
+                        gap: 0.18rem;
+                    }
+
+                    .dex-create-title {
+                        color: #f8fafc;
+                        font-size: 0.92rem;
+                        font-weight: 800;
+                        letter-spacing: -0.02em;
+                    }
+
+                    .dex-create-subtitle {
+                        color: rgba(148, 163, 184, 0.72);
+                        font-size: 0.72rem;
+                        letter-spacing: 0.08em;
+                        text-transform: uppercase;
                     }
 
                     .dex-bot-card {
@@ -348,13 +576,15 @@ const DASHBOARD_CSS: &str = r#"
                     .dex-main-panel {
                         display: flex;
                         flex-direction: column;
-                        gap: 0.85rem;
+                        gap: 1rem;
                         min-width: 0;
-                        padding: 0.35rem;
+                        padding: 0.5rem;
                         background: linear-gradient(180deg, rgba(8, 14, 26, 0.94), rgba(5, 10, 20, 0.94));
                         border: 1px solid rgba(255,255,255,0.05);
-                        border-radius: 24px;
+                        border-radius: 28px;
                         box-shadow: inset 0 1px 0 rgba(255,255,255,0.02);
+                        position: relative;
+                        overflow: hidden;
                     }
 
                     .dex-bot-header {
@@ -366,7 +596,7 @@ const DASHBOARD_CSS: &str = r#"
                         padding: 1rem 1.2rem;
                         background: linear-gradient(135deg, rgba(8, 14, 26, 0.97), rgba(10, 20, 36, 0.95));
                         border: 1px solid rgba(255,255,255,0.07);
-                        border-radius: 16px;
+                        border-radius: 20px;
                     }
 
                     .dex-pair-icon {
@@ -447,11 +677,11 @@ const DASHBOARD_CSS: &str = r#"
                     .dex-tab-nav {
                         display: flex;
                         flex-wrap: wrap;
-                        gap: 0.25rem;
-                        padding: 0.45rem;
+                        gap: 0.35rem;
+                        padding: 0.55rem;
                         background: rgba(4, 8, 18, 0.92);
                         border: 1px solid rgba(255,255,255,0.06);
-                        border-radius: 18px;
+                        border-radius: 20px;
                     }
 
                     .dex-tab-btn {
@@ -1049,6 +1279,12 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     @media (max-width: 1100px) {
+                        .dex-topbar {
+                            grid-template-columns: 1fr;
+                        }
+                        .dex-topbar-identity {
+                            align-items: flex-start;
+                        }
                         .dex-layout {
                             grid-template-columns: 240px 1fr;
                         }
@@ -1069,6 +1305,9 @@ const DASHBOARD_CSS: &str = r#"
                         }
                         .dex-create-btn {
                             grid-column: 1 / -1;
+                        }
+                        .dex-topbar-panel-grid {
+                            grid-template-columns: 1fr;
                         }
                         .dex-stats-bar {
                             grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1199,10 +1438,49 @@ struct Indicators {
     rsi: Option<f64>,
     macd: Option<f64>,
     ema: Option<f64>,
+    ema_long: Option<f64>,
     vwap: Option<f64>,
+    signal: Option<f64>,
+    bollinger_upper: Option<f64>,
+    bollinger_lower: Option<f64>,
+    tenkan_sen: Option<f64>,
+    kijun_sen: Option<f64>,
+    senkou_span_a: Option<f64>,
+    senkou_span_b: Option<f64>,
     buy_strength: Option<f64>,
     sell_strength: Option<f64>,
     recommendation: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct MlPredictionResult {
+    success: bool,
+    bot_id: String,
+    prediction: f64,
+    threshold: f64,
+    signal: i32,
+    direction: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct MlStatusResult {
+    success: bool,
+    bot_id: String,
+    ml_enabled: bool,
+    sample_size: usize,
+    candle_pattern: Option<String>,
+    prediction: Option<f64>,
+    threshold: Option<f64>,
+    signal: Option<i32>,
+    direction: Option<String>,
+    feedback_score: i32,
+    feedback_label: String,
+    last_realized_profit_loss: Option<f64>,
+    avg_realized_profit_loss: f64,
+    realized_win_rate: f64,
+    total_trades: i64,
+    winning_trades: i64,
+    total_profit_loss: f64,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -1210,6 +1488,32 @@ struct MarketDataState {
     price: Option<f64>,
     volume: Option<f64>,
     change_24h: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct CopySource {
+    #[serde(default)]
+    bot_id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    symbol: String,
+    #[serde(default)]
+    broker: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    is_active: bool,
+    #[serde(default)]
+    simulation_mode: bool,
+    #[serde(default)]
+    total_trades: i32,
+    #[serde(default)]
+    winning_trades: i32,
+    #[serde(default)]
+    win_rate: f64,
+    #[serde(default)]
+    profit: f64,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -1440,6 +1744,7 @@ pub fn DashboardPage(lang: Language) -> Element {
     let indicators = use_signal(Indicators::default);
     let market_data = use_signal(MarketDataState::default);
     let recent_trades = use_signal(Vec::<String>::new);
+    let copy_sources = use_signal(Vec::<CopySource>::new);
     let backtests = use_signal(Vec::<BacktestRun>::new);
     let simulations = use_signal(Vec::<MonteCarloRun>::new);
     let admin_overview = use_signal(AdminOverview::default);
@@ -1459,6 +1764,7 @@ pub fn DashboardPage(lang: Language) -> Element {
     let report_status = use_signal(|| Option::<String>::None);
     let admin_status = use_signal(|| Option::<String>::None);
     let research_status = use_signal(|| Option::<String>::None);
+    let copytrade_status = use_signal(|| Option::<String>::None);
     let usage_status = use_signal(|| Option::<String>::None);
     let billing_status = use_signal(|| Option::<String>::None);
 
@@ -1491,6 +1797,12 @@ pub fn DashboardPage(lang: Language) -> Element {
     let mut sell_amount = use_signal(String::new);
     let buy_status = use_signal(|| Option::<String>::None);
     let sell_status = use_signal(|| Option::<String>::None);
+    let mut ml_prediction = use_signal(|| Option::<f64>::None);
+    let mut ml_signal = use_signal(|| Option::<i32>::None);
+    let mut ml_threshold = use_signal(|| Option::<f64>::None);
+    let mut ml_feedback = use_signal(|| Option::<MlStatusResult>::None);
+    let mut ml_status = use_signal(|| Option::<String>::None);
+    let mut ml_train_status = use_signal(|| Option::<String>::None);
 
     let mut credential_broker = use_signal(String::new);
     let mut credential_label = use_signal(String::new);
@@ -1524,7 +1836,7 @@ pub fn DashboardPage(lang: Language) -> Element {
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![auth_checked, username, user_email, user_tier, is_admin_user, user_email_verified, user_two_factor_enabled, bots, brokers, credentials, stats, selected_bot_id, credential_status, usage_snapshot, usage_status, recent_invoices];
+            to_owned![auth_checked, username, user_email, user_tier, is_admin_user, user_email_verified, user_two_factor_enabled, bots, brokers, credentials, stats, selected_bot_id, credential_status, usage_snapshot, usage_status, recent_invoices, copy_sources, copytrade_status];
             let navigator = navigator.clone();
             move || {
                 if *auth_checked.read() {
@@ -1562,6 +1874,10 @@ pub fn DashboardPage(lang: Language) -> Element {
                     bots.set(bot_list);
                     brokers.set(broker_list);
                     credentials.set(credential_list);
+                    if let Ok(sources) = fetch_copy_sources().await {
+                        copy_sources.set(sources);
+                        copytrade_status.set(Some("Public copy-trading sources loaded.".to_string()));
+                    }
                     credential_status.set(Some("Credentials loaded.".to_string()));
                     auth_checked.set(true);
                 });
@@ -1595,7 +1911,7 @@ pub fn DashboardPage(lang: Language) -> Element {
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![username, bots, selected_bot_id, indicators, market_data, recent_trades, backtests, simulations, metrics_status, research_status, show_allowance];
+            to_owned![username, bots, selected_bot_id, indicators, market_data, recent_trades, backtests, simulations, metrics_status, research_status, show_allowance, ml_prediction, ml_signal, ml_threshold, ml_feedback, ml_status];
             move || {
                 if username.read().is_empty() {
                     return;
@@ -1613,6 +1929,11 @@ pub fn DashboardPage(lang: Language) -> Element {
                     recent_trades.set(Vec::new());
                     backtests.set(Vec::new());
                     simulations.set(Vec::new());
+                    ml_prediction.set(None);
+                    ml_signal.set(None);
+                    ml_threshold.set(None);
+                    ml_feedback.set(None);
+                    ml_status.set(None);
                     metrics_status.set(None);
                     research_status.set(None);
                     show_allowance.set(false);
@@ -1632,6 +1953,26 @@ pub fn DashboardPage(lang: Language) -> Element {
                     }
                     if let Ok(next) = fetch_recent_trade_items(&bot.id).await {
                         recent_trades.set(next);
+                    }
+                    match fetch_ml_status(&bot.id).await {
+                        Ok(next) => {
+                            ml_prediction.set(next.prediction);
+                            ml_threshold.set(next.threshold);
+                            ml_signal.set(next.signal);
+                            ml_status.set(Some(if next.ml_enabled {
+                                next.direction
+                                    .clone()
+                                    .map(|direction| format!("{direction} signal ready"))
+                                    .unwrap_or_else(|| "ML model ready".to_string())
+                            } else {
+                                "ML disabled for this bot".to_string()
+                            }));
+                            ml_feedback.set(Some(next));
+                        }
+                        Err(err) => {
+                            ml_status.set(Some(format!("ML status unavailable: {err}")));
+                            ml_feedback.set(None);
+                        }
                     }
                     match fetch_bot_backtests(&bot.id).await {
                         Ok(next) => backtests.set(next),
@@ -1702,9 +2043,113 @@ pub fn DashboardPage(lang: Language) -> Element {
         .as_ref()
         .map(|bot| bot.symbol.clone())
         .unwrap_or_else(|| "BTCUSDT".to_string());
-    let chart_source = DataSource::Binance {
-        symbol: to_market_symbol(&selected_symbol),
-        interval: "1m".to_string(),
+    let chart_source = selected_bot
+        .as_ref()
+        .map(|bot| DataSource::TradingBot {
+            bot_id: bot.id.clone(),
+            ws_url: format!("/ws/{}", bot.id),
+        })
+        .unwrap_or(DataSource::Mock);
+    let handle_bot_snapshot = {
+        to_owned![indicators, market_data, recent_trades];
+        move |snapshot: BotRealtimeSnapshot| {
+            indicators.with_mut(|next| {
+                if let Some(value) = snapshot.rsi {
+                    next.rsi = Some(value);
+                }
+                if let Some(value) = snapshot.macd {
+                    next.macd = Some(value);
+                }
+                if let Some(value) = snapshot.ema_short {
+                    next.ema = Some(value);
+                }
+                if let Some(value) = snapshot.ema_long {
+                    next.ema_long = Some(value);
+                }
+                if let Some(value) = snapshot.vwap {
+                    next.vwap = Some(value);
+                }
+                if let Some(value) = snapshot.signal {
+                    next.signal = Some(value);
+                }
+                if let Some(value) = snapshot.bollinger_upper {
+                    next.bollinger_upper = Some(value);
+                }
+                if let Some(value) = snapshot.bollinger_lower {
+                    next.bollinger_lower = Some(value);
+                }
+                if let Some(value) = snapshot.ichimoku.tenkan_sen {
+                    next.tenkan_sen = Some(value);
+                }
+                if let Some(value) = snapshot.ichimoku.kijun_sen {
+                    next.kijun_sen = Some(value);
+                }
+                if let Some(value) = snapshot.ichimoku.senkou_span_a {
+                    next.senkou_span_a = Some(value);
+                }
+                if let Some(value) = snapshot.ichimoku.senkou_span_b {
+                    next.senkou_span_b = Some(value);
+                }
+                if let Some(value) = snapshot.signals.buy_strength {
+                    next.buy_strength = Some(value);
+                }
+                if let Some(value) = snapshot.signals.sell_strength {
+                    next.sell_strength = Some(value);
+                }
+                if let Some(value) = snapshot.signals.recommendation.clone() {
+                    next.recommendation = Some(value);
+                }
+            });
+            market_data.with_mut(|next| {
+                if let Some(value) = snapshot.price {
+                    next.price = Some(value);
+                }
+                if let Some(value) = snapshot.volume {
+                    next.volume = Some(value);
+                }
+                if let Some(value) = snapshot.change_24h {
+                    next.change_24h = Some(value);
+                }
+            });
+            if matches!(snapshot.msg_type.as_deref(), Some("trade_execution")) {
+                let side = snapshot.trade_type.unwrap_or_else(|| "trade".to_string());
+                let qty = snapshot
+                    .trade_quantity
+                    .map(|value| format!("{value:.4}"))
+                    .unwrap_or_else(|| "--".to_string());
+                let price = snapshot
+                    .trade_price
+                    .map(|value| format!("{value:.4}"))
+                    .unwrap_or_else(|| "--".to_string());
+                recent_trades.with_mut(|items| {
+                    items.insert(0, format!("{side} qty={qty} @ {price}"));
+                    if items.len() > 8 {
+                        items.truncate(8);
+                    }
+                });
+            }
+        }
+    };
+    let follow_public_source = {
+        to_owned![copytrade_status, copy_sources];
+        move |source_bot_id: String| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let mut status = copytrade_status.clone();
+                let mut sources = copy_sources.clone();
+                spawn_local(async move {
+                    match follow_copy_source(&source_bot_id).await {
+                        Ok(message) => {
+                            status.set(Some(message));
+                            if let Ok(next) = fetch_copy_sources().await {
+                                sources.set(next);
+                            }
+                        }
+                        Err(err) => status.set(Some(err)),
+                    }
+                });
+            }
+        }
     };
 
     let run_research_backtest = {
@@ -2688,7 +3133,13 @@ pub fn DashboardPage(lang: Language) -> Element {
 
     let bot_sidebar = rsx! {
         div { class: "dex-bot-sidebar",
-            button { r#type: "button", class: "dex-create-btn", onclick: open_create, "Create Bot" }
+            button { r#type: "button", class: "dex-create-btn", onclick: open_create,
+                span { class: "dex-create-plus", "+" }
+                span { class: "dex-create-copy",
+                    span { class: "dex-create-title", "Create Bot" }
+                    span { class: "dex-create-subtitle", "Launch New Strategy" }
+                }
+            }
             if *loading.read() {
                 div { style: "color: rgba(148,163,184,0.6); font-size: 0.83rem; text-align: center; padding: 0.5rem;", "Loading..." }
             } else if bots.read().is_empty() {
@@ -2863,6 +3314,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                 LiveCandleGraph {
                     source: chart_source,
                     height: 520,
+                    on_bot_snapshot: handle_bot_snapshot,
                 }
                 div { class: "dex-indicator-strip",
                     div { class: "dex-ind-chip",
@@ -2895,6 +3347,45 @@ pub fn DashboardPage(lang: Language) -> Element {
                                 else { "" }
                             },
                             { indicators.read().recommendation.clone().unwrap_or_else(|| "--".to_string()) }
+                        }
+                    }
+                }
+                div { class: "dex-indicator-panel", style: "margin-top: 0.9rem;",
+                    div { class: "dex-section-title", "Copy-Trade Public Sources" }
+                    if let Some(status) = copytrade_status.read().clone() {
+                        div { style: "color: rgba(148,163,184,0.78); font-size: 0.82rem; margin-bottom: 0.85rem;", "{status}" }
+                    }
+                    if copy_sources.read().is_empty() {
+                        div { class: "dex-empty-state",
+                            div { class: "dex-empty-icon", "Copy" }
+                            span { "Public copy-trading sources are being prepared." }
+                        }
+                    } else {
+                        div { class: "dex-indicators-grid",
+                            for source in copy_sources.read().iter() {
+                                {
+                                    let source_id = source.bot_id.clone();
+                                    let button_copy = follow_public_source.clone();
+                                    rsx! {
+                                        div { class: "dex-big-ind",
+                                            div { class: "dex-big-ind-lbl", "{source.name}" }
+                                            div { class: "dex-big-ind-val", "{source.symbol}" }
+                                            div { class: "dex-big-ind-sub", "{source.description}" }
+                                            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.75rem;" ,
+                                                span { class: "dex-chip", style: "padding: 0.4rem 0.55rem;", "Win {source.win_rate:.1}%" }
+                                                span { class: "dex-chip", style: "padding: 0.4rem 0.55rem;", "Trades {source.total_trades}" }
+                                                span { class: "dex-chip", style: "padding: 0.4rem 0.55rem;", "P&L ${source.profit:.2}" }
+                                            }
+                                            button {
+                                                class: "dex-workspace-tab active",
+                                                style: "margin-top: 0.85rem;",
+                                                onclick: move |_| button_copy(source_id.clone()),
+                                                "Copy With One Click"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -2979,6 +3470,258 @@ pub fn DashboardPage(lang: Language) -> Element {
                             { indicators.read().recommendation.clone().unwrap_or_else(|| "Neutral".to_string()) }
                         }
                         div { class: "dex-big-ind-sub", "Bot recommendation" }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "ML Signal" }
+                        div {
+                            class: "dex-big-ind-val",
+                            style: {
+                                match ml_signal.read().clone() {
+                                    Some(1) => "color: #00c896;",
+                                    Some(-1) => "color: #ff7070;",
+                                    _ => "color: #94a3b8;",
+                                }
+                            },
+                            { ml_signal.read().clone().map(|signal| match signal {
+                                1 => "BUY".to_string(),
+                                -1 => "SELL".to_string(),
+                                _ => "HOLD".to_string(),
+                            }).unwrap_or_else(|| "--".to_string()) }
+                        }
+                        div {
+                            class: "dex-big-ind-sub",
+                            { ml_status.read().clone().unwrap_or_else(|| "Run ML to get the next direction.".to_string()) }
+                        }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "ML Prediction" }
+                        div { class: "dex-big-ind-val",
+                            { ml_prediction.read().clone().map(|v| format!("{:.2}%", v * 100.0)).unwrap_or_else(|| "--".to_string()) }
+                        }
+                        div { class: "dex-big-ind-sub", "Estimated return from the ML model" }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "Threshold" }
+                        div { class: "dex-big-ind-val",
+                            { ml_threshold.read().clone().map(|v| format!("{:.2}%", v * 100.0)).unwrap_or_else(|| "--".to_string()) }
+                        }
+                        div { class: "dex-big-ind-sub", "ML signal threshold" }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "ML Feedback" }
+                        div {
+                            class: "dex-big-ind-val",
+                            style: {
+                                match ml_feedback.read().as_ref().map(|item| item.feedback_score) {
+                                    Some(score) if score > 0 => "color: #00c896;",
+                                    Some(score) if score < 0 => "color: #ff7070;",
+                                    _ => "color: #94a3b8;",
+                                }
+                            },
+                            {
+                                ml_feedback.read().as_ref().map(|item| {
+                                    item.feedback_label.to_uppercase()
+                                }).unwrap_or_else(|| "--".to_string())
+                            }
+                        }
+                        div { class: "dex-big-ind-sub",
+                            {
+                                ml_feedback.read().as_ref().and_then(|item| item.last_realized_profit_loss).map(|value| {
+                                    format!("Last realized trade P&L {}", signed_money(value))
+                                }).unwrap_or_else(|| "Feedback updates from realized trade profit.".to_string())
+                            }
+                        }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "Candle Pattern" }
+                        div { class: "dex-big-ind-val",
+                            {
+                                ml_feedback.read().as_ref().and_then(|item| item.candle_pattern.clone()).unwrap_or_else(|| "--".to_string())
+                            }
+                        }
+                        div { class: "dex-big-ind-sub", "Latest recognized candle structure" }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "Realized ML P&L" }
+                        div {
+                            class: "dex-big-ind-val",
+                            style: {
+                                match ml_feedback.read().as_ref().map(|item| item.total_profit_loss) {
+                                    Some(value) if value > 0.0 => "color: #00c896;",
+                                    Some(value) if value < 0.0 => "color: #ff7070;",
+                                    _ => "color: #94a3b8;",
+                                }
+                            },
+                            {
+                                ml_feedback.read().as_ref().map(|item| signed_money(item.total_profit_loss)).unwrap_or_else(|| "--".to_string())
+                            }
+                        }
+                        div { class: "dex-big-ind-sub",
+                            {
+                                ml_feedback.read().as_ref().map(|item| {
+                                    format!(
+                                        "Win rate {} across {} samples",
+                                        percent_from_ratio(item.realized_win_rate),
+                                        item.sample_size
+                                    )
+                                }).unwrap_or_else(|| "Profit feedback from realized trades.".to_string())
+                            }
+                        }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "ML Controls" }
+                        div { class: "dex-big-ind-sub", style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
+                            button {
+                                class: "dex-bot-toggle start",
+                                onclick: {
+                                    let bot_id = selected_bot.as_ref().map(|bot| bot.id.clone()).unwrap_or_default();
+                                    let mut ml_status = ml_status.clone();
+                                    let mut ml_prediction = ml_prediction.clone();
+                                    let mut ml_signal = ml_signal.clone();
+                                    let mut ml_threshold = ml_threshold.clone();
+                                    let mut ml_feedback = ml_feedback.clone();
+                                    move |_| {
+                                        ml_status.set(Some("Running ML prediction...".to_string()));
+                                        #[cfg(target_arch = "wasm32")]
+                                        {
+                                            let bot_id = bot_id.clone();
+                                            spawn_local(async move {
+                                                match fetch_ml_prediction(&bot_id).await {
+                                                    Ok(result) => {
+                                                        ml_prediction.set(Some(result.prediction));
+                                                        ml_threshold.set(Some(result.threshold));
+                                                        ml_signal.set(Some(result.signal));
+                                                        ml_status.set(Some(format!("{} signal ready", result.direction)));
+                                                        if let Ok(status) = fetch_ml_status(&bot_id).await {
+                                                            ml_feedback.set(Some(status));
+                                                        }
+                                                    }
+                                                    Err(err) => {
+                                                        ml_status.set(Some(format!("Prediction failed: {}", err)));
+                                                        ml_prediction.set(None);
+                                                        ml_threshold.set(None);
+                                                        ml_signal.set(None);
+                                                        ml_feedback.set(None);
+                                                    }
+                                                }
+                                            });
+                                        }
+                                    }
+                                },
+                                "Predict"
+                            }
+                            button {
+                                class: "dex-bot-toggle stop",
+                                onclick: {
+                                    let bot_id = selected_bot.as_ref().map(|bot| bot.id.clone()).unwrap_or_default();
+                                    let mut ml_train_status = ml_train_status.clone();
+                                    let mut ml_prediction = ml_prediction.clone();
+                                    let mut ml_signal = ml_signal.clone();
+                                    let mut ml_threshold = ml_threshold.clone();
+                                    let mut ml_feedback = ml_feedback.clone();
+                                    let mut ml_status = ml_status.clone();
+                                    move |_| {
+                                        ml_train_status.set(Some("Training ML model...".to_string()));
+                                        #[cfg(target_arch = "wasm32")]
+                                        {
+                                            let bot_id = bot_id.clone();
+                                            spawn_local(async move {
+                                                match train_ml_model(&bot_id).await {
+                                                    Ok(response) => {
+                                                        if response.get("success").and_then(|v| v.as_bool()).unwrap_or(false) {
+                                                            ml_train_status.set(Some("ML model trained successfully.".to_string()));
+                                                            if let Ok(status) = fetch_ml_status(&bot_id).await {
+                                                                ml_prediction.set(status.prediction);
+                                                                ml_threshold.set(status.threshold);
+                                                                ml_signal.set(status.signal);
+                                                                ml_status.set(Some(if status.ml_enabled {
+                                                                    status.direction.clone().unwrap_or_else(|| "ML model ready".to_string())
+                                                                } else {
+                                                                    "ML disabled for this bot".to_string()
+                                                                }));
+                                                                ml_feedback.set(Some(status));
+                                                            }
+                                                        } else {
+                                                            ml_train_status.set(Some(format!("Train response: {}", response)));
+                                                        }
+                                                    }
+                                                    Err(err) => {
+                                                        ml_train_status.set(Some(format!("Training failed: {}", err)));
+                                                    }
+                                                }
+                                            });
+                                        }
+                                    }
+                                },
+                                "Train ML"
+                            }
+                        }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "Training Status" }
+                        div { class: "dex-big-ind-val", { ml_train_status.read().clone().unwrap_or_else(|| "Idle".to_string()) } }
+                        div { class: "dex-big-ind-sub", "Train once after indicator settings or data changes." }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "Prediction Status" }
+                        div { class: "dex-big-ind-val", { ml_status.read().clone().unwrap_or_else(|| "Idle".to_string()) } }
+                        div { class: "dex-big-ind-sub", "Latest ML prediction result" }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "Signal Line" }
+                        div { class: "dex-big-ind-val",
+                            { indicators.read().signal.map(|v| format!("{:.5}", v)).unwrap_or_else(|| "--".to_string()) }
+                        }
+                        div { class: "dex-big-ind-sub", "MACD signal companion" }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "EMA (Long)" }
+                        div { class: "dex-big-ind-val",
+                            { indicators.read().ema_long.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "--".to_string()) }
+                        }
+                        div { class: "dex-big-ind-sub", "Long trend baseline" }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "Bollinger Upper" }
+                        div { class: "dex-big-ind-val",
+                            { indicators.read().bollinger_upper.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "--".to_string()) }
+                        }
+                        div { class: "dex-big-ind-sub", "Upper volatility band" }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "Bollinger Lower" }
+                        div { class: "dex-big-ind-val",
+                            { indicators.read().bollinger_lower.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "--".to_string()) }
+                        }
+                        div { class: "dex-big-ind-sub", "Lower volatility band" }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "Tenkan-sen" }
+                        div { class: "dex-big-ind-val",
+                            { indicators.read().tenkan_sen.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "--".to_string()) }
+                        }
+                        div { class: "dex-big-ind-sub", "Ichimoku conversion line" }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "Kijun-sen" }
+                        div { class: "dex-big-ind-val",
+                            { indicators.read().kijun_sen.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "--".to_string()) }
+                        }
+                        div { class: "dex-big-ind-sub", "Ichimoku base line" }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "Senkou Span A" }
+                        div { class: "dex-big-ind-val",
+                            { indicators.read().senkou_span_a.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "--".to_string()) }
+                        }
+                        div { class: "dex-big-ind-sub", "Ichimoku cloud A" }
+                    }
+                    div { class: "dex-big-ind",
+                        div { class: "dex-big-ind-lbl", "Senkou Span B" }
+                        div { class: "dex-big-ind-val",
+                            { indicators.read().senkou_span_b.map(|v| format!("{:.4}", v)).unwrap_or_else(|| "--".to_string()) }
+                        }
+                        div { class: "dex-big-ind-sub", "Ichimoku cloud B" }
                     }
                     div { class: "dex-big-ind",
                         div { class: "dex-big-ind-lbl", "Live Price" }
@@ -3443,25 +4186,68 @@ pub fn DashboardPage(lang: Language) -> Element {
 
                 div { class: "dex-topbar",
                     div { class: "dex-topbar-left",
-                        div { class: "dex-logo-badge",
-                            span { "EpochalQuant" }
+                        div { class: "dex-topbar-identity",
+                            div { class: "dex-topbar-mark", "EQ" }
+                            div { class: "dex-topbar-stack",
+                                div { class: "dex-logo-badge",
+                                    span { class: "dex-logo-kicker", "Operator Desk" }
+                                    span { class: "dex-logo-name", "EpochalQuant" }
+                                }
+                            }
                         }
-                        if !username.read().is_empty() {
-                            div { class: "dex-user-info",
-                                span { class: "dex-username", "{username.read()}" }
-                                span { class: "dex-tier",
-                                    "{tier_name(*user_tier.read())}",
-                                    if *is_admin_user.read() { " · Admin" }
+                        div { class: "dex-topbar-stack",
+                            if !username.read().is_empty() {
+                                div { class: "dex-user-info",
+                                    span { class: "dex-username", "{username.read()}" }
+                                    span { class: "dex-tier",
+                                        "{tier_name(*user_tier.read())}",
+                                        if *is_admin_user.read() { " · Admin" }
+                                    }
+                                }
+                            }
+                            p { class: "dex-topbar-copy",
+                                "Manage live automation, inspect market posture, and move from strategy edits to execution without losing context."
+                            }
+                            div { class: "dex-topbar-meta",
+                                if !username.read().is_empty() {
+                                    span { class: "dex-badge-success", "Live" }
+                                }
+                                div { class: "dex-topbar-nav",
+                                    a { class: "dex-topbar-link", href: format!("/{}/analytics", language.as_path()),
+                                        span { "01" }
+                                        span { "Analytics" }
+                                    }
+                                    a { class: "dex-topbar-link", href: format!("/{}/affiliate", language.as_path()),
+                                        span { "02" }
+                                        span { "Affiliate" }
+                                    }
+                                }
+                                if !username.read().is_empty() {
+                                    button { r#type: "button", class: "dex-topbar-link is-quiet", onclick: logout,
+                                        span { "00" }
+                                        span { { t(language, "nav.logout") } }
+                                    }
                                 }
                             }
                         }
                     }
-                    div { style: "display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;",
-                        if !username.read().is_empty() {
-                            span { class: "dex-badge-success", "Live" }
-                            a { class: "dex-workspace-tab", href: format!("/{}/analytics", language.as_path()), "Analytics" }
-                            a { class: "dex-workspace-tab", href: format!("/{}/affiliate", language.as_path()), "Affiliate" }
-                            button { r#type: "button", class: "dex-workspace-tab", onclick: logout, { t(language, "nav.logout") } }
+                    div { class: "dex-topbar-panel",
+                        div {
+                            div { class: "dex-topbar-panel-kicker", "Session Brief" }
+                            div { class: "dex-topbar-panel-title", "Trading workspace is primed for fast operator passes" }
+                            p { class: "dex-topbar-panel-copy",
+                                "Use the left rail to switch bots, then move through chart, indicators, history, research, and trade without leaving the desk."
+                            }
+                        }
+                        div { class: "dex-topbar-panel-grid",
+                            div { class: "dex-topbar-metric",
+                                div { class: "dex-topbar-metric-value", "{stats.read().active_bots}/{stats.read().total_bots}" }
+                                div { class: "dex-topbar-metric-label", "Bots Online" }
+                            }
+                            div { class: "dex-topbar-metric",
+                                div { class: "dex-topbar-metric-value", { format!("{:.1}%", stats.read().win_rate) } }
+                                div { class: "dex-topbar-metric-label", "Hit Rate" }
+                            }
                         }
                     }
                 }
@@ -3838,6 +4624,36 @@ async fn fetch_brokers() -> Result<Vec<BrokerInfo>, String> {
 }
 
 #[cfg(target_arch = "wasm32")]
+async fn fetch_copy_sources() -> Result<Vec<CopySource>, String> {
+    grpc_json("GET", "/api/copy-trading/sources", None).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_copy_sources() -> Result<Vec<CopySource>, String> {
+    Ok(Vec::new())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn follow_copy_source(source_bot_id: &str) -> Result<String, String> {
+    let value: serde_json::Value = grpc_json(
+        "POST",
+        &format!("/api/copy-trading/sources/{source_bot_id}/follow"),
+        None,
+    )
+    .await?;
+    Ok(value
+        .get("message")
+        .and_then(|item| item.as_str())
+        .unwrap_or("Copy-trading source connected.")
+        .to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn follow_copy_source(_source_bot_id: &str) -> Result<String, String> {
+    Ok("Copy-trading source connected.".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
 async fn fetch_bot_indicators(bot_id: &str) -> Result<Indicators, String> {
     let value: serde_json::Value =
         grpc_json("GET", &format!("/api/bots/{bot_id}/technical-indicators"), None).await?;
@@ -3845,7 +4661,15 @@ async fn fetch_bot_indicators(bot_id: &str) -> Result<Indicators, String> {
         rsi: json_to_f64(value.get("rsi")),
         macd: json_to_f64(value.get("macd")),
         ema: json_to_f64(value.get("ema_short").or_else(|| value.get("short_ema"))),
+        ema_long: json_to_f64(value.get("ema_long")),
         vwap: json_to_f64(value.get("vwap")),
+        signal: json_to_f64(value.get("signal")),
+        bollinger_upper: json_to_f64(value.get("bollinger_upper")),
+        bollinger_lower: json_to_f64(value.get("bollinger_lower")),
+        tenkan_sen: json_to_f64(value.get("ichimoku").and_then(|item| item.get("tenkan_sen"))),
+        kijun_sen: json_to_f64(value.get("ichimoku").and_then(|item| item.get("kijun_sen"))),
+        senkou_span_a: json_to_f64(value.get("ichimoku").and_then(|item| item.get("senkou_span_a"))),
+        senkou_span_b: json_to_f64(value.get("ichimoku").and_then(|item| item.get("senkou_span_b"))),
         buy_strength: json_to_f64(value.get("buy_signals")),
         sell_strength: json_to_f64(value.get("sell_signals")),
         recommendation: value
@@ -3858,6 +4682,41 @@ async fn fetch_bot_indicators(bot_id: &str) -> Result<Indicators, String> {
 #[cfg(not(target_arch = "wasm32"))]
 async fn fetch_bot_indicators(_bot_id: &str) -> Result<Indicators, String> {
     Ok(Indicators::default())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_ml_prediction(bot_id: &str) -> Result<MlPredictionResult, String> {
+    rest_json(
+        "POST",
+        &format!("/api/bots/{bot_id}/ml/predict"),
+        Some("{}".to_string()),
+    )
+    .await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_ml_prediction(_bot_id: &str) -> Result<MlPredictionResult, String> {
+    Err("ML prediction is only supported in web builds.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_ml_status(bot_id: &str) -> Result<MlStatusResult, String> {
+    rest_json("GET", &format!("/api/bots/{bot_id}/ml/status"), None).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_ml_status(_bot_id: &str) -> Result<MlStatusResult, String> {
+    Err("ML status is only supported in web builds.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn train_ml_model(bot_id: &str) -> Result<serde_json::Value, String> {
+    rest_json("POST", &format!("/api/bots/{bot_id}/ml/train"), Some("{}".to_string())).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn train_ml_model(_bot_id: &str) -> Result<serde_json::Value, String> {
+    Err("ML training is only supported in web builds.".into())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -4298,6 +5157,14 @@ fn signed_currency(value: f64) -> String {
 fn signed_percent(value: f64) -> String {
     format!(
         "{sign}{abs:.2}%",
+        sign = if value >= 0.0 { "+" } else { "-" },
+        abs = value.abs()
+    )
+}
+
+fn signed_money(value: f64) -> String {
+    format!(
+        "{sign}${abs:.2}",
         sign = if value >= 0.0 { "+" } else { "-" },
         abs = value.abs()
     )

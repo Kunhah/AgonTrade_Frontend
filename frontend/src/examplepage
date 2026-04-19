@@ -1,0 +1,555 @@
+"use client";
+
+import { useState, useTransition } from "react";
+import {
+  BotMode,
+  BotStatus,
+  ConnectionStatus,
+  OpportunityStatus,
+} from "@prisma/client";
+import type { DashboardState } from "@/lib/dashboard";
+
+type DashboardConsoleProps = {
+  userEmail: string;
+  initialState: DashboardState;
+};
+
+type ActionResult = {
+  state: DashboardState;
+  error?: string;
+};
+
+export function DashboardConsole({
+  userEmail,
+  initialState,
+}: DashboardConsoleProps) {
+  const [state, setState] = useState(initialState);
+  const [message, setMessage] = useState<string | null>(null);
+  const [isPending, startTransition] = useTransition();
+
+  const [settings, setSettings] = useState({
+    mode: initialState.profile.mode,
+    autoExecute: initialState.profile.autoExecute,
+    minSpreadBps: String(initialState.profile.minSpreadBps),
+    maxTradeUsd: String(initialState.profile.maxTradeUsd),
+    dailyLossLimitUsd: String(initialState.profile.dailyLossLimitUsd),
+    maxConcurrentTrades: String(initialState.profile.maxConcurrentTrades),
+    balanceUsd: String(initialState.profile.balanceUsd),
+    symbols: initialState.profile.symbols,
+  });
+
+  const lastScanLabel = state.profile.lastScanAt
+    ? new Date(state.profile.lastScanAt).toLocaleString()
+    : "No scan yet";
+
+  function applyResult(result: ActionResult, successMessage: string) {
+    setState(result.state);
+    setSettings({
+      mode: result.state.profile.mode,
+      autoExecute: result.state.profile.autoExecute,
+      minSpreadBps: String(result.state.profile.minSpreadBps),
+      maxTradeUsd: String(result.state.profile.maxTradeUsd),
+      dailyLossLimitUsd: String(result.state.profile.dailyLossLimitUsd),
+      maxConcurrentTrades: String(result.state.profile.maxConcurrentTrades),
+      balanceUsd: String(result.state.profile.balanceUsd),
+      symbols: result.state.profile.symbols,
+    });
+    setMessage(result.error ?? successMessage);
+  }
+
+  async function send(action: Record<string, unknown>, successMessage: string) {
+    const response = await fetch("/api/dashboard", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(action),
+    });
+
+    const result = (await response.json()) as ActionResult & { error?: string };
+
+    if (!response.ok) {
+      setMessage(result.error ?? "Dashboard update failed.");
+      return;
+    }
+
+    applyResult(result, successMessage);
+  }
+
+  function handleSaveSettings() {
+    startTransition(async () => {
+      await send(
+        {
+          action: "saveSettings",
+          payload: {
+            mode: settings.mode,
+            autoExecute: settings.autoExecute,
+            minSpreadBps: Number(settings.minSpreadBps),
+            maxTradeUsd: Number(settings.maxTradeUsd),
+            dailyLossLimitUsd: Number(settings.dailyLossLimitUsd),
+            maxConcurrentTrades: Number(settings.maxConcurrentTrades),
+            balanceUsd: Number(settings.balanceUsd),
+            symbols: settings.symbols,
+          },
+        },
+        "Strategy settings updated."
+      );
+    });
+  }
+
+  function handleScan() {
+    startTransition(async () => {
+      await send({ action: "scan" }, "Opportunity board refreshed.");
+    });
+  }
+
+  function handleBotStatus(botStatus: BotStatus) {
+    startTransition(async () => {
+      await send(
+        {
+          action: "setBotStatus",
+          payload: {
+            botStatus,
+            autoExecute: settings.autoExecute,
+          },
+        },
+        `Bot state updated to ${botStatus.toLowerCase()}.`
+      );
+    });
+  }
+
+  function handleConnectionUpdate(
+    connectionId: string,
+    payload: Partial<{
+      isEnabled: boolean;
+      status: ConnectionStatus;
+      feeBps: number;
+      slippageBps: number;
+      apiLabel: string | null;
+    }>
+  ) {
+    startTransition(async () => {
+      await send(
+        {
+          action: "updateConnection",
+          payload: {
+            id: connectionId,
+            ...payload,
+          },
+        },
+        "Connection updated."
+      );
+    });
+  }
+
+  return (
+    <main className="relative min-h-screen bg-[#0B0C10] px-5 py-6 text-[#E0E0E0] md:px-8">
+      {/* noise overlay */}
+      <div className="pointer-events-none fixed inset-0 z-0 opacity-[0.03]">
+        <div className="absolute inset-0 bg-[url('data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSIzMDAiIGhlaWdodD0iMzAwIj48ZmlsdGVyIGlkPSJmIj48ZmVUdXJidWxlbmNlIHR5cGU9ImZyYWN0YWxOb2lzZSIgYmFzZUZyZXF1ZW5jeT0iLjciIG51bU9jdGF2ZXM9IjMiLz48L2ZpbHRlcj48cmVjdCB3aWR0aD0iMTAwJSIgaGVpZ2h0PSIxMDAlIiBmaWx0ZXI9InVybCgjZikiLz48L3N2Zz4=')] bg-repeat"></div>
+      </div>
+
+      <div className="relative z-10 mx-auto max-w-7xl">
+        {/* header */}
+        <div className="border-l-4 border-[#8BBA7A] bg-[#111217] p-6 shadow-md">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div>
+              <div className="font-mono text-xs uppercase tracking-wider text-[#8BBA7A]/70">
+                operator console
+              </div>
+              <h1 className="mt-2 text-3xl font-black tracking-tight">
+                arbitrage<span className="text-[#8BBA7A]">/</span>ctl
+              </h1>
+              <p className="mt-2 max-w-xl text-sm text-[#A0A0B0]">
+                paper trading mode · signed as <span className="text-white">{userEmail}</span>
+              </p>
+            </div>
+
+            <div className="flex gap-2">
+              <button
+                type="button"
+                onClick={() => handleBotStatus(BotStatus.RUNNING)}
+                disabled={isPending}
+                className="rounded-sm bg-[#8BBA7A] px-5 py-2.5 text-sm font-bold uppercase tracking-wide text-[#0B0C10] transition hover:bg-[#7AA56A] disabled:opacity-50"
+              >
+                start
+              </button>
+              <button
+                type="button"
+                onClick={() => handleBotStatus(BotStatus.PAUSED)}
+                disabled={isPending}
+                className="rounded-sm border border-[#8BBA7A]/40 px-5 py-2.5 text-sm font-bold uppercase tracking-wide text-[#8BBA7A] transition hover:bg-[#8BBA7A]/10 disabled:opacity-50"
+              >
+                pause
+              </button>
+              <button
+                type="button"
+                onClick={() => handleBotStatus(BotStatus.STOPPED)}
+                disabled={isPending}
+                className="rounded-sm border border-[#5A5A70] px-5 py-2.5 text-sm font-bold uppercase tracking-wide text-[#A0A0B0] transition hover:border-[#8BBA7A]/30 hover:text-[#8BBA7A] disabled:opacity-50"
+              >
+                stop
+              </button>
+            </div>
+          </div>
+
+          <div className="mt-5 flex flex-wrap gap-3 border-t border-[#1E1E2A] pt-5 text-xs font-mono">
+            <span className="rounded bg-[#1E1E2A] px-2 py-1">
+              status: {state.profile.botStatus.toLowerCase()}
+            </span>
+            <span className="rounded bg-[#1E1E2A] px-2 py-1">
+              mode: {state.profile.mode.toLowerCase()}
+            </span>
+            <span className="rounded bg-[#1E1E2A] px-2 py-1">
+              last scan: {lastScanLabel}
+            </span>
+          </div>
+
+          {message && (
+            <div className="mt-5 border-l-2 border-[#8BBA7A] bg-[#1A1C24] p-3 text-sm text-[#D0D0E0]">
+              {message}
+            </div>
+          )}
+        </div>
+
+        {/* stats row */}
+        <div className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-5">
+          <div className="bg-[#111217] p-5 shadow-sm">
+            <div className="text-xs font-mono uppercase text-[#8BBA7A]/60">active exchanges</div>
+            <div className="mt-2 text-3xl font-black tracking-tighter text-white">
+              {state.summary.activeExchanges}
+            </div>
+          </div>
+          <div className="bg-[#111217] p-5 shadow-sm">
+            <div className="text-xs font-mono uppercase text-[#8BBA7A]/60">tracked symbols</div>
+            <div className="mt-2 text-3xl font-black tracking-tighter text-white">
+              {state.summary.trackedSymbols}
+            </div>
+          </div>
+          <div className="bg-[#111217] p-5 shadow-sm">
+            <div className="text-xs font-mono uppercase text-[#8BBA7A]/60">queued routes</div>
+            <div className="mt-2 text-3xl font-black tracking-tighter text-white">
+              {state.summary.queuedOpportunities}
+            </div>
+          </div>
+          <div className="bg-[#111217] p-5 shadow-sm">
+            <div className="text-xs font-mono uppercase text-[#8BBA7A]/60">executed (paper)</div>
+            <div className="mt-2 text-3xl font-black tracking-tighter text-white">
+              {state.summary.executedRoutes}
+            </div>
+          </div>
+          <div className="bg-[#111217] p-5 shadow-sm">
+            <div className="text-xs font-mono uppercase text-[#8BBA7A]/60">proj. daily pnl</div>
+            <div className="mt-2 text-3xl font-black tracking-tighter text-[#8BBA7A]">
+              ${state.summary.projectedDailyPnlUsd}
+            </div>
+          </div>
+        </div>
+
+        {/* main grid */}
+        <div className="mt-8 grid gap-8 lg:grid-cols-[1fr_0.9fr]">
+          {/* left column */}
+          <div className="space-y-8">
+            {/* strategy card */}
+            <div className="border-l-2 border-[#8BBA7A] bg-[#111217] p-6">
+              <div className="flex flex-wrap items-start justify-between gap-3">
+                <div>
+                  <div className="font-mono text-xs uppercase tracking-wider text-[#8BBA7A]/60">
+                    strategy profile
+                  </div>
+                  <h2 className="mt-1 text-2xl font-black">trading params</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleSaveSettings}
+                  disabled={isPending}
+                  className="rounded-sm border border-[#8BBA7A] px-4 py-2 text-xs font-bold uppercase tracking-wide text-[#8BBA7A] transition hover:bg-[#8BBA7A]/10 disabled:opacity-50"
+                >
+                  save
+                </button>
+              </div>
+
+              <div className="mt-6 grid gap-5 sm:grid-cols-2">
+                <label className="block">
+                  <span className="text-xs font-mono text-[#A0A0B0]">mode</span>
+                  <select
+                    value={settings.mode}
+                    onChange={(e) =>
+                      setSettings((current) => ({ ...current, mode: e.target.value as BotMode }))
+                    }
+                    className="mt-1 w-full border border-[#2A2A36] bg-[#0A0A0F] px-3 py-2 text-sm outline-none focus:border-[#8BBA7A]/50"
+                  >
+                    <option value={BotMode.PAPER}>paper</option>
+                    <option value={BotMode.LIVE}>live (disabled)</option>
+                  </select>
+                </label>
+
+                <label className="block">
+                  <span className="text-xs font-mono text-[#A0A0B0]">auto execute</span>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setSettings((current) => ({
+                        ...current,
+                        autoExecute: !current.autoExecute,
+                      }))
+                    }
+                    className={`mt-1 w-full border px-3 py-2 text-left text-sm transition ${
+                      settings.autoExecute
+                        ? "border-[#8BBA7A] bg-[#8BBA7A]/5 text-[#8BBA7A]"
+                        : "border-[#2A2A36] bg-[#0A0A0F] text-[#A0A0B0]"
+                    }`}
+                  >
+                    {settings.autoExecute ? "enabled" : "disabled"}
+                  </button>
+                </label>
+
+                <Input
+                  label="min spread (bps)"
+                  value={settings.minSpreadBps}
+                  onChange={(value) => setSettings((current) => ({ ...current, minSpreadBps: value }))}
+                />
+                <Input
+                  label="max trade size (usd)"
+                  value={settings.maxTradeUsd}
+                  onChange={(value) => setSettings((current) => ({ ...current, maxTradeUsd: value }))}
+                />
+                <Input
+                  label="daily loss limit (usd)"
+                  value={settings.dailyLossLimitUsd}
+                  onChange={(value) => setSettings((current) => ({ ...current, dailyLossLimitUsd: value }))}
+                />
+                <Input
+                  label="max concurrent trades"
+                  value={settings.maxConcurrentTrades}
+                  onChange={(value) =>
+                    setSettings((current) => ({ ...current, maxConcurrentTrades: value }))
+                  }
+                />
+                <Input
+                  label="paper balance (usd)"
+                  value={settings.balanceUsd}
+                  onChange={(value) => setSettings((current) => ({ ...current, balanceUsd: value }))}
+                />
+                <label className="sm:col-span-2">
+                  <span className="text-xs font-mono text-[#A0A0B0]">symbols (comma separated)</span>
+                  <textarea
+                    value={settings.symbols}
+                    onChange={(e) =>
+                      setSettings((current) => ({ ...current, symbols: e.target.value }))
+                    }
+                    rows={2}
+                    className="mt-1 w-full border border-[#2A2A36] bg-[#0A0A0F] px-3 py-2 text-sm outline-none focus:border-[#8BBA7A]/50"
+                    placeholder="BTC/USDT, ETH/USDT, SOL/USDT"
+                  />
+                </label>
+              </div>
+            </div>
+
+            {/* connections card */}
+            <div className="border-l-2 border-[#5A5A70] bg-[#111217] p-6">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <div className="font-mono text-xs uppercase tracking-wider text-[#8BBA7A]/60">
+                    exchange readiness
+                  </div>
+                  <h2 className="mt-1 text-2xl font-black">connections</h2>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleScan}
+                  disabled={isPending}
+                  className="rounded-sm border border-[#5A5A70] px-4 py-2 text-xs font-bold uppercase tracking-wide text-[#C0C0D0] transition hover:border-[#8BBA7A] hover:text-[#8BBA7A] disabled:opacity-50"
+                >
+                  run scan
+                </button>
+              </div>
+
+              <div className="mt-6 space-y-3">
+                {state.connections.map((connection) => (
+                  <div key={connection.id} className="border border-[#23232E] bg-[#0C0D12] p-4">
+                    <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
+                      <div>
+                        <div className="font-bold tracking-tight">{connection.exchange}</div>
+                        <div className="mt-1 font-mono text-xs text-[#A0A0B0]">
+                          fee {connection.feeBps} bps · slippage {connection.slippageBps} bps
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleConnectionUpdate(connection.id, {
+                              isEnabled: !connection.isEnabled,
+                            })
+                          }
+                          disabled={isPending}
+                          className={`rounded-sm px-3 py-1.5 text-xs font-bold uppercase tracking-wide transition ${
+                            connection.isEnabled
+                              ? "bg-[#8BBA7A]/20 text-[#8BBA7A]"
+                              : "bg-[#1E1E2A] text-[#A0A0B0]"
+                          }`}
+                        >
+                          {connection.isEnabled ? "enabled" : "disabled"}
+                        </button>
+
+                        <select
+                          value={connection.status}
+                          onChange={(e) =>
+                            handleConnectionUpdate(connection.id, {
+                              status: e.target.value as ConnectionStatus,
+                            })
+                          }
+                          className="border border-[#2A2A36] bg-[#0A0A0F] px-2 py-1.5 text-xs outline-none"
+                        >
+                          {Object.values(ConnectionStatus).map((status) => (
+                            <option key={status} value={status}>
+                              {status.toLowerCase()}
+                            </option>
+                          ))}
+                        </select>
+
+                        <input
+                          defaultValue={connection.apiLabel ?? ""}
+                          onBlur={(e) =>
+                            handleConnectionUpdate(connection.id, {
+                              apiLabel: e.target.value || null,
+                            })
+                          }
+                          className="border border-[#2A2A36] bg-[#0A0A0F] px-2 py-1.5 text-xs outline-none placeholder:text-[#5A5A70]"
+                          placeholder="api label"
+                        />
+
+                        <div className="border border-[#2A2A36] bg-[#0A0A0F] px-2 py-1.5 text-xs text-[#A0A0B0]">
+                          {connection.status === ConnectionStatus.LIVE
+                            ? "live keys"
+                            : connection.status === ConnectionStatus.SANDBOX
+                              ? "sandbox"
+                              : "not wired"}
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          {/* right column */}
+          <div className="space-y-8">
+            {/* opportunities */}
+            <div className="border-l-2 border-[#8BBA7A] bg-[#111217] p-6">
+              <div className="flex items-center justify-between">
+                <div>
+                  <div className="font-mono text-xs uppercase tracking-wider text-[#8BBA7A]/60">
+                    live board
+                  </div>
+                  <h2 className="mt-1 text-2xl font-black">arbitrage routes</h2>
+                </div>
+                <div className="text-xs font-mono text-[#5A5A70]">top routes</div>
+              </div>
+
+              <div className="mt-6 space-y-3">
+                {state.opportunities.map((opp) => (
+                  <div key={opp.id} className="border border-[#23232E] bg-[#0C0D12] p-4">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div>
+                        <div className="font-mono text-lg font-bold tracking-tight text-white">
+                          {opp.symbol}
+                        </div>
+                        <div className="mt-1 font-mono text-xs text-[#A0A0B0]">
+                          buy {opp.buyExchange} → sell {opp.sellExchange}
+                        </div>
+                      </div>
+                      <div className="text-right">
+                        <div className="text-xl font-black text-[#8BBA7A]">
+                          {opp.spreadBps.toFixed(1)} bps
+                        </div>
+                        <div className="text-xs text-[#A0A0B0]">net ${opp.estimatedNetUsd.toFixed(2)}</div>
+                      </div>
+                    </div>
+                    <div className="mt-3 flex flex-wrap items-center justify-between gap-2 border-t border-[#1E1E2A] pt-3">
+                      <div className="font-mono text-xs text-[#8BBA7A]/80">
+                        confidence {opp.confidence}%
+                      </div>
+                      <StatusPill status={opp.status} />
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* info panels */}
+            <div className="grid gap-5 md:grid-cols-2">
+              <div className="border-l-2 border-[#5A5A70] bg-[#111217] p-5">
+                <div className="font-mono text-xs uppercase tracking-wider text-[#8BBA7A]/60">
+                  execution logic
+                </div>
+                <h3 className="mt-1 text-xl font-black">what this controls</h3>
+                <ul className="mt-4 space-y-2 text-sm leading-relaxed text-[#B0B0C0]">
+                  <li className="flex gap-2">→ paper settings saved per user</li>
+                  <li className="flex gap-2">→ exchange readiness filters routes</li>
+                  <li className="flex gap-2">→ bot start queues or executes top routes</li>
+                  <li className="flex gap-2">→ manual scan refreshes board</li>
+                </ul>
+              </div>
+
+              <div className="border-l-2 border-[#5A5A70] bg-[#111217] p-5">
+                <div className="font-mono text-xs uppercase tracking-wider text-[#8BBA7A]/60">
+                  roadmap
+                </div>
+                <h3 className="mt-1 text-xl font-black">missing pieces</h3>
+                <div className="mt-4 space-y-2 text-sm leading-relaxed text-[#B0B0C0]">
+                  <p>⏳ rust engine not yet wired over http/grpc</p>
+                  <p>⏳ simulated board → real engine output</p>
+                  <p className="pt-1 text-xs text-[#8BBA7A]/60">
+                    next: expose live arbitrage service
+                  </p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+function Input({
+  label,
+  value,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block">
+      <span className="text-xs font-mono text-[#A0A0B0]">{label}</span>
+      <input
+        value={value}
+        onChange={(e) => onChange(e.target.value)}
+        className="mt-1 w-full border border-[#2A2A36] bg-[#0A0A0F] px-3 py-2 text-sm outline-none focus:border-[#8BBA7A]/50"
+      />
+    </label>
+  );
+}
+
+function StatusPill({ status }: { status: OpportunityStatus }) {
+  const colorMap: Record<OpportunityStatus, string> = {
+    [OpportunityStatus.DETECTED]: "bg-[#8BBA7A]/10 text-[#8BBA7A] border-[#8BBA7A]/30",
+    [OpportunityStatus.PENDING]: "bg-[#6B7280]/10 text-[#9CA3AF] border-[#6B7280]/30",
+    [OpportunityStatus.EXECUTED]: "bg-[#8BBA7A]/10 text-[#8BBA7A] border-[#8BBA7A]/30",
+    [OpportunityStatus.QUEUED]: "bg-[#3B82F6]/10 text-[#3B82F6] border-[#3B82F6]/30",
+    [OpportunityStatus.SKIPPED]: "bg-[#F59E0B]/10 text-[#F59E0B] border-[#F59E0B]/30",
+  };
+  return (
+    <span
+      className={`rounded-sm border px-2 py-0.5 font-mono text-xs font-bold uppercase tracking-wider ${colorMap[status]}`}
+    >
+      {status.toLowerCase()}
+    </span>
+  );
+}
