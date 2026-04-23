@@ -10,6 +10,8 @@ use dioxus_history::{History, MemoryHistory};
 #[cfg(target_arch = "wasm32")]
 use gloo_timers::future::TimeoutFuture;
 #[cfg(target_arch = "wasm32")]
+use serde::Deserialize;
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::{closure::Closure, JsCast, JsValue};
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
@@ -26,6 +28,7 @@ use crate::{
         t, Language,
     },
     pages::{
+        agent_chat::AgentChatPage,
         vault::VaultPage,
         analytics::AnalyticsPage,
         affiliate::AffiliatePage,
@@ -47,8 +50,36 @@ use crate::{
     },
     pages::login::LoginPage,
 };
+#[cfg(target_arch = "wasm32")]
+use crate::{
+    components::auth_panel::logout_current_session,
+    utils::{
+        http::{get_cookie, rest_json, rest_text},
+        public_jwt::decode_public_jwt_username,
+    },
+};
 
 // Global CSS bundled into the binary so it works across desktop, mobile, and wasm builds.
+pub const CRITICAL_BOOT_CSS: &str = r#"
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  min-height: 100%;
+  margin: 0;
+  background-color: #030712 !important;
+}
+
+body {
+  color: #edf7f4;
+}
+
+#eq-cookie-banner:not(.eq-cookie-ready) {
+  display: none !important;
+}
+"#;
 pub const BOOTSTRAP_CSS: &str = include_str!("../../css/bootstrap.css");
 pub const STYLE_CSS: &str = include_str!("../../css/style.css");
 pub const RESPONSIVE_CSS: &str = include_str!("../../css/responsive.css");
@@ -96,23 +127,137 @@ iframe {
   max-width: 100%;
 }
 
+#eq-cookie-banner {
+  opacity: 0;
+  transform: translate3d(0, 1rem, 0);
+  transition: opacity 360ms ease, transform 360ms ease;
+  will-change: opacity, transform;
+}
+
+#eq-cookie-banner.eq-cookie-ready {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  animation: eq-cookie-enter 360ms ease both;
+}
+
+@keyframes eq-cookie-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 1rem, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
 .dashboard-page .main-content {
   padding-bottom: calc(1.5rem + var(--mobile-safe-bottom));
 }
 
 @media (max-width: 991px) {
   .navbar {
-    padding-top: calc(0.75rem + var(--mobile-safe-top));
+    padding-top: calc(0.45rem + var(--mobile-safe-top));
+    padding-bottom: 0.45rem;
   }
 
   .navbar-compact .container {
     width: 100%;
     min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-left: max(0.75rem, var(--mobile-safe-left));
+    padding-right: max(0.75rem, var(--mobile-safe-right));
+  }
+
+  .navbar-compact .navbar-brand {
+    min-width: 0;
+    max-width: calc(100% - 3.25rem);
+    font-size: 1.05rem;
+    gap: 0.35rem;
+    letter-spacing: 0;
+  }
+
+  .navbar-compact .navbar-brand i {
+    font-size: 1rem;
+    flex: 0 0 auto;
+  }
+
+  .navbar-compact .navbar-brand span {
+    margin-left: 0 !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .navbar-compact .navbar-toggler {
+    width: 2.45rem;
+    height: 2.45rem;
+    margin-left: auto;
+    padding: 0;
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
   }
 
   .navbar-compact .navbar-collapse {
-    max-height: calc(100dvh - 6.5rem - var(--mobile-safe-top) - var(--mobile-safe-bottom));
+    flex-basis: 100%;
+    max-height: calc(100dvh - 4.35rem - var(--mobile-safe-top) - var(--mobile-safe-bottom));
     overflow-y: auto;
+    margin-top: 0.45rem;
+    padding: 0.55rem;
+    gap: 0.5rem;
+    border-radius: 10px;
+  }
+
+  .navbar-compact .navbar-collapse:not(.show) {
+    display: none;
+  }
+
+  .navbar-compact .navbar-collapse.show {
+    display: flex;
+  }
+
+  .navbar-compact .nav-primary,
+  .navbar-compact .nav-secondary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem !important;
+  }
+
+  .navbar-compact .nav-secondary {
+    grid-template-columns: 1fr;
+  }
+
+  .navbar-compact .nav-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem;
+    margin-left: 0;
+  }
+
+  .navbar-compact .nav-link,
+  .navbar-compact .nav-actions .btn {
+    min-height: 2.35rem;
+    padding: 0.48rem 0.55rem !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.76rem;
+    line-height: 1.15;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .navbar-compact .nav-more-toggle {
+    justify-content: center;
+  }
+
+  .navbar-compact .nav-more-panel {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem;
+    padding: 0.35rem;
   }
 
   .nav-more-panel {
@@ -120,9 +265,35 @@ iframe {
   }
 
   .language-switch,
-  .language-select,
-  .nav-actions .btn {
+  .language-select {
     width: 100%;
+  }
+
+  .language-switch {
+    grid-column: 1 / -1;
+    min-height: 2.35rem;
+    padding: 0.25rem 0.45rem;
+    border: 1px solid var(--glass-border);
+    border-radius: 8px;
+  }
+
+  .language-select {
+    min-width: 0;
+    padding: 0.32rem 0.45rem;
+    font-size: 0.82rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .navbar-compact .navbar-brand {
+    font-size: 0.98rem;
+  }
+
+  .navbar-compact .nav-link,
+  .navbar-compact .nav-actions .btn {
+    font-size: 0.72rem;
+    padding-left: 0.4rem !important;
+    padding-right: 0.4rem !important;
   }
 }
 
@@ -164,165 +335,192 @@ iframe {
 pub const VAULT_ROUTE_SEGMENT: &str = "vault-9f3c7b";
 pub const VAULT_API_PREFIX: &str = "/api/vault-9f3c7b";
 
+#[derive(Clone, Debug, PartialEq)]
+struct HeaderUser {
+    username: String,
+    email: String,
+    tier: i32,
+    is_admin: bool,
+}
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Debug, Deserialize)]
+struct CurrentUserResponse {
+    username: String,
+    #[serde(default)]
+    email: String,
+    #[serde(default)]
+    tier: i32,
+    #[serde(default)]
+    is_admin: bool,
+}
+
+#[cfg(target_arch = "wasm32")]
+impl From<CurrentUserResponse> for HeaderUser {
+    fn from(user: CurrentUserResponse) -> Self {
+        Self {
+            username: user.username,
+            email: user.email,
+            tier: user.tier,
+            is_admin: user.is_admin,
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn bootstrap_header_user() -> Option<HeaderUser> {
+    let window = web_sys::window()?;
+    let bootstrap = js_sys::Reflect::get(&window, &JsValue::from_str("__eqBootstrapUser")).ok()?;
+    if !bootstrap.is_null() && !bootstrap.is_undefined() {
+        let json = js_sys::JSON::stringify(&bootstrap).ok()?.as_string()?;
+        if let Ok(user) = serde_json::from_str::<CurrentUserResponse>(&json) {
+            if !user.username.trim().is_empty() {
+                return Some(user.into());
+            }
+        }
+    }
+
+    let token = get_cookie("access_token_public")?;
+    let username = decode_public_jwt_username(&token)?;
+    Some(HeaderUser {
+        username,
+        email: String::new(),
+        tier: 0,
+        is_admin: false,
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn bootstrap_header_user() -> Option<HeaderUser> {
+    None
+}
+
 #[derive(Clone, Routable, PartialEq, Debug)]
 pub enum Route {
     #[layout(AppShell)]
     #[route("/")]
     RootRedirect {},
 
-    #[layout(AppShell)]
     #[route("/blog")]
     BlogAuto {},
 
-    #[layout(AppShell)]
     #[route("/blog/:slug")]
     BlogPostAuto { slug: String },
 
-    #[layout(AppShell)]
     #[route("/dashboard")]
     DashboardAuto {},
 
-    #[layout(AppShell)]
     #[route("/analytics")]
     AnalyticsAuto {},
 
-    #[layout(AppShell)]
+    #[route("/agent")]
+    AgentAuto {},
+
     #[route("/vault-9f3c7b")]
     VaultAuto {},
 
-    #[layout(AppShell)]
     #[route("/register")]
     RegisterAuto {},
 
-    #[layout(AppShell)]
     #[route("/register/success")]
     RegisterSuccessAuto {},
 
-    #[layout(AppShell)]
     #[route("/login")]
     LoginAuto {},
 
-    #[layout(AppShell)]
     #[route("/reset-password")]
     ResetPasswordAuto {},
 
-    #[layout(AppShell)]
     #[route("/freebies")]
     FreebiesAuto {},
 
-    #[layout(AppShell)]
     #[route("/affiliate")]
     AffiliateAuto {},
 
-    #[layout(AppShell)]
     #[route("/reseller")]
     ResellerAuto {},
 
-    #[layout(AppShell)]
     #[route("/profile")]
     ProfileAuto {},
 
-    #[layout(AppShell)]
     #[route("/business")]
     BusinessAuto {},
 
-    #[layout(AppShell)]
     #[route("/business/request")]
     BusinessRequestAuto {},
 
-    #[layout(AppShell)]
     #[route("/privacy")]
     PrivacyAuto {},
 
-    #[layout(AppShell)]
     #[route("/terms")]
     TermsAuto {},
 
-    #[layout(AppShell)]
     #[route("/marketplace")]
     MarketplaceAuto {},
 
-    #[layout(AppShell)]
     #[route("/:lang/analytics")]
     AnalyticsRoute { lang: Language },
 
-    #[layout(AppShell)]
+    #[route("/:lang/agent")]
+    AgentRoute { lang: Language },
+
     #[route("/:lang/dashboard")]
     DashboardRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang/vault-9f3c7b")]
     VaultRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang/register")]
     RegisterRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang/register/success")]
     RegisterSuccessRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang/login")]
     LoginRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang/reset-password")]
     ResetPasswordRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang/freebies")]
     FreebiesRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang/affiliate")]
     AffiliateRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang/reseller")]
     ResellerRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang/profile")]
     ProfileRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang/business")]
     BusinessRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang/business/request")]
     BusinessRequestRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang/privacy")]
     PrivacyRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang/terms")]
     TermsRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang/payment/crypto/:invoice_id")]
     CryptoCheckoutRoute { lang: Language, invoice_id: String },
 
-    #[layout(AppShell)]
     #[route("/:lang/blog")]
     BlogRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang/blog/:slug")]
     BlogPostRoute { lang: Language, slug: String },
 
-    #[layout(AppShell)]
     #[route("/:lang/marketplace")]
     MarketplaceRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:lang")]
     HomeRoute { lang: Language },
 
-    #[layout(AppShell)]
     #[route("/:.._rest")]
     NotFoundPage { _rest: Vec<String> },
 }
@@ -359,6 +557,11 @@ pub fn AppWithHistory(path: String) -> Element {
 #[component]
 fn AnalyticsRoute(lang: Language) -> Element {
     rsx!( AnalyticsPage { lang } )
+}
+
+#[component]
+fn AgentRoute(lang: Language) -> Element {
+    rsx!( AgentChatPage { lang } )
 }
 
 #[component]
@@ -475,6 +678,9 @@ fn AppShell() -> Element {
     let lang_path = language.as_path().to_string();
     let on_home = matches!(route, Route::HomeRoute { .. });
     let mut nav_open = use_signal(|| false);
+    let header_user = use_signal(bootstrap_header_user);
+    #[cfg_attr(not(target_arch = "wasm32"), allow(unused_mut))]
+    let mut logout_pending = use_signal(|| false);
     let navigator = use_navigator();
     let route_for_lang_switch = route.clone();
 
@@ -497,6 +703,51 @@ fn AppShell() -> Element {
             init_scroll_reveal();
         });
     }
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
+            to_owned![header_user];
+            move || {
+                refresh_header_user(header_user);
+                let Some(window) = web_sys::window() else {
+                    return;
+                };
+                let auth_listener = Closure::<dyn FnMut(web_sys::Event)>::wrap(Box::new({
+                    to_owned![header_user];
+                    move |_| {
+                        refresh_header_user(header_user);
+                    }
+                }));
+                let _ = window.add_event_listener_with_callback(
+                    "eq-auth-changed",
+                    auth_listener.as_ref().unchecked_ref(),
+                );
+                auth_listener.forget();
+            }
+        });
+    }
+
+    let handle_header_logout = {
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                if *logout_pending.read() {
+                    return;
+                }
+                logout_pending.set(true);
+                spawn_local({
+                    to_owned![header_user, logout_pending];
+                    let navigator = navigator.clone();
+                    async move {
+                        logout_current_session().await;
+                        header_user.set(None);
+                        logout_pending.set(false);
+                        navigator.replace(Route::HomeRoute { lang: language });
+                    }
+                });
+            }
+        }
+    };
 
     rsx! {
         div { class: "app-root",
@@ -524,7 +775,14 @@ fn AppShell() -> Element {
                                 li { class: "nav-item", Link { class: "nav-link", to: Route::HomeRoute { lang: language }, { t(language, "nav.home") } } }
                             }
                             li { class: "nav-item", Link { class: "nav-link", to: Route::BlogRoute { lang: language }, { t(language, "nav.blog") } } }
-                            li { class: "nav-item", Link { class: "nav-link", to: Route::DashboardRoute { lang: language }, { t(language, "dashboard.title") } } }
+                            li { class: "nav-item",
+                                if header_user.read().is_some() {
+                                    Link { class: "nav-link", to: Route::DashboardRoute { lang: language }, { t(language, "dashboard.title") } }
+                                } else {
+                                    Link { class: "nav-link", to: Route::LoginRoute { lang: language }, { t(language, "dashboard.title") } }
+                                }
+                            }
+                            li { class: "nav-item", Link { class: "nav-link", to: Route::AgentRoute { lang: language }, "Agent" } }
                         }
                         ul { class: "navbar-nav nav-secondary",
                             li { class: "nav-item nav-more",
@@ -542,8 +800,17 @@ fn AppShell() -> Element {
                             }
                         }
                         div { class: "nav-actions",
-                            Link { class: "btn btn-outline-custom", to: Route::LoginRoute { lang: language }, { t(language, "nav.login") } }
-                            Link { class: "btn btn-primary-custom nav-cta", to: Route::RegisterRoute { lang: language }, { t(language, "home.cta.start") } }
+                            if let Some(user) = header_user.read().clone() {
+                                HeaderAccountMenu {
+                                    lang: language,
+                                    user,
+                                    logout_pending: *logout_pending.read(),
+                                    on_logout: handle_header_logout,
+                                }
+                            } else {
+                                Link { class: "btn btn-outline-custom", to: Route::LoginRoute { lang: language }, { t(language, "nav.login") } }
+                                Link { class: "btn btn-primary-custom nav-cta", to: Route::RegisterRoute { lang: language }, { t(language, "home.cta.start") } }
+                            }
                             div { class: "language-switch",
                                 i { class: "fas fa-globe" }
                                 label { class: "sr-only", r#for: "language-select", { t(language, "nav.language") } }
@@ -592,6 +859,144 @@ fn AppShell() -> Element {
             CookieConsentBanner { lang: language }
         }
     }
+}
+
+#[derive(Props, Clone, PartialEq)]
+struct HeaderAccountMenuProps {
+    lang: Language,
+    user: HeaderUser,
+    logout_pending: bool,
+    on_logout: EventHandler<MouseEvent>,
+}
+
+#[component]
+fn HeaderAccountMenu(props: HeaderAccountMenuProps) -> Element {
+    let language = props.lang;
+    let username = props.user.username.clone();
+    let email = props.user.email.clone();
+    let tier = tier_label(props.user.tier);
+    let initials = account_initials(&username, &email);
+    let subtitle = if email.trim().is_empty() {
+        tier.to_string()
+    } else {
+        email.clone()
+    };
+    let settings_label = t(language, "nav.settings");
+    let logout_label = if props.logout_pending {
+        "Signing out..."
+    } else {
+        t(language, "nav.logout")
+    };
+
+    rsx! {
+        details { class: "nav-account-menu", style: "position: relative;",
+            summary {
+                class: "btn btn-outline-custom nav-account-summary",
+                style: "display: inline-flex; align-items: center; gap: 0.55rem; min-height: 2.65rem; max-width: 17rem; padding: 0.45rem 0.7rem; list-style: none;",
+                span {
+                    style: "display: inline-flex; align-items: center; justify-content: center; width: 1.8rem; height: 1.8rem; border-radius: 999px; background: rgba(0, 182, 133, 0.18); color: var(--accent-green); font-weight: 800; font-size: 0.74rem; flex: 0 0 auto;",
+                    "{initials}"
+                }
+                span { style: "display: flex; flex-direction: column; min-width: 0; text-align: left;",
+                    span { style: "overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-light); font-weight: 700; line-height: 1.1;", "{username}" }
+                    span { style: "overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 0.72rem; line-height: 1.2;", "{tier}" }
+                }
+                i { class: "fa fa-cog", style: "color: var(--accent-green); font-size: 0.9rem; flex: 0 0 auto;" }
+            }
+            div {
+                class: "nav-account-panel",
+                style: "position: absolute; right: 0; top: calc(100% + 0.55rem); z-index: 1100; width: min(19rem, calc(100vw - 1.5rem)); padding: 0.85rem; border: 1px solid var(--glass-border); border-radius: 8px; background: rgba(8, 17, 27, 0.98); box-shadow: 0 18px 42px rgba(0,0,0,0.28); display: grid; gap: 0.65rem;",
+                div { style: "display: flex; align-items: center; gap: 0.7rem; min-width: 0; padding-bottom: 0.65rem; border-bottom: 1px solid rgba(255,255,255,0.08);",
+                    span {
+                        style: "display: inline-flex; align-items: center; justify-content: center; width: 2.35rem; height: 2.35rem; border-radius: 999px; background: rgba(0, 182, 133, 0.18); color: var(--accent-green); font-weight: 800; flex: 0 0 auto;",
+                        "{initials}"
+                    }
+                    span { style: "display: flex; flex-direction: column; min-width: 0;",
+                        span { style: "overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-light); font-weight: 800;", "{username}" }
+                        span { style: "overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-muted); font-size: 0.82rem;", "{subtitle}" }
+                    }
+                }
+                Link { class: "btn btn-outline-custom", style: "justify-content: flex-start; width: 100%;", to: Route::DashboardRoute { lang: language },
+                    i { class: "fa fa-line-chart", style: "margin-right: 0.45rem;" }
+                    { t(language, "dashboard.title") }
+                }
+                Link { class: "btn btn-outline-custom", style: "justify-content: flex-start; width: 100%;", to: Route::ProfileRoute { lang: language },
+                    i { class: "fa fa-cog", style: "margin-right: 0.45rem;" }
+                    "{settings_label}"
+                }
+                if props.user.is_admin {
+                    Link { class: "btn btn-outline-custom", style: "justify-content: flex-start; width: 100%;", to: Route::VaultRoute { lang: language },
+                        i { class: "fa fa-lock", style: "margin-right: 0.45rem;" }
+                        "Vault"
+                    }
+                }
+                button {
+                    r#type: "button",
+                    class: "btn btn-primary-custom",
+                    style: "justify-content: flex-start; width: 100%;",
+                    disabled: props.logout_pending,
+                    onclick: move |evt| props.on_logout.call(evt),
+                    i { class: "fa fa-sign-out", style: "margin-right: 0.45rem;" }
+                    "{logout_label}"
+                }
+            }
+        }
+    }
+}
+
+fn tier_label(tier: i32) -> &'static str {
+    match tier {
+        1 => "Basic",
+        2 => "Pro",
+        3 => "Advanced",
+        4 => "VIP",
+        5 => "Enterprise",
+        _ => "Free",
+    }
+}
+
+fn account_initials(username: &str, email: &str) -> String {
+    let source = if username.trim().is_empty() {
+        email.trim()
+    } else {
+        username.trim()
+    };
+    let mut chars = source
+        .split(|ch: char| ch == '_' || ch == '-' || ch == '.' || ch == '@' || ch.is_whitespace())
+        .filter(|part| !part.is_empty())
+        .filter_map(|part| part.chars().next())
+        .take(2)
+        .collect::<String>()
+        .to_uppercase();
+    if chars.is_empty() {
+        chars.push('U');
+    }
+    chars
+}
+
+#[cfg(target_arch = "wasm32")]
+fn refresh_header_user(mut header_user: Signal<Option<HeaderUser>>) {
+    spawn_local(async move {
+        match fetch_header_user_with_refresh().await {
+            Ok(user) => header_user.set(Some(user)),
+            Err(_) => header_user.set(bootstrap_header_user()),
+        }
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_header_user_with_refresh() -> Result<HeaderUser, String> {
+    match rest_json::<CurrentUserResponse>("GET", "/api/users/me", None).await {
+        Ok(user) => return Ok(user.into()),
+        Err(first_err) => {
+            if rest_text("POST", "/api/auth/refresh", None).await.is_err() {
+                return Err(first_err);
+            }
+        }
+    }
+    rest_json::<CurrentUserResponse>("GET", "/api/users/me", None)
+        .await
+        .map(Into::into)
 }
 
 #[component]
@@ -700,6 +1105,18 @@ fn AnalyticsAuto() -> Element {
 }
 
 #[component]
+fn AgentAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::AgentRoute { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
 fn DebugOverlay(route: Route, lang: Language) -> Element {
     // Collect runtime info to render on screen for debugging navigation/hydration.
     let href = current_location();
@@ -752,14 +1169,19 @@ fn init_scroll_reveal() {
     let Some(document) = window.document() else {
         return;
     };
-    if let Some(root) = document.document_element() {
-        let _ = root.class_list().add_1("reveal-ready");
-    }
     let Ok(nodes) = document.query_selector_all(".reveal-on-scroll:not(.is-visible)") else {
         return;
     };
     if nodes.length() == 0 {
         return;
+    }
+    if let Some(first_node) = nodes.item(0) {
+        if let Ok(first_element) = first_node.dyn_into::<DomElement>() {
+            let _ = first_element.class_list().add_1("is-visible");
+        }
+    }
+    if let Some(root) = document.document_element() {
+        let _ = root.class_list().add_1("reveal-ready");
     }
 
     let callback = Closure::<dyn FnMut(js_sys::Array, IntersectionObserver)>::new(
@@ -981,6 +1403,7 @@ mod tests {
         assert!(matches!(Route::from_str("/blog/example-post"), Ok(Route::BlogPostAuto { slug }) if slug == "example-post"));
         assert!(matches!(Route::from_str("/dashboard"), Ok(Route::DashboardAuto {})));
         assert!(matches!(Route::from_str("/analytics"), Ok(Route::AnalyticsAuto {})));
+        assert!(matches!(Route::from_str("/agent"), Ok(Route::AgentAuto {})));
         assert!(matches!(Route::from_str("/vault-9f3c7b"), Ok(Route::VaultAuto {})));
         assert!(matches!(Route::from_str("/register"), Ok(Route::RegisterAuto {})));
         assert!(matches!(Route::from_str("/register/success"), Ok(Route::RegisterSuccessAuto {})));
@@ -1005,6 +1428,10 @@ mod tests {
         assert!(matches!(
             Route::from_str("/pt-br/analytics"),
             Ok(Route::AnalyticsRoute { lang }) if lang == Language::PtBr
+        ));
+        assert!(matches!(
+            Route::from_str("/en-us/agent"),
+            Ok(Route::AgentRoute { lang }) if lang == Language::EnUs
         ));
         assert!(matches!(
             Route::from_str("/en-us/vault-9f3c7b"),
@@ -1076,6 +1503,7 @@ mod tests {
 #[component]
 fn GlobalStyles() -> Element {
     rsx! {
+        style { "{CRITICAL_BOOT_CSS}" }
         style { "{BOOTSTRAP_CSS}" }
         style { "{FONT_AWESOME_CSS}" }
         style { "{STYLE_CSS}" }
@@ -1089,6 +1517,7 @@ fn current_language(route: &Route) -> Language {
     match route {
         Route::HomeRoute { lang }
         | Route::AnalyticsRoute { lang }
+        | Route::AgentRoute { lang }
         | Route::DashboardRoute { lang }
         | Route::BlogRoute { lang }
         | Route::BlogPostRoute { lang, .. }
@@ -1111,6 +1540,7 @@ fn current_language(route: &Route) -> Language {
         | Route::BlogPostAuto { .. }
         | Route::DashboardAuto {}
         | Route::AnalyticsAuto {}
+        | Route::AgentAuto {}
         | Route::VaultAuto {}
         | Route::RegisterAuto {}
         | Route::RegisterSuccessAuto {}
@@ -1145,6 +1575,7 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         }
         Route::DashboardAuto {} | Route::DashboardRoute { .. } => Route::DashboardRoute { lang: language },
         Route::AnalyticsAuto {} | Route::AnalyticsRoute { .. } => Route::AnalyticsRoute { lang: language },
+        Route::AgentAuto {} | Route::AgentRoute { .. } => Route::AgentRoute { lang: language },
         Route::VaultAuto {} | Route::VaultRoute { .. } => Route::VaultRoute { lang: language },
         Route::RegisterAuto {} | Route::RegisterRoute { .. } => Route::RegisterRoute { lang: language },
         Route::RegisterSuccessAuto {} | Route::RegisterSuccessRoute { .. } => {

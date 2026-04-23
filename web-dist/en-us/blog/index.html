@@ -113,6 +113,26 @@
   "url": "https://epochalquant.trading/en-us/blog/"
 }
     </script>
+    <style>
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  min-height: 100%;
+  margin: 0;
+  background-color: #030712 !important;
+}
+
+body {
+  color: #edf7f4;
+}
+
+#eq-cookie-banner:not(.eq-cookie-ready) {
+  display: none !important;
+}
+</style>
     <style>/*!
  * Bootstrap v4.3.1 (https://getbootstrap.com/)
  * Copyright 2011-2019 The Bootstrap Authors
@@ -11575,19 +11595,19 @@ a:focus {
 }
 
 :root {
-  --primary-dark: #060a10;
-  --secondary-dark: #0f1722;
-  --tertiary-dark: #1a2332;
-  --accent-green: #00c896;
-  --accent-green-light: #00f5b4;
-  --accent-green-glow: rgba(0, 200, 150, 0.25);
-  --accent-gold: #f4c46b;
-  --accent-gold-glow: rgba(244, 196, 107, 0.25);
-  --glass-bg: rgba(255, 255, 255, 0.03);
-  --glass-bg-hover: rgba(255, 255, 255, 0.06);
-  --glass-border: rgba(255, 255, 255, 0.08);
-  --text-light: #ffffff;
-  --text-muted: #8b9cb3;
+  --primary-dark: #05080d;
+  --secondary-dark: #0b1118;
+  --tertiary-dark: #17202a;
+  --accent-green: #3fcf9b;
+  --accent-green-light: #8de3bb;
+  --accent-green-glow: rgba(63, 207, 155, 0.22);
+  --accent-gold: #d0b06a;
+  --accent-gold-glow: rgba(208, 176, 106, 0.22);
+  --glass-bg: rgba(255, 255, 255, 0.028);
+  --glass-bg-hover: rgba(255, 255, 255, 0.05);
+  --glass-border: rgba(211, 223, 236, 0.1);
+  --text-light: #edf3f8;
+  --text-muted: #8a98a8;
   --border-color: rgba(255, 255, 255, 0.1);
   --warning-color: #ff6b35;
   --success-color: #00c896;
@@ -11609,8 +11629,11 @@ html {
 }
 
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  background: var(--primary-dark);
+  font-family: 'IBM Plex Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background:
+    radial-gradient(circle at top left, rgba(63, 207, 155, 0.08), transparent 24%),
+    radial-gradient(circle at top right, rgba(109, 168, 255, 0.07), transparent 22%),
+    linear-gradient(180deg, #04070c 0%, #081019 38%, #05080d 100%);
   color: #ffffff;
   overflow-x: hidden;
   line-height: 1.6;
@@ -11648,7 +11671,8 @@ body {
 }
 
 .gradient-bg {
-  background: linear-gradient(160deg, var(--primary-dark) 0%, var(--secondary-dark) 40%, #0d1824 100%);
+  background:
+    linear-gradient(180deg, rgba(5, 8, 13, 0.98) 0%, rgba(9, 16, 24, 0.96) 44%, rgba(5, 8, 13, 1) 100%);
   position: relative;
 }
 
@@ -11659,9 +11683,12 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
-  background: 
-    radial-gradient(ellipse 80% 50% at 20% 40%, rgba(0, 200, 150, 0.12) 0%, transparent 60%),
-    radial-gradient(ellipse 60% 40% at 80% 70%, rgba(0, 245, 180, 0.08) 0%, transparent 50%);
+  background:
+    linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px),
+    linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px),
+    radial-gradient(ellipse 80% 50% at 18% 36%, rgba(63, 207, 155, 0.11) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 40% at 82% 68%, rgba(106, 166, 255, 0.07) 0%, transparent 50%);
+  background-size: 80px 80px, 80px 80px, auto, auto;
   pointer-events: none;
   animation: ambientPulse 12s ease-in-out infinite;
 }
@@ -11692,18 +11719,19 @@ body {
    NAVBAR - Modern sleek design
    ============================================ */
 .navbar {
-  padding: 1rem 0;
-  background: rgba(6, 10, 16, 0.8);
+  padding: 0.9rem 0;
+  background: rgba(5, 9, 14, 0.78);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border-bottom: 1px solid var(--glass-border);
+  border-bottom: 1px solid rgba(222, 233, 245, 0.08);
   transition: all 0.3s ease;
   z-index: 1000;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
 }
 
 .navbar-compact {
-  background: rgba(6, 10, 16, 0.96);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(5, 9, 14, 0.93);
+  border-bottom: 1px solid rgba(222, 233, 245, 0.08);
 }
 
 .navbar-compact .navbar-collapse {
@@ -11796,10 +11824,11 @@ body {
 }
 
 .navbar-brand {
-  font-size: 1.6rem;
-  font-weight: 800;
+  font-family: "Space Grotesk", "IBM Plex Sans", "Inter", sans-serif;
+  font-size: 1.48rem;
+  font-weight: 700;
   color: var(--accent-green) !important;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.04em;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -11811,14 +11840,16 @@ body {
 }
 
 .nav-link {
-  color: rgba(255, 255, 255, 0.7) !important;
+  color: rgba(233, 239, 245, 0.7) !important;
   margin: 0 0.5rem;
-  padding: 0.5rem 0.8rem !important;
-  font-weight: 500;
-  font-size: 0.9rem;
+  padding: 0.52rem 0.84rem !important;
+  font-weight: 600;
+  font-size: 0.84rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
   white-space: nowrap;
   transition: all 0.3s ease;
-  border-radius: 8px;
+  border-radius: 999px;
   position: relative;
 }
 
@@ -11964,15 +11995,17 @@ body {
    BUTTONS - Modern gradient & glow effects
    ============================================ */
 .btn-primary-custom {
-  background: linear-gradient(135deg, var(--accent-green) 0%, var(--accent-green-light) 100%);
+  background: linear-gradient(135deg, #3fcf9b 0%, #5fd5ba 52%, #9bdab8 100%);
   border: none;
-  padding: 0.75rem 1.75rem;
-  border-radius: 12px;
-  font-weight: 600;
-  font-size: 0.95rem;
+  padding: 0.82rem 1.55rem;
+  border-radius: 14px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   transition: all var(--transition-smooth);
-  box-shadow: 0 4px 20px rgba(0, 200, 150, 0.3);
-  color: white;
+  box-shadow: 0 10px 26px rgba(63, 207, 155, 0.22);
+  color: #06110c;
   text-decoration: none;
   display: inline-block;
   cursor: pointer;
@@ -12006,13 +12039,15 @@ body {
 }
 
 .btn-outline-custom {
-  border: 1.5px solid var(--accent-green);
-  color: var(--accent-green);
-  padding: 0.75rem 1.75rem;
-  border-radius: 12px;
-  font-weight: 600;
-  font-size: 0.95rem;
-  background: transparent;
+  border: 1px solid rgba(146, 177, 164, 0.28);
+  color: rgba(200, 217, 209, 0.92);
+  padding: 0.82rem 1.55rem;
+  border-radius: 14px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.02);
   transition: all var(--transition-smooth);
   text-decoration: none;
   display: inline-block;
@@ -12020,12 +12055,12 @@ body {
 }
 
 .btn-outline-custom:hover {
-  background: rgba(0, 200, 150, 0.12);
-  color: var(--accent-green-light);
-  border-color: var(--accent-green-light);
+  background: rgba(63, 207, 155, 0.1);
+  color: #dff8ec;
+  border-color: rgba(141, 227, 187, 0.4);
   transform: translateY(-2px);
   text-decoration: none;
-  box-shadow: 0 4px 20px rgba(0, 200, 150, 0.15);
+  box-shadow: 0 10px 22px rgba(63, 207, 155, 0.1);
 }
 
 .btn-outline-custom:active {
@@ -12040,36 +12075,49 @@ body {
   display: flex;
   align-items: center;
   position: relative;
-  padding: 100px 0 60px;
+  padding: 116px 0 72px;
+}
+
+.hero-section::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 160px;
+  background: linear-gradient(180deg, transparent, rgba(5, 8, 13, 0.96));
+  pointer-events: none;
 }
 
 .hero-title {
-  font-size: clamp(2.5rem, 5vw, 4rem);
-  font-weight: 900;
-  line-height: 1.1;
-  margin-bottom: 1.5rem;
-  background: linear-gradient(135deg, #ffffff 0%, #e0e0e0 50%, var(--accent-green-light) 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  font-family: "Space Grotesk", "IBM Plex Sans", "Inter", sans-serif;
+  font-size: clamp(2.9rem, 5vw, 4.85rem);
+  font-weight: 700;
+  line-height: 0.98;
+  margin-bottom: 1.35rem;
+  max-width: 11ch;
+  color: #edf3f8;
+  letter-spacing: -0.05em;
+  text-wrap: balance;
 }
 
 .hero-subtitle {
-  font-size: 0.9rem;
-  color: var(--accent-green);
+  font-size: 0.76rem;
+  color: rgba(176, 198, 187, 0.9);
   font-weight: 700;
   margin-bottom: 1rem;
-  letter-spacing: 3px;
+  letter-spacing: 0.22em;
   text-transform: uppercase;
-  opacity: 0.9;
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  opacity: 0.96;
 }
 
 .hero-description {
-  font-size: 1.1rem;
-  color: var(--text-muted);
-  line-height: 1.8;
+  font-size: 1.04rem;
+  color: #9aa7b4;
+  line-height: 1.82;
   margin-bottom: 2rem;
-  max-width: 550px;
+  max-width: 37rem;
 }
 
 .hero-actions {
@@ -12077,28 +12125,44 @@ body {
 }
 
 .trust-badges {
-  margin-top: 3rem;
+  margin-top: 2.3rem;
 }
 
 .trust-badge-row {
-  gap: 0.5rem 0.9rem;
+  gap: 0.55rem 0.7rem;
 }
 
 .trust-badge {
-  opacity: 0.4;
+  opacity: 1;
   transition: all 0.3s ease;
   filter: grayscale(100%);
-  color: var(--accent-green);
+  color: rgba(171, 186, 197, 0.78);
+  border: 1px solid rgba(211, 223, 236, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .trust-badge:hover {
   opacity: 1;
   filter: grayscale(0%);
-  transform: scale(1.1);
+  transform: translateY(-2px);
+  color: var(--accent-green-light);
+  border-color: rgba(141, 227, 187, 0.24);
 }
 
 .hero-signal-card {
-  padding: clamp(1.2rem, 2vw, 1.6rem) !important;
+  padding: clamp(1.2rem, 2vw, 1.45rem) !important;
+  border-radius: 26px !important;
+  background:
+    linear-gradient(180deg, rgba(8, 13, 22, 0.96), rgba(7, 12, 20, 0.95)),
+    radial-gradient(circle at top right, rgba(63, 207, 155, 0.12), transparent 38%);
+  border: 1px solid rgba(211, 223, 236, 0.08);
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255,255,255,0.04);
 }
 
 .hero-signal-header {
@@ -12110,17 +12174,26 @@ body {
 }
 
 .hero-signal-kicker {
-  letter-spacing: 0.02em;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-size: 0.72rem !important;
+  color: rgba(164, 182, 173, 0.86) !important;
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
 }
 
 .hero-signal-heading {
-  font-size: clamp(1.2rem, 2vw, 1.6rem);
-  line-height: 1.15;
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+  font-size: clamp(1.3rem, 2vw, 1.72rem);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
 }
 
 .hero-signal-change {
   flex-shrink: 0;
   white-space: nowrap;
+  color: #cbf5e1 !important;
+  background: rgba(63, 207, 155, 0.08) !important;
+  border-color: rgba(141, 227, 187, 0.18) !important;
 }
 
 .hero-signal-chart {
@@ -12128,8 +12201,55 @@ body {
   border-radius: 16px;
 }
 
+.hero-chart-empty {
+  min-height: 260px;
+  border-radius: 16px;
+  border: 1px dashed rgba(211, 223, 236, 0.16);
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 1.2rem;
+}
+
+.hero-chart-empty-title {
+  color: var(--text-light);
+  font-weight: 700;
+}
+
+.hero-chart-empty-copy {
+  margin: 0.6rem 0 0;
+  color: var(--text-muted);
+  line-height: 1.65;
+}
+
 .hero-signal-stats {
   row-gap: 0.4rem;
+}
+
+.hero-fact-card {
+  min-height: 100%;
+  padding: 0.9rem 0.95rem;
+  border-radius: 16px;
+  border: 1px solid rgba(211, 223, 236, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+  text-align: left;
+}
+
+.hero-fact-title {
+  color: rgba(170, 189, 179, 0.88);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+}
+
+.hero-fact-detail {
+  margin-top: 0.42rem;
+  color: var(--text-light);
+  font-size: 0.9rem;
+  line-height: 1.55;
 }
 
 /* ============================================
@@ -12170,11 +12290,13 @@ body {
 }
 
 .section-title {
-  font-size: clamp(2rem, 4vw, 2.75rem);
-  font-weight: 800;
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+  font-size: clamp(2rem, 4vw, 3rem);
+  font-weight: 700;
   text-align: center;
   margin-bottom: 0.75rem;
   color: var(--text-light);
+  letter-spacing: -0.04em;
 }
 
 .section-subtitle {
@@ -12242,6 +12364,47 @@ body {
   font-size: 0.95rem;
 }
 
+.platform-capability-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.2rem;
+}
+
+.platform-capability-card {
+  min-height: 100%;
+}
+
+.platform-capability-callout {
+  margin-top: 3rem;
+}
+
+.platform-capability-list {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.platform-capability-list li {
+  position: relative;
+  padding-left: 1rem;
+  color: rgba(225, 234, 242, 0.82);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.platform-capability-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.62rem;
+  width: 0.38rem;
+  height: 0.38rem;
+  border-radius: 999px;
+  background: var(--accent-green-light);
+}
+
 .market-pulse-section {
   max-width: 1100px;
 }
@@ -12250,7 +12413,7 @@ body {
   text-transform: uppercase;
   letter-spacing: 0.16em;
   font-size: 0.78rem;
-  color: rgba(0, 220, 166, 0.9);
+  color: rgba(171, 217, 198, 0.9);
   margin-bottom: 0.65rem;
   font-weight: 600;
 }
@@ -12303,6 +12466,24 @@ body {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0.75rem;
+}
+
+.market-pulse-empty {
+  padding: 1.35rem;
+  border-radius: 18px;
+  border: 1px solid rgba(211, 223, 236, 0.08);
+}
+
+.market-pulse-empty-title {
+  margin: 0;
+  color: var(--text-light);
+  font-weight: 700;
+}
+
+.market-pulse-empty-copy {
+  margin: 0.55rem 0 0;
+  color: var(--text-muted);
+  line-height: 1.65;
 }
 
 .market-mover-card {
@@ -13509,14 +13690,27 @@ body {
    DASHBOARD PAGE - Comprehensive styling
    ============================================ */
 .dashboard-page {
-  font-family: 'Inter', sans-serif;
+  font-family: 'IBM Plex Sans', 'Inter', sans-serif;
   background:
-    radial-gradient(circle at top left, rgba(45, 212, 191, 0.12), transparent 28%),
-    radial-gradient(circle at top right, rgba(96, 165, 250, 0.12), transparent 24%),
-    linear-gradient(180deg, #07111f 0%, #050c16 100%);
+    radial-gradient(circle at top left, rgba(63, 207, 155, 0.08), transparent 22%),
+    radial-gradient(circle at top right, rgba(88, 137, 224, 0.08), transparent 20%),
+    linear-gradient(180deg, #04070c 0%, #091119 42%, #06090f 100%);
   color: var(--text-light);
   line-height: 1.6;
   min-height: 100vh;
+  position: relative;
+}
+
+.dashboard-page::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(255,255,255,0.018) 1px, transparent 1px),
+    linear-gradient(rgba(255,255,255,0.014) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: linear-gradient(180deg, rgba(0,0,0,0.42), transparent 90%);
 }
 
 .dashboard-page * {
@@ -13580,32 +13774,34 @@ body {
 }
 
 .dashboard-page .btn {
-  padding: 0.6rem 1.25rem;
-  border-radius: 10px;
+  padding: 0.72rem 1.18rem;
+  border-radius: 12px;
   border: none;
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: none;
   display: inline-block;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   cursor: pointer;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .dashboard-page .btn-primary {
-  background: linear-gradient(135deg, var(--accent-green) 0%, var(--accent-green-light) 100%);
-  color: white;
-  box-shadow: 0 4px 15px rgba(0, 200, 150, 0.3);
+  background: linear-gradient(135deg, #3fcf9b 0%, #8de3bb 100%);
+  color: #07110d;
+  box-shadow: 0 10px 24px rgba(63, 207, 155, 0.2);
 }
 
 .dashboard-page .btn-primary:hover {
-  box-shadow: 0 6px 20px rgba(0, 200, 150, 0.4);
+  box-shadow: 0 14px 26px rgba(63, 207, 155, 0.24);
   transform: translateY(-1px);
 }
 
 .dashboard-page .btn-secondary {
-  background-color: transparent;
-  color: var(--text-muted);
-  border: 1px solid var(--glass-border);
+  background-color: rgba(255, 255, 255, 0.02);
+  color: #bcc8d3;
+  border: 1px solid rgba(211, 223, 236, 0.12);
 }
 
 .dashboard-page .btn-secondary:hover {
@@ -13952,28 +14148,28 @@ body {
 }
 
 .dashboard-page .auth-form {
-  max-width: 420px;
+  max-width: 440px;
   margin: 3rem auto;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.01));
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  padding: 2.5rem;
-  border-radius: 20px;
-  border: 1px solid var(--glass-border);
-  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.35), 0 0 60px rgba(0, 200, 150, 0.05);
+  background: linear-gradient(180deg, rgba(10, 16, 24, 0.98), rgba(8, 13, 20, 0.98));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 2.2rem;
+  border-radius: 24px;
+  border: 1px solid rgba(211, 223, 236, 0.1);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.34);
   position: relative;
   overflow: hidden;
 }
 
 .dashboard-page .auth-form.auth-form-register {
   max-width: min(1180px, calc(100vw - 2rem));
-  padding: 2.25rem 2.35rem;
-  border-radius: 28px;
+  padding: 2rem 2.1rem;
+  border-radius: 26px;
   background:
-    radial-gradient(circle at top right, rgba(0, 200, 150, 0.12), transparent 24%),
-    radial-gradient(circle at bottom left, rgba(41, 121, 255, 0.1), transparent 28%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.018));
-  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.38), 0 0 80px rgba(0, 200, 150, 0.05);
+    radial-gradient(circle at top right, rgba(63, 207, 155, 0.12), transparent 24%),
+    radial-gradient(circle at bottom left, rgba(96, 165, 250, 0.08), transparent 28%),
+    linear-gradient(180deg, rgba(10, 16, 24, 0.96), rgba(8, 13, 20, 0.98));
+  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.42), 0 0 80px rgba(63, 207, 155, 0.04);
 }
 
 .dashboard-page .auth-form.auth-form-register::before {
@@ -13994,6 +14190,15 @@ body {
   background: linear-gradient(90deg, transparent, var(--accent-green), transparent);
 }
 
+.dashboard-page .auth-form::after {
+  content: '';
+  position: absolute;
+  inset: 14px;
+  border-radius: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.035);
+  pointer-events: none;
+}
+
 .dashboard-page .form-group {
   margin-bottom: 1.25rem;
 }
@@ -14008,19 +14213,20 @@ body {
 
 .dashboard-page .form-input {
   width: 100%;
-  padding: 0.85rem 1rem;
-  border: 1px solid var(--glass-border);
-  border-radius: 12px;
-  background: rgba(6, 10, 16, 0.5);
+  padding: 0.95rem 1rem;
+  border: 1px solid rgba(211, 223, 236, 0.1);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.025);
   color: var(--text-light);
-  font-size: 1rem;
+  font-size: 0.98rem;
   transition: all 0.3s ease;
 }
 
 .dashboard-page .form-input:focus {
   outline: none;
-  border-color: var(--accent-green);
-  box-shadow: 0 0 0 3px rgba(0, 200, 150, 0.15);
+  border-color: rgba(141, 227, 187, 0.42);
+  box-shadow: 0 0 0 3px rgba(63, 207, 155, 0.12);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .dashboard-page .form-input::placeholder {
@@ -14070,6 +14276,10 @@ body {
 }
 
 @media (max-width: 768px) {
+  .platform-capability-grid {
+    grid-template-columns: 1fr;
+  }
+
   .dashboard-page .nav {
     flex-direction: column;
     gap: 1rem;
@@ -14122,6 +14332,10 @@ body {
 }
 
 @media (max-width: 480px) {
+  .hero-fact-detail {
+    font-size: 0.84rem;
+  }
+
   .dashboard-page .stats-overview {
     grid-template-columns: 1fr 1fr;
     gap: 0.75rem;
@@ -15127,11 +15341,734 @@ h1, h2, h3, h4, h5 {
   }
 }
 </style>
+    <style>
+:root {
+  --mobile-safe-top: env(safe-area-inset-top, 0px);
+  --mobile-safe-right: env(safe-area-inset-right, 0px);
+  --mobile-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --mobile-safe-left: env(safe-area-inset-left, 0px);
+}
+
+html,
+body {
+  min-height: 100%;
+  min-height: 100dvh;
+}
+
+body {
+  padding-left: var(--mobile-safe-left);
+  padding-right: var(--mobile-safe-right);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+.app-root,
+.dashboard-page,
+.main-content {
+  min-width: 0;
+}
+
+.app-root {
+  overflow-x: clip;
+}
+
+img,
+svg,
+canvas,
+iframe {
+  max-width: 100%;
+}
+
+#eq-cookie-banner {
+  opacity: 0;
+  transform: translate3d(0, 1rem, 0);
+  transition: opacity 360ms ease, transform 360ms ease;
+  will-change: opacity, transform;
+}
+
+#eq-cookie-banner.eq-cookie-ready {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  animation: eq-cookie-enter 360ms ease both;
+}
+
+@keyframes eq-cookie-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 1rem, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.dashboard-page .main-content {
+  padding-bottom: calc(1.5rem + var(--mobile-safe-bottom));
+}
+
+@media (max-width: 991px) {
+  .navbar {
+    padding-top: calc(0.45rem + var(--mobile-safe-top));
+    padding-bottom: 0.45rem;
+  }
+
+  .navbar-compact .container {
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-left: max(0.75rem, var(--mobile-safe-left));
+    padding-right: max(0.75rem, var(--mobile-safe-right));
+  }
+
+  .navbar-compact .navbar-brand {
+    min-width: 0;
+    max-width: calc(100% - 3.25rem);
+    font-size: 1.05rem;
+    gap: 0.35rem;
+    letter-spacing: 0;
+  }
+
+  .navbar-compact .navbar-brand i {
+    font-size: 1rem;
+    flex: 0 0 auto;
+  }
+
+  .navbar-compact .navbar-brand span {
+    margin-left: 0 !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .navbar-compact .navbar-toggler {
+    width: 2.45rem;
+    height: 2.45rem;
+    margin-left: auto;
+    padding: 0;
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+  }
+
+  .navbar-compact .navbar-collapse {
+    flex-basis: 100%;
+    max-height: calc(100dvh - 4.35rem - var(--mobile-safe-top) - var(--mobile-safe-bottom));
+    overflow-y: auto;
+    margin-top: 0.45rem;
+    padding: 0.55rem;
+    gap: 0.5rem;
+    border-radius: 10px;
+  }
+
+  .navbar-compact .navbar-collapse:not(.show) {
+    display: none;
+  }
+
+  .navbar-compact .navbar-collapse.show {
+    display: flex;
+  }
+
+  .navbar-compact .nav-primary,
+  .navbar-compact .nav-secondary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem !important;
+  }
+
+  .navbar-compact .nav-secondary {
+    grid-template-columns: 1fr;
+  }
+
+  .navbar-compact .nav-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem;
+    margin-left: 0;
+  }
+
+  .navbar-compact .nav-link,
+  .navbar-compact .nav-actions .btn {
+    min-height: 2.35rem;
+    padding: 0.48rem 0.55rem !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.76rem;
+    line-height: 1.15;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .navbar-compact .nav-more-toggle {
+    justify-content: center;
+  }
+
+  .navbar-compact .nav-more-panel {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem;
+    padding: 0.35rem;
+  }
+
+  .nav-more-panel {
+    min-width: 0;
+  }
+
+  .language-switch,
+  .language-select {
+    width: 100%;
+  }
+
+  .language-switch {
+    grid-column: 1 / -1;
+    min-height: 2.35rem;
+    padding: 0.25rem 0.45rem;
+    border: 1px solid var(--glass-border);
+    border-radius: 8px;
+  }
+
+  .language-select {
+    min-width: 0;
+    padding: 0.32rem 0.45rem;
+    font-size: 0.82rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .navbar-compact .navbar-brand {
+    font-size: 0.98rem;
+  }
+
+  .navbar-compact .nav-link,
+  .navbar-compact .nav-actions .btn {
+    font-size: 0.72rem;
+    padding-left: 0.4rem !important;
+    padding-right: 0.4rem !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .dashboard-page .container {
+    width: min(100%, 100vw - 1rem - var(--mobile-safe-left) - var(--mobile-safe-right));
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  .dashboard-page .auth-form {
+    width: 100%;
+    max-width: none;
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .dashboard-page .auth-form {
+    padding: 1.15rem;
+    border-radius: 18px;
+  }
+
+  .dashboard-page .auth-form.auth-form-register {
+    max-width: 100%;
+    margin-left: 0;
+    margin-right: 0;
+    padding: 1.15rem 0.95rem;
+  }
+
+  .dashboard-page .form-input,
+  .dashboard-page .btn,
+  .dashboard-page select.form-input {
+    min-height: 2.75rem;
+  }
+}
+</style>
 </head>
 <body>
     <noscript>This application requires JavaScript to run.</noscript>
-    <div id="main"><div class="app-root" data-node-hydration="1377"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="1378,click:1"><i class="fas fa-chart-line" data-node-hydration="1379"></i><span style="margin-left: 0.5rem;" data-node-hydration="1380"><!--node-id1381-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="1382,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="1383"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="1384"><a href="/en-us" class="nav-link" data-node-hydration="1385,click:1"><!--node-id1386-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" aria-current="page" data-node-hydration="1387,click:1"><!--node-id1388-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="1389,click:1"><!--node-id1390-->Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id1391-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="1392,click:1"><!--node-id1393-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="1394,click:1"><!--node-id1395-->Guides<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="1396,click:1"><!--node-id1397-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="1398,click:1"><!--node-id1399-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="1400,click:1"><!--node-id1401-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="1402,click:1"><!--node-id1403-->Profile<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" data-node-hydration="1404,click:1"><!--node-id1405-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="1406,click:1"><!--node-id1407-->Start<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id1408-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="1409,change:1"><option value="en-us" selected=true data-node-hydration="1410"><!--node-id1411-->English<!--#--></option><option value="pt-br" data-node-hydration="1412"><!--node-id1413-->Português (BR)<!--#--></option><option value="es" data-node-hydration="1414"><!--node-id1415-->Español<!--#--></option></select></div></div></div></div></nav><div class="gradient-bg" style="position: relative; overflow: hidden; padding: 6.5rem 0 5rem;" data-node-hydration="1416"><div class="container" style="position: relative; z-index: 1;"><div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 2rem; align-items: center; margin-bottom: 3rem;"><div><span style="display: inline-flex; align-items: center; gap: 0.4rem; color: var(--accent-green); background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0, 182, 133, 0.25); padding: 0.35rem 0.8rem; border-radius: 50px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; font-size: 0.75rem;"><i class="fa fa-line-chart" style="font-size: 0.85rem;"></i>EpochalQuant Insights</span><h1 style="color: var(--text-light); font-size: clamp(2.4rem, 3vw, 3.2rem); font-weight: 800; margin: 1rem 0 0.75rem; line-height: 1.1;"><!--node-id1417-->EpochalQuant Trading Blog<!--#--></h1><p style="color: var(--text-muted); font-size: 1.05rem; max-width: 620px; line-height: 1.7; margin-bottom: 1.5rem;"><!--node-id1418-->Insights, strategies, and updates from the world of cryptocurrency trading and automated trading bots.<!--#--></p><div style="display: flex; gap: 0.8rem; flex-wrap: wrap;"><span style="color: var(--text-light); background: rgba(255, 255, 255, 0.05); border: 1px solid var(--glass-border); padding: 0.55rem 0.9rem; border-radius: 10px; font-size: 0.9rem; display: inline-flex; align-items: center; gap: 0.4rem;"><i class="fa fa-rocket" style="color: var(--accent-green);"></i>Automation-first strategies</span><span style="color: var(--text-light); background: rgba(255, 255, 255, 0.05); border: 1px solid var(--glass-border); padding: 0.55rem 0.9rem; border-radius: 10px; font-size: 0.9rem; display: inline-flex; align-items: center; gap: 0.4rem;"><i class="fa fa-shield" style="color: var(--accent-green);"></i>Risk-aware research</span></div></div><div class="glass-card" style="padding: 1.75rem; border-radius: 16px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.04);"><h3 style="color: var(--text-light); font-size: 1.1rem; margin-bottom: 0.75rem; letter-spacing: 0.02em; text-transform: uppercase;">Latest drop</h3><p style="color: var(--text-muted); line-height: 1.6; margin-bottom: 1rem;">We publish weekly breakdowns of real trading experiments, infrastructure upgrades, and indicator mashups that are performing in the wild.</p><div style="display: flex; align-items: center; justify-content: space-between; gap: 1rem;"><div style="display: flex; flex-direction: column; gap: 0.2rem;"><span style="color: var(--accent-green); font-weight: 700;">Up next</span><span style="color: var(--text-light); font-size: 0.95rem;">Composite momentum maps</span></div><a href="/en-us/blog/advanced-trading-strategies" class="btn-primary" style="padding: 0.65rem 1.1rem; border-radius: 10px;" data-node-hydration="1419"><!--node-id1420-->Read More<!--#--></a></div></div></div><div class="glass-card" style="margin-bottom: 3rem; padding: 2.5rem; border-radius: 18px; border: 1px solid var(--glass-border); background: linear-gradient(135deg, rgba(0, 182, 133, 0.08), rgba(255, 255, 255, 0.03));"><div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1.75rem; align-items: center;"><div><span style="display: inline-flex; align-items: center; gap: 0.35rem; color: var(--primary-dark); background: var(--accent-green); padding: 0.35rem 0.85rem; border-radius: 999px; font-size: 0.85rem; font-weight: 700; letter-spacing: 0.03em;"><i class="fa fa-star" style="font-size: 0.9rem;"></i><!--node-id1421-->FEATURED<!--#--></span><h2 style="color: var(--text-light); font-size: clamp(1.6rem, 2vw, 2.2rem); margin: 1rem 0 0.7rem; line-height: 1.35;" data-node-hydration="1422"><!--node-id1423-->Understanding Market Volatility: How EpochalQuant Adapts to Rapid Price Changes<!--#--></h2><p style="color: var(--text-muted); margin-bottom: 1.4rem; line-height: 1.65;" data-node-hydration="1424"><!--node-id1425-->Cryptocurrency markets are known for their volatility. Learn how EpochalQuant trading bots automatically adjust strategies to capitalize on market movements while managing risk.<!--#--></p><div style="display: flex; gap: 1rem; align-items: center; color: var(--text-muted); font-size: 0.95rem;" data-node-hydration="1426"><span><!--node-id1427-->March 12, 2024<!--#--></span><span style="color: var(--accent-green);" data-node-hydration="1428"><!--node-id1429-->• 6 min read<!--#--></span></div><div style="margin-top: 1.25rem; display: flex; gap: 0.75rem; flex-wrap: wrap;" data-node-hydration="1430"><a href="/en-us/blog/understanding-market-volatility" class="btn-primary" style="padding: 0.65rem 1.2rem; border-radius: 10px;" data-node-hydration="1431"><!--node-id1432-->Read Full Article<!--#--></a><a href="/en-us/blog/understanding-market-volatility" style="color: var(--accent-green); font-weight: 600; display: inline-flex; align-items: center; gap: 0.4rem; text-decoration: none;" data-node-hydration="1433">See strategy notes<i class="fa fa-arrow-right"></i></a></div></div><div style="position: relative;"><div style="height: 220px; border-radius: 14px; border: 1px solid var(--glass-border); background: linear-gradient(135deg, rgba(0, 182, 133, 0.28), rgba(7, 14, 30, 0.6));" data-node-hydration="1434"></div></div></div></div><div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 1.75rem;"><article class="glass-card" style="display: flex; flex-direction: column; height: 100%; padding: 1.25rem; border-radius: 14px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.02); transition: transform 0.2s ease;" data-node-hydration="1435"><div style="height: 190px; border-radius: 12px; margin-bottom: 1.25rem; border: 1px solid var(--glass-border); background: linear-gradient(135deg, rgba(0, 182, 133, 0.22), rgba(7, 14, 30, 0.55));" data-node-hydration="1436"></div><div style="flex: 1; display: flex; flex-direction: column;"><div style="display: flex; gap: 0.5rem; margin-bottom: 0.85rem; flex-wrap: wrap;"><span style="background-color: rgba(0, 182, 133, 0.1); color: var(--accent-green); padding: 0.25rem 0.65rem; border-radius: 8px; font-size: 0.8rem; border: 1px solid rgba(0, 182, 133, 0.4);" data-node-hydration="1437"><!--node-id1438-->Market Analysis<!--#--></span><span style="background-color: rgba(0, 182, 133, 0.1); color: var(--accent-green); padding: 0.25rem 0.65rem; border-radius: 8px; font-size: 0.8rem; border: 1px solid rgba(0, 182, 133, 0.4);" data-node-hydration="1439"><!--node-id1440-->Risk Management<!--#--></span></div><h3 style="color: var(--text-light); font-size: 1.2rem; margin-bottom: 0.6rem; line-height: 1.35;"><!--node-id1441-->Understanding Market Volatility: How EpochalQuant Adapts to Rapid Price Changes<!--#--></h3><p style="color: var(--text-muted); line-height: 1.6; margin-bottom: 1rem; flex: 1;"><!--node-id1442-->Cryptocurrency markets are known for their volatility. Learn how EpochalQuant trading bots automatically adjust strategies to capitalize on market movements while managing risk.<!--#--></p><div style="display: flex; justify-content: space-between; align-items: center; margin-top: auto; gap: 1rem;"><div><div style="color: var(--text-muted); font-size: 0.85rem;"><!--node-id1443-->March 12, 2024<!--#--></div><div style="color: var(--accent-green); font-size: 0.85rem;"><!--node-id1444-->6 min read<!--#--></div></div><a href="/en-us/blog/understanding-market-volatility" style="display: inline-flex; align-items: center; gap: 0.4rem; color: var(--accent-green); font-weight: 600; text-decoration: none;" data-node-hydration="1445"><!--node-id1446-->Read More<!--#--><i class="fa fa-arrow-right"></i></a></div></div></article><article class="glass-card" style="display: flex; flex-direction: column; height: 100%; padding: 1.25rem; border-radius: 14px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.02); transition: transform 0.2s ease;" data-node-hydration="1447"><div style="height: 190px; border-radius: 12px; margin-bottom: 1.25rem; border: 1px solid var(--glass-border); background: linear-gradient(135deg, rgba(0, 182, 133, 0.22), rgba(7, 14, 30, 0.55));" data-node-hydration="1448"></div><div style="flex: 1; display: flex; flex-direction: column;"><div style="display: flex; gap: 0.5rem; margin-bottom: 0.85rem; flex-wrap: wrap;"><span style="background-color: rgba(0, 182, 133, 0.1); color: var(--accent-green); padding: 0.25rem 0.65rem; border-radius: 8px; font-size: 0.8rem; border: 1px solid rgba(0, 182, 133, 0.4);" data-node-hydration="1449"><!--node-id1450-->Strategy<!--#--></span><span style="background-color: rgba(0, 182, 133, 0.1); color: var(--accent-green); padding: 0.25rem 0.65rem; border-radius: 8px; font-size: 0.8rem; border: 1px solid rgba(0, 182, 133, 0.4);" data-node-hydration="1451"><!--node-id1452-->Analytics<!--#--></span></div><h3 style="color: var(--text-light); font-size: 1.2rem; margin-bottom: 0.6rem; line-height: 1.35;"><!--node-id1453-->The Power of Monte Carlo Simulations in Trading Strategy Optimization<!--#--></h3><p style="color: var(--text-muted); line-height: 1.6; margin-bottom: 1rem; flex: 1;"><!--node-id1454-->Discover how Monte Carlo simulations help validate trading strategies and assess potential risks before deploying capital in live markets.<!--#--></p><div style="display: flex; justify-content: space-between; align-items: center; margin-top: auto; gap: 1rem;"><div><div style="color: var(--text-muted); font-size: 0.85rem;"><!--node-id1455-->March 10, 2024<!--#--></div><div style="color: var(--accent-green); font-size: 0.85rem;"><!--node-id1456-->7 min read<!--#--></div></div><a href="/en-us/blog/monte-carlo-simulations" style="display: inline-flex; align-items: center; gap: 0.4rem; color: var(--accent-green); font-weight: 600; text-decoration: none;" data-node-hydration="1457"><!--node-id1458-->Read More<!--#--><i class="fa fa-arrow-right"></i></a></div></div></article><article class="glass-card" style="display: flex; flex-direction: column; height: 100%; padding: 1.25rem; border-radius: 14px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.02); transition: transform 0.2s ease;" data-node-hydration="1459"><div style="height: 190px; border-radius: 12px; margin-bottom: 1.25rem; border: 1px solid var(--glass-border); background: linear-gradient(135deg, rgba(0, 182, 133, 0.22), rgba(7, 14, 30, 0.55));" data-node-hydration="1460"></div><div style="flex: 1; display: flex; flex-direction: column;"><div style="display: flex; gap: 0.5rem; margin-bottom: 0.85rem; flex-wrap: wrap;"><span style="background-color: rgba(0, 182, 133, 0.1); color: var(--accent-green); padding: 0.25rem 0.65rem; border-radius: 8px; font-size: 0.8rem; border: 1px solid rgba(0, 182, 133, 0.4);" data-node-hydration="1461"><!--node-id1462-->Trading<!--#--></span><span style="background-color: rgba(0, 182, 133, 0.1); color: var(--accent-green); padding: 0.25rem 0.65rem; border-radius: 8px; font-size: 0.8rem; border: 1px solid rgba(0, 182, 133, 0.4);" data-node-hydration="1463"><!--node-id1464-->Exchanges<!--#--></span></div><h3 style="color: var(--text-light); font-size: 1.2rem; margin-bottom: 0.6rem; line-height: 1.35;"><!--node-id1465-->Multi-Exchange Trading: Maximizing Opportunities Across Platforms<!--#--></h3><p style="color: var(--text-muted); line-height: 1.6; margin-bottom: 1rem; flex: 1;"><!--node-id1466-->Learn how to leverage multiple cryptocurrency exchanges simultaneously to access better liquidity, pricing, and trading opportunities.<!--#--></p><div style="display: flex; justify-content: space-between; align-items: center; margin-top: auto; gap: 1rem;"><div><div style="color: var(--text-muted); font-size: 0.85rem;"><!--node-id1467-->March 8, 2024<!--#--></div><div style="color: var(--accent-green); font-size: 0.85rem;"><!--node-id1468-->5 min read<!--#--></div></div><a href="/en-us/blog/multi-exchange-trading" style="display: inline-flex; align-items: center; gap: 0.4rem; color: var(--accent-green); font-weight: 600; text-decoration: none;" data-node-hydration="1469"><!--node-id1470-->Read More<!--#--><i class="fa fa-arrow-right"></i></a></div></div></article><article class="glass-card" style="display: flex; flex-direction: column; height: 100%; padding: 1.25rem; border-radius: 14px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.02); transition: transform 0.2s ease;" data-node-hydration="1471"><div style="height: 190px; border-radius: 12px; margin-bottom: 1.25rem; border: 1px solid var(--glass-border); background: linear-gradient(135deg, rgba(0, 182, 133, 0.22), rgba(7, 14, 30, 0.55));" data-node-hydration="1472"></div><div style="flex: 1; display: flex; flex-direction: column;"><div style="display: flex; gap: 0.5rem; margin-bottom: 0.85rem; flex-wrap: wrap;"><span style="background-color: rgba(0, 182, 133, 0.1); color: var(--accent-green); padding: 0.25rem 0.65rem; border-radius: 8px; font-size: 0.8rem; border: 1px solid rgba(0, 182, 133, 0.4);" data-node-hydration="1473"><!--node-id1474-->Tutorial<!--#--></span><span style="background-color: rgba(0, 182, 133, 0.1); color: var(--accent-green); padding: 0.25rem 0.65rem; border-radius: 8px; font-size: 0.8rem; border: 1px solid rgba(0, 182, 133, 0.4);" data-node-hydration="1475"><!--node-id1476-->Beginner<!--#--></span></div><h3 style="color: var(--text-light); font-size: 1.2rem; margin-bottom: 0.6rem; line-height: 1.35;"><!--node-id1477-->Building Your First Automated Trading Strategy with EpochalQuant<!--#--></h3><p style="color: var(--text-muted); line-height: 1.6; margin-bottom: 1rem; flex: 1;"><!--node-id1478-->A step-by-step guide to creating your first automated trading strategy, from setting up technical indicators to implementing risk management rules.<!--#--></p><div style="display: flex; justify-content: space-between; align-items: center; margin-top: auto; gap: 1rem;"><div><div style="color: var(--text-muted); font-size: 0.85rem;"><!--node-id1479-->March 5, 2024<!--#--></div><div style="color: var(--accent-green); font-size: 0.85rem;"><!--node-id1480-->9 min read<!--#--></div></div><a href="/en-us/blog/first-automated-strategy" style="display: inline-flex; align-items: center; gap: 0.4rem; color: var(--accent-green); font-weight: 600; text-decoration: none;" data-node-hydration="1481"><!--node-id1482-->Read More<!--#--><i class="fa fa-arrow-right"></i></a></div></div></article><article class="glass-card" style="display: flex; flex-direction: column; height: 100%; padding: 1.25rem; border-radius: 14px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.02); transition: transform 0.2s ease;" data-node-hydration="1483"><div style="height: 190px; border-radius: 12px; margin-bottom: 1.25rem; border: 1px solid var(--glass-border); background: linear-gradient(135deg, rgba(0, 182, 133, 0.22), rgba(7, 14, 30, 0.55));" data-node-hydration="1484"></div><div style="flex: 1; display: flex; flex-direction: column;"><div style="display: flex; gap: 0.5rem; margin-bottom: 0.85rem; flex-wrap: wrap;"><span style="background-color: rgba(0, 182, 133, 0.1); color: var(--accent-green); padding: 0.25rem 0.65rem; border-radius: 8px; font-size: 0.8rem; border: 1px solid rgba(0, 182, 133, 0.4);" data-node-hydration="1485"><!--node-id1486-->Analytics<!--#--></span><span style="background-color: rgba(0, 182, 133, 0.1); color: var(--accent-green); padding: 0.25rem 0.65rem; border-radius: 8px; font-size: 0.8rem; border: 1px solid rgba(0, 182, 133, 0.4);" data-node-hydration="1487"><!--node-id1488-->Data Science<!--#--></span></div><h3 style="color: var(--text-light); font-size: 1.2rem; margin-bottom: 0.6rem; line-height: 1.35;"><!--node-id1489-->Real-time Analytics: Making Data-Driven Trading Decisions<!--#--></h3><p style="color: var(--text-muted); line-height: 1.6; margin-bottom: 1rem; flex: 1;"><!--node-id1490-->Explore how real-time market data analysis and performance metrics can improve your trading decisions and overall portfolio performance.<!--#--></p><div style="display: flex; justify-content: space-between; align-items: center; margin-top: auto; gap: 1rem;"><div><div style="color: var(--text-muted); font-size: 0.85rem;"><!--node-id1491-->March 3, 2024<!--#--></div><div style="color: var(--accent-green); font-size: 0.85rem;"><!--node-id1492-->6 min read<!--#--></div></div><a href="/en-us/blog/real-time-analytics" style="display: inline-flex; align-items: center; gap: 0.4rem; color: var(--accent-green); font-weight: 600; text-decoration: none;" data-node-hydration="1493"><!--node-id1494-->Read More<!--#--><i class="fa fa-arrow-right"></i></a></div></div></article><article class="glass-card" style="display: flex; flex-direction: column; height: 100%; padding: 1.25rem; border-radius: 14px; border: 1px solid var(--glass-border); background: rgba(255, 255, 255, 0.02); transition: transform 0.2s ease;" data-node-hydration="1495"><div style="height: 190px; border-radius: 12px; margin-bottom: 1.25rem; border: 1px solid var(--glass-border); background: linear-gradient(135deg, rgba(0, 182, 133, 0.22), rgba(7, 14, 30, 0.55));" data-node-hydration="1496"></div><div style="flex: 1; display: flex; flex-direction: column;"><div style="display: flex; gap: 0.5rem; margin-bottom: 0.85rem; flex-wrap: wrap;"><span style="background-color: rgba(0, 182, 133, 0.1); color: var(--accent-green); padding: 0.25rem 0.65rem; border-radius: 8px; font-size: 0.8rem; border: 1px solid rgba(0, 182, 133, 0.4);" data-node-hydration="1497"><!--node-id1498-->Security<!--#--></span><span style="background-color: rgba(0, 182, 133, 0.1); color: var(--accent-green); padding: 0.25rem 0.65rem; border-radius: 8px; font-size: 0.8rem; border: 1px solid rgba(0, 182, 133, 0.4);" data-node-hydration="1499"><!--node-id1500-->Best Practices<!--#--></span></div><h3 style="color: var(--text-light); font-size: 1.2rem; margin-bottom: 0.6rem; line-height: 1.35;"><!--node-id1501-->Security Best Practices for Cryptocurrency Trading Bots<!--#--></h3><p style="color: var(--text-muted); line-height: 1.6; margin-bottom: 1rem; flex: 1;"><!--node-id1502-->Learn essential security measures to protect your trading bots, API keys, and funds while maintaining optimal trading performance.<!--#--></p><div style="display: flex; justify-content: space-between; align-items: center; margin-top: auto; gap: 1rem;"><div><div style="color: var(--text-muted); font-size: 0.85rem;"><!--node-id1503-->March 1, 2024<!--#--></div><div style="color: var(--accent-green); font-size: 0.85rem;"><!--node-id1504-->8 min read<!--#--></div></div><a href="/en-us/blog/security-best-practices" style="display: inline-flex; align-items: center; gap: 0.4rem; color: var(--accent-green); font-weight: 600; text-decoration: none;" data-node-hydration="1505"><!--node-id1506-->Read More<!--#--><i class="fa fa-arrow-right"></i></a></div></div></article></div><div class="glass-card" style="text-align: center; margin-top: 4rem; padding: 3rem; border-radius: 18px; border: 1px solid var(--glass-border); background: linear-gradient(135deg, rgba(0, 182, 133, 0.1), rgba(255, 255, 255, 0.03));"><h2 style="color: var(--text-light); margin-bottom: 0.6rem; font-size: 1.9rem; letter-spacing: -0.02em;"><!--node-id1507-->Stay Updated<!--#--></h2><p style="color: var(--text-muted); margin-bottom: 2rem; max-width: 540px; margin-left: auto; margin-right: auto; line-height: 1.65;"><!--node-id1508-->Subscribe to our newsletter to receive the latest trading insights, platform updates, and market analysis directly in your inbox.<!--#--></p><div style="display: flex; gap: 0.75rem; max-width: 500px; margin: 0 auto; flex-wrap: wrap; justify-content: center;"><input type="email" placeholder="Enter your email address" style="flex: 1; min-width: 220px; padding: 0.85rem 1rem; border-radius: 10px; border: 1px solid var(--glass-border); background-color: rgba(255, 255, 255, 0.04); color: var(--text-light);" data-node-hydration="1509"/><button class="btn-primary" style="white-space: nowrap; padding: 0.85rem 1.2rem; border-radius: 10px;"><!--node-id1510-->Subscribe<!--#--></button></div></div></div></div><!--placeholder1511--><div id="eq-cookie-banner" style="position: fixed; left: max(0.75rem, env(safe-area-inset-left)); right: max(0.75rem, env(safe-area-inset-right)); bottom: max(0.75rem, env(safe-area-inset-bottom)); z-index: 1200; display: flex; justify-content: center; align-items: flex-end; pointer-events: none;" data-node-hydration="1512"><div style="pointer-events: auto; width: min(1120px, 100%); max-height: min(100vh - 1.5rem, 42rem); overflow: auto; padding: 1.1rem; border-radius: 28px; border: 1px solid rgba(148, 163, 184, 0.16); background: radial-gradient(circle at top left, rgba(45, 212, 191, 0.12), transparent 30%), radial-gradient(circle at bottom right, rgba(96, 165, 250, 0.14), transparent 28%), linear-gradient(165deg, rgba(6, 14, 24, 0.98), rgba(10, 20, 28, 0.96)); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.32); backdrop-filter: blur(18px);"><div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; align-items: stretch;"><div style="min-width: 0; padding: 1rem 1.05rem; border-radius: 22px; border: 1px solid rgba(255,255,255,0.06); background: linear-gradient(135deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015));"><div style="display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; margin-bottom: 0.7rem;"><span style="display: inline-flex; align-items: center; padding: 0.26rem 0.58rem; border-radius: 999px; background: rgba(45, 212, 191, 0.14); border: 1px solid rgba(45, 212, 191, 0.2); color: #d9fff5; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;"><!--node-id1513-->Privacy controls<!--#--></span><span style="display: inline-flex; align-items: center; padding: 0.26rem 0.58rem; border-radius: 999px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); color: var(--text-muted); font-size: 0.72rem; font-weight: 600;"><!--node-id1514-->Essential cookies always on<!--#--></span></div><div style="color: var(--text-light); font-weight: 800; font-size: 1.08rem; letter-spacing: -0.02em;"><!--node-id1515-->Choose how EpochalQuant uses cookies<!--#--></div><p style="margin: 0.55rem 0 0; color: var(--text-muted); max-width: 56rem; line-height: 1.6;"><!--node-id1516-->Essential cookies keep authentication, security, and trading workflows stable. Optional cookies help us measure product usage and improve the platform.<!--#--></p><div style="display: flex; gap: 0.55rem; flex-wrap: wrap; margin-top: 0.8rem;"><span style="display: inline-flex; align-items: center; padding: 0.34rem 0.6rem; border-radius: 999px; background: rgba(15, 118, 110, 0.16); border: 1px solid rgba(45, 212, 191, 0.18); color: #defef6; font-size: 0.76rem;"><!--node-id1517-->Security<!--#--></span><span style="display: inline-flex; align-items: center; padding: 0.34rem 0.6rem; border-radius: 999px; background: rgba(30, 41, 59, 0.45); border: 1px solid rgba(148, 163, 184, 0.14); color: #dbe7f3; font-size: 0.76rem;"><!--node-id1518-->Preferences<!--#--></span><span style="display: inline-flex; align-items: center; padding: 0.34rem 0.6rem; border-radius: 999px; background: rgba(30, 41, 59, 0.45); border: 1px solid rgba(148, 163, 184, 0.14); color: #dbe7f3; font-size: 0.76rem;"><!--node-id1519-->Analytics<!--#--></span></div><a href="/en-us/privacy" style="display: inline-block; margin-top: 0.8rem; color: var(--accent-green-light); font-size: 0.92rem; text-decoration: underline;" data-node-hydration="1520"><!--node-id1521-->Review privacy policy<!--#--></a></div><div style="display: grid; gap: 0.7rem; align-content: center; padding: 0.95rem; border-radius: 22px; border: 1px solid rgba(255,255,255,0.07); background: linear-gradient(180deg, rgba(8, 16, 28, 0.84), rgba(12, 18, 26, 0.92));"><div style="color: var(--text-light); font-weight: 700; font-size: 0.98rem;"><!--node-id1522-->Your choice<!--#--></div><p style="margin: 0; color: var(--text-muted); font-size: 0.9rem; line-height: 1.55;"><!--node-id1523-->Allow analytics for product insights, or keep only essential cookies.<!--#--></p><button id="eq-cookie-accept" class="btn btn-primary-custom" type="button" data-node-hydration="1524,click:1"><!--node-id1525-->Accept analytics cookies<!--#--></button><button id="eq-cookie-reject" class="btn btn-outline-custom" type="button" data-node-hydration="1526,click:1"><!--node-id1527-->Use essential only<!--#--></button></div></div></div></div></div></div>
-    <script src="/static/bootstrap_pre.js"></script>
-    <script type="module" src="/static/bootstrap.js"></script>
+    <div id="main" data-eq-ssr-root><div class="app-root" data-node-hydration="14"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" data-node-hydration="15,click:1"><i class="fas fa-chart-line" data-node-hydration="16"></i><span style="margin-left: 0.5rem;" data-node-hydration="17"><!--node-id18-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="19,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="20"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="21"><a href="/en-us" class="nav-link" data-node-hydration="22,click:1"><!--node-id23-->Home<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" aria-current="page" data-node-hydration="24,click:1"><!--node-id25-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/login" class="nav-link" data-node-hydration="26,click:1"><!--node-id27-->Dashboard<!--#--></a></li><li class="nav-item"><a href="/en-us/agent" class="nav-link" data-node-hydration="28,click:1"><!--node-id29-->Agent<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id30-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="31,click:1"><!--node-id32-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="33,click:1"><!--node-id34-->Guides<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="35,click:1"><!--node-id36-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="37,click:1"><!--node-id38-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="39,click:1"><!--node-id40-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="41,click:1"><!--node-id42-->Profile<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" data-node-hydration="43,click:1"><!--node-id44-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="45,click:1"><!--node-id46-->Start<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id47-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="48,change:1"><option value="en-us" selected=true data-node-hydration="49"><!--node-id50-->English<!--#--></option><option value="pt-br" data-node-hydration="51"><!--node-id52-->Português (BR)<!--#--></option><option value="es" data-node-hydration="53"><!--node-id54-->Español<!--#--></option></select></div></div></div></div></nav><div class="gradient-bg eq-blog-shell" style="position: relative; overflow: hidden; padding: 6.5rem 0 5rem;" data-node-hydration="55"><style><!--node-id56-->
+    .eq-blog-shell {
+        position: relative;
+    }
+
+    .eq-blog-shell::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        background:
+            radial-gradient(circle at top right, rgba(0, 182, 133, 0.12), transparent 28%),
+            radial-gradient(circle at 15% 15%, rgba(255,255,255,0.06), transparent 22%);
+        pointer-events: none;
+        opacity: 0.9;
+    }
+
+    .eq-blog-shell::after {
+        content: '';
+        position: absolute;
+        inset: 2rem 0 auto;
+        height: 1px;
+        background: linear-gradient(90deg, transparent, rgba(0, 182, 133, 0.35), transparent);
+        pointer-events: none;
+    }
+
+    .eq-blog-grid {
+        position: relative;
+        z-index: 1;
+    }
+
+    .eq-blog-hero {
+        display: grid;
+        grid-template-columns: minmax(0, 1.35fr) minmax(280px, 0.65fr);
+        gap: 1.4rem;
+        align-items: stretch;
+        margin-bottom: 1.25rem;
+    }
+
+    .eq-blog-panel {
+        position: relative;
+        overflow: hidden;
+        border: 1px solid var(--glass-border);
+        border-radius: 22px;
+        background: linear-gradient(180deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));
+        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.24);
+    }
+
+    .eq-blog-panel.hero-main {
+        padding: 2.4rem;
+    }
+
+    .eq-blog-panel.hero-side {
+        padding: 1.4rem;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 1.25rem;
+    }
+
+    .eq-blog-kicker {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        color: var(--accent-green);
+        background: rgba(0, 182, 133, 0.08);
+        border: 1px solid rgba(0, 182, 133, 0.24);
+        padding: 0.42rem 0.85rem;
+        border-radius: 999px;
+        font-size: 0.74rem;
+        font-weight: 700;
+        letter-spacing: 0.08em;
+        text-transform: uppercase;
+    }
+
+    .eq-blog-title {
+        color: var(--text-light);
+        font-size: clamp(2.6rem, 4vw, 4.4rem);
+        font-weight: 800;
+        line-height: 0.98;
+        letter-spacing: -0.045em;
+        max-width: 11ch;
+        margin: 1rem 0 1rem;
+    }
+
+    .eq-blog-copy {
+        color: var(--text-muted);
+        font-size: 1.04rem;
+        line-height: 1.72;
+        max-width: 42rem;
+        margin: 0 0 1.4rem;
+    }
+
+    .eq-blog-pill-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.7rem;
+    }
+
+    .eq-blog-pill {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        color: var(--text-light);
+        background: rgba(255,255,255,0.04);
+        border: 1px solid var(--glass-border);
+        border-radius: 12px;
+        padding: 0.62rem 0.9rem;
+        font-size: 0.88rem;
+    }
+
+    .eq-blog-side-label {
+        color: rgba(255,255,255,0.65);
+        font-size: 0.72rem;
+        font-weight: 700;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+    }
+
+    .eq-blog-side-title {
+        color: var(--text-light);
+        font-size: 1.25rem;
+        font-weight: 700;
+        line-height: 1.2;
+        margin-top: 0.4rem;
+    }
+
+    .eq-blog-side-copy {
+        color: var(--text-muted);
+        line-height: 1.65;
+        margin-top: 0.6rem;
+    }
+
+    .eq-blog-metrics {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 0.9rem;
+        margin-bottom: 1.5rem;
+    }
+
+    .eq-blog-metric {
+        border: 1px solid var(--glass-border);
+        border-radius: 16px;
+        padding: 1rem 1.05rem;
+        background: rgba(255,255,255,0.03);
+    }
+
+    .eq-blog-metric-value {
+        color: var(--text-light);
+        font-family: "IBM Plex Mono", monospace;
+        font-size: 1.35rem;
+        font-weight: 700;
+        letter-spacing: -0.04em;
+    }
+
+    .eq-blog-metric-label {
+        color: rgba(255,255,255,0.62);
+        font-size: 0.7rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+        margin-top: 0.22rem;
+    }
+
+    .eq-blog-feature {
+        display: grid;
+        grid-template-columns: minmax(220px, 0.46fr) minmax(0, 1fr) minmax(260px, 0.8fr);
+        gap: 1.4rem;
+        margin-bottom: 1.75rem;
+        padding: 1.5rem;
+    }
+
+    .eq-blog-feature-rail {
+        border-right: 1px solid rgba(255,255,255,0.08);
+        padding-right: 1.2rem;
+    }
+
+    .eq-blog-feature-rail-item + .eq-blog-feature-rail-item {
+        margin-top: 1.15rem;
+    }
+
+    .eq-blog-feature-rail-label {
+        color: rgba(255,255,255,0.55);
+        font-size: 0.68rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.12em;
+    }
+
+    .eq-blog-feature-rail-value {
+        color: var(--text-light);
+        font-size: 1rem;
+        line-height: 1.45;
+        margin-top: 0.3rem;
+    }
+
+    .eq-blog-feature-body {
+        padding-right: 0.3rem;
+    }
+
+    .eq-blog-feature-badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        color: var(--primary-dark);
+        background: var(--accent-green);
+        border-radius: 999px;
+        padding: 0.4rem 0.8rem;
+        font-size: 0.78rem;
+        font-weight: 800;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+    }
+
+    .eq-blog-feature-title {
+        color: var(--text-light);
+        font-size: clamp(1.75rem, 2.4vw, 2.7rem);
+        font-weight: 800;
+        line-height: 1.06;
+        letter-spacing: -0.04em;
+        margin: 1rem 0 0.8rem;
+    }
+
+    .eq-blog-feature-copy {
+        color: var(--text-muted);
+        line-height: 1.7;
+        margin: 0 0 1.2rem;
+    }
+
+    .eq-blog-feature-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.9rem;
+        color: rgba(255,255,255,0.72);
+        font-size: 0.9rem;
+    }
+
+    .eq-blog-feature-visual {
+        min-height: 280px;
+        border-radius: 18px;
+        overflow: hidden;
+        border: 1px solid var(--glass-border);
+        background: linear-gradient(135deg, rgba(0, 182, 133, 0.22), rgba(7, 14, 30, 0.55));
+    }
+
+    .eq-blog-feature-visual img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+
+    .eq-blog-section-head {
+        display: flex;
+        align-items: end;
+        justify-content: space-between;
+        gap: 1rem;
+        margin-bottom: 1.15rem;
+    }
+
+    .eq-blog-section-kicker {
+        color: rgba(255,255,255,0.58);
+        font-size: 0.72rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.14em;
+    }
+
+    .eq-blog-section-title {
+        color: var(--text-light);
+        font-size: 1.9rem;
+        font-weight: 800;
+        letter-spacing: -0.03em;
+        margin-top: 0.3rem;
+    }
+
+    .eq-blog-section-copy {
+        color: var(--text-muted);
+        max-width: 34rem;
+        line-height: 1.65;
+    }
+
+    .eq-blog-post-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
+        gap: 1rem;
+    }
+
+    .eq-blog-post-card {
+        display: flex;
+        flex-direction: column;
+        height: 100%;
+        padding: 1rem;
+        border-radius: 18px;
+        border: 1px solid var(--glass-border);
+        background: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.02));
+        transition: transform 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
+    }
+
+    .eq-blog-post-card:hover {
+        transform: translateY(-3px);
+        border-color: rgba(0, 182, 133, 0.28);
+        box-shadow: 0 16px 36px rgba(0, 0, 0, 0.22);
+    }
+
+    .eq-blog-post-visual {
+        width: 100%;
+        height: 200px;
+        border-radius: 14px;
+        overflow: hidden;
+        border: 1px solid var(--glass-border);
+        background: linear-gradient(135deg, rgba(0, 182, 133, 0.22), rgba(7, 14, 30, 0.55));
+        margin-bottom: 1rem;
+    }
+
+    .eq-blog-post-visual img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        display: block;
+    }
+
+    .eq-blog-post-meta {
+        display: flex;
+        justify-content: space-between;
+        gap: 0.8rem;
+        align-items: flex-start;
+        margin-bottom: 0.8rem;
+    }
+
+    .eq-blog-tag-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.45rem;
+    }
+
+    .eq-blog-tag {
+        color: var(--accent-green);
+        background: rgba(0, 182, 133, 0.1);
+        border: 1px solid rgba(0, 182, 133, 0.28);
+        border-radius: 999px;
+        padding: 0.25rem 0.62rem;
+        font-size: 0.76rem;
+        font-weight: 600;
+    }
+
+    .eq-blog-post-date {
+        color: rgba(255,255,255,0.56);
+        font-size: 0.78rem;
+        letter-spacing: 0.05em;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+
+    .eq-blog-post-title {
+        color: var(--text-light);
+        font-size: 1.18rem;
+        font-weight: 700;
+        line-height: 1.3;
+        margin-bottom: 0.55rem;
+    }
+
+    .eq-blog-post-copy {
+        color: var(--text-muted);
+        line-height: 1.65;
+        flex: 1;
+        margin-bottom: 1rem;
+    }
+
+    .eq-blog-post-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 0.8rem;
+        margin-top: auto;
+    }
+
+    .eq-blog-post-read {
+        color: var(--accent-green);
+        font-size: 0.85rem;
+        font-weight: 600;
+    }
+
+    .eq-blog-link {
+        color: var(--accent-green);
+        text-decoration: none;
+        font-weight: 700;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+    }
+
+    .eq-blog-newsletter {
+        margin-top: 3.5rem;
+        padding: 1.35rem;
+    }
+
+    .eq-blog-newsletter-grid {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) minmax(250px, 0.7fr);
+        gap: 1rem;
+        align-items: center;
+    }
+
+    .eq-blog-newsletter-copy {
+        color: var(--text-muted);
+        line-height: 1.7;
+        max-width: 34rem;
+        margin-top: 0.6rem;
+    }
+
+    .eq-blog-newsletter-form {
+        display: flex;
+        gap: 0.75rem;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+    }
+
+    .eq-blog-input {
+        flex: 1;
+        min-width: 220px;
+        padding: 0.9rem 1rem;
+        border-radius: 12px;
+        border: 1px solid var(--glass-border);
+        background: rgba(255,255,255,0.04);
+        color: var(--text-light);
+    }
+
+    .eq-blog-article {
+        padding: 2rem;
+        max-width: 960px;
+        margin: 0 auto;
+    }
+
+    .eq-blog-article-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.8rem;
+        color: var(--text-muted);
+        font-size: 0.92rem;
+        margin: 1rem 0 1.5rem;
+    }
+
+    @media (max-width: 980px) {
+        .eq-blog-hero,
+        .eq-blog-feature,
+        .eq-blog-newsletter-grid {
+            grid-template-columns: 1fr;
+        }
+
+        .eq-blog-feature-rail {
+            border-right: none;
+            border-bottom: 1px solid rgba(255,255,255,0.08);
+            padding-right: 0;
+            padding-bottom: 1rem;
+        }
+    }
+
+    @media (max-width: 720px) {
+        .eq-blog-panel.hero-main,
+        .eq-blog-feature,
+        .eq-blog-article {
+            padding: 1.3rem;
+        }
+
+        .eq-blog-metrics {
+            grid-template-columns: 1fr;
+        }
+
+        .eq-blog-section-head,
+        .eq-blog-post-meta,
+        .eq-blog-post-footer {
+            flex-direction: column;
+            align-items: flex-start;
+        }
+    }
+<!--#--></style><div class="container"><div class="eq-blog-grid"><div class="eq-blog-hero"><div class="eq-blog-panel hero-main"><span class="eq-blog-kicker"><i class="fa fa-line-chart"></i>EpochalQuant Insights</span><h1 class="eq-blog-title"><!--node-id57-->EpochalQuant Trading Blog<!--#--></h1><p class="eq-blog-copy"><!--node-id58-->Insights, strategies, and updates from the world of cryptocurrency trading and automated trading bots.<!--#--></p><div class="eq-blog-pill-row"><span class="eq-blog-pill"><i class="fa fa-rocket" style="color: var(--accent-green);"></i>Automation-first strategies</span><span class="eq-blog-pill"><i class="fa fa-shield" style="color: var(--accent-green);"></i>Risk-aware research</span><span class="eq-blog-pill"><i class="fa fa-area-chart" style="color: var(--accent-green);"></i>Field notes from live systems</span></div></div><div class="eq-blog-panel hero-side"><div><div class="eq-blog-side-label">Editorial Desk</div><div class="eq-blog-side-title">A tighter stream of build notes, strategy breakdowns, and operating lessons</div><p class="eq-blog-side-copy">Instead of generic market content, the blog now reads more like a working notebook for traders building with EpochalQuant.</p></div><div><div class="eq-blog-side-label">Next Up</div><div class="eq-blog-side-title">Composite momentum maps</div><p class="eq-blog-side-copy">Infrastructure upgrades, signal quality notes, and selective postmortems from the trading desk.</p></div><a href="/en-us/blog/advanced-trading-strategies" class="btn-primary" style="padding: 0.8rem 1.1rem; border-radius: 12px; align-self: flex-start;" data-node-hydration="59"><!--node-id60-->Read More<!--#--></a></div></div><div class="eq-blog-metrics"><div class="eq-blog-metric"><div class="eq-blog-metric-value"><!--node-id61-->6<!--#--></div><div class="eq-blog-metric-label">Published Reads</div></div><div class="eq-blog-metric"><div class="eq-blog-metric-value"><!--node-id62-->11<!--#--></div><div class="eq-blog-metric-label">Research Tracks</div></div><div class="eq-blog-metric"><div class="eq-blog-metric-value">Weekly</div><div class="eq-blog-metric-label">Operator Cadence</div></div></div><div class="eq-blog-panel eq-blog-feature"><div class="eq-blog-feature-rail" data-node-hydration="63"><div class="eq-blog-feature-rail-item"><div class="eq-blog-feature-rail-label">Lead Story</div><div class="eq-blog-feature-rail-value">A deeper operator note pulled to the front of the desk.</div></div><div class="eq-blog-feature-rail-item"><div class="eq-blog-feature-rail-label">Date</div><div class="eq-blog-feature-rail-value"><!--node-id64-->March 12, 2024<!--#--></div></div><div class="eq-blog-feature-rail-item"><div class="eq-blog-feature-rail-label">Read Time</div><div class="eq-blog-feature-rail-value"><!--node-id65-->6 min<!--#--></div></div><div class="eq-blog-feature-rail-item" data-node-hydration="66"><div class="eq-blog-feature-rail-label">Themes</div><div class="eq-blog-tag-row"><span class="eq-blog-tag" data-node-hydration="67"><!--node-id68-->Market Analysis<!--#--></span><span class="eq-blog-tag" data-node-hydration="69"><!--node-id70-->Risk Management<!--#--></span></div></div></div><div class="eq-blog-feature-body" data-node-hydration="71"><span class="eq-blog-feature-badge"><i class="fa fa-star"></i><!--node-id72-->FEATURED<!--#--></span><h2 class="eq-blog-feature-title"><!--node-id73-->Understanding Market Volatility: How EpochalQuant Adapts to Rapid Price Changes<!--#--></h2><p class="eq-blog-feature-copy"><!--node-id74-->Cryptocurrency markets are known for their volatility. Learn how EpochalQuant trading bots automatically adjust strategies to capitalize on market movements while managing risk.<!--#--></p><div class="eq-blog-feature-meta"><span><!--node-id75-->March 12, 2024<!--#--></span><span style="color: var(--accent-green);" data-node-hydration="76"><!--node-id77-->• 6 min read<!--#--></span></div><div style="margin-top: 1.25rem; display: flex; gap: 0.75rem; flex-wrap: wrap;"><a href="/en-us/blog/understanding-market-volatility" class="btn-primary" style="padding: 0.75rem 1.2rem; border-radius: 12px;" data-node-hydration="78"><!--node-id79-->Read Full Article<!--#--></a><a href="/en-us/blog/understanding-market-volatility" class="eq-blog-link" data-node-hydration="80">See strategy notes<i class="fa fa-arrow-right"></i></a></div></div><div class="eq-blog-feature-visual" data-node-hydration="81"><!--placeholder82--></div></div><div class="eq-blog-section-head"><div><div class="eq-blog-section-kicker">Recent Dispatches</div><div class="eq-blog-section-title">From the research floor</div></div><p class="eq-blog-section-copy">Sharper cards, tighter metadata, and a more deliberate reading rhythm make the archive feel less like a template and more like an internal publication.</p></div><div class="eq-blog-post-grid"><article class="eq-blog-post-card" data-node-hydration="83"><div class="eq-blog-post-visual"><!--placeholder84--></div><div class="eq-blog-post-meta"><div class="eq-blog-tag-row"><span class="eq-blog-tag" data-node-hydration="85"><!--node-id86-->Market Analysis<!--#--></span><span class="eq-blog-tag" data-node-hydration="87"><!--node-id88-->Risk Management<!--#--></span></div><div class="eq-blog-post-date"><!--node-id89-->March 12, 2024<!--#--></div></div><h3 class="eq-blog-post-title"><!--node-id90-->Understanding Market Volatility: How EpochalQuant Adapts to Rapid Price Changes<!--#--></h3><p class="eq-blog-post-copy"><!--node-id91-->Cryptocurrency markets are known for their volatility. Learn how EpochalQuant trading bots automatically adjust strategies to capitalize on market movements while managing risk.<!--#--></p><div class="eq-blog-post-footer"><div class="eq-blog-post-read"><!--node-id92-->6 min read<!--#--></div><a href="/en-us/blog/understanding-market-volatility" class="eq-blog-link" data-node-hydration="93"><!--node-id94-->Read More<!--#--><i class="fa fa-arrow-right"></i></a></div></article><article class="eq-blog-post-card" data-node-hydration="95"><div class="eq-blog-post-visual"><!--placeholder96--></div><div class="eq-blog-post-meta"><div class="eq-blog-tag-row"><span class="eq-blog-tag" data-node-hydration="97"><!--node-id98-->Strategy<!--#--></span><span class="eq-blog-tag" data-node-hydration="99"><!--node-id100-->Analytics<!--#--></span></div><div class="eq-blog-post-date"><!--node-id101-->March 10, 2024<!--#--></div></div><h3 class="eq-blog-post-title"><!--node-id102-->The Power of Monte Carlo Simulations in Trading Strategy Optimization<!--#--></h3><p class="eq-blog-post-copy"><!--node-id103-->Discover how Monte Carlo simulations help validate trading strategies and assess potential risks before deploying capital in live markets.<!--#--></p><div class="eq-blog-post-footer"><div class="eq-blog-post-read"><!--node-id104-->7 min read<!--#--></div><a href="/en-us/blog/monte-carlo-simulations" class="eq-blog-link" data-node-hydration="105"><!--node-id106-->Read More<!--#--><i class="fa fa-arrow-right"></i></a></div></article><article class="eq-blog-post-card" data-node-hydration="107"><div class="eq-blog-post-visual"><!--placeholder108--></div><div class="eq-blog-post-meta"><div class="eq-blog-tag-row"><span class="eq-blog-tag" data-node-hydration="109"><!--node-id110-->Trading<!--#--></span><span class="eq-blog-tag" data-node-hydration="111"><!--node-id112-->Exchanges<!--#--></span></div><div class="eq-blog-post-date"><!--node-id113-->March 8, 2024<!--#--></div></div><h3 class="eq-blog-post-title"><!--node-id114-->Multi-Exchange Trading: Maximizing Opportunities Across Platforms<!--#--></h3><p class="eq-blog-post-copy"><!--node-id115-->Learn how to leverage multiple cryptocurrency exchanges simultaneously to access better liquidity, pricing, and trading opportunities.<!--#--></p><div class="eq-blog-post-footer"><div class="eq-blog-post-read"><!--node-id116-->5 min read<!--#--></div><a href="/en-us/blog/multi-exchange-trading" class="eq-blog-link" data-node-hydration="117"><!--node-id118-->Read More<!--#--><i class="fa fa-arrow-right"></i></a></div></article><article class="eq-blog-post-card" data-node-hydration="119"><div class="eq-blog-post-visual"><!--placeholder120--></div><div class="eq-blog-post-meta"><div class="eq-blog-tag-row"><span class="eq-blog-tag" data-node-hydration="121"><!--node-id122-->Tutorial<!--#--></span><span class="eq-blog-tag" data-node-hydration="123"><!--node-id124-->Beginner<!--#--></span></div><div class="eq-blog-post-date"><!--node-id125-->March 5, 2024<!--#--></div></div><h3 class="eq-blog-post-title"><!--node-id126-->Building Your First Automated Trading Strategy with EpochalQuant<!--#--></h3><p class="eq-blog-post-copy"><!--node-id127-->A step-by-step guide to creating your first automated trading strategy, from setting up technical indicators to implementing risk management rules.<!--#--></p><div class="eq-blog-post-footer"><div class="eq-blog-post-read"><!--node-id128-->9 min read<!--#--></div><a href="/en-us/blog/first-automated-strategy" class="eq-blog-link" data-node-hydration="129"><!--node-id130-->Read More<!--#--><i class="fa fa-arrow-right"></i></a></div></article><article class="eq-blog-post-card" data-node-hydration="131"><div class="eq-blog-post-visual"><!--placeholder132--></div><div class="eq-blog-post-meta"><div class="eq-blog-tag-row"><span class="eq-blog-tag" data-node-hydration="133"><!--node-id134-->Analytics<!--#--></span><span class="eq-blog-tag" data-node-hydration="135"><!--node-id136-->Data Science<!--#--></span></div><div class="eq-blog-post-date"><!--node-id137-->March 3, 2024<!--#--></div></div><h3 class="eq-blog-post-title"><!--node-id138-->Real-time Analytics: Making Data-Driven Trading Decisions<!--#--></h3><p class="eq-blog-post-copy"><!--node-id139-->Explore how real-time market data analysis and performance metrics can improve your trading decisions and overall portfolio performance.<!--#--></p><div class="eq-blog-post-footer"><div class="eq-blog-post-read"><!--node-id140-->6 min read<!--#--></div><a href="/en-us/blog/real-time-analytics" class="eq-blog-link" data-node-hydration="141"><!--node-id142-->Read More<!--#--><i class="fa fa-arrow-right"></i></a></div></article><article class="eq-blog-post-card" data-node-hydration="143"><div class="eq-blog-post-visual"><!--placeholder144--></div><div class="eq-blog-post-meta"><div class="eq-blog-tag-row"><span class="eq-blog-tag" data-node-hydration="145"><!--node-id146-->Security<!--#--></span><span class="eq-blog-tag" data-node-hydration="147"><!--node-id148-->Best Practices<!--#--></span></div><div class="eq-blog-post-date"><!--node-id149-->March 1, 2024<!--#--></div></div><h3 class="eq-blog-post-title"><!--node-id150-->Security Best Practices for Cryptocurrency Trading Bots<!--#--></h3><p class="eq-blog-post-copy"><!--node-id151-->Learn essential security measures to protect your trading bots, API keys, and funds while maintaining optimal trading performance.<!--#--></p><div class="eq-blog-post-footer"><div class="eq-blog-post-read"><!--node-id152-->8 min read<!--#--></div><a href="/en-us/blog/security-best-practices" class="eq-blog-link" data-node-hydration="153"><!--node-id154-->Read More<!--#--><i class="fa fa-arrow-right"></i></a></div></article></div><div class="eq-blog-panel eq-blog-newsletter"><div class="eq-blog-newsletter-grid"><div><div class="eq-blog-section-kicker">Signal Letter</div><h2 class="eq-blog-section-title"><!--node-id155-->Stay Updated<!--#--></h2><p class="eq-blog-newsletter-copy"><!--node-id156-->Subscribe to our newsletter to receive the latest trading insights, platform updates, and market analysis directly in your inbox.<!--#--></p></div><div class="eq-blog-newsletter-form"><input type="email" placeholder="Enter your email address" class="eq-blog-input" data-node-hydration="157"/><button class="btn-primary" style="white-space: nowrap; padding: 0.9rem 1.25rem; border-radius: 12px;"><!--node-id158-->Subscribe<!--#--></button></div></div></div></div></div></div><!--placeholder159--><!--placeholder160--></div></div>
+    <div id="eq-client-root" data-eq-client-root></div>
+    <script src="/static/bootstrap_pre.js?v=2026-04-22-router-hydration-buttons-v2"></script>
+    <script type="module" src="/static/bootstrap.js?v=2026-04-22-router-hydration-buttons-v2"></script>
 </body>
 </html>

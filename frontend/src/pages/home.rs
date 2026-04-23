@@ -2,11 +2,13 @@
 use dioxus::prelude::*;
 
 #[cfg(target_arch = "wasm32")]
+use crate::grpc;
+#[cfg(target_arch = "wasm32")]
 use js_sys::Math;
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen::JsValue;
+use wasm_bindgen::{JsCast, JsValue};
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen_futures::spawn_local;
+use wasm_bindgen_futures::{spawn_local, JsFuture};
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
 #[cfg(target_arch = "wasm32")]
@@ -15,13 +17,11 @@ use crate::utils::navigation::{
 };
 #[cfg(target_arch = "wasm32")]
 use serde_json::Value;
-#[cfg(target_arch = "wasm32")]
 use serde::Deserialize;
 
 use crate::{
     components::billing_cycle_selector::{BillingCycle, BillingCycleSelector},
-    components::candle_graph::Candle,
-    components::live_candle_graph::{DataSource, LiveCandleGraph},
+    components::live_candle_graph::{BotRealtimeSnapshot, DataSource, LiveCandleGraph},
     i18n::{t, Language},
     seo::{apply_seo, home_seo},
 };
@@ -40,6 +40,8 @@ const HOME_MARKET_PULSE_COUNT: usize = 18;
 pub fn HomePage(lang: Language) -> Element {
     let language = lang;
     let lang_path = language.as_path().to_string();
+    let login_href = format!("/{}/login", lang_path);
+    let register_href = format!("/{}/register", lang_path);
 
     let seo_content = home_seo(language);
     use_effect(move || {
@@ -47,31 +49,52 @@ pub fn HomePage(lang: Language) -> Element {
     });
 
     let live_symbol = use_signal(|| "btcusdt".to_string());
-    let _live_pair_display = use_signal(|| "BTC/USDT".to_string());
-    let change_label = use_signal(|| "+3.2% today".to_string());
-    let market_movers = use_signal(fallback_market_movers);
+    let mut live_pair_display = use_signal(|| "BTC/USDT".to_string());
+    let mut change_label = use_signal(|| "Waiting for backend bot data".to_string());
+    let market_movers = use_signal(Vec::<MarketMover>::new);
+    let landing_bot = use_signal(|| Option::<LandingBotContext>::None);
+    let mut bot_snapshot = use_signal(BotRealtimeSnapshot::default);
     #[cfg(target_arch = "wasm32")]
     let market_movers_loaded = use_signal(|| false);
 
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![live_symbol, _live_pair_display, change_label];
+            to_owned![landing_bot, live_symbol, live_pair_display, change_label, bot_snapshot];
             move || {
                 spawn_local(async move {
-                    if let Some((pair, _price)) = fetch_random_price_anchor().await {
-                        let symbol = pair.replace("/", "").to_lowercase();
-                        live_symbol.set(symbol);
-                        _live_pair_display.set(pair);
-                        let random_change = (Math::random() * 10.0 - 3.0) as f64;
-                        change_label.set(format!("{:+.1}% today", random_change));
+                    if let Some(bot) = ensure_landing_bot_context().await {
+                        live_symbol.set(normalize_binance_symbol(&bot.symbol).to_ascii_lowercase());
+                        live_pair_display.set(format_market_symbol(&bot.symbol));
+                        change_label.set(bot.status_label.clone());
+                        bot_snapshot.set(BotRealtimeSnapshot::default());
+                        landing_bot.set(Some(bot));
+                    } else {
+                        change_label.set("No backend bot available".to_string());
+                        bot_snapshot.set(BotRealtimeSnapshot::default());
+                        landing_bot.set(None);
                     }
                 });
             }
         });
 
         use_effect({
-            to_owned![market_movers, market_movers_loaded];
+            to_owned![landing_bot, bot_snapshot];
+            move || {
+                let Some(bot) = landing_bot.read().clone() else {
+                    return;
+                };
+                spawn_local(async move {
+                    if let Some(indicators) = fetch_landing_bot_indicators(&bot.id).await {
+                        let current_snapshot = bot_snapshot.read().clone();
+                        bot_snapshot.set(merge_bot_snapshots(current_snapshot, indicators));
+                    }
+                });
+            }
+        });
+
+        use_effect({
+            to_owned![market_movers, market_movers_loaded, live_symbol, live_pair_display, change_label, landing_bot];
             move || {
                 if *market_movers_loaded.read() {
                     return;
@@ -79,20 +102,55 @@ pub fn HomePage(lang: Language) -> Element {
                 market_movers_loaded.set(true);
                 spawn_local(async move {
                     if let Some(movers) = fetch_market_movers().await {
-                        if !movers.is_empty() {
-                            market_movers.set(movers);
+                        let active_symbol = live_pair_display.read().clone();
+                        if let Some(primary) = movers.iter().find(|mover| mover.symbol.eq_ignore_ascii_case(&active_symbol)) {
+                            if let Some(bot) = landing_bot.read().clone() {
+                                change_label.set(format!("{:+.2}% 24h • {}", primary.change_pct, bot.mode_label));
+                            } else {
+                                change_label.set(format!("{:+.2}% 24h", primary.change_pct));
+                            }
+                        } else if landing_bot.read().is_none() {
+                            if let Some(primary) = movers.iter().find(|mover| {
+                                SUPPORTED_LIVE_DEMO_SYMBOLS.contains(&normalize_binance_symbol(&mover.symbol).as_str())
+                            }) {
+                                live_symbol.set(normalize_binance_symbol(&primary.symbol).to_ascii_lowercase());
+                                live_pair_display.set(primary.symbol.clone());
+                                change_label.set(format!("{:+.2}% 24h", primary.change_pct));
+                            }
                         }
+                        market_movers.set(movers);
                     }
                 });
             }
         });
     }
 
-    let current_symbol = live_symbol.read().clone();
-    let binance_source = DataSource::Binance {
-        symbol: current_symbol,
-        interval: "1m".to_string(),
-    };
+    let hero_chart_source = landing_bot
+        .read()
+        .clone()
+        .map(|bot| DataSource::TradingBot {
+            bot_id: bot.id.clone(),
+            ws_url: bot.ws_url.clone(),
+        });
+    let bot_snapshot_value = bot_snapshot.read().clone();
+    let signal_recommendation = bot_snapshot_value
+        .signals
+        .recommendation
+        .clone()
+        .unwrap_or_else(|| "Monitoring".to_string());
+    let price_detail = format_optional_price(bot_snapshot_value.price);
+    let volume_detail = format_optional_volume(bot_snapshot_value.volume);
+    let rsi_detail = format_optional_metric(bot_snapshot_value.rsi, 2);
+    let macd_detail = format_optional_signed_metric(bot_snapshot_value.macd, 4);
+    let ema_spread_detail = format_ema_spread(bot_snapshot_value.ema_short, bot_snapshot_value.ema_long);
+    let vwap_detail = format_optional_price(bot_snapshot_value.vwap);
+    let bollinger_detail =
+        format_bollinger_band(bot_snapshot_value.bollinger_lower, bot_snapshot_value.bollinger_upper);
+    let ichimoku_detail = format_ichimoku_bias(&bot_snapshot_value.ichimoku);
+    let last_trade_detail =
+        format_last_trade(bot_snapshot_value.trade_type.clone(), bot_snapshot_value.trade_quantity, bot_snapshot_value.trade_price);
+    let buy_strength_detail = format_signal_strength(bot_snapshot_value.signals.buy_strength);
+    let sell_strength_detail = format_signal_strength(bot_snapshot_value.signals.sell_strength);
 
     let features = vec![
         ("fas fa-brain", t(language, "home.feature.ai_title"), t(language, "home.feature.ai_desc")),
@@ -281,28 +339,52 @@ pub fn HomePage(lang: Language) -> Element {
     ]
     .into_iter()
     .filter(|plan| {
-        plan.id != "api_license" && !plan.tier.to_ascii_lowercase().contains("api license")
+        plan.id != "api_license"
+            && plan.id != "fund"
+            && !plan.tier.to_ascii_lowercase().contains("api license")
     })
     .collect();
 
-    let testimonials = vec![
-        Testimonial {
-            initials: "JD",
-            name: "James Davidson",
-            role: t(language, "home.testimonials.role_trader"),
-            text: t(language, "home.testimonials.text1"),
+    let platform_selling_points = vec![
+        ProductCapability {
+            icon: "fas fa-exchange-alt",
+            title: "Exchange coverage",
+            body: "EpochalQuant is built to operate across the venues traders already use instead of forcing a single execution path.",
+            points: vec![
+                "Binance, Coinbase, Kraken, and Bybit-ready workflows",
+                "Broker-aware setup inside the bot form",
+                "Credential routing and venue-specific controls",
+            ],
         },
-        Testimonial {
-            initials: "EC",
-            name: "Emily Chen",
-            role: t(language, "home.testimonials.role_investor"),
-            text: t(language, "home.testimonials.text2"),
+        ProductCapability {
+            icon: "fas fa-coins",
+            title: "Pair flexibility",
+            body: "Use the trading pairs your exchange account already supports, with room for both spot and leverage-oriented setups.",
+            points: vec![
+                "Pairs like BTCUSDT, ETHUSDT, SOLUSDT and more",
+                "Spot and futures-style symbol support",
+                "Watchlists for monitoring multiple pairs",
+            ],
         },
-        Testimonial {
-            initials: "MR",
-            name: "Marcus Rodriguez",
-            role: t(language, "home.testimonials.role_engineer"),
-            text: t(language, "home.testimonials.text3"),
+        ProductCapability {
+            icon: "fas fa-robot",
+            title: "Strategy toolkit",
+            body: "The product already ships with multiple automation paths, so users are not limited to one generic trend bot.",
+            points: vec![
+                "Copy trading workflows",
+                "DCA, limit-order, and sniper automation",
+                "Portfolio and allocation-oriented flows",
+            ],
+        },
+        ProductCapability {
+            icon: "fas fa-shield-alt",
+            title: "Operational controls",
+            body: "Traders can validate setup decisions before sending live orders, with controls that are actually useful in production.",
+            points: vec![
+                "Simulation and live trading modes",
+                "Stored credentials, inline credentials, and sizing presets",
+                "Leverage, margin, and review-step controls",
+            ],
         },
     ];
 
@@ -377,7 +459,7 @@ pub fn HomePage(lang: Language) -> Element {
                                 { t(language, "home.hero.subtitle") }
                             }
                             div { class: "d-flex flex-wrap gap-3 mb-4 hero-actions",
-                                a { class: "btn btn-primary-custom mr-3 mb-2", href: format!("/{}/dashboard", lang_path), { t(language, "home.cta.start") } }
+                                a { class: "btn btn-primary-custom mr-3 mb-2", href: "{register_href}", { t(language, "home.cta.start") } }
                                 a { class: "btn btn-outline-custom mb-2", href: "#features", { t(language, "home.cta.learn") } }
                             }
                             div { class: "trust-badges",
@@ -392,29 +474,107 @@ pub fn HomePage(lang: Language) -> Element {
                             }
                         }
                         div { class: "col-lg-6 reveal-item",
-                            div { class: "glass-card p-4 lift-hover hero-signal-card", style: "margin-top: 2rem; border-radius: 18px;",
-                                div { class: "d-flex justify-content-between align-items-center mb-3 hero-signal-header",
+                            div { class: "hero-signal-card", style: "margin-top: 2rem; border-radius: 20px; padding: 0.9rem; background: radial-gradient(circle at 85% 5%, rgba(0,182,133,0.18), transparent 36%), linear-gradient(160deg, rgba(4,13,20,0.74), rgba(7,15,22,0.56));",
+                                div { class: "d-flex justify-content-between align-items-start hero-signal-header", style: "gap: 0.8rem; flex-wrap: wrap; margin-bottom: 0.65rem;",
                                     div { class: "hero-signal-copy",
-                                        p { class: "hero-signal-kicker", style: "margin: 0; color: rgba(255,255,255,0.6); font-size: 0.9rem;", "Live signal" }
-                                        h2 { class: "hero-signal-heading", style: "margin: 0; color: var(--text-light);", { t(language, "home.hero.widget_title") } }
+                                        p { class: "hero-signal-kicker", style: "margin: 0 0 0.2rem 0; color: rgba(184,216,230,0.68); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase;", "Copy-trading live desk" }
+                                        h2 { class: "hero-signal-heading", style: "margin: 0; color: var(--text-light); font-size: clamp(1.55rem, 2.5vw, 2.15rem); line-height: 1.05;", "{live_pair_display.read()}" }
+                                        p { style: "margin: 0.3rem 0 0 0; color: rgba(208,223,232,0.68); font-size: 0.82rem;",
+                                            if let Some(bot) = landing_bot.read().clone() {
+                                                {format!("{} • {} • {}", bot.bot_name, bot.broker_label, bot.mode_label)}
+                                            } else {
+                                                "Waiting for a bot stream"
+                                            }
+                                        }
                                     }
-                                    span { class: "hero-signal-change", style: "color: var(--accent-green); font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.25); padding: 0.35rem 0.75rem; border-radius: 10px;",
-                                        i { class: "fas fa-bolt" }
-                                        " ",
-                                        {change_label.read().clone()}
+                                    div { style: "display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;",
+                                        span { class: "hero-signal-change", style: "color: var(--accent-green); font-size: 0.78rem; font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.22); padding: 0.32rem 0.62rem; border-radius: 999px;",
+                                            i { class: "fas fa-wave-square" }
+                                            " "
+                                            {change_label.read().clone()}
+                                        }
+                                        span { style: "color: rgba(245,250,252,0.9); font-size: 0.78rem; font-weight: 700; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); padding: 0.32rem 0.62rem; border-radius: 999px;",
+                                            i { class: "fas fa-robot" }
+                                            " "
+                                            {signal_recommendation.clone()}
+                                        }
                                     }
                                 }
-                                div { class: "mb-3 hero-signal-chart",
-                                    LiveCandleGraph {
-                                        source: binance_source.clone(),
-                                        height: 260,
+                                div { style: "display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.45rem; margin-bottom: 0.55rem;",
+                                    { hero_stat_card("Price", price_detail, "Live bot feed") }
+                                    { hero_stat_card("Volume", volume_detail, "Current observed volume") }
+                                    { hero_stat_card("Buy Strength", buy_strength_detail, "Signal engine") }
+                                    { hero_stat_card("Sell Strength", sell_strength_detail, "Signal engine") }
+                                }
+                                div { class: "hero-signal-chart", style: "margin-bottom: 0.55rem;",
+                                    if landing_bot.read().is_some() {
+                                        LiveCandleGraph {
+                                            source: hero_chart_source.clone().unwrap_or_default(),
+                                            height: 292,
+                                            on_bot_snapshot: move |snapshot: BotRealtimeSnapshot| {
+                                                if let Some(symbol) = snapshot.symbol.clone() {
+                                                    live_pair_display.set(format_market_symbol(&symbol));
+                                                }
+                                                if let Some(change) = snapshot.change_24h {
+                                                    change_label.set(format!("{change:+.2}% 24h • {signal_recommendation}", signal_recommendation = snapshot.signals.recommendation.clone().unwrap_or_else(|| "Monitoring".to_string())));
+                                                } else if let Some(bot) = landing_bot.read().clone() {
+                                                    change_label.set(bot.status_label.clone());
+                                                }
+                                                let current_snapshot = bot_snapshot.read().clone();
+                                                bot_snapshot.set(merge_bot_snapshots(current_snapshot, snapshot));
+                                            },
+                                        }
+                                    } else {
+                                        div { class: "hero-chart-empty", style: "padding: 3rem 1.5rem; border-radius: 20px; background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01)); border: 1px dashed rgba(255,255,255,0.14); text-align: center;",
+                                            div { class: "hero-chart-empty-title", style: "font-size: 1.1rem; color: var(--text-light); font-weight: 700;", "No bot stream available" }
+                                            p { class: "hero-chart-empty-copy", style: "margin: 0.6rem auto 0 auto; max-width: 28rem; color: rgba(208,223,232,0.72);", "The landing chart now waits for a backend bot because candles, indicators, price, and volume are all sourced from the selected trading bot instead of a static exchange preview." }
+                                        }
                                     }
                                 }
-                                div { class: "row text-center hero-signal-stats",
-                                    { stat_block("98%", t(language, "home.stat.uptime")) }
-                                    { stat_block("24/7", t(language, "home.stat.trading")) }
-                                    { stat_block("5+", t(language, "home.stat.exchanges")) }
-                                    { stat_block("∞", t(language, "home.stat.strategies")) }
+                                div { style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem; margin-bottom: 0.55rem;",
+                                    { hero_indicator_card("RSI", rsi_detail, "Momentum strength") }
+                                    { hero_indicator_card("MACD", macd_detail, "Trend acceleration") }
+                                    { hero_indicator_card("EMA Spread", ema_spread_detail, "Short vs long bias") }
+                                    { hero_indicator_card("VWAP", vwap_detail, "Execution baseline") }
+                                    { hero_indicator_card("Bollinger", bollinger_detail, "Volatility envelope") }
+                                    { hero_indicator_card("Ichimoku", ichimoku_detail, "Cloud structure") }
+                                }
+                                div { class: "hero-signal-stats", style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem;",
+                                    if let Some(bot) = landing_bot.read().clone() {
+                                        { hero_fact_block(HeroFact {
+                                            title: "Bot",
+                                            detail: bot.bot_name,
+                                        }) }
+                                        { hero_fact_block(HeroFact {
+                                            title: "Broker",
+                                            detail: bot.broker_label,
+                                        }) }
+                                        { hero_fact_block(HeroFact {
+                                            title: "Mode",
+                                            detail: bot.mode_label,
+                                        }) }
+                                        { hero_fact_block(HeroFact {
+                                            title: "Trades / PnL",
+                                            detail: format!("{} trades • {}", bot.total_trades, bot.profit_label),
+                                        }) }
+                                        { hero_fact_block(HeroFact {
+                                            title: "Last Trade",
+                                            detail: last_trade_detail,
+                                        }) }
+                                        { hero_fact_block(HeroFact {
+                                            title: "Default Boot",
+                                            detail: if bot.auto_started { "Auto-started at page load".to_string() } else { "Already running".to_string() },
+                                        }) }
+                                    } else {
+                                        { hero_fact_block(HeroFact {
+                                            title: "Source",
+                                            detail: "Backend bot snapshot".to_string(),
+                                        }) }
+                                        { hero_fact_block(HeroFact {
+                                            title: "Status",
+                                            detail: "Waiting for an active bot".to_string(),
+                                        }) }
+                                    }
                                 }
                             }
                         }
@@ -422,7 +582,7 @@ pub fn HomePage(lang: Language) -> Element {
                 }
             }
 
-            // Market pulse
+            // Market pulse /// TODO: Re implement fetching from other places, and add to the copywriting that this is just a small part that the user can trade on
             section { class: "features-section reveal-on-scroll",
                 div { class: "container market-pulse-section", style: "padding-top: 2.5rem; padding-bottom: 0.5rem;",
                     p { class: "market-pulse-kicker",
@@ -439,29 +599,36 @@ pub fn HomePage(lang: Language) -> Element {
                             }
                         }
                     }
-                    div { class: "market-pulse-grid",
-                        for mover in market_movers.read().iter().take(HOME_MARKET_PULSE_COUNT) {
-                            {
-                                let positive = mover.change_pct >= 0.0;
-                                let change_color = if positive { "#28e4a4" } else { "#ff7a7a" };
-                                let bg_color = if positive { "linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84))" } else { "linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86))" };
-                                let border_color = if positive { "rgba(40, 228, 164, 0.3)" } else { "rgba(255, 122, 122, 0.32)" };
-                                let sign = if positive { "+" } else { "" };
-                                let change_text = format!("{sign}{:.2}%", mover.change_pct);
-                                rsx! {
-                                    div {
-                                        class: "market-mover-card reveal-item",
-                                        style: format!("--mover-accent:{change_color}; --mover-bg:{bg_color}; --mover-border:{border_color};"),
-                                        div { class: "market-mover-top",
-                                            p { class: "market-mover-symbol", "{mover.symbol}" }
-                                            span { class: "market-mover-window", "24h" }
-                                        }
-                                        p { class: "market-mover-change", "{change_text}" }
-                                        if let Some(price) = mover.price {
-                                            {
-                                                let price_text = format!("${:.2}", price);
-                                                rsx! {
-                                                    p { class: "market-mover-price", "{price_text}" }
+                    if market_movers.read().is_empty() {
+                        div { class: "glass-card market-pulse-empty",
+                            p { class: "market-pulse-empty-title", "Connecting to live market feed" }
+                            p { class: "market-pulse-empty-copy", "The panel requests the backend price feed first, then retries through Binance public 24h tickers while the bot stream initializes." }
+                        }
+                    } else {
+                        div { class: "market-pulse-grid",
+                            for mover in market_movers.read().iter().take(HOME_MARKET_PULSE_COUNT) {
+                                {
+                                    let positive = mover.change_pct >= 0.0;
+                                    let change_color = if positive { "#28e4a4" } else { "#ff7a7a" };
+                                    let bg_color = if positive { "linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84))" } else { "linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86))" };
+                                    let border_color = if positive { "rgba(40, 228, 164, 0.3)" } else { "rgba(255, 122, 122, 0.32)" };
+                                    let sign = if positive { "+" } else { "" };
+                                    let change_text = format!("{sign}{:.2}%", mover.change_pct);
+                                    rsx! {
+                                        div {
+                                            class: "market-mover-card reveal-item",
+                                            style: format!("--mover-accent:{change_color}; --mover-bg:{bg_color}; --mover-border:{border_color};"),
+                                            div { class: "market-mover-top",
+                                                p { class: "market-mover-symbol", "{mover.symbol}" }
+                                                span { class: "market-mover-window", "24h" }
+                                            }
+                                            p { class: "market-mover-change", "{change_text}" }
+                                            if let Some(price) = mover.price {
+                                                {
+                                                    let price_text = format!("${:.2}", price);
+                                                    rsx! {
+                                                        p { class: "market-mover-price", "{price_text}" }
+                                                    }
                                                 }
                                             }
                                         }
@@ -473,30 +640,36 @@ pub fn HomePage(lang: Language) -> Element {
                 }
             }
 
-            // Stats
-            section { class: "stats-section reveal-on-scroll",
-                div { class: "container", style: "padding-top: 1.5rem; padding-bottom: 2rem;",
-                    div { class: "row", style: "row-gap: 1rem;",
-                        { stat_card("$10M+", t(language, "home.stats.volume")) }
-                        { stat_card("5,000+", t(language, "home.stats.traders")) }
-                        { stat_card("73%", t(language, "home.stats.winrate")) }
-                        { stat_card("500K+", t(language, "home.stats.trades")) }
-                    }
-                }
-            }
-
-            // Features
+            // Features /// TODO: make it look better, improve the design
             section { class: "features-section reveal-on-scroll", id: "features",
                 div { class: "container", style: "padding-top: 1.5rem;",
-                    h2 { class: "section-title", { t(language, "home.features.title") } }
-                    p { class: "section-subtitle", style: "margin-bottom: 2rem;", { t(language, "home.features.subtitle") } }
-                    div { class: "row", style: "row-gap: 1.25rem;",
-                        for (idx, (icon, title, desc)) in features.into_iter().enumerate() {
-                            div { class: "col-lg-4 col-md-6",
-                                div { class: "glass-card feature-card reveal-item lift-hover", style: format!("height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: {}ms;", idx * 70),
-                                    div { class: "feature-icon", i { class: icon } }
-                                    h3 { class: "feature-title", "{title}" }
-                                    p { class: "feature-description", style: "margin-bottom: 0;", "{desc}" }
+                    // h2 { class: "section-title", { t(language, "home.features.title") } }
+                    // p { class: "section-subtitle", style: "margin-bottom: 2rem;", { t(language, "home.features.subtitle") } }
+                    // div { class: "row", style: "row-gap: 1.25rem;",
+                    //     for (idx, (icon, title, desc)) in features.into_iter().enumerate() {
+                    //         div { class: "col-lg-4 col-md-6",
+                    //             div { class: "glass-card feature-card reveal-item lift-hover", style: format!("height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: {}ms;", idx * 70),
+                    //                 div { class: "feature-icon", i { class: icon } }
+                    //                 h3 { class: "feature-title", "{title}" }
+                    //                 p { class: "feature-description", style: "margin-bottom: 0;", "{desc}" }
+                    //             }
+                    //         }
+                    //     }
+                    // }
+                    div { class: "platform-capability-callout",
+                        h2 { class: "section-title", style: "font-size: clamp(1.7rem, 3vw, 2.35rem); margin-top: 3.5rem;", "What The SaaS Already Covers" }
+                        p { class: "section-subtitle", style: "margin-bottom: 2rem;", "Concrete product coverage belongs here, under why teams choose EpochalQuant. These are platform workflows already exposed in the product." }
+                        div { class: "platform-capability-grid",
+                            for capability in platform_selling_points {
+                                div { class: "glass-card feature-card reveal-item lift-hover platform-capability-card",
+                                    div { class: "feature-icon", i { class: capability.icon } }
+                                    h3 { class: "feature-title", "{capability.title}" }
+                                    p { class: "feature-description", "{capability.body}" }
+                                    ul { class: "platform-capability-list",
+                                        for point in capability.points {
+                                            li { "{point}" }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -520,20 +693,6 @@ pub fn HomePage(lang: Language) -> Element {
             //         }
             //     }
             // }
-
-            // Success stories
-            section { class: "success-section reveal-on-scroll", id: "testimonials",
-                div { class: "container",
-                    h2 { class: "section-title", { t(language, "home.success.title") } }
-                    p { class: "section-subtitle", { t(language, "home.success.subtitle") } }
-                    div { class: "row mt-5",
-                        { success_card("+247%", t(language, "home.success.roi"), "\"Started with $5,000, now managing over $17,000 in profitable trades.\"", "- Sarah M.") }
-                        { success_card("82%", t(language, "home.success.winrate"), "\"Consistently profitable with EpochalQuant. The best trading bot I've used.\"", "- Michael R.") }
-                        { success_card("3.5x", t(language, "home.success.scale"), "\"Scaled my strategies effortlessly across exchanges.\"", "- Priya K.") }
-                        { success_card("$50K", t(language, "home.success.volume"), "\"Scaled from beginner to pro trader in just 3 months with EpochalQuant.\"", "- David L.") }
-                    }
-                }
-            }
 
             // Pricing
             section { class: "pricing-section reveal-on-scroll", id: "pricing",
@@ -614,6 +773,7 @@ pub fn HomePage(lang: Language) -> Element {
                             div { class: "payment-method-grid", style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.65rem;",
                                 for method in payment_methods.clone() {
                                     button {
+                                        r#type: "button",
                                         class: if current_payment == method.id { "btn btn-primary-custom" } else { "btn btn-outline-custom" },
                                         style: "width: 100%; text-align: left; border-radius: 12px; padding: 0.65rem 0.8rem;",
                                         onclick: move |_| selected_payment.set(method.id.to_string()),
@@ -624,6 +784,7 @@ pub fn HomePage(lang: Language) -> Element {
                             }
                             p { class: "mt-2", style: "color: rgba(255,255,255,0.65); font-size: 0.9rem;", "Cards, Link, wallets, PayPal, and crypto are supported after you pick a plan." }
                             button {
+                                r#type: "button",
                                 class: "btn btn-primary-custom mt-3",
                                 style: "width: 100%; padding: 0.75rem; border-radius: 12px;",
                                 onclick: move |_| {
@@ -665,19 +826,6 @@ pub fn HomePage(lang: Language) -> Element {
                 }
             }
 
-            // Testimonials
-            section { class: "testimonials-section reveal-on-scroll", id: "testimonials",
-                div { class: "container",
-                    h2 { class: "section-title", { t(language, "home.testimonials.title") } }
-                    p { class: "section-subtitle", { t(language, "home.testimonials.subtitle") } }
-                    div { class: "row mt-5",
-                        for t_item in testimonials {
-                            { testimonial_card(t_item) }
-                        }
-                    }
-                }
-            }
-
             // CTA
             section { class: "cta-section reveal-on-scroll",
                 div { class: "container",
@@ -685,7 +833,7 @@ pub fn HomePage(lang: Language) -> Element {
                         h2 { class: "section-title", style: "margin-bottom: 1.5rem;", { t(language, "home.cta.title") } }
                         p { class: "section-subtitle", style: "margin-bottom: 2.5rem;", { t(language, "home.cta.subtitle") } }
                         div { class: "d-flex justify-content-center flex-wrap cta-actions",
-                            a { class: "btn btn-primary-custom btn-lg mr-3 mb-2", href: format!("/{}/dashboard", lang_path), { t(language, "home.cta.trial") } }
+                            a { class: "btn btn-primary-custom btn-lg mr-3 mb-2", href: "{register_href}", { t(language, "home.cta.trial") } }
                             a { class: "btn btn-outline-custom btn-lg mb-2", href: "#pricing", { t(language, "home.cta.view_pricing") } }
                         }
                         p { class: "mt-4", style: "color: rgba(255,255,255,0.5); font-size: 0.9rem;", { t(language, "home.cta.note") } }
@@ -756,35 +904,29 @@ pub fn HomePage(lang: Language) -> Element {
     }
 }
 
-fn stat_block(value: &'static str, label: &'static str) -> Element {
+fn hero_fact_block(fact: HeroFact) -> Element {
     rsx! {
-        div { class: "col-6 mb-3",
-            div { class: "stat-number", style: "font-size: 2.5rem;", "{value}" }
-            div { class: "stat-label", "{label}" }
+        div { class: "hero-fact-card reveal-item", style: "min-width: 0; padding: 0.48rem 0.55rem; border-radius: 10px; background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.045); text-align: left;",
+            div { class: "hero-fact-title", style: "font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(184,216,230,0.56); margin-bottom: 0.18rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{fact.title}" }
+            div { class: "hero-fact-detail", style: "color: rgba(245,250,252,0.88); font-size: 0.74rem; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{fact.detail}" }
+            }
+    }
+}
+
+fn hero_stat_card(title: &'static str, value: String, subtitle: &'static str) -> Element {
+    rsx! {
+        div { title: "{subtitle}", style: "min-width: 0; padding: 0.42rem 0.5rem; border-radius: 10px; background: rgba(0,182,133,0.045); border: 1px solid rgba(0,182,133,0.08);",
+            p { style: "margin: 0 0 0.1rem 0; color: rgba(184,216,230,0.62); font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.07em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{title}" }
+            p { style: "margin: 0; color: var(--text-light); font-size: 0.82rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{value}" }
         }
     }
 }
 
-fn stat_card(number: &'static str, label: &'static str) -> Element {
+fn hero_indicator_card(title: &'static str, value: String, subtitle: &'static str) -> Element {
     rsx! {
-        div { class: "col-md-3 col-6 mb-3",
-            div { class: "stat-card reveal-item",
-                div { class: "stat-number", "{number}" }
-                div { class: "stat-label", "{label}" }
-            }
-        }
-    }
-}
-
-fn success_card(percentage: &'static str, label: &'static str, quote: &'static str, author: &'static str) -> Element {
-    rsx! {
-        div { class: "col-md-4 mb-4",
-            div { class: "glass-card p-4 text-center reveal-item lift-hover",
-                div { class: "success-percentage", "{percentage}" }
-                div { class: "success-label", "{label}" }
-                p { class: "mt-3", style: "color: rgba(255,255,255,0.6);", "{quote}" }
-                p { class: "mb-0", style: "font-weight: 600;", "{author}" }
-            }
+        div { title: "{subtitle}", style: "min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; padding: 0.38rem 0.5rem; border-radius: 9px; background: rgba(255,255,255,0.024); border: 1px solid rgba(255,255,255,0.045);",
+            span { style: "color: rgba(184,216,230,0.58); font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{title}" }
+            span { style: "color: #f6fffb; font-size: 0.76rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{value}" }
         }
     }
 }
@@ -803,14 +945,6 @@ struct PricingPlan {
     primary: bool,
     featured: bool,
     contact: bool,
-}
-
-#[derive(Clone)]
-struct Testimonial {
-    initials: &'static str,
-    name: &'static str,
-    role: &'static str,
-    text: &'static str,
 }
 
 #[derive(Clone, Copy)]
@@ -862,6 +996,8 @@ fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingCyc
     let button_class = if plan.primary { "btn btn-primary-custom w-100" } else { "btn btn-outline-custom w-100" };
     let plan_id = plan.id;
     let is_contact = plan.contact;
+    let register_href = format!("/{}/register", lang_path);
+    let login_href = format!("/{}/login", lang_path);
     let (display_amount, display_suffix) = display_amount(&plan, billing_period);
     let detail_text = match billing_period {
         BillingCycle::Annual => {
@@ -910,9 +1046,10 @@ fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingCyc
                     if is_contact {
                         a { class: "btn btn-outline-custom w-100", href: format!("/{}/business/request", lang_path), { plan.cta } }
                     } else if plan_id == "free" {
-                        a { class: button_class, href: format!("/{}/dashboard", lang_path), { plan.cta } }
+                        a { class: button_class, href: "{login_href}", { plan.cta } }
                     } else {
                         button {
+                            r#type: "button",
                             class: button_class,
                             onclick: move |_| {
                                 selected_plan.set(Some(SelectedPlan {
@@ -922,28 +1059,6 @@ fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingCyc
                             },
                             { plan.cta }
                         }
-                    }
-                }
-            }
-        }
-    }
-}
-
-fn testimonial_card(item: Testimonial) -> Element {
-    rsx! {
-        div { class: "col-lg-4 col-md-6 mb-4",
-            div { class: "glass-card testimonial-card reveal-item lift-hover",
-                div { class: "testimonial-rating",
-                    for _ in 0..5 {
-                        i { class: "fas fa-star" }
-                    }
-                }
-                p { class: "testimonial-text", "{item.text}" }
-                div { class: "testimonial-author",
-                    div { class: "author-avatar", "{item.initials}" }
-                    div { class: "author-info",
-                        p { class: "author-name", style: "margin: 0; font-weight: 600;", "{item.name}" }
-                        p { "{item.role}" }
                     }
                 }
             }
@@ -965,43 +1080,81 @@ fn footer_col(title: &'static str, links: Vec<(String, &'static str)>) -> Elemen
 }
 
 #[derive(Clone)]
+struct HeroFact {
+    title: &'static str,
+    detail: String,
+}
+
+#[derive(Clone)]
+struct ProductCapability {
+    icon: &'static str,
+    title: &'static str,
+    body: &'static str,
+    points: Vec<&'static str>,
+}
+
+#[derive(Clone)]
 struct MarketMover {
     symbol: String,
     change_pct: f64,
     price: Option<f64>,
 }
 
-fn fallback_market_movers() -> Vec<MarketMover> {
-    vec![
-        MarketMover { symbol: "BTC/USDT".to_string(), change_pct: 2.34, price: Some(64200.0) },
-        MarketMover { symbol: "ETH/USDT".to_string(), change_pct: 1.62, price: Some(3420.0) },
-        MarketMover { symbol: "SOL/USDT".to_string(), change_pct: -0.84, price: Some(142.0) },
-        MarketMover { symbol: "BNB/USDT".to_string(), change_pct: 0.93, price: Some(590.0) },
-        MarketMover { symbol: "XRP/USDT".to_string(), change_pct: -1.44, price: Some(0.62) },
-        MarketMover { symbol: "ADA/USDT".to_string(), change_pct: 1.05, price: Some(0.59) },
-        MarketMover { symbol: "DOGE/USDT".to_string(), change_pct: 2.91, price: Some(0.16) },
-        MarketMover { symbol: "AVAX/USDT".to_string(), change_pct: -2.18, price: Some(36.0) },
-        MarketMover { symbol: "DOT/USDT".to_string(), change_pct: 0.71, price: Some(7.3) },
-        MarketMover { symbol: "MATIC/USDT".to_string(), change_pct: -0.56, price: Some(0.93) },
-        MarketMover { symbol: "LINK/USDT".to_string(), change_pct: 1.41, price: Some(18.4) },
-        MarketMover { symbol: "TRX/USDT".to_string(), change_pct: 0.48, price: Some(0.13) },
-        MarketMover { symbol: "LTC/USDT".to_string(), change_pct: -0.91, price: Some(82.6) },
-        MarketMover { symbol: "BCH/USDT".to_string(), change_pct: 1.18, price: Some(474.0) },
-        MarketMover { symbol: "UNI/USDT".to_string(), change_pct: -1.09, price: Some(11.2) },
-        MarketMover { symbol: "ATOM/USDT".to_string(), change_pct: 0.77, price: Some(9.4) },
-        MarketMover { symbol: "NEAR/USDT".to_string(), change_pct: 2.06, price: Some(6.8) },
-        MarketMover { symbol: "APT/USDT".to_string(), change_pct: -0.64, price: Some(10.7) },
-    ]
+#[derive(Clone)]
+struct LandingBotContext {
+    id: String,
+    ws_url: String,
+    bot_name: String,
+    broker_label: String,
+    symbol: String,
+    mode_label: String,
+    total_trades: i32,
+    profit_label: String,
+    auto_started: bool,
+    status_label: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct PublicCopySource {
+    #[serde(default)]
+    bot_id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    symbol: String,
+    #[serde(default)]
+    broker: String,
+    #[serde(default)]
+    is_active: bool,
+    #[serde(default)]
+    simulation_mode: bool,
+    #[serde(default)]
+    total_trades: i32,
+    #[serde(default)]
+    profit: f64,
 }
 
 #[cfg(target_arch = "wasm32")]
 async fn fetch_market_movers() -> Option<Vec<MarketMover>> {
-    let value: Value = grpc_json("GET", "/api/public/prices", None).await.ok()?;
+    let value: Value = match grpc_json("GET", "/api/public/prices", None).await.ok() {
+        Some(value) => value,
+        None => fetch_binance_market_movers().await?,
+    };
     let arr = value.as_array()?;
     if arr.is_empty() {
-        return None;
+        let fallback = fetch_binance_market_movers().await?;
+        if fallback.as_array().map(|items| items.is_empty()).unwrap_or(true) {
+            return None;
+        }
+        return parse_market_movers(&fallback);
     }
 
+    parse_market_movers(&value)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn parse_market_movers(value: &Value) -> Option<Vec<MarketMover>> {
+    let arr = value.as_array()?;
     let mut movers: Vec<MarketMover> = arr
         .iter()
         .filter_map(|entry| {
@@ -1021,34 +1174,23 @@ async fn fetch_market_movers() -> Option<Vec<MarketMover>> {
         .collect();
 
     movers.sort_by(|a, b| b.change_pct.abs().total_cmp(&a.change_pct.abs()));
-    movers = merge_market_movers_with_fallback(movers);
     Some(movers)
 }
 
-fn merge_market_movers_with_fallback(mut live: Vec<MarketMover>) -> Vec<MarketMover> {
-    let mut merged: Vec<MarketMover> = Vec::with_capacity(HOME_MARKET_PULSE_COUNT);
-
-    for mover in live.drain(..) {
-        if merged.iter().any(|existing| existing.symbol == mover.symbol) {
-            continue;
-        }
-        merged.push(mover);
-        if merged.len() == HOME_MARKET_PULSE_COUNT {
-            return merged;
-        }
+#[cfg(target_arch = "wasm32")]
+async fn fetch_binance_market_movers() -> Option<Value> {
+    let window = web_sys::window()?;
+    let resp_value = JsFuture::from(window.fetch_with_str(
+        "https://api.binance.com/api/v3/ticker/24hr",
+    ))
+    .await
+    .ok()?;
+    let resp: web_sys::Response = resp_value.dyn_into().ok()?;
+    if !resp.ok() {
+        return None;
     }
-
-    for mover in fallback_market_movers() {
-        if merged.iter().any(|existing| existing.symbol == mover.symbol) {
-            continue;
-        }
-        merged.push(mover);
-        if merged.len() == HOME_MARKET_PULSE_COUNT {
-            break;
-        }
-    }
-
-    merged
+    let json = JsFuture::from(resp.json().ok()?).await.ok()?;
+    json.into_serde().ok()
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1061,6 +1203,7 @@ fn extract_change_pct(entry: &Value) -> Option<f64> {
         "price_change_percent_24h",
         "price_change_percentage_24h",
         "percent_change_24h",
+        "priceChangePercent",
         "change_24h",
     ] {
         if let Some(value) = entry.get(key).and_then(parse_json_number) {
@@ -1076,6 +1219,7 @@ fn extract_price(entry: &Value) -> Option<f64> {
         .get("price")
         .and_then(parse_json_number)
         .or_else(|| entry.get("current_price").and_then(parse_json_number))
+        .or_else(|| entry.get("lastPrice").and_then(parse_json_number))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1095,6 +1239,337 @@ fn format_market_symbol(raw: &str) -> String {
         }
     }
     symbol
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn ensure_landing_bot_context() -> Option<LandingBotContext> {
+    if let Some(sources) = fetch_public_copy_sources().await {
+        if let Some(source) = random_public_copy_source(&sources) {
+            return Some(build_public_copy_source_context(&source));
+        }
+    }
+
+    let snapshot = grpc::get_dashboard_snapshot().await.ok()?;
+    if let Some(bot) = snapshot
+        .bots
+        .iter()
+        .filter(|bot| bot.is_active && prefers_copy_trading_bot(&bot.name))
+        .max_by_key(|bot| landing_bot_rank(bot))
+    {
+        return Some(build_landing_bot_context(bot, false));
+    }
+
+    if let Some(bot) = snapshot
+        .bots
+        .iter()
+        .filter(|bot| !bot.is_active && prefers_copy_trading_bot(&bot.name))
+        .max_by_key(|bot| landing_bot_rank(bot))
+    {
+        let auto_started = grpc::start_bot(&bot.id).await.is_ok();
+        return Some(build_landing_bot_context(bot, auto_started));
+    }
+
+    if let Some(bot) = snapshot
+        .bots
+        .iter()
+        .filter(|bot| bot.is_active)
+        .max_by_key(|bot| landing_bot_rank(bot))
+    {
+        return Some(build_landing_bot_context(bot, false));
+    }
+
+    let bot = snapshot.bots.iter().max_by_key(|bot| landing_bot_rank(bot))?;
+    let auto_started = grpc::start_bot(&bot.id).await.is_ok();
+    Some(build_landing_bot_context(bot, auto_started))
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_public_copy_sources() -> Option<Vec<PublicCopySource>> {
+    grpc_json("GET", "/api/public/copy-trading/sources", None)
+        .await
+        .ok()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn random_public_copy_source(sources: &[PublicCopySource]) -> Option<PublicCopySource> {
+    let active_sources: Vec<&PublicCopySource> = sources
+        .iter()
+        .filter(|source| source.is_active && !source.bot_id.trim().is_empty())
+        .collect();
+    if active_sources.is_empty() {
+        return None;
+    }
+    let index = (Math::random() * active_sources.len() as f64).floor() as usize;
+    active_sources.get(index).map(|source| (*source).clone())
+}
+
+fn build_public_copy_source_context(source: &PublicCopySource) -> LandingBotContext {
+    let mode_label = if source.simulation_mode {
+        "Simulation".to_string()
+    } else {
+        "Live".to_string()
+    };
+    let broker_label = prettify_broker_label(&source.broker);
+    LandingBotContext {
+        id: source.bot_id.clone(),
+        ws_url: format!("/ws/public-copy/{}", source.bot_id),
+        bot_name: if source.name.trim().is_empty() {
+            "Public copy source".to_string()
+        } else {
+            source.name.clone()
+        },
+        broker_label: broker_label.clone(),
+        symbol: source.symbol.clone(),
+        mode_label: mode_label.clone(),
+        total_trades: source.total_trades,
+        profit_label: format_profit_label(source.profit),
+        auto_started: false,
+        status_label: format!("Public copy source • {broker_label} • {mode_label}"),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn build_landing_bot_context(
+    bot: &grpc::epochalquant_bot::BotSummary,
+    auto_started: bool,
+) -> LandingBotContext {
+    let mode_label = if bot.simulation_mode {
+        "Simulation".to_string()
+    } else {
+        "Live".to_string()
+    };
+    let broker_label = prettify_broker_label(&bot.broker);
+    let status_label = if auto_started && prefers_copy_trading_bot(&bot.name) {
+        format!("Starting default copy bot • {broker_label} • {mode_label}")
+    } else if auto_started {
+        format!("Starting default bot • {broker_label} • {mode_label}")
+    } else if bot.is_active {
+        format!("{broker_label} • {mode_label}")
+    } else {
+        format!("Selected bot • {broker_label} • {mode_label}")
+    };
+
+    LandingBotContext {
+        id: bot.id.clone(),
+        ws_url: format!("/ws/{}", bot.id),
+        bot_name: if bot.name.trim().is_empty() {
+            "Active trading bot".to_string()
+        } else {
+            bot.name.clone()
+        },
+        broker_label,
+        symbol: bot.symbol.clone(),
+        mode_label,
+        total_trades: bot.total_trades,
+        profit_label: format_profit_label(bot.profit),
+        auto_started,
+        status_label,
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn landing_bot_rank(bot: &grpc::epochalquant_bot::BotSummary) -> (u8, u8, i32, i64) {
+    (
+        prefers_copy_trading_bot(&bot.name) as u8,
+        (!bot.simulation_mode) as u8,
+        bot.total_trades,
+        bot.created_at,
+    )
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_landing_bot_indicators(bot_id: &str) -> Option<BotRealtimeSnapshot> {
+    let value: Value = grpc_json("GET", &format!("/api/bots/{bot_id}/technical-indicators"), None)
+        .await
+        .ok()?;
+    let signals = value.get("signals").cloned().unwrap_or(Value::Null);
+    let ichimoku = value.get("ichimoku").cloned().unwrap_or(Value::Null);
+
+    Some(BotRealtimeSnapshot {
+        rsi: value.get("rsi").and_then(parse_json_number),
+        vwap: value.get("vwap").and_then(parse_json_number),
+        macd: value.get("macd").and_then(parse_json_number),
+        signal: value.get("signal").and_then(parse_json_number),
+        ema_short: value
+            .get("ema_short")
+            .or_else(|| value.get("short_ema"))
+            .and_then(parse_json_number),
+        ema_long: value.get("ema_long").and_then(parse_json_number),
+        bollinger_upper: value.get("bollinger_upper").and_then(parse_json_number),
+        bollinger_lower: value.get("bollinger_lower").and_then(parse_json_number),
+        ichimoku: crate::components::live_candle_graph::BotIchimokuSnapshot {
+            tenkan_sen: ichimoku.get("tenkan_sen").and_then(parse_json_number),
+            kijun_sen: ichimoku.get("kijun_sen").and_then(parse_json_number),
+            senkou_span_a: ichimoku.get("senkou_span_a").and_then(parse_json_number),
+            senkou_span_b: ichimoku.get("senkou_span_b").and_then(parse_json_number),
+        },
+        signals: crate::components::live_candle_graph::BotSignalSnapshot {
+            buy_strength: signals
+                .get("buy_strength")
+                .or_else(|| value.get("buy_signals"))
+                .and_then(parse_json_number),
+            sell_strength: signals
+                .get("sell_strength")
+                .or_else(|| value.get("sell_signals"))
+                .and_then(parse_json_number),
+            recommendation: signals
+                .get("recommendation")
+                .or_else(|| value.get("recommendation"))
+                .and_then(|item| item.as_str())
+                .map(|item| item.to_string()),
+        },
+        ..Default::default()
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn prefers_copy_trading_bot(name: &str) -> bool {
+    name.to_ascii_lowercase().contains("copy")
+}
+
+fn merge_bot_snapshots(current: BotRealtimeSnapshot, incoming: BotRealtimeSnapshot) -> BotRealtimeSnapshot {
+    BotRealtimeSnapshot {
+        msg_type: incoming.msg_type.or(current.msg_type),
+        symbol: incoming.symbol.or(current.symbol),
+        price: incoming.price.or(current.price),
+        volume: incoming.volume.or(current.volume),
+        change_24h: incoming.change_24h.or(current.change_24h),
+        rsi: incoming.rsi.or(current.rsi),
+        vwap: incoming.vwap.or(current.vwap),
+        macd: incoming.macd.or(current.macd),
+        signal: incoming.signal.or(current.signal),
+        ema_short: incoming.ema_short.or(current.ema_short),
+        ema_long: incoming.ema_long.or(current.ema_long),
+        bollinger_upper: incoming.bollinger_upper.or(current.bollinger_upper),
+        bollinger_lower: incoming.bollinger_lower.or(current.bollinger_lower),
+        ichimoku: crate::components::live_candle_graph::BotIchimokuSnapshot {
+            tenkan_sen: incoming.ichimoku.tenkan_sen.or(current.ichimoku.tenkan_sen),
+            kijun_sen: incoming.ichimoku.kijun_sen.or(current.ichimoku.kijun_sen),
+            senkou_span_a: incoming.ichimoku.senkou_span_a.or(current.ichimoku.senkou_span_a),
+            senkou_span_b: incoming.ichimoku.senkou_span_b.or(current.ichimoku.senkou_span_b),
+        },
+        signals: crate::components::live_candle_graph::BotSignalSnapshot {
+            buy_strength: incoming.signals.buy_strength.or(current.signals.buy_strength),
+            sell_strength: incoming.signals.sell_strength.or(current.signals.sell_strength),
+            recommendation: incoming.signals.recommendation.or(current.signals.recommendation),
+        },
+        trade_type: incoming.trade_type.or(current.trade_type),
+        trade_quantity: incoming.trade_quantity.or(current.trade_quantity),
+        trade_price: incoming.trade_price.or(current.trade_price),
+    }
+}
+
+fn format_optional_metric(value: Option<f64>, precision: usize) -> String {
+    value
+        .map(|value| format!("{value:.precision$}", precision = precision))
+        .unwrap_or_else(|| "Waiting".to_string())
+}
+
+fn format_optional_signed_metric(value: Option<f64>, precision: usize) -> String {
+    value
+        .map(|value| format!("{value:+.precision$}", precision = precision))
+        .unwrap_or_else(|| "Waiting".to_string())
+}
+
+fn format_optional_price(value: Option<f64>) -> String {
+    value
+        .map(|value| {
+            if value >= 1000.0 {
+                format!("${value:.2}")
+            } else if value >= 1.0 {
+                format!("${value:.4}")
+            } else {
+                format!("${value:.6}")
+            }
+        })
+        .unwrap_or_else(|| "Waiting".to_string())
+}
+
+fn format_optional_volume(value: Option<f64>) -> String {
+    value
+        .map(format_compact_number)
+        .unwrap_or_else(|| "Waiting".to_string())
+}
+
+fn format_compact_number(value: f64) -> String {
+    let abs = value.abs();
+    if abs >= 1_000_000_000.0 {
+        format!("{:.2}B", value / 1_000_000_000.0)
+    } else if abs >= 1_000_000.0 {
+        format!("{:.2}M", value / 1_000_000.0)
+    } else if abs >= 1_000.0 {
+        format!("{:.2}K", value / 1_000.0)
+    } else {
+        format!("{value:.2}")
+    }
+}
+
+fn format_ema_spread(short: Option<f64>, long: Option<f64>) -> String {
+    match (short, long) {
+        (Some(short), Some(long)) if long != 0.0 => {
+            let pct = ((short - long) / long) * 100.0;
+            format!("{pct:+.2}%")
+        }
+        _ => "Waiting".to_string(),
+    }
+}
+
+fn format_bollinger_band(lower: Option<f64>, upper: Option<f64>) -> String {
+    match (lower, upper) {
+        (Some(lower), Some(upper)) => format!("{} - {}", format_optional_price(Some(lower)), format_optional_price(Some(upper))),
+        _ => "Waiting".to_string(),
+    }
+}
+
+fn format_ichimoku_bias(snapshot: &crate::components::live_candle_graph::BotIchimokuSnapshot) -> String {
+    match (snapshot.tenkan_sen, snapshot.kijun_sen, snapshot.senkou_span_a, snapshot.senkou_span_b) {
+        (Some(tenkan), Some(kijun), Some(span_a), Some(span_b)) => {
+            let trend = if tenkan >= kijun { "Bullish" } else { "Bearish" };
+            let cloud = if span_a >= span_b { "green cloud" } else { "red cloud" };
+            format!("{trend} • {cloud}")
+        }
+        _ => "Waiting".to_string(),
+    }
+}
+
+fn format_signal_strength(value: Option<f64>) -> String {
+    value
+        .map(|value| format!("{:.0}%", (value * 100.0).clamp(0.0, 999.0)))
+        .unwrap_or_else(|| "Waiting".to_string())
+}
+
+fn format_last_trade(kind: Option<String>, quantity: Option<f64>, price: Option<f64>) -> String {
+    match (kind, quantity, price) {
+        (Some(kind), Some(quantity), Some(price)) => {
+            format!("{} {} @ {}", kind.to_ascii_uppercase(), format_compact_number(quantity), format_optional_price(Some(price)))
+        }
+        _ => "No fills yet".to_string(),
+    }
+}
+
+fn prettify_broker_label(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "binance" | "binance_spot" => "Binance".to_string(),
+        "coinbase" | "coinbase_spot" => "Coinbase".to_string(),
+        "kraken" => "Kraken".to_string(),
+        "bybit" => "Bybit".to_string(),
+        other if other.is_empty() => "Unknown broker".to_string(),
+        other => other
+            .split('_')
+            .map(|part| {
+                let mut chars = part.chars();
+                match chars.next() {
+                    Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
+                    None => String::new(),
+                }
+            })
+            .collect::<Vec<_>>()
+            .join(" "),
+    }
+}
+
+fn format_profit_label(value: f64) -> String {
+    format!("{value:+.2}")
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1226,42 +1701,6 @@ fn reseller_token_from_query() -> Option<String> {
     }
 }
 
-#[cfg(target_arch = "wasm32")]
-async fn fetch_random_price_anchor() -> Option<(String, f64)> {
-    let value: Value = grpc_json("GET", "/api/public/prices", None).await.ok()?;
-    let arr = value.as_array()?;
-    if arr.is_empty() {
-        return None;
-    }
-    let supported_entries: Vec<(String, f64)> = arr
-        .iter()
-        .filter_map(|entry| {
-            let raw_symbol = entry
-                .get("symbol")
-                .and_then(|v| v.as_str())
-                .unwrap_or("BTCUSDT");
-            let symbol = normalize_binance_symbol(raw_symbol);
-            if !SUPPORTED_LIVE_DEMO_SYMBOLS.contains(&symbol.as_str()) {
-                return None;
-            }
-            let price = entry
-                .get("price")
-                .and_then(parse_json_number)
-                .or_else(|| entry.get("current_price").and_then(parse_json_number))?;
-            Some((symbol, price))
-        })
-        .collect();
-
-    if !supported_entries.is_empty() {
-        let idx = ((Math::random() * supported_entries.len() as f64).floor() as usize)
-            .min(supported_entries.len() - 1);
-        return supported_entries.get(idx).cloned();
-    }
-
-    Some(("BTCUSDT".to_string(), 0.0))
-}
-
-#[cfg(target_arch = "wasm32")]
 fn normalize_binance_symbol(raw: &str) -> String {
     let compact = raw
         .to_ascii_uppercase()
@@ -1282,81 +1721,4 @@ fn normalize_binance_symbol(raw: &str) -> String {
     }
 
     "BTCUSDT".to_string()
-}
-
-fn rescale_candles(mut candles: Vec<Candle>, anchor_price: f64) -> Vec<Candle> {
-    if candles.is_empty() || anchor_price <= 0.0 {
-        return candles;
-    }
-    let current = candles.last().map(|c| c.close).unwrap_or(1.0).max(0.0001);
-    let factor = anchor_price / current;
-    for c in candles.iter_mut() {
-        c.open *= factor;
-        c.high *= factor;
-        c.low *= factor;
-        c.close *= factor;
-    }
-    candles
-}
-
-fn candle_change(candles: &[Candle]) -> f64 {
-    if candles.len() < 2 {
-        return 0.0;
-    }
-    let first = candles.first().map(|c| c.close).unwrap_or(0.0);
-    let last = candles.last().map(|c| c.close).unwrap_or(first);
-    if first.abs() < f64::EPSILON {
-        return 0.0;
-    }
-    (last - first) / first * 100.0
-}
-
-fn sample_candles() -> Vec<Candle> {
-    vec![
-        Candle { time: "0".into(), open: 42100.0, high: 42250.0, low: 42020.0, close: 42180.0, volume: 1200.0 },
-        Candle { time: "1".into(), open: 42180.0, high: 42320.0, low: 42110.0, close: 42290.0, volume: 980.0 },
-        Candle { time: "2".into(), open: 42290.0, high: 42450.0, low: 42270.0, close: 42380.0, volume: 1100.0 },
-        Candle { time: "3".into(), open: 42380.0, high: 42400.0, low: 42230.0, close: 42260.0, volume: 900.0 },
-        Candle { time: "4".into(), open: 42260.0, high: 42300.0, low: 42180.0, close: 42210.0, volume: 860.0 },
-        Candle { time: "5".into(), open: 42210.0, high: 42370.0, low: 42190.0, close: 42340.0, volume: 1200.0 },
-    ]
-}
-
-fn default_candle() -> Candle {
-    Candle { time: "0".into(), open: 42000.0, high: 42100.0, low: 41950.0, close: 42050.0, volume: 1000.0 }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn next_candle(prev: Candle) -> Candle {
-    let drift = (Math::random() - 0.5) * 120.0;
-    let close = (prev.close + drift).max(10.0);
-    let high = close + (Math::random() * 80.0);
-    let low = close - (Math::random() * 80.0);
-    let open = prev.close;
-    let volume = 800.0 + Math::random() * 600.0;
-    Candle {
-        time: (prev.time.parse::<u32>().unwrap_or(0) + 1).to_string(),
-        open,
-        high,
-        low,
-        close,
-        volume,
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn next_candle(prev: Candle) -> Candle {
-    let close = (prev.close + 25.0).max(10.0);
-    let high = close + 40.0;
-    let low = close - 40.0;
-    let open = prev.close;
-    let volume = prev.volume * 0.98;
-    Candle {
-        time: (prev.time.parse::<u32>().unwrap_or(0) + 1).to_string(),
-        open,
-        high,
-        low,
-        close,
-        volume,
-    }
 }

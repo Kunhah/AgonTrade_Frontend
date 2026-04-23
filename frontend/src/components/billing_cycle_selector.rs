@@ -37,12 +37,14 @@ pub fn BillingCycleSelector(props: BillingCycleSelectorProps) -> Element {
         }
         div { class: "d-flex", style: "gap: 0.5rem;",
             button {
+                r#type: "button",
                 class: format!("btn {}", if matches!(selected, BillingCycle::Monthly) { "btn-primary-custom" } else { "btn-outline-custom" }),
                 style: "width: 118px; padding: 0.6rem 0.7rem; border-radius: 12px;",
                 onclick: on_change_monthly,
                 "{props.monthly_label}"
             }
             button {
+                r#type: "button",
                 class: format!("btn {}", if matches!(selected, BillingCycle::Annual) { "btn-primary-custom" } else { "btn-outline-custom" }),
                 style: "width: 118px; padding: 0.6rem 0.7rem; border-radius: 12px;",
                 onclick: on_change_annual,

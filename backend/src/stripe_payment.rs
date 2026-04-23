@@ -586,7 +586,23 @@ pub async fn handle_webhook(
             StatusCode::BAD_REQUEST
         })?;
 
+    // Stripe retries webhooks on non-2xx responses; claim the event_id so side-effects
+    // (tier provisioning, emails, affiliate payouts) run at most once per event.
+    let event_id = event.id.to_string();
+    let claimed = business_metrics
+        .try_claim_webhook_event(&event_id)
+        .await
+        .map_err(|err| {
+            tracing::error!("Failed to claim Stripe webhook event {}: {}", event_id, err);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    if !claimed {
+        tracing::info!("Skipping duplicate Stripe webhook event: {}", event_id);
+        return Ok(StatusCode::OK);
+    }
+
     let event_month = month_from_unix(event.created);
+    let outcome: Result<StatusCode, StatusCode> = async {
     match event.type_ {
         EventType::CheckoutSessionCompleted => {
             if let EventObject::CheckoutSession(session) = event.data.object {
@@ -933,6 +949,21 @@ pub async fn handle_webhook(
     }
 
     Ok(StatusCode::OK)
+    }
+    .await;
+
+    if outcome.is_err() {
+        // Release the claim so Stripe's retry can re-process the event.
+        if let Err(err) = business_metrics.release_webhook_event(&event_id).await {
+            tracing::error!(
+                "Failed to release Stripe webhook event {} after processing error: {}",
+                event_id,
+                err
+            );
+        }
+    }
+
+    outcome
 }
 
 fn month_from_unix(timestamp: i64) -> String {

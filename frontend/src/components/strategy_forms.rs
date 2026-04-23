@@ -140,6 +140,7 @@ pub fn DCAFormCard() -> Element {
                 {field_dca("Expires At (ISO)", form, |f, v| f.expires_at = v)}
             }
             button {
+                r#type: "button",
                 class: "btn btn-primary",
                 onclick: submit,
                 "Create DCA Strategy"
@@ -192,6 +193,7 @@ pub fn CopyTradingFormCard() -> Element {
                 "Set `Source Bot ID` to mirror an existing bot's buy/sell activity. Leave it empty to follow an on-chain wallet instead."
             }
             button {
+                r#type: "button",
                 class: "btn btn-primary",
                 onclick: submit,
                 "Create Copy Trading Config"
@@ -248,6 +250,7 @@ pub fn SniperFormCard() -> Element {
                 {field_sniper("Max Sell Tax", form, |f, v| f.max_sell_tax = v)}
             }
             button {
+                r#type: "button",
                 class: "btn btn-primary",
                 onclick: submit,
                 "Create Sniper Config"
@@ -351,11 +354,11 @@ pub fn PortfolioFormCard() -> Element {
                 {field_portfolio("API Secret", form, |f, v| f.api_secret = v)}
             }
             div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
-                button { class: "btn btn-primary", onclick: add_source, "Add Source" }
-                button { class: "btn btn-secondary", onclick: sync, "Sync Portfolio" }
-                button { class: "btn btn-secondary", onclick: load_summary, "Load Summary" }
-                button { class: "btn btn-secondary", onclick: load_holdings, "Load Holdings" }
-                button { class: "btn btn-secondary", onclick: load_onchain, "Load On-chain Investments" }
+                button { r#type: "button", class: "btn btn-primary", onclick: add_source, "Add Source" }
+                button { r#type: "button", class: "btn btn-secondary", onclick: sync, "Sync Portfolio" }
+                button { r#type: "button", class: "btn btn-secondary", onclick: load_summary, "Load Summary" }
+                button { r#type: "button", class: "btn btn-secondary", onclick: load_holdings, "Load Holdings" }
+                button { r#type: "button", class: "btn btn-secondary", onclick: load_onchain, "Load On-chain Investments" }
             }
             if let Some(message) = &status.read().clone() {
                 div { class: "indicator-label", style: "margin-top: 0.5rem; color: var(--text-muted);", "{message}" }

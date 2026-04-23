@@ -23,7 +23,7 @@ use web_sys::{Headers, Request, RequestInit, Response};
 #[cfg(target_arch = "wasm32")]
 use crate::app::Route;
 #[cfg(target_arch = "wasm32")]
-use crate::components::auth_panel::{logout_current_session, redirect_to_login};
+use crate::components::auth_panel::{logout_current_session, redirect_to_home};
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::{grpc_bytes, grpc_json, grpc_text};
 #[cfg(target_arch = "wasm32")]
@@ -1082,7 +1082,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 spawn_local(async move {
                     logout_current_session().await;
                     let _ = navigator;
-                    redirect_to_login(language);
+                    redirect_to_home(language);
                 });
             }
         }

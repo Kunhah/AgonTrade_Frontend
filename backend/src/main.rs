@@ -83,7 +83,7 @@ use marketplace::MarketplaceService;
 use notification_service::NotificationService;
 use reseller::ResellerService;
 use stripe_payment::StripeService;
-use websocket_proxy::websocket_handler;
+use websocket_proxy::{public_copy_source_websocket_handler, websocket_handler};
 
 const ADMIN_API_PREFIX: &str = "/api/vault-9f3c7b";
 const CSRF_HEADER: &str = "X-CSRF-Token";
@@ -100,6 +100,16 @@ struct FrontendLog {
     source: String,
     level: String,
     message: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct AgentChatRequest {
+    message: String,
+}
+
+#[derive(Debug, Deserialize, Serialize)]
+struct AgentChatResponse {
+    reply: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -492,6 +502,11 @@ async fn main() {
     // Backend API base URL
     let backend_url = std::env::var("EPOCHALQUANT_BACKEND_URL")
         .unwrap_or_else(|_| "http://localhost:8080".to_string());
+    let agent_url = Arc::new(
+        std::env::var("EPOCHALQUANT_AGENT_URL")
+            .or_else(|_| std::env::var("AGENT_URL"))
+            .unwrap_or_else(|_| "http://agent:3000".to_string()),
+    );
 
     let api_client = Arc::new(ApiClient::new(backend_url));
     let bot_user_sync = match BotUserSyncService::new_from_env().await {
@@ -1020,6 +1035,11 @@ async fn main() {
         // Copy trading
         .route("/api/copy-trading", post(proxy_copy_trading_create))
         .route("/api/copy-trading", get(proxy_copy_trading_list))
+        .route("/api/copy-trading/sources", get(proxy_copy_trading_sources))
+        .route(
+            "/api/copy-trading/sources/{source_bot_id}/follow",
+            post(proxy_copy_trading_follow_source),
+        )
         .route("/api/copy-trading/{id}", get(proxy_copy_trading_get))
         .route("/api/copy-trading/{id}", put(proxy_copy_trading_update))
         .route("/api/copy-trading/{id}", delete(proxy_copy_trading_delete))
@@ -1032,6 +1052,10 @@ async fn main() {
         // Swaps (public)
         .route("/api/public/tokens", get(proxy_public_tokens))
         .route("/api/public/prices", get(proxy_public_prices))
+        .route(
+            "/api/public/copy-trading/sources",
+            get(proxy_public_copy_trading_sources),
+        )
         .route("/api/public/gas", get(proxy_public_gas))
         .route("/api/public/quote", post(proxy_public_quote))
         .route("/api/public/estimate", post(proxy_public_estimate))
@@ -1118,6 +1142,7 @@ async fn main() {
                 )),
         )
         .route("/api/log", post(frontend_log_handler))
+        .route("/api/agent/chat", post(agent_chat_handler))
         .route("/admin", get(admin_trap_page_handler))
         .route("/{lang}/admin", get(admin_trap_page_localized_handler))
         .nest(ADMIN_API_PREFIX, admin_routes)
@@ -1137,6 +1162,10 @@ async fn main() {
         .route("/api/config/referral", get(referral_config_handler))
         // WebSocket proxy
         .route("/ws/{bot_id}", get(websocket_handler))
+        .route(
+            "/ws/public-copy/{bot_id}",
+            get(public_copy_source_websocket_handler),
+        )
         .layer(GovernorLayer::new(user_api_rate_limit))
         // Static assets
         .merge(frontend_assets)
@@ -1147,6 +1176,7 @@ async fn main() {
         // Middleware and extensions
         .layer(Extension(auth_service))
         .layer(Extension(api_client))
+        .layer(Extension(agent_url))
         .layer(Extension(bot_user_sync))
         .layer(Extension(stripe_service))
         .layer(Extension(crypto_service))
@@ -1216,6 +1246,54 @@ async fn frontend_log_handler(Json(payload): Json<FrontendLog>) -> Result<Status
         clipped
     );
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn agent_chat_handler(
+    Extension(agent_url): Extension<Arc<String>>,
+    Json(payload): Json<AgentChatRequest>,
+) -> impl IntoResponse {
+    let message = payload.message.trim().to_string();
+    if message.is_empty() {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(serde_json::json!({ "error": "Message is required." })),
+        )
+            .into_response();
+    }
+
+    let client = reqwest::Client::new();
+    let url = format!("{}/chat", agent_url.trim_end_matches('/'));
+    match client
+        .post(url)
+        .json(&AgentChatRequest { message })
+        .send()
+        .await
+    {
+        Ok(resp) if resp.status().is_success() => match resp.json::<AgentChatResponse>().await {
+            Ok(body) => (StatusCode::OK, Json(serde_json::json!(body))).into_response(),
+            Err(err) => (
+                StatusCode::BAD_GATEWAY,
+                Json(serde_json::json!({ "error": format!("Invalid agent response: {err}") })),
+            )
+                .into_response(),
+        },
+        Ok(resp) => {
+            let status = resp.status();
+            let detail = resp.text().await.unwrap_or_default();
+            (
+                StatusCode::BAD_GATEWAY,
+                Json(serde_json::json!({
+                    "error": format!("Agent returned HTTP {status}: {detail}")
+                })),
+            )
+                .into_response()
+        }
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(serde_json::json!({ "error": format!("Agent unavailable: {err}") })),
+        )
+            .into_response(),
+    }
 }
 
 fn redact_frontend_log_secrets(input: &str) -> String {
@@ -3485,6 +3563,35 @@ async fn proxy_copy_trading_list(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
+async fn proxy_copy_trading_sources(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, "/api/copy-trading/sources")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_copy_trading_follow_source(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(source_bot_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(
+            &token,
+            &format!("/api/copy-trading/sources/{}/follow", source_bot_id),
+            &Value::Null,
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
 async fn proxy_copy_trading_get(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
@@ -3606,6 +3713,15 @@ async fn proxy_public_prices(
 ) -> Result<Json<Value>, StatusCode> {
     api_client
         .get_public_json("/api/public/prices")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+async fn proxy_public_copy_trading_sources(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .get_public_json("/api/public/copy-trading/sources")
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)

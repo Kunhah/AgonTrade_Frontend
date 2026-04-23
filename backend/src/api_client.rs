@@ -588,7 +588,10 @@ impl ApiClient {
 
     // Generic public endpoints returning Value
     pub async fn get_public_json(&self, path: &str) -> Result<Value, String> {
-        self.grpc_json("GET", path, None, HashMap::new()).await
+        match self.grpc_json("GET", path, None, HashMap::new()).await {
+            Ok(value) => Ok(value),
+            Err(_) => self.http_json("GET", path, None, HashMap::new()).await,
+        }
     }
 
     // Generic authed endpoints returning Value

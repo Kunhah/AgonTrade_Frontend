@@ -84,6 +84,19 @@ pub async fn websocket_handler(
     Ok(ws.on_upgrade(move |socket| handle_websocket(socket, bot_id, token)))
 }
 
+pub async fn public_copy_source_websocket_handler(
+    ws: WebSocketUpgrade,
+    Path(bot_id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Response, StatusCode> {
+    let allowed_origins = parse_allowed_origins();
+    if !origin_allowed(&headers, &allowed_origins) {
+        return Err(StatusCode::FORBIDDEN);
+    }
+
+    Ok(ws.on_upgrade(move |socket| handle_public_copy_source_websocket(socket, bot_id)))
+}
+
 async fn handle_websocket(socket: WebSocket, bot_id: Uuid, token: String) {
     info!("WebSocket connection established for bot {}", bot_id);
 
@@ -93,23 +106,39 @@ async fn handle_websocket(socket: WebSocket, bot_id: Uuid, token: String) {
 
     let backend_url = format!("{}/ws/{}?external=true", backend_ws_url, bot_id);
 
-    match connect_to_backend(backend_url, socket, token).await {
+    match connect_to_backend(backend_url, socket, Some(token)).await {
         Ok(_) => info!("WebSocket proxy session completed for bot {}", bot_id),
         Err(e) => error!("WebSocket proxy error for bot {}: {}", bot_id, e),
+    }
+}
+
+async fn handle_public_copy_source_websocket(socket: WebSocket, bot_id: Uuid) {
+    info!("Public copy-source WebSocket connection established for bot {}", bot_id);
+
+    let backend_ws_url = std::env::var("EPOCHALQUANT_BACKEND_WS_URL")
+        .unwrap_or_else(|_| "ws://localhost:8080".to_string());
+
+    let backend_url = format!("{}/ws/public-copy/{}", backend_ws_url, bot_id);
+
+    match connect_to_backend(backend_url, socket, None).await {
+        Ok(_) => info!("Public copy-source WebSocket proxy session completed for bot {}", bot_id),
+        Err(e) => error!("Public copy-source WebSocket proxy error for bot {}: {}", bot_id, e),
     }
 }
 
 async fn connect_to_backend(
     backend_url: String,
     frontend_socket: WebSocket,
-    token: String,
+    token: Option<String>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     // Preserve the authenticated user context so the bot backend can enforce ownership.
     let mut request = backend_url.into_client_request()?;
-    request.headers_mut().insert(
-        "Authorization",
-        format!("Bearer {}", token).parse()?,
-    );
+    if let Some(token) = token {
+        request.headers_mut().insert(
+            "Authorization",
+            format!("Bearer {}", token).parse()?,
+        );
+    }
     let (backend_ws, _) = connect_async(request).await?;
 
     // Split both sockets for bidirectional communication

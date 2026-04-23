@@ -1,6 +1,7 @@
 pub mod home;
 pub mod dashboard;
 pub mod analytics;
+pub mod agent_chat;
 pub mod blog;
 pub mod vault;
 pub mod register;

@@ -8,6 +8,7 @@ fn routes_match_expected_paths() {
     assert_eq!(Route::from_str("/").unwrap(), Route::RootRedirect {});
     assert_eq!(Route::from_str("/dashboard").unwrap(), Route::DashboardAuto {});
     assert_eq!(Route::from_str("/analytics").unwrap(), Route::AnalyticsAuto {});
+    assert_eq!(Route::from_str("/agent").unwrap(), Route::AgentAuto {});
     assert_eq!(
         Route::from_str("/blog").unwrap(),
         Route::BlogAuto {}
@@ -33,6 +34,12 @@ fn routes_match_expected_paths() {
     assert_eq!(
         Route::from_str("/en-us/analytics").unwrap(),
         Route::AnalyticsRoute {
+            lang: Language::EnUs
+        }
+    );
+    assert_eq!(
+        Route::from_str("/en-us/agent").unwrap(),
+        Route::AgentRoute {
             lang: Language::EnUs
         }
     );

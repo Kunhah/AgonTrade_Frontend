@@ -1187,7 +1187,15 @@ impl AuthService {
         })
     }
 
-    pub async fn logout_session(&self, refresh_token: Option<&str>) -> Result<(), AuthError> {
+    pub async fn logout_session(
+        &self,
+        refresh_token: Option<&str>,
+        access_token: Option<&str>,
+    ) -> Result<(), AuthError> {
+        if let Some(access_token) = access_token.map(str::trim).filter(|value| !value.is_empty()) {
+            self.invalidate_access_tokens_for_token(access_token).await?;
+        }
+
         let Some(refresh_token) = refresh_token
             .map(str::trim)
             .filter(|value| !value.is_empty())
@@ -1714,6 +1722,24 @@ impl AuthService {
             Err(_) => return Ok(()),
         };
         self.revoke_refresh_session_by_jti(&claims.jti).await
+    }
+
+    async fn invalidate_access_tokens_for_token(&self, access_token: &str) -> Result<(), AuthError> {
+        let claims = match validate_access_token(access_token) {
+            Ok(claims) => claims,
+            Err(_) => return Ok(()),
+        };
+        let user_id = Uuid::parse_str(&claims.sub).map_err(|_| AuthError::InvalidCredentials)?;
+        let now = Utc::now();
+        sqlx::query(
+            "UPDATE users SET access_tokens_invalid_before = $1, updated_at = $1 WHERE id = $2",
+        )
+        .bind(now)
+        .bind(user_id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(())
     }
 
     async fn fetch_user_by_email(&self, email: &str) -> Result<Option<UserRecord>, AuthError> {

@@ -75,6 +75,17 @@ fn set_bootstrap_user(session: &AuthSession) {
 }
 
 #[cfg(target_arch = "wasm32")]
+fn notify_auth_changed() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Ok(event) = web_sys::Event::new("eq-auth-changed") else {
+        return;
+    };
+    let _ = window.dispatch_event(&event);
+}
+
+#[cfg(target_arch = "wasm32")]
 fn logout_in_progress() -> bool {
     let Some(window) = web_sys::window() else {
         return false;
@@ -117,15 +128,6 @@ struct LoginState {
     error: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-struct ResetRequestState {
-    email_input: String,
-    loading: bool,
-    error: Option<String>,
-    status: Option<String>,
-    open: bool,
-}
-
 #[cfg(target_arch = "wasm32")]
 #[derive(Clone, Debug)]
 struct LoginFailure {
@@ -155,7 +157,6 @@ pub struct AuthPanelProps {
 pub fn AuthPanel(props: AuthPanelProps) -> Element {
     let language = props.lang;
     let mut login = use_signal(LoginState::default);
-    let mut reset_request = use_signal(ResetRequestState::default);
     let did_restore = use_signal(|| false);
 
     use_effect({
@@ -289,6 +290,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                                 .await;
                                 set_logout_in_progress(false);
                                 set_bootstrap_user(&session);
+                                notify_auth_changed();
                                 login.set(LoginState::default());
                                 on_login.call(session);
                             }
@@ -340,47 +342,6 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
         }
     };
 
-    let mut request_reset = {
-        move || {
-            #[cfg(target_arch = "wasm32")]
-            {
-                let email_value = reset_request.read().email_input.trim().to_string();
-                if email_value.is_empty() {
-                    reset_request.write().error =
-                        Some("Enter the e-mail address linked to your account.".to_string());
-                    return;
-                }
-                reset_request.write().loading = true;
-                reset_request.write().error = None;
-                reset_request.write().status = None;
-                spawn_local({
-                    to_owned![reset_request];
-                    async move {
-                        match request_password_reset(&email_value).await {
-                            Ok(message) => {
-                                let mut state = reset_request.write();
-                                state.loading = false;
-                                state.status = Some(message);
-                                state.error = None;
-                            }
-                            Err(message) => {
-                                let mut state = reset_request.write();
-                                state.loading = false;
-                                state.error = Some(message);
-                                state.status = None;
-                            }
-                        }
-                    }
-                });
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                reset_request.write().error =
-                    Some("Password reset is only available in the web app.".to_string());
-            }
-        }
-    };
-
     let show_register = props.allow_register;
     let register_href = format!("/{}/register", language.as_path());
     let reset_href = format!("/{}/reset-password", language.as_path());
@@ -418,106 +379,12 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                     a {
                         class: "btn btn-link",
                         href: "{reset_href}",
-                        style: "padding: 0; font-size: 0.9rem; font-weight: 600; color: var(--accent-green); text-decoration: none; display: inline-flex; align-items: center; gap: 0.42rem;",
+                        style: "padding: 0; font-size: 0.9rem; font-weight: 600; color: rgba(146, 177, 164, 0.96); text-decoration: none; display: inline-flex; align-items: center; gap: 0.42rem;",
                         span {
-                            style: "display: inline-flex; width: 1.28rem; height: 1.28rem; align-items: center; justify-content: center; border-radius: 999px; background: rgba(0, 200, 150, 0.14); border: 1px solid rgba(0, 200, 150, 0.22); font-size: 0.76rem;",
+                            style: "display: inline-flex; width: 1.28rem; height: 1.28rem; align-items: center; justify-content: center; border-radius: 999px; background: rgba(122, 156, 142, 0.12); border: 1px solid rgba(122, 156, 142, 0.2); color: rgba(178, 212, 196, 0.9); font-size: 0.76rem;",
                             "?"
                         }
                         { t(language, "auth.reset.link") }
-                    }
-                    button {
-                        r#type: "button",
-                        class: "btn btn-link",
-                        style: "padding: 0; font-size: 0.88rem; color: var(--text-muted); text-decoration: underline;",
-                        onclick: move |_| {
-                            let next_open = !reset_request.read().open;
-                            let identifier = login.read().identifier_input.trim().to_string();
-                            let mut state = reset_request.write();
-                            state.open = next_open;
-                            state.error = None;
-                            state.status = None;
-                            if next_open && state.email_input.trim().is_empty() && identifier.contains('@') {
-                                state.email_input = identifier;
-                            }
-                        },
-                        { if reset_request.read().open { t(language, "auth.reset.inline.hide") } else { t(language, "auth.reset.inline.open") } }
-                    }
-                }
-                if reset_request.read().open {
-                    div {
-                        class: "form-group",
-                        style: "padding: 1rem; border: 1px solid rgba(0, 200, 150, 0.14); border-radius: 18px; background: linear-gradient(180deg, rgba(10, 18, 22, 0.96), rgba(14, 24, 28, 0.92)); box-shadow: inset 0 1px 0 rgba(255,255,255,0.03);",
-                        div {
-                            style: "display: flex; align-items: flex-start; justify-content: space-between; gap: 0.8rem; margin-bottom: 0.9rem; flex-wrap: wrap;",
-                            div {
-                                div { style: "color: var(--accent-green); font-size: 0.76rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;", { t(language, "auth.reset.inline.title") } }
-                                p {
-                                    style: "margin: 0.2rem 0 0; color: var(--text-muted); font-size: 0.93rem;",
-                                    { t(language, "auth.reset.inline.body") }
-                                }
-                            }
-                            button {
-                                r#type: "button",
-                                class: "btn btn-link",
-                                style: "padding: 0; font-size: 0.88rem; color: var(--text-muted); text-decoration: none;",
-                                onclick: move |_| {
-                                    let mut state = reset_request.write();
-                                    state.open = false;
-                                    state.error = None;
-                                    state.status = None;
-                                },
-                                { t(language, "common.close") }
-                            }
-                        }
-                        label { class: "form-label", r#for: "reset-email", { t(language, "auth.reset.email_label") } }
-                        input {
-                            r#type: "email",
-                            id: "reset-email",
-                            class: "form-input",
-                            autocomplete: "email",
-                            placeholder: t(language, "auth.reset.email_placeholder"),
-                            value: "{reset_request.read().email_input}",
-                            oninput: move |e| reset_request.write().email_input = e.value(),
-                        }
-                        p {
-                            style: "margin: 0.65rem 0 0; color: var(--text-muted); font-size: 0.92rem;",
-                            { t(language, "auth.reset.inline.help") }
-                        }
-                        div { style: "display: flex; gap: 0.75rem; margin-top: 0.9rem; flex-wrap: wrap;",
-                            button {
-                                r#type: "button",
-                                class: "btn btn-secondary",
-                                onclick: move |_| request_reset(),
-                                disabled: reset_request.read().loading,
-                                {
-                                    if reset_request.read().loading {
-                                        { t(language, "auth.reset.inline.sending") }
-                                    } else {
-                                        { t(language, "auth.reset.inline.send") }
-                                    }
-                                }
-                            }
-                            a {
-                                class: "btn btn-outline-custom",
-                                style: "min-width: min(11rem, 100%);",
-                                href: "{reset_href}",
-                                { t(language, "auth.reset.inline.open_page") }
-                            }
-                        }
-                        if let Some(msg) = &reset_request.read().status {
-                            div {
-                                class: "alert alert-success",
-                                style: "margin-top: 0.85rem;",
-                                "{msg}"
-                            }
-                        }
-                        if let Some(err) = &reset_request.read().error {
-                            div {
-                                class: "error-message",
-                                style: "margin-top: 0.85rem;",
-                                "{err}"
-                            }
-                        }
                     }
                 }
                 if login.read().requires_verification_code {
@@ -598,6 +465,7 @@ pub fn clear_auth_storage() {
                 &wasm_bindgen::JsValue::NULL,
             );
         }
+        notify_auth_changed();
 
     }
 }
@@ -612,6 +480,14 @@ pub async fn logout_current_session() {
 #[cfg(target_arch = "wasm32")]
 pub fn redirect_to_login(language: Language) {
     let target = format!("/{}/login?logout=1", language.as_path());
+    if let Some(window) = window() {
+        let _ = window.location().set_href(&target);
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+pub fn redirect_to_home(language: Language) {
+    let target = format!("/{}", language.as_path());
     if let Some(window) = window() {
         let _ = window.location().set_href(&target);
     }
@@ -670,22 +546,6 @@ fn parse_login_error(language: Language, raw: String) -> LoginFailure {
         }
     }
     friendly_login_error(language, trimmed)
-}
-
-#[cfg(target_arch = "wasm32")]
-fn parse_password_reset_request_error(raw: String) -> String {
-    let trimmed = raw.trim();
-    if trimmed.is_empty() {
-        return "Could not send the reset link. Please try again.".to_string();
-    }
-    if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
-        for key in ["message", "error", "detail"] {
-            if let Some(message) = value.get(key).and_then(|v| v.as_str()) {
-                return message.to_string();
-            }
-        }
-    }
-    trimmed.to_string()
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -910,29 +770,6 @@ async fn perform_login(
         },
         requires_verification_code: false,
     })
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn request_password_reset(email: &str) -> Result<String, String> {
-    let body = serde_json::json!({
-        "email": email,
-    });
-    let response = rest_text(
-        "POST",
-        "/api/auth/password-reset/request",
-        Some(body.to_string()),
-    )
-    .await
-    .map_err(parse_password_reset_request_error)?;
-    if response.trim().is_empty() {
-        return Ok("If the email exists, a reset link has been sent.".to_string());
-    }
-    if let Ok(value) = serde_json::from_str::<Value>(&response) {
-        if let Some(message) = value.get("message").and_then(|v| v.as_str()) {
-            return Ok(message.to_string());
-        }
-    }
-    Ok("If the email exists, a reset link has been sent.".to_string())
 }
 
 #[cfg(target_arch = "wasm32")]

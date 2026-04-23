@@ -190,6 +190,36 @@ impl BusinessMetricsService {
         Ok(true)
     }
 
+    /// Atomically claims a Stripe webhook event_id so it is only processed once.
+    /// Returns true on first claim, false if the event was already processed.
+    /// Release with `release_webhook_event` if downstream processing fails so Stripe retries can re-run.
+    pub async fn try_claim_webhook_event(
+        &self,
+        event_id: &str,
+    ) -> Result<bool, BusinessMetricsError> {
+        let rows = sqlx::query(
+            "INSERT INTO stripe_webhook_events (event_id, created_at) VALUES ($1, NOW()) ON CONFLICT DO NOTHING",
+        )
+        .bind(event_id.trim())
+        .execute(&self.pool)
+        .await
+        .map_err(|e| BusinessMetricsError::Database(e.to_string()))?
+        .rows_affected();
+        Ok(rows > 0)
+    }
+
+    pub async fn release_webhook_event(
+        &self,
+        event_id: &str,
+    ) -> Result<(), BusinessMetricsError> {
+        sqlx::query("DELETE FROM stripe_webhook_events WHERE event_id = $1")
+            .bind(event_id.trim())
+            .execute(&self.pool)
+            .await
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
+        Ok(())
+    }
+
     pub async fn list_months(&self) -> Result<Vec<BusinessMetricsMonth>, BusinessMetricsError> {
         let rows = sqlx::query(
             r#"
@@ -517,6 +547,18 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), BusinessMetricsError> {
     sqlx::query(
         r#"
         CREATE TABLE IF NOT EXISTS business_metrics_events (
+            event_id TEXT PRIMARY KEY,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS stripe_webhook_events (
             event_id TEXT PRIMARY KEY,
             created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
         )

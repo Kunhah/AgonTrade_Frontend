@@ -45,7 +45,7 @@ fn main() {
     console_error_panic_hook::set_once();
     let cfg = Config::new()
         .history(std::rc::Rc::new(WebHistory::default()))
-        .rootname("main");
+        .rootname("eq-client-root");
     launch_cfg(App, cfg);
 }
 

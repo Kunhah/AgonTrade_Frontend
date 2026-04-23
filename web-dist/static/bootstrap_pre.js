@@ -1,6 +1,49 @@
 (() => {
   window.__eqHydrated = false;
 
+  const ensureClientRoot = () => {
+    let root = document.getElementById("eq-client-root");
+    if (!root) {
+      root = document.createElement("div");
+      root.id = "eq-client-root";
+      root.setAttribute("data-eq-client-root", "");
+      const ssrRoot = document.getElementById("main");
+      if (ssrRoot && ssrRoot.parentNode) {
+        ssrRoot.parentNode.insertBefore(root, ssrRoot.nextSibling);
+      } else {
+        document.body.appendChild(root);
+      }
+    }
+  };
+
+  const prepareCookieBanner = () => {
+    const banner = document.getElementById("eq-cookie-banner");
+    if (!banner) return;
+    banner.classList.remove("eq-cookie-ready");
+    Object.assign(banner.style, {
+      inset: "auto",
+      left: "max(0.85rem, env(safe-area-inset-left))",
+      right: "max(0.85rem, env(safe-area-inset-right))",
+      bottom: "max(0.85rem, env(safe-area-inset-bottom))",
+      justifyContent: "center",
+      alignItems: "flex-end",
+      background: "transparent",
+      opacity: "0",
+      transform: "translate3d(0, 1rem, 0)",
+    });
+    banner.style.display = "none";
+  };
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", () => {
+      ensureClientRoot();
+      prepareCookieBanner();
+    }, { once: true });
+  } else {
+    ensureClientRoot();
+    prepareCookieBanner();
+  }
+
   const ensureNotice = (message) => {
     let el = document.getElementById("boot-init-notice");
     if (!el) {

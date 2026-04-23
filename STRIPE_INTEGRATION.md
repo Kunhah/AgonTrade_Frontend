@@ -160,30 +160,17 @@ cargo build --release --bin frontend
 3. Backend creates Stripe Checkout session with correct pricing
 4. User redirects to Stripe to complete payment
 5. Stripe sends webhook to `/api/payment/webhook` on success
-6. Backend updates user tier in database (TODO: requires database integration)
+6. Backend verifies the webhook signature, claims the event_id for idempotency, and updates the user tier (see `handle_webhook` in `backend/src/stripe_payment.rs`)
 7. User redirects back to dashboard with upgraded account
 
-## Database Integration (TODO)
+## Database Integration
 
-The webhook handler currently logs successful payments but doesn't update the database. To complete the integration:
-
-1. Add database pool to the Stripe routes
-2. Update the webhook handler to:
-   ```rust
-   sqlx::query!(
-       "UPDATE users SET tier = $1 WHERE stripe_customer_id = $2",
-       tier,
-       customer_id
-   )
-   .execute(&pool)
-   .await?;
-   ```
-3. Store `stripe_customer_id` when creating checkout session
-4. Handle subscription cancellations by downgrading to tier 0 (Free)
+The webhook handler persists tier upgrades via `auth_service.set_subscription_tier_by_email` and mirrors the change to the bot via `bot_user_sync.set_subscription_tier_by_email`. Event-level idempotency is provided by the `stripe_webhook_events` table (see `BusinessMetricsService::try_claim_webhook_event` / `release_webhook_event`): on any Stripe retry of the same `event_id`, the handler short-circuits with `200 OK` instead of re-running side effects (tier set, emails, affiliate payouts, metric deltas). If downstream processing fails, the claim is released so Stripe's next retry can re-process the event.
 
 ## Security Notes
 
 - ✅ Stripe webhook signatures are verified
+- ✅ Webhook events are deduplicated by `event_id` (at-most-once side effects)
 - ✅ API keys are stored in environment variables
 - ✅ HTTPS is enforced for production
 - ✅ No sensitive data stored in frontend

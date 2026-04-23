@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 #[cfg(target_arch = "wasm32")]
 use dioxus_router::use_navigator;
 #[cfg(target_arch = "wasm32")]
+use js_sys::Math;
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::JsCast;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
@@ -715,32 +717,33 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-chart-wrap {
-                        background: linear-gradient(180deg, rgba(8, 14, 26, 0.98), rgba(5, 10, 20, 1));
-                        border: 1px solid rgba(255,255,255,0.07);
-                        border-radius: 16px;
+                        background: transparent;
+                        border: 0;
+                        border-radius: 0;
                         overflow: hidden;
                     }
 
                     .dex-indicator-strip {
                         display: grid;
                         grid-template-columns: repeat(6, minmax(0, 1fr));
-                        gap: 0.55rem;
-                        padding: 0.85rem 1rem;
-                        background: rgba(5, 9, 18, 0.95);
-                        border-top: 1px solid rgba(255,255,255,0.05);
+                        gap: 0.42rem;
+                        padding: 0.45rem 0 0;
+                        background: transparent;
+                        border-top: 0;
                     }
 
                     .dex-ind-chip {
-                        padding: 0.52rem 0.75rem;
-                        background: rgba(255,255,255,0.025);
-                        border: 1px solid rgba(255,255,255,0.06);
-                        border-radius: 10px;
+                        padding: 0.38rem 0.5rem;
+                        background: rgba(255,255,255,0.022);
+                        border: 1px solid rgba(255,255,255,0.045);
+                        border-radius: 9px;
                         transition: border-color 150ms ease, background 150ms ease;
+                        min-width: 0;
                     }
 
                     .dex-ind-chip:hover {
-                        background: rgba(255,255,255,0.04);
-                        border-color: rgba(255,255,255,0.1);
+                        background: rgba(255,255,255,0.035);
+                        border-color: rgba(255,255,255,0.08);
                     }
 
                     .dex-ind-chip.bullish {
@@ -755,18 +758,24 @@ const DASHBOARD_CSS: &str = r#"
 
                     .dex-ind-lbl {
                         color: rgba(148, 163, 184, 0.5);
-                        font-size: 0.65rem;
+                        font-size: 0.58rem;
                         font-weight: 700;
                         text-transform: uppercase;
                         letter-spacing: 0.07em;
+                        white-space: nowrap;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
                     }
 
                     .dex-ind-val {
                         color: #f8fafc;
-                        font-size: 0.88rem;
+                        font-size: 0.76rem;
                         font-weight: 700;
                         font-family: "IBM Plex Mono", monospace;
-                        margin-top: 0.15rem;
+                        margin-top: 0.08rem;
+                        white-space: nowrap;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
                     }
 
                     .dex-ind-val.bullish { color: #00c896; }
@@ -1745,6 +1754,7 @@ pub fn DashboardPage(lang: Language) -> Element {
     let market_data = use_signal(MarketDataState::default);
     let recent_trades = use_signal(Vec::<String>::new);
     let copy_sources = use_signal(Vec::<CopySource>::new);
+    let selected_copy_source_id = use_signal(|| Option::<String>::None);
     let backtests = use_signal(Vec::<BacktestRun>::new);
     let simulations = use_signal(Vec::<MonteCarloRun>::new);
     let admin_overview = use_signal(AdminOverview::default);
@@ -1836,7 +1846,7 @@ pub fn DashboardPage(lang: Language) -> Element {
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![auth_checked, username, user_email, user_tier, is_admin_user, user_email_verified, user_two_factor_enabled, bots, brokers, credentials, stats, selected_bot_id, credential_status, usage_snapshot, usage_status, recent_invoices, copy_sources, copytrade_status];
+            to_owned![auth_checked, username, user_email, user_tier, is_admin_user, user_email_verified, user_two_factor_enabled, bots, brokers, credentials, stats, selected_bot_id, selected_copy_source_id, credential_status, usage_snapshot, usage_status, recent_invoices, copy_sources, copytrade_status];
             let navigator = navigator.clone();
             move || {
                 if *auth_checked.read() {
@@ -1863,6 +1873,8 @@ pub fn DashboardPage(lang: Language) -> Element {
                     let bot_list = fetch_bots().await.unwrap_or_default();
                     let broker_list = fetch_brokers().await.unwrap_or_default();
                     let credential_list = fetch_credentials().await.unwrap_or_default();
+                    let (bot_list, selected_id, default_bot_status) =
+                        prepare_dashboard_default_bot(bot_list).await;
                     if let Ok(snapshot) = fetch_tier_usage().await {
                         usage_snapshot.set(snapshot);
                         usage_status.set(Some("Usage snapshot loaded.".to_string()));
@@ -1870,13 +1882,21 @@ pub fn DashboardPage(lang: Language) -> Element {
                     recent_invoices.set(load_recent_invoices());
 
                     stats.set(compute_stats(&bot_list));
-                    selected_bot_id.set(default_selected_bot_id(&bot_list));
+                    let selected_id = selected_id.or_else(|| default_selected_bot_id(&bot_list));
+                    selected_bot_id.set(selected_id.clone());
                     bots.set(bot_list);
                     brokers.set(broker_list);
                     credentials.set(credential_list);
                     if let Ok(sources) = fetch_copy_sources().await {
+                        if selected_id.is_none() {
+                            selected_copy_source_id.set(random_copy_source_id(&sources));
+                        }
                         copy_sources.set(sources);
-                        copytrade_status.set(Some("Public copy-trading sources loaded.".to_string()));
+                        copytrade_status.set(default_bot_status.clone().or_else(|| {
+                            Some("Public copy-trading sources loaded.".to_string())
+                        }));
+                    } else if default_bot_status.is_some() {
+                        copytrade_status.set(default_bot_status);
                     }
                     credential_status.set(Some("Credentials loaded.".to_string()));
                     auth_checked.set(true);
@@ -2039,15 +2059,29 @@ pub fn DashboardPage(lang: Language) -> Element {
     let (strategy_title, strategy_copy) = strategy_explainer(&strategy_key);
     let (operations_title, operations_copy) = operations_explainer(&operation_key);
 
-    let selected_symbol = selected_bot
+    let selected_source = selected_copy_source_id
+        .read()
         .as_ref()
-        .map(|bot| bot.symbol.clone())
-        .unwrap_or_else(|| "BTCUSDT".to_string());
+        .and_then(|source_id| {
+            copy_sources
+                .read()
+                .iter()
+                .find(|source| source.bot_id == *source_id)
+                .cloned()
+        })
+        .or_else(|| copy_sources.read().first().cloned());
+
     let chart_source = selected_bot
         .as_ref()
         .map(|bot| DataSource::TradingBot {
             bot_id: bot.id.clone(),
             ws_url: format!("/ws/{}", bot.id),
+        })
+        .or_else(|| {
+            selected_source.as_ref().map(|source| DataSource::TradingBot {
+                bot_id: source.bot_id.clone(),
+                ws_url: format!("/ws/public-copy/{}", source.bot_id),
+            })
         })
         .unwrap_or(DataSource::Mock);
     let handle_bot_snapshot = {
@@ -2733,7 +2767,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                 spawn_local(async move {
                     crate::components::auth_panel::logout_current_session().await;
                     let _ = navigator;
-                    crate::components::auth_panel::redirect_to_login(language);
+                    crate::components::auth_panel::redirect_to_home(language);
                 });
             }
         }
@@ -4179,6 +4213,35 @@ pub fn DashboardPage(lang: Language) -> Element {
         rsx! {}
     };
 
+    #[cfg(target_arch = "wasm32")]
+    {
+        if !*auth_checked.read() {
+            return rsx! {
+                div { class: "dashboard-page",
+                    main { class: "main-content", style: "min-height: 100vh; padding-top: 7rem; display: grid; place-items: center;",
+                        div { class: "container", style: "text-align: center;",
+                            div { style: "color: var(--text-light); font-weight: 700; font-size: 1.1rem;", "Checking your session..." }
+                            div { style: "color: var(--text-muted); margin-top: 0.5rem;", "Dashboard access requires an active login." }
+                        }
+                    }
+                }
+            };
+        }
+
+        if username.read().trim().is_empty() {
+            return rsx! {
+                div { class: "dashboard-page",
+                    main { class: "main-content", style: "min-height: 100vh; padding-top: 7rem; display: grid; place-items: center;",
+                        div { class: "container", style: "text-align: center;",
+                            div { style: "color: var(--text-light); font-weight: 700; font-size: 1.1rem;", "Redirecting to login..." }
+                            div { style: "color: var(--text-muted); margin-top: 0.5rem;", "Sign in to open your dashboard." }
+                        }
+                    }
+                }
+            };
+        }
+    }
+
     rsx! {
         div { class: "dashboard-page",
             div { class: "dex-shell", style: "padding-top: 5rem;",
@@ -4366,10 +4429,137 @@ pub fn DashboardPage(lang: Language) -> Element {
 }
 
 fn default_selected_bot_id(bots: &[Bot]) -> Option<String> {
-    bots.iter()
-        .find(|bot| bot.is_active)
-        .or_else(|| bots.first())
+    preferred_dashboard_bot(bots, true)
+        .or_else(|| preferred_dashboard_bot(bots, false))
         .map(|bot| bot.id.clone())
+}
+
+fn preferred_dashboard_bot(bots: &[Bot], active_only: bool) -> Option<&Bot> {
+    bots.iter()
+        .filter(|bot| !active_only || bot.is_active)
+        .max_by_key(|bot| dashboard_bot_rank(bot))
+}
+
+fn dashboard_bot_rank(bot: &Bot) -> (u8, u8, i32) {
+    (
+        is_copy_trading_bot(bot) as u8,
+        (!bot.simulation_mode) as u8,
+        bot.total_trades.unwrap_or(0),
+    )
+}
+
+fn is_copy_trading_bot(bot: &Bot) -> bool {
+    bot.name.to_ascii_lowercase().contains("copy")
+}
+
+fn bot_label(bot: &Bot) -> String {
+    if bot.name.trim().is_empty() {
+        bot.symbol.clone()
+    } else {
+        bot.name.clone()
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn random_copy_source_id(sources: &[CopySource]) -> Option<String> {
+    if sources.is_empty() {
+        return None;
+    }
+    let index = (Math::random() * sources.len() as f64).floor() as usize;
+    sources.get(index).map(|source| source.bot_id.clone())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn prepare_dashboard_default_bot(
+    mut bot_list: Vec<Bot>,
+) -> (Vec<Bot>, Option<String>, Option<String>) {
+    if let Some(bot) = bot_list
+        .iter()
+        .filter(|bot| bot.is_active && is_copy_trading_bot(bot))
+        .max_by_key(|bot| dashboard_bot_rank(bot))
+    {
+        let bot_id = bot.id.clone();
+        let label = bot_label(bot);
+        return (
+            bot_list,
+            Some(bot_id),
+            Some(format!("Using active copy-trading bot: {label}")),
+        );
+    }
+
+    if let Some(candidate) = bot_list
+        .iter()
+        .filter(|bot| !bot.is_active && is_copy_trading_bot(bot))
+        .max_by_key(|bot| dashboard_bot_rank(bot))
+    {
+        let candidate_id = candidate.id.clone();
+        let candidate_label = bot_label(candidate);
+        return match grpc::start_bot(&candidate_id).await {
+            Ok(()) => {
+                if let Ok(refreshed) = fetch_bots().await {
+                    bot_list = refreshed;
+                }
+                let selected_id = default_selected_bot_id(&bot_list).or(Some(candidate_id));
+                (
+                    bot_list,
+                    selected_id,
+                    Some(format!("Default copy-trading bot auto-started: {candidate_label}")),
+                )
+            }
+            Err(err) => (
+                bot_list,
+                Some(candidate_id),
+                Some(format!("Default copy-trading bot selected but could not start: {err}")),
+            ),
+        };
+    }
+
+    if let Some(bot) = preferred_dashboard_bot(&bot_list, true) {
+        let bot_id = bot.id.clone();
+        let label = bot_label(bot);
+        return (
+            bot_list,
+            Some(bot_id),
+            Some(format!("Using active trading bot: {label}")),
+        );
+    }
+
+    if let Some(candidate) = preferred_dashboard_bot(&bot_list, false) {
+        let candidate_id = candidate.id.clone();
+        let candidate_label = bot_label(candidate);
+        return match grpc::start_bot(&candidate_id).await {
+            Ok(()) => {
+                if let Ok(refreshed) = fetch_bots().await {
+                    bot_list = refreshed;
+                }
+                let selected_id = default_selected_bot_id(&bot_list).or(Some(candidate_id));
+                (
+                    bot_list,
+                    selected_id,
+                    Some(format!("Default trading bot auto-started: {candidate_label}")),
+                )
+            }
+            Err(err) => (
+                bot_list,
+                Some(candidate_id),
+                Some(format!("Default trading bot selected but could not start: {err}")),
+            ),
+        };
+    }
+
+    (
+        bot_list,
+        None,
+        Some("No bots available. Create or follow a copy-trading source to start streaming data.".to_string()),
+    )
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn prepare_dashboard_default_bot(
+    bot_list: Vec<Bot>,
+) -> (Vec<Bot>, Option<String>, Option<String>) {
+    let selected_id = default_selected_bot_id(&bot_list);
+    (bot_list, selected_id, None)
 }
 
 fn compute_stats(bots: &[Bot]) -> Stats {

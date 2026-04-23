@@ -33,6 +33,26 @@
   "url": "https://epochalquant.trading/"
 }
     </script>
+    <style>
+:root {
+  color-scheme: dark;
+}
+
+html,
+body {
+  min-height: 100%;
+  margin: 0;
+  background-color: #030712 !important;
+}
+
+body {
+  color: #edf7f4;
+}
+
+#eq-cookie-banner:not(.eq-cookie-ready) {
+  display: none !important;
+}
+</style>
     <style>/*!
  * Bootstrap v4.3.1 (https://getbootstrap.com/)
  * Copyright 2011-2019 The Bootstrap Authors
@@ -11495,19 +11515,19 @@ a:focus {
 }
 
 :root {
-  --primary-dark: #060a10;
-  --secondary-dark: #0f1722;
-  --tertiary-dark: #1a2332;
-  --accent-green: #00c896;
-  --accent-green-light: #00f5b4;
-  --accent-green-glow: rgba(0, 200, 150, 0.25);
-  --accent-gold: #f4c46b;
-  --accent-gold-glow: rgba(244, 196, 107, 0.25);
-  --glass-bg: rgba(255, 255, 255, 0.03);
-  --glass-bg-hover: rgba(255, 255, 255, 0.06);
-  --glass-border: rgba(255, 255, 255, 0.08);
-  --text-light: #ffffff;
-  --text-muted: #8b9cb3;
+  --primary-dark: #05080d;
+  --secondary-dark: #0b1118;
+  --tertiary-dark: #17202a;
+  --accent-green: #3fcf9b;
+  --accent-green-light: #8de3bb;
+  --accent-green-glow: rgba(63, 207, 155, 0.22);
+  --accent-gold: #d0b06a;
+  --accent-gold-glow: rgba(208, 176, 106, 0.22);
+  --glass-bg: rgba(255, 255, 255, 0.028);
+  --glass-bg-hover: rgba(255, 255, 255, 0.05);
+  --glass-border: rgba(211, 223, 236, 0.1);
+  --text-light: #edf3f8;
+  --text-muted: #8a98a8;
   --border-color: rgba(255, 255, 255, 0.1);
   --warning-color: #ff6b35;
   --success-color: #00c896;
@@ -11529,8 +11549,11 @@ html {
 }
 
 body {
-  font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-  background: var(--primary-dark);
+  font-family: 'IBM Plex Sans', 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  background:
+    radial-gradient(circle at top left, rgba(63, 207, 155, 0.08), transparent 24%),
+    radial-gradient(circle at top right, rgba(109, 168, 255, 0.07), transparent 22%),
+    linear-gradient(180deg, #04070c 0%, #081019 38%, #05080d 100%);
   color: #ffffff;
   overflow-x: hidden;
   line-height: 1.6;
@@ -11568,7 +11591,8 @@ body {
 }
 
 .gradient-bg {
-  background: linear-gradient(160deg, var(--primary-dark) 0%, var(--secondary-dark) 40%, #0d1824 100%);
+  background:
+    linear-gradient(180deg, rgba(5, 8, 13, 0.98) 0%, rgba(9, 16, 24, 0.96) 44%, rgba(5, 8, 13, 1) 100%);
   position: relative;
 }
 
@@ -11579,9 +11603,12 @@ body {
   left: 0;
   right: 0;
   bottom: 0;
-  background: 
-    radial-gradient(ellipse 80% 50% at 20% 40%, rgba(0, 200, 150, 0.12) 0%, transparent 60%),
-    radial-gradient(ellipse 60% 40% at 80% 70%, rgba(0, 245, 180, 0.08) 0%, transparent 50%);
+  background:
+    linear-gradient(90deg, rgba(255,255,255,0.025) 1px, transparent 1px),
+    linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px),
+    radial-gradient(ellipse 80% 50% at 18% 36%, rgba(63, 207, 155, 0.11) 0%, transparent 60%),
+    radial-gradient(ellipse 60% 40% at 82% 68%, rgba(106, 166, 255, 0.07) 0%, transparent 50%);
+  background-size: 80px 80px, 80px 80px, auto, auto;
   pointer-events: none;
   animation: ambientPulse 12s ease-in-out infinite;
 }
@@ -11612,18 +11639,19 @@ body {
    NAVBAR - Modern sleek design
    ============================================ */
 .navbar {
-  padding: 1rem 0;
-  background: rgba(6, 10, 16, 0.8);
+  padding: 0.9rem 0;
+  background: rgba(5, 9, 14, 0.78);
   backdrop-filter: blur(20px);
   -webkit-backdrop-filter: blur(20px);
-  border-bottom: 1px solid var(--glass-border);
+  border-bottom: 1px solid rgba(222, 233, 245, 0.08);
   transition: all 0.3s ease;
   z-index: 1000;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.12);
 }
 
 .navbar-compact {
-  background: rgba(6, 10, 16, 0.96);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(5, 9, 14, 0.93);
+  border-bottom: 1px solid rgba(222, 233, 245, 0.08);
 }
 
 .navbar-compact .navbar-collapse {
@@ -11716,10 +11744,11 @@ body {
 }
 
 .navbar-brand {
-  font-size: 1.6rem;
-  font-weight: 800;
+  font-family: "Space Grotesk", "IBM Plex Sans", "Inter", sans-serif;
+  font-size: 1.48rem;
+  font-weight: 700;
   color: var(--accent-green) !important;
-  letter-spacing: -0.5px;
+  letter-spacing: -0.04em;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -11731,14 +11760,16 @@ body {
 }
 
 .nav-link {
-  color: rgba(255, 255, 255, 0.7) !important;
+  color: rgba(233, 239, 245, 0.7) !important;
   margin: 0 0.5rem;
-  padding: 0.5rem 0.8rem !important;
-  font-weight: 500;
-  font-size: 0.9rem;
+  padding: 0.52rem 0.84rem !important;
+  font-weight: 600;
+  font-size: 0.84rem;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
   white-space: nowrap;
   transition: all 0.3s ease;
-  border-radius: 8px;
+  border-radius: 999px;
   position: relative;
 }
 
@@ -11884,15 +11915,17 @@ body {
    BUTTONS - Modern gradient & glow effects
    ============================================ */
 .btn-primary-custom {
-  background: linear-gradient(135deg, var(--accent-green) 0%, var(--accent-green-light) 100%);
+  background: linear-gradient(135deg, #3fcf9b 0%, #5fd5ba 52%, #9bdab8 100%);
   border: none;
-  padding: 0.75rem 1.75rem;
-  border-radius: 12px;
-  font-weight: 600;
-  font-size: 0.95rem;
+  padding: 0.82rem 1.55rem;
+  border-radius: 14px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   transition: all var(--transition-smooth);
-  box-shadow: 0 4px 20px rgba(0, 200, 150, 0.3);
-  color: white;
+  box-shadow: 0 10px 26px rgba(63, 207, 155, 0.22);
+  color: #06110c;
   text-decoration: none;
   display: inline-block;
   cursor: pointer;
@@ -11926,13 +11959,15 @@ body {
 }
 
 .btn-outline-custom {
-  border: 1.5px solid var(--accent-green);
-  color: var(--accent-green);
-  padding: 0.75rem 1.75rem;
-  border-radius: 12px;
-  font-weight: 600;
-  font-size: 0.95rem;
-  background: transparent;
+  border: 1px solid rgba(146, 177, 164, 0.28);
+  color: rgba(200, 217, 209, 0.92);
+  padding: 0.82rem 1.55rem;
+  border-radius: 14px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  background: rgba(255, 255, 255, 0.02);
   transition: all var(--transition-smooth);
   text-decoration: none;
   display: inline-block;
@@ -11940,12 +11975,12 @@ body {
 }
 
 .btn-outline-custom:hover {
-  background: rgba(0, 200, 150, 0.12);
-  color: var(--accent-green-light);
-  border-color: var(--accent-green-light);
+  background: rgba(63, 207, 155, 0.1);
+  color: #dff8ec;
+  border-color: rgba(141, 227, 187, 0.4);
   transform: translateY(-2px);
   text-decoration: none;
-  box-shadow: 0 4px 20px rgba(0, 200, 150, 0.15);
+  box-shadow: 0 10px 22px rgba(63, 207, 155, 0.1);
 }
 
 .btn-outline-custom:active {
@@ -11960,36 +11995,49 @@ body {
   display: flex;
   align-items: center;
   position: relative;
-  padding: 100px 0 60px;
+  padding: 116px 0 72px;
+}
+
+.hero-section::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 160px;
+  background: linear-gradient(180deg, transparent, rgba(5, 8, 13, 0.96));
+  pointer-events: none;
 }
 
 .hero-title {
-  font-size: clamp(2.5rem, 5vw, 4rem);
-  font-weight: 900;
-  line-height: 1.1;
-  margin-bottom: 1.5rem;
-  background: linear-gradient(135deg, #ffffff 0%, #e0e0e0 50%, var(--accent-green-light) 100%);
-  -webkit-background-clip: text;
-  -webkit-text-fill-color: transparent;
-  background-clip: text;
+  font-family: "Space Grotesk", "IBM Plex Sans", "Inter", sans-serif;
+  font-size: clamp(2.9rem, 5vw, 4.85rem);
+  font-weight: 700;
+  line-height: 0.98;
+  margin-bottom: 1.35rem;
+  max-width: 11ch;
+  color: #edf3f8;
+  letter-spacing: -0.05em;
+  text-wrap: balance;
 }
 
 .hero-subtitle {
-  font-size: 0.9rem;
-  color: var(--accent-green);
+  font-size: 0.76rem;
+  color: rgba(176, 198, 187, 0.9);
   font-weight: 700;
   margin-bottom: 1rem;
-  letter-spacing: 3px;
+  letter-spacing: 0.22em;
   text-transform: uppercase;
-  opacity: 0.9;
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  opacity: 0.96;
 }
 
 .hero-description {
-  font-size: 1.1rem;
-  color: var(--text-muted);
-  line-height: 1.8;
+  font-size: 1.04rem;
+  color: #9aa7b4;
+  line-height: 1.82;
   margin-bottom: 2rem;
-  max-width: 550px;
+  max-width: 37rem;
 }
 
 .hero-actions {
@@ -11997,28 +12045,44 @@ body {
 }
 
 .trust-badges {
-  margin-top: 3rem;
+  margin-top: 2.3rem;
 }
 
 .trust-badge-row {
-  gap: 0.5rem 0.9rem;
+  gap: 0.55rem 0.7rem;
 }
 
 .trust-badge {
-  opacity: 0.4;
+  opacity: 1;
   transition: all 0.3s ease;
   filter: grayscale(100%);
-  color: var(--accent-green);
+  color: rgba(171, 186, 197, 0.78);
+  border: 1px solid rgba(211, 223, 236, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
 }
 
 .trust-badge:hover {
   opacity: 1;
   filter: grayscale(0%);
-  transform: scale(1.1);
+  transform: translateY(-2px);
+  color: var(--accent-green-light);
+  border-color: rgba(141, 227, 187, 0.24);
 }
 
 .hero-signal-card {
-  padding: clamp(1.2rem, 2vw, 1.6rem) !important;
+  padding: clamp(1.2rem, 2vw, 1.45rem) !important;
+  border-radius: 26px !important;
+  background:
+    linear-gradient(180deg, rgba(8, 13, 22, 0.96), rgba(7, 12, 20, 0.95)),
+    radial-gradient(circle at top right, rgba(63, 207, 155, 0.12), transparent 38%);
+  border: 1px solid rgba(211, 223, 236, 0.08);
+  box-shadow: 0 24px 56px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255,255,255,0.04);
 }
 
 .hero-signal-header {
@@ -12030,17 +12094,26 @@ body {
 }
 
 .hero-signal-kicker {
-  letter-spacing: 0.02em;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-size: 0.72rem !important;
+  color: rgba(164, 182, 173, 0.86) !important;
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
 }
 
 .hero-signal-heading {
-  font-size: clamp(1.2rem, 2vw, 1.6rem);
-  line-height: 1.15;
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+  font-size: clamp(1.3rem, 2vw, 1.72rem);
+  line-height: 1.08;
+  letter-spacing: -0.03em;
 }
 
 .hero-signal-change {
   flex-shrink: 0;
   white-space: nowrap;
+  color: #cbf5e1 !important;
+  background: rgba(63, 207, 155, 0.08) !important;
+  border-color: rgba(141, 227, 187, 0.18) !important;
 }
 
 .hero-signal-chart {
@@ -12048,8 +12121,55 @@ body {
   border-radius: 16px;
 }
 
+.hero-chart-empty {
+  min-height: 260px;
+  border-radius: 16px;
+  border: 1px dashed rgba(211, 223, 236, 0.16);
+  background: rgba(255, 255, 255, 0.02);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 1.2rem;
+}
+
+.hero-chart-empty-title {
+  color: var(--text-light);
+  font-weight: 700;
+}
+
+.hero-chart-empty-copy {
+  margin: 0.6rem 0 0;
+  color: var(--text-muted);
+  line-height: 1.65;
+}
+
 .hero-signal-stats {
   row-gap: 0.4rem;
+}
+
+.hero-fact-card {
+  min-height: 100%;
+  padding: 0.9rem 0.95rem;
+  border-radius: 16px;
+  border: 1px solid rgba(211, 223, 236, 0.08);
+  background: rgba(255, 255, 255, 0.025);
+  text-align: left;
+}
+
+.hero-fact-title {
+  color: rgba(170, 189, 179, 0.88);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+}
+
+.hero-fact-detail {
+  margin-top: 0.42rem;
+  color: var(--text-light);
+  font-size: 0.9rem;
+  line-height: 1.55;
 }
 
 /* ============================================
@@ -12090,11 +12210,13 @@ body {
 }
 
 .section-title {
-  font-size: clamp(2rem, 4vw, 2.75rem);
-  font-weight: 800;
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+  font-size: clamp(2rem, 4vw, 3rem);
+  font-weight: 700;
   text-align: center;
   margin-bottom: 0.75rem;
   color: var(--text-light);
+  letter-spacing: -0.04em;
 }
 
 .section-subtitle {
@@ -12162,6 +12284,47 @@ body {
   font-size: 0.95rem;
 }
 
+.platform-capability-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.2rem;
+}
+
+.platform-capability-card {
+  min-height: 100%;
+}
+
+.platform-capability-callout {
+  margin-top: 3rem;
+}
+
+.platform-capability-list {
+  list-style: none;
+  padding: 0;
+  margin: 1rem 0 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.platform-capability-list li {
+  position: relative;
+  padding-left: 1rem;
+  color: rgba(225, 234, 242, 0.82);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.platform-capability-list li::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 0.62rem;
+  width: 0.38rem;
+  height: 0.38rem;
+  border-radius: 999px;
+  background: var(--accent-green-light);
+}
+
 .market-pulse-section {
   max-width: 1100px;
 }
@@ -12170,7 +12333,7 @@ body {
   text-transform: uppercase;
   letter-spacing: 0.16em;
   font-size: 0.78rem;
-  color: rgba(0, 220, 166, 0.9);
+  color: rgba(171, 217, 198, 0.9);
   margin-bottom: 0.65rem;
   font-weight: 600;
 }
@@ -12223,6 +12386,24 @@ body {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));
   gap: 0.75rem;
+}
+
+.market-pulse-empty {
+  padding: 1.35rem;
+  border-radius: 18px;
+  border: 1px solid rgba(211, 223, 236, 0.08);
+}
+
+.market-pulse-empty-title {
+  margin: 0;
+  color: var(--text-light);
+  font-weight: 700;
+}
+
+.market-pulse-empty-copy {
+  margin: 0.55rem 0 0;
+  color: var(--text-muted);
+  line-height: 1.65;
 }
 
 .market-mover-card {
@@ -13429,14 +13610,27 @@ body {
    DASHBOARD PAGE - Comprehensive styling
    ============================================ */
 .dashboard-page {
-  font-family: 'Inter', sans-serif;
+  font-family: 'IBM Plex Sans', 'Inter', sans-serif;
   background:
-    radial-gradient(circle at top left, rgba(45, 212, 191, 0.12), transparent 28%),
-    radial-gradient(circle at top right, rgba(96, 165, 250, 0.12), transparent 24%),
-    linear-gradient(180deg, #07111f 0%, #050c16 100%);
+    radial-gradient(circle at top left, rgba(63, 207, 155, 0.08), transparent 22%),
+    radial-gradient(circle at top right, rgba(88, 137, 224, 0.08), transparent 20%),
+    linear-gradient(180deg, #04070c 0%, #091119 42%, #06090f 100%);
   color: var(--text-light);
   line-height: 1.6;
   min-height: 100vh;
+  position: relative;
+}
+
+.dashboard-page::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, rgba(255,255,255,0.018) 1px, transparent 1px),
+    linear-gradient(rgba(255,255,255,0.014) 1px, transparent 1px);
+  background-size: 72px 72px;
+  mask-image: linear-gradient(180deg, rgba(0,0,0,0.42), transparent 90%);
 }
 
 .dashboard-page * {
@@ -13500,32 +13694,34 @@ body {
 }
 
 .dashboard-page .btn {
-  padding: 0.6rem 1.25rem;
-  border-radius: 10px;
+  padding: 0.72rem 1.18rem;
+  border-radius: 12px;
   border: none;
-  font-weight: 600;
+  font-weight: 700;
   text-decoration: none;
   display: inline-block;
   transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
   cursor: pointer;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
 }
 
 .dashboard-page .btn-primary {
-  background: linear-gradient(135deg, var(--accent-green) 0%, var(--accent-green-light) 100%);
-  color: white;
-  box-shadow: 0 4px 15px rgba(0, 200, 150, 0.3);
+  background: linear-gradient(135deg, #3fcf9b 0%, #8de3bb 100%);
+  color: #07110d;
+  box-shadow: 0 10px 24px rgba(63, 207, 155, 0.2);
 }
 
 .dashboard-page .btn-primary:hover {
-  box-shadow: 0 6px 20px rgba(0, 200, 150, 0.4);
+  box-shadow: 0 14px 26px rgba(63, 207, 155, 0.24);
   transform: translateY(-1px);
 }
 
 .dashboard-page .btn-secondary {
-  background-color: transparent;
-  color: var(--text-muted);
-  border: 1px solid var(--glass-border);
+  background-color: rgba(255, 255, 255, 0.02);
+  color: #bcc8d3;
+  border: 1px solid rgba(211, 223, 236, 0.12);
 }
 
 .dashboard-page .btn-secondary:hover {
@@ -13872,28 +14068,28 @@ body {
 }
 
 .dashboard-page .auth-form {
-  max-width: 420px;
+  max-width: 440px;
   margin: 3rem auto;
-  background: linear-gradient(180deg, rgba(255, 255, 255, 0.04), rgba(255, 255, 255, 0.01));
-  backdrop-filter: blur(24px);
-  -webkit-backdrop-filter: blur(24px);
-  padding: 2.5rem;
-  border-radius: 20px;
-  border: 1px solid var(--glass-border);
-  box-shadow: 0 24px 48px rgba(0, 0, 0, 0.35), 0 0 60px rgba(0, 200, 150, 0.05);
+  background: linear-gradient(180deg, rgba(10, 16, 24, 0.98), rgba(8, 13, 20, 0.98));
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  padding: 2.2rem;
+  border-radius: 24px;
+  border: 1px solid rgba(211, 223, 236, 0.1);
+  box-shadow: 0 20px 44px rgba(0, 0, 0, 0.34);
   position: relative;
   overflow: hidden;
 }
 
 .dashboard-page .auth-form.auth-form-register {
   max-width: min(1180px, calc(100vw - 2rem));
-  padding: 2.25rem 2.35rem;
-  border-radius: 28px;
+  padding: 2rem 2.1rem;
+  border-radius: 26px;
   background:
-    radial-gradient(circle at top right, rgba(0, 200, 150, 0.12), transparent 24%),
-    radial-gradient(circle at bottom left, rgba(41, 121, 255, 0.1), transparent 28%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.045), rgba(255, 255, 255, 0.018));
-  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.38), 0 0 80px rgba(0, 200, 150, 0.05);
+    radial-gradient(circle at top right, rgba(63, 207, 155, 0.12), transparent 24%),
+    radial-gradient(circle at bottom left, rgba(96, 165, 250, 0.08), transparent 28%),
+    linear-gradient(180deg, rgba(10, 16, 24, 0.96), rgba(8, 13, 20, 0.98));
+  box-shadow: 0 28px 60px rgba(0, 0, 0, 0.42), 0 0 80px rgba(63, 207, 155, 0.04);
 }
 
 .dashboard-page .auth-form.auth-form-register::before {
@@ -13914,6 +14110,15 @@ body {
   background: linear-gradient(90deg, transparent, var(--accent-green), transparent);
 }
 
+.dashboard-page .auth-form::after {
+  content: '';
+  position: absolute;
+  inset: 14px;
+  border-radius: inherit;
+  border: 1px solid rgba(255, 255, 255, 0.035);
+  pointer-events: none;
+}
+
 .dashboard-page .form-group {
   margin-bottom: 1.25rem;
 }
@@ -13928,19 +14133,20 @@ body {
 
 .dashboard-page .form-input {
   width: 100%;
-  padding: 0.85rem 1rem;
-  border: 1px solid var(--glass-border);
-  border-radius: 12px;
-  background: rgba(6, 10, 16, 0.5);
+  padding: 0.95rem 1rem;
+  border: 1px solid rgba(211, 223, 236, 0.1);
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.025);
   color: var(--text-light);
-  font-size: 1rem;
+  font-size: 0.98rem;
   transition: all 0.3s ease;
 }
 
 .dashboard-page .form-input:focus {
   outline: none;
-  border-color: var(--accent-green);
-  box-shadow: 0 0 0 3px rgba(0, 200, 150, 0.15);
+  border-color: rgba(141, 227, 187, 0.42);
+  box-shadow: 0 0 0 3px rgba(63, 207, 155, 0.12);
+  background: rgba(255, 255, 255, 0.04);
 }
 
 .dashboard-page .form-input::placeholder {
@@ -13990,6 +14196,10 @@ body {
 }
 
 @media (max-width: 768px) {
+  .platform-capability-grid {
+    grid-template-columns: 1fr;
+  }
+
   .dashboard-page .nav {
     flex-direction: column;
     gap: 1rem;
@@ -14042,6 +14252,10 @@ body {
 }
 
 @media (max-width: 480px) {
+  .hero-fact-detail {
+    font-size: 0.84rem;
+  }
+
   .dashboard-page .stats-overview {
     grid-template-columns: 1fr 1fr;
     gap: 0.75rem;
@@ -15047,11 +15261,259 @@ h1, h2, h3, h4, h5 {
   }
 }
 </style>
+    <style>
+:root {
+  --mobile-safe-top: env(safe-area-inset-top, 0px);
+  --mobile-safe-right: env(safe-area-inset-right, 0px);
+  --mobile-safe-bottom: env(safe-area-inset-bottom, 0px);
+  --mobile-safe-left: env(safe-area-inset-left, 0px);
+}
+
+html,
+body {
+  min-height: 100%;
+  min-height: 100dvh;
+}
+
+body {
+  padding-left: var(--mobile-safe-left);
+  padding-right: var(--mobile-safe-right);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+.app-root,
+.dashboard-page,
+.main-content {
+  min-width: 0;
+}
+
+.app-root {
+  overflow-x: clip;
+}
+
+img,
+svg,
+canvas,
+iframe {
+  max-width: 100%;
+}
+
+#eq-cookie-banner {
+  opacity: 0;
+  transform: translate3d(0, 1rem, 0);
+  transition: opacity 360ms ease, transform 360ms ease;
+  will-change: opacity, transform;
+}
+
+#eq-cookie-banner.eq-cookie-ready {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+  animation: eq-cookie-enter 360ms ease both;
+}
+
+@keyframes eq-cookie-enter {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 1rem, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+.dashboard-page .main-content {
+  padding-bottom: calc(1.5rem + var(--mobile-safe-bottom));
+}
+
+@media (max-width: 991px) {
+  .navbar {
+    padding-top: calc(0.45rem + var(--mobile-safe-top));
+    padding-bottom: 0.45rem;
+  }
+
+  .navbar-compact .container {
+    width: 100%;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding-left: max(0.75rem, var(--mobile-safe-left));
+    padding-right: max(0.75rem, var(--mobile-safe-right));
+  }
+
+  .navbar-compact .navbar-brand {
+    min-width: 0;
+    max-width: calc(100% - 3.25rem);
+    font-size: 1.05rem;
+    gap: 0.35rem;
+    letter-spacing: 0;
+  }
+
+  .navbar-compact .navbar-brand i {
+    font-size: 1rem;
+    flex: 0 0 auto;
+  }
+
+  .navbar-compact .navbar-brand span {
+    margin-left: 0 !important;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .navbar-compact .navbar-toggler {
+    width: 2.45rem;
+    height: 2.45rem;
+    margin-left: auto;
+    padding: 0;
+    display: inline-grid;
+    place-items: center;
+    flex: 0 0 auto;
+  }
+
+  .navbar-compact .navbar-collapse {
+    flex-basis: 100%;
+    max-height: calc(100dvh - 4.35rem - var(--mobile-safe-top) - var(--mobile-safe-bottom));
+    overflow-y: auto;
+    margin-top: 0.45rem;
+    padding: 0.55rem;
+    gap: 0.5rem;
+    border-radius: 10px;
+  }
+
+  .navbar-compact .navbar-collapse:not(.show) {
+    display: none;
+  }
+
+  .navbar-compact .navbar-collapse.show {
+    display: flex;
+  }
+
+  .navbar-compact .nav-primary,
+  .navbar-compact .nav-secondary {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem !important;
+  }
+
+  .navbar-compact .nav-secondary {
+    grid-template-columns: 1fr;
+  }
+
+  .navbar-compact .nav-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.4rem;
+    margin-left: 0;
+  }
+
+  .navbar-compact .nav-link,
+  .navbar-compact .nav-actions .btn {
+    min-height: 2.35rem;
+    padding: 0.48rem 0.55rem !important;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 0.76rem;
+    line-height: 1.15;
+    text-align: center;
+    white-space: normal;
+  }
+
+  .navbar-compact .nav-more-toggle {
+    justify-content: center;
+  }
+
+  .navbar-compact .nav-more-panel {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.35rem;
+    padding: 0.35rem;
+  }
+
+  .nav-more-panel {
+    min-width: 0;
+  }
+
+  .language-switch,
+  .language-select {
+    width: 100%;
+  }
+
+  .language-switch {
+    grid-column: 1 / -1;
+    min-height: 2.35rem;
+    padding: 0.25rem 0.45rem;
+    border: 1px solid var(--glass-border);
+    border-radius: 8px;
+  }
+
+  .language-select {
+    min-width: 0;
+    padding: 0.32rem 0.45rem;
+    font-size: 0.82rem;
+  }
+}
+
+@media (max-width: 420px) {
+  .navbar-compact .navbar-brand {
+    font-size: 0.98rem;
+  }
+
+  .navbar-compact .nav-link,
+  .navbar-compact .nav-actions .btn {
+    font-size: 0.72rem;
+    padding-left: 0.4rem !important;
+    padding-right: 0.4rem !important;
+  }
+}
+
+@media (max-width: 767px) {
+  .dashboard-page .container {
+    width: min(100%, 100vw - 1rem - var(--mobile-safe-left) - var(--mobile-safe-right));
+    padding-left: 0.5rem;
+    padding-right: 0.5rem;
+  }
+
+  .dashboard-page .auth-form {
+    width: 100%;
+    max-width: none;
+    margin-left: 0;
+    margin-right: 0;
+  }
+}
+
+@media (max-width: 640px) {
+  .dashboard-page .auth-form {
+    padding: 1.15rem;
+    border-radius: 18px;
+  }
+
+  .dashboard-page .auth-form.auth-form-register {
+    max-width: 100%;
+    margin-left: 0;
+    margin-right: 0;
+    padding: 1.15rem 0.95rem;
+  }
+
+  .dashboard-page .form-input,
+  .dashboard-page .btn,
+  .dashboard-page select.form-input {
+    min-height: 2.75rem;
+  }
+}
+</style>
 </head>
 <body>
     <noscript>This application requires JavaScript to run.</noscript>
-    <div id="main"><div class="app-root" data-node-hydration="1722"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" aria-current="page" data-node-hydration="1723,click:1"><i class="fas fa-chart-line" data-node-hydration="1724"></i><span style="margin-left: 0.5rem;" data-node-hydration="1725"><!--node-id1726-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="1727,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="1728"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="1729"><a class="nav-link" href="/en-us/#features" data-node-hydration="1730"><!--node-id1731-->Tools<!--#--></a></li><li class="nav-item" data-node-hydration="1732"><a class="nav-link" href="/en-us/#pricing" data-node-hydration="1733"><!--node-id1734-->Pricing<!--#--></a></li><li class="nav-item" data-node-hydration="1735"><a class="nav-link" href="/en-us/#testimonials" data-node-hydration="1736"><!--node-id1737-->Reviews<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="1738,click:1"><!--node-id1739-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/dashboard" class="nav-link" data-node-hydration="1740,click:1"><!--node-id1741-->Dashboard<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id1742-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="1743,click:1"><!--node-id1744-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="1745,click:1"><!--node-id1746-->Guides<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="1747,click:1"><!--node-id1748-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="1749,click:1"><!--node-id1750-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="1751,click:1"><!--node-id1752-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="1753,click:1"><!--node-id1754-->Profile<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" data-node-hydration="1755,click:1"><!--node-id1756-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="1757,click:1"><!--node-id1758-->Start<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id1759-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="1760,change:1"><option value="en-us" selected=true data-node-hydration="1761"><!--node-id1762-->English<!--#--></option><option value="pt-br" data-node-hydration="1763"><!--node-id1764-->Português (BR)<!--#--></option><option value="es" data-node-hydration="1765"><!--node-id1766-->Español<!--#--></option></select></div></div></div></div></nav><main class="home-page" data-node-hydration="1767"><section class="hero-section gradient-bg reveal-on-scroll"><div class="container"><div class="row align-items-center"><div class="col-lg-6 fade-in-up reveal-item"><p class="hero-subtitle"><!--node-id1768-->Trading bots for a new era<!--#--></p><h1 class="hero-title"><!--node-id1769-->Professional Crypto Trading, Automated<!--#--></h1><p class="hero-description"><!--node-id1770-->Advanced cryptocurrency trading bot with real-time market analysis, technical indicators, and automated strategies. Trade with confidence using our enterprise-grade platform. Build, test, and launch automated strategies with real-time guidance from EpochalQuant.<!--#--></p><div class="d-flex flex-wrap gap-3 mb-4 hero-actions"><a class="btn btn-primary-custom mr-3 mb-2" href="/en-us/dashboard" data-node-hydration="1771"><!--node-id1772-->Start<!--#--></a><a class="btn btn-outline-custom mb-2" href="#features"><!--node-id1773-->Learn More<!--#--></a></div><div class="trust-badges"><p style="color: rgba(255,255,255,0.5); font-size: 0.9rem; margin-bottom: 1rem;"><!--node-id1774-->TRUSTED BY TRADERS WORLDWIDE<!--#--></p><div class="d-flex align-items-center flex-wrap trust-badge-row"><div class="trust-badge mr-4" data-node-hydration="1775"><i class="fas fa-shield-alt" style="font-size: 2rem;" data-node-hydration="1776"></i></div><div class="trust-badge mr-4" data-node-hydration="1777"><i class="fas fa-lock" style="font-size: 2rem;" data-node-hydration="1778"></i></div><div class="trust-badge mr-4" data-node-hydration="1779"><i class="fas fa-chart-line" style="font-size: 2rem;" data-node-hydration="1780"></i></div><div class="trust-badge mr-4" data-node-hydration="1781"><i class="fas fa-robot" style="font-size: 2rem;" data-node-hydration="1782"></i></div></div></div></div><div class="col-lg-6 reveal-item"><div class="glass-card p-4 lift-hover hero-signal-card" style="margin-top: 2rem; border-radius: 18px;"><div class="d-flex justify-content-between align-items-center mb-3 hero-signal-header"><div class="hero-signal-copy"><p class="hero-signal-kicker" style="margin: 0; color: rgba(255,255,255,0.6); font-size: 0.9rem;">Live signal</p><h2 class="hero-signal-heading" style="margin: 0; color: var(--text-light);"><!--node-id1783-->Real-Time Market Analysis<!--#--></h2></div><span class="hero-signal-change" style="color: var(--accent-green); font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.25); padding: 0.35rem 0.75rem; border-radius: 10px;"><i class="fas fa-bolt"></i> <!--node-id1784-->+3.2% today<!--#--></span></div><div class="mb-3 hero-signal-chart"><div class="live-candle-wrapper" style="position: relative;" data-node-hydration="1785"><div style="position: absolute; top: 8px; right: 8px; z-index: 10; display: flex; align-items: center; gap: 6px;"><span style="width: 8px; height: 8px; border-radius: 50%; background: #ffc107;" data-node-hydration="1786"></span><span style="font-size: 0.7rem; color: var(--text-muted);"><!--node-id1787-->Connecting...<!--#--></span></div><div class="card" style="background: linear-gradient(180deg, #0f1720 0%, #0a1118 100%); border-radius: 22px; overflow: hidden; border: 1px solid rgba(255,255,255,0.06);" data-node-hydration="1788"><div style="display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem 1rem 0;"><div><h3 style="margin: 0; color: var(--text-light);"><!--node-id1789-->BTC/USDT<!--#--></h3><p style="margin: 0.25rem 0 0; color: var(--text-muted); font-size: 0.82rem;"><!--node-id1790-->1m live chart<!--#--></p></div><span style="padding: 0.4rem 0.65rem; border-radius: 999px; background: rgba(255,255,255,0.05); color: var(--text-muted); font-size: 0.76rem;">Waiting for live candles</span></div><div style="height: 300px; display: grid; place-items: center; color: var(--text-muted); font-size: 0.95rem;">No candles available yet</div></div></div></div><div class="row text-center hero-signal-stats"><div class="col-6 mb-3" data-node-hydration="1791"><div class="stat-number" style="font-size: 2.5rem;"><!--node-id1792-->98%<!--#--></div><div class="stat-label"><!--node-id1793-->Uptime<!--#--></div></div><div class="col-6 mb-3" data-node-hydration="1794"><div class="stat-number" style="font-size: 2.5rem;"><!--node-id1795-->24/7<!--#--></div><div class="stat-label"><!--node-id1796-->Trading<!--#--></div></div><div class="col-6 mb-3" data-node-hydration="1797"><div class="stat-number" style="font-size: 2.5rem;"><!--node-id1798-->5+<!--#--></div><div class="stat-label"><!--node-id1799-->Exchanges<!--#--></div></div><div class="col-6 mb-3" data-node-hydration="1800"><div class="stat-number" style="font-size: 2.5rem;"><!--node-id1801-->∞<!--#--></div><div class="stat-label"><!--node-id1802-->Strategies<!--#--></div></div></div></div></div></div></div></section><section class="features-section reveal-on-scroll"><div class="container market-pulse-section" style="padding-top: 2.5rem; padding-bottom: 0.5rem;"><p class="market-pulse-kicker"><!--node-id1803-->Market pulse<!--#--></p><h2 class="section-title market-pulse-title"><!--node-id1804-->Your bot monitors dozens of crypto pairs for you, nonstop.<!--#--></h2><p class="section-subtitle market-pulse-subtitle"><!--node-id1805-->Quickly scan where momentum is moving before launching or adjusting your strategies.<!--#--></p><div class="market-pulse-intro-card glass-card reveal-item lift-hover"><div class="market-pulse-intro-row"><p class="market-pulse-caption"><!--node-id1806-->24h movers tracked from our live market feed.<!--#--></p><span class="market-pulse-live-pill"><!--node-id1807-->Live market watch<!--#--></span></div></div><div class="market-pulse-grid"><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);" data-node-hydration="1808"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1809-->BTC/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1810-->+2.34%<!--#--></p><p class="market-mover-price" data-node-hydration="1811"><!--node-id1812-->$64200.00<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);" data-node-hydration="1813"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1814-->ETH/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1815-->+1.62%<!--#--></p><p class="market-mover-price" data-node-hydration="1816"><!--node-id1817-->$3420.00<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#ff7a7a; --mover-bg:linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86)); --mover-border:rgba(255, 122, 122, 0.32);" data-node-hydration="1818"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1819-->SOL/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1820-->-0.84%<!--#--></p><p class="market-mover-price" data-node-hydration="1821"><!--node-id1822-->$142.00<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);" data-node-hydration="1823"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1824-->BNB/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1825-->+0.93%<!--#--></p><p class="market-mover-price" data-node-hydration="1826"><!--node-id1827-->$590.00<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#ff7a7a; --mover-bg:linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86)); --mover-border:rgba(255, 122, 122, 0.32);" data-node-hydration="1828"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1829-->XRP/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1830-->-1.44%<!--#--></p><p class="market-mover-price" data-node-hydration="1831"><!--node-id1832-->$0.62<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);" data-node-hydration="1833"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1834-->ADA/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1835-->+1.05%<!--#--></p><p class="market-mover-price" data-node-hydration="1836"><!--node-id1837-->$0.59<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);" data-node-hydration="1838"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1839-->DOGE/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1840-->+2.91%<!--#--></p><p class="market-mover-price" data-node-hydration="1841"><!--node-id1842-->$0.16<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#ff7a7a; --mover-bg:linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86)); --mover-border:rgba(255, 122, 122, 0.32);" data-node-hydration="1843"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1844-->AVAX/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1845-->-2.18%<!--#--></p><p class="market-mover-price" data-node-hydration="1846"><!--node-id1847-->$36.00<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);" data-node-hydration="1848"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1849-->DOT/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1850-->+0.71%<!--#--></p><p class="market-mover-price" data-node-hydration="1851"><!--node-id1852-->$7.30<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#ff7a7a; --mover-bg:linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86)); --mover-border:rgba(255, 122, 122, 0.32);" data-node-hydration="1853"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1854-->MATIC/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1855-->-0.56%<!--#--></p><p class="market-mover-price" data-node-hydration="1856"><!--node-id1857-->$0.93<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);" data-node-hydration="1858"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1859-->LINK/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1860-->+1.41%<!--#--></p><p class="market-mover-price" data-node-hydration="1861"><!--node-id1862-->$18.40<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);" data-node-hydration="1863"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1864-->TRX/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1865-->+0.48%<!--#--></p><p class="market-mover-price" data-node-hydration="1866"><!--node-id1867-->$0.13<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#ff7a7a; --mover-bg:linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86)); --mover-border:rgba(255, 122, 122, 0.32);" data-node-hydration="1868"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1869-->LTC/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1870-->-0.91%<!--#--></p><p class="market-mover-price" data-node-hydration="1871"><!--node-id1872-->$82.60<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);" data-node-hydration="1873"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1874-->BCH/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1875-->+1.18%<!--#--></p><p class="market-mover-price" data-node-hydration="1876"><!--node-id1877-->$474.00<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#ff7a7a; --mover-bg:linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86)); --mover-border:rgba(255, 122, 122, 0.32);" data-node-hydration="1878"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1879-->UNI/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1880-->-1.09%<!--#--></p><p class="market-mover-price" data-node-hydration="1881"><!--node-id1882-->$11.20<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);" data-node-hydration="1883"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1884-->ATOM/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1885-->+0.77%<!--#--></p><p class="market-mover-price" data-node-hydration="1886"><!--node-id1887-->$9.40<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#28e4a4; --mover-bg:linear-gradient(145deg, rgba(12, 37, 32, 0.84), rgba(9, 30, 27, 0.84)); --mover-border:rgba(40, 228, 164, 0.3);" data-node-hydration="1888"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1889-->NEAR/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1890-->+2.06%<!--#--></p><p class="market-mover-price" data-node-hydration="1891"><!--node-id1892-->$6.80<!--#--></p></div><div class="market-mover-card reveal-item" style="--mover-accent:#ff7a7a; --mover-bg:linear-gradient(145deg, rgba(37, 16, 22, 0.86), rgba(31, 11, 17, 0.86)); --mover-border:rgba(255, 122, 122, 0.32);" data-node-hydration="1893"><div class="market-mover-top"><p class="market-mover-symbol"><!--node-id1894-->APT/USDT<!--#--></p><span class="market-mover-window">24h</span></div><p class="market-mover-change"><!--node-id1895-->-0.64%<!--#--></p><p class="market-mover-price" data-node-hydration="1896"><!--node-id1897-->$10.70<!--#--></p></div></div></div></section><section class="stats-section reveal-on-scroll"><div class="container" style="padding-top: 1.5rem; padding-bottom: 2rem;"><div class="row" style="row-gap: 1rem;"><div class="col-md-3 col-6 mb-3" data-node-hydration="1898"><div class="stat-card reveal-item"><div class="stat-number"><!--node-id1899-->$10M+<!--#--></div><div class="stat-label"><!--node-id1900-->Trading Volume<!--#--></div></div></div><div class="col-md-3 col-6 mb-3" data-node-hydration="1901"><div class="stat-card reveal-item"><div class="stat-number"><!--node-id1902-->5,000+<!--#--></div><div class="stat-label"><!--node-id1903-->Active Traders<!--#--></div></div></div><div class="col-md-3 col-6 mb-3" data-node-hydration="1904"><div class="stat-card reveal-item"><div class="stat-number"><!--node-id1905-->73%<!--#--></div><div class="stat-label"><!--node-id1906-->Avg Win Rate<!--#--></div></div></div><div class="col-md-3 col-6 mb-3" data-node-hydration="1907"><div class="stat-card reveal-item"><div class="stat-number"><!--node-id1908-->500K+<!--#--></div><div class="stat-label"><!--node-id1909-->Trades Executed<!--#--></div></div></div></div></div></section><section class="features-section reveal-on-scroll" id="features"><div class="container" style="padding-top: 1.5rem;"><h2 class="section-title"><!--node-id1910-->Why Choose EpochalQuant?<!--#--></h2><p class="section-subtitle" style="margin-bottom: 2rem;"><!--node-id1911-->Built for professional traders who demand precision, speed, and reliability<!--#--></p><div class="row" style="row-gap: 1.25rem;"><div class="col-lg-4 col-md-6" data-node-hydration="1912"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 0ms;" data-node-hydration="1913"><div class="feature-icon"><i class="fas fa-brain" data-node-hydration="1914"></i></div><h3 class="feature-title"><!--node-id1915-->Advanced AI Algorithms<!--#--></h3><p class="feature-description" style="margin-bottom: 0;"><!--node-id1916-->Machine learning models track market patterns and execute with precision timing.<!--#--></p></div></div><div class="col-lg-4 col-md-6" data-node-hydration="1917"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 70ms;" data-node-hydration="1918"><div class="feature-icon"><i class="fas fa-shield-alt" data-node-hydration="1919"></i></div><h3 class="feature-title"><!--node-id1920-->Bank-Grade Security<!--#--></h3><p class="feature-description" style="margin-bottom: 0;"><!--node-id1921-->AES-256 encryption, JWT auth, and Argon2id hashing keep you protected.<!--#--></p></div></div><div class="col-lg-4 col-md-6" data-node-hydration="1922"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 140ms;" data-node-hydration="1923"><div class="feature-icon"><i class="fas fa-bolt" data-node-hydration="1924"></i></div><h3 class="feature-title"><!--node-id1925-->Lightning Fast Execution<!--#--></h3><p class="feature-description" style="margin-bottom: 0;"><!--node-id1926-->Built with Rust for maximum performance—execute in milliseconds.<!--#--></p></div></div><div class="col-lg-4 col-md-6" data-node-hydration="1927"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 210ms;" data-node-hydration="1928"><div class="feature-icon"><i class="fas fa-chart-bar" data-node-hydration="1929"></i></div><h3 class="feature-title"><!--node-id1930-->Real-Time Analytics<!--#--></h3><p class="feature-description" style="margin-bottom: 0;"><!--node-id1931-->Dashboards with RSI, MACD, Bollinger Bands, and more.<!--#--></p></div></div><div class="col-lg-4 col-md-6" data-node-hydration="1932"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 280ms;" data-node-hydration="1933"><div class="feature-icon"><i class="fas fa-exchange-alt" data-node-hydration="1934"></i></div><h3 class="feature-title"><!--node-id1935-->Multi-Exchange Support<!--#--></h3><p class="feature-description" style="margin-bottom: 0;"><!--node-id1936-->Trade across Binance, Coinbase Pro, Kraken, and more from one place.<!--#--></p></div></div><div class="col-lg-4 col-md-6" data-node-hydration="1937"><div class="glass-card feature-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: 350ms;" data-node-hydration="1938"><div class="feature-icon"><i class="fas fa-cog" data-node-hydration="1939"></i></div><h3 class="feature-title"><!--node-id1940-->Open Integration Layer<!--#--></h3><p class="feature-description" style="margin-bottom: 0;"><!--node-id1941-->Use REST, GraphQL, or gRPC to automate every workflow; our frontend speaks gRPC.<!--#--></p></div></div></div></div></section><section class="success-section reveal-on-scroll" id="testimonials"><div class="container"><h2 class="section-title"><!--node-id1942-->Success Stories<!--#--></h2><p class="section-subtitle"><!--node-id1943-->Real results from real traders using EpochalQuant<!--#--></p><div class="row mt-5"><div class="col-md-4 mb-4" data-node-hydration="1944"><div class="glass-card p-4 text-center reveal-item lift-hover"><div class="success-percentage"><!--node-id1945-->+247%<!--#--></div><div class="success-label"><!--node-id1946-->ROI in 6 Months<!--#--></div><p class="mt-3" style="color: rgba(255,255,255,0.6);"><!--node-id1947-->&#34;Started with $5,000, now managing over $17,000 in profitable trades.&#34;<!--#--></p><p class="mb-0" style="font-weight: 600;"><!--node-id1948-->- Sarah M.<!--#--></p></div></div><div class="col-md-4 mb-4" data-node-hydration="1949"><div class="glass-card p-4 text-center reveal-item lift-hover"><div class="success-percentage"><!--node-id1950-->82%<!--#--></div><div class="success-label"><!--node-id1951-->Win Rate Achieved<!--#--></div><p class="mt-3" style="color: rgba(255,255,255,0.6);"><!--node-id1952-->&#34;Consistently profitable with EpochalQuant. The best trading bot I&#39;ve used.&#34;<!--#--></p><p class="mb-0" style="font-weight: 600;"><!--node-id1953-->- Michael R.<!--#--></p></div></div><div class="col-md-4 mb-4" data-node-hydration="1954"><div class="glass-card p-4 text-center reveal-item lift-hover"><div class="success-percentage"><!--node-id1955-->3.5x<!--#--></div><div class="success-label"><!--node-id1956-->Growth Achieved<!--#--></div><p class="mt-3" style="color: rgba(255,255,255,0.6);"><!--node-id1957-->&#34;Scaled my strategies effortlessly across exchanges.&#34;<!--#--></p><p class="mb-0" style="font-weight: 600;"><!--node-id1958-->- Priya K.<!--#--></p></div></div><div class="col-md-4 mb-4" data-node-hydration="1959"><div class="glass-card p-4 text-center reveal-item lift-hover"><div class="success-percentage"><!--node-id1960-->$50K<!--#--></div><div class="success-label"><!--node-id1961-->Monthly Trading Volume<!--#--></div><p class="mt-3" style="color: rgba(255,255,255,0.6);"><!--node-id1962-->&#34;Scaled from beginner to pro trader in just 3 months with EpochalQuant.&#34;<!--#--></p><p class="mb-0" style="font-weight: 600;"><!--node-id1963-->- David L.<!--#--></p></div></div></div></div></section><section class="pricing-section reveal-on-scroll" id="pricing"><div class="container"><h2 class="section-title"><!--node-id1964-->Simple, Transparent Pricing<!--#--></h2><p class="section-subtitle"><!--node-id1965-->Choose the perfect plan for your trading needs. Save 15% with annual billing!<!--#--></p><!--placeholder1966--><!--placeholder1967--><div class="d-flex justify-content-center" style="margin-top: 1.5rem;"><div class="glass-card reveal-item lift-hover pricing-cycle-shell" style="padding: 1rem 1.25rem; width: 100%; max-width: 520px;"><p class="mb-2 text-uppercase" style="letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);" data-node-hydration="1968"><!--node-id1969-->Billing cycle<!--#--></p><div class="d-flex" style="gap: 0.5rem;" data-node-hydration="1970"><button class="btn btn-primary-custom" style="width: 118px; padding: 0.6rem 0.7rem; border-radius: 12px;" data-node-hydration="1971,click:1"><!--node-id1972-->Monthly<!--#--></button><button class="btn btn-outline-custom" style="width: 118px; padding: 0.6rem 0.7rem; border-radius: 12px;" data-node-hydration="1973,click:1"><!--node-id1974-->Annual<!--#--></button></div><p class="mt-2" style="color: rgba(255,255,255,0.65); font-size: 0.9rem;" data-node-hydration="1975"><!--node-id1976-->Annual billing charges 10 months for 12 months of service (about 16.7% savings).<!--#--></p></div></div><div class="mt-5 pricing-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;"><div style="width: 100%;" data-node-hydration="1977"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="1978"><!--placeholder1979--><p class="pricing-tier"><!--node-id1980-->FREE<!--#--></p><h3 class="pricing-amount"><!--node-id1981-->$0<!--#--><span style="font-size: 1.5rem;"><!--node-id1982-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id1983-->Perfect for beginners<!--#--></p><!--placeholder1984--><ul class="pricing-features"><li data-node-hydration="1985"><i class="fas fa-check"></i><!--node-id1986--> 1 Trading Bot<!--#--></li><li data-node-hydration="1987"><i class="fas fa-check"></i><!--node-id1988--> 2 Monte Carlo Simulations<!--#--></li><li data-node-hydration="1989"><i class="fas fa-check"></i><!--node-id1990--> 2 Backtests/Day<!--#--></li><li data-node-hydration="1991"><i class="fas fa-check"></i><!--node-id1992--> Monthly spending cap: $0<!--#--></li></ul><div style="margin-top: auto;"><a class="btn btn-outline-custom w-100" href="/en-us/dashboard" data-node-hydration="1993"><!--node-id1994-->Start<!--#--></a></div></div></div><div style="width: 100%;" data-node-hydration="1995"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="1996"><!--placeholder1997--><p class="pricing-tier"><!--node-id1998-->BASIC<!--#--></p><h3 class="pricing-amount"><!--node-id1999-->$27.70<!--#--><span style="font-size: 1.5rem;"><!--node-id2000-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id2001-->$27.70/mo<!--#--></p><!--placeholder2002--><ul class="pricing-features"><li data-node-hydration="2003"><i class="fas fa-check"></i><!--node-id2004--> 3 Trading Bots<!--#--></li><li data-node-hydration="2005"><i class="fas fa-check"></i><!--node-id2006--> 10 Monte Carlo Simulations<!--#--></li><li data-node-hydration="2007"><i class="fas fa-check"></i><!--node-id2008--> 10 Backtests/Day<!--#--></li><li data-node-hydration="2009"><i class="fas fa-check"></i><!--node-id2010--> Monthly spending cap: $2,500<!--#--></li></ul><div style="margin-top: auto;"><button class="btn btn-outline-custom w-100" data-node-hydration="2011,click:1"><!--node-id2012-->Get Started<!--#--></button></div></div></div><div style="width: 100%;" data-node-hydration="2013"><div class="glass-card pricing-card featured reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="2014"><div class="pricing-badge" data-node-hydration="2015">POPULAR</div><p class="pricing-tier"><!--node-id2016-->PRO<!--#--></p><h3 class="pricing-amount"><!--node-id2017-->$77.70<!--#--><span style="font-size: 1.5rem;"><!--node-id2018-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id2019-->$77.70/mo<!--#--></p><!--placeholder2020--><ul class="pricing-features"><li data-node-hydration="2021"><i class="fas fa-check"></i><!--node-id2022--> 10 Trading Bots<!--#--></li><li data-node-hydration="2023"><i class="fas fa-check"></i><!--node-id2024--> 50 Monte Carlo Simulations<!--#--></li><li data-node-hydration="2025"><i class="fas fa-check"></i><!--node-id2026--> 50 Backtests/Day<!--#--></li><li data-node-hydration="2027"><i class="fas fa-check"></i><!--node-id2028--> Monthly spending cap: $10,000<!--#--></li></ul><div style="margin-top: auto;"><button class="btn btn-primary-custom w-100" data-node-hydration="2029,click:1"><!--node-id2030-->Get Started<!--#--></button></div></div></div><div style="width: 100%;" data-node-hydration="2031"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="2032"><!--placeholder2033--><p class="pricing-tier"><!--node-id2034-->ADVANCED<!--#--></p><h3 class="pricing-amount"><!--node-id2035-->$147.70<!--#--><span style="font-size: 1.5rem;"><!--node-id2036-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id2037-->$147.70/mo<!--#--></p><!--placeholder2038--><ul class="pricing-features"><li data-node-hydration="2039"><i class="fas fa-check"></i><!--node-id2040--> 25 Trading Bots<!--#--></li><li data-node-hydration="2041"><i class="fas fa-check"></i><!--node-id2042--> 200 Monte Carlo Simulations<!--#--></li><li data-node-hydration="2043"><i class="fas fa-check"></i><!--node-id2044--> 200 Backtests/Day<!--#--></li><li data-node-hydration="2045"><i class="fas fa-check"></i><!--node-id2046--> Monthly spending cap: $25,000<!--#--></li></ul><div style="margin-top: auto;"><button class="btn btn-outline-custom w-100" data-node-hydration="2047,click:1"><!--node-id2048-->Get Started<!--#--></button></div></div></div><div style="width: 100%;" data-node-hydration="2049"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="2050"><!--placeholder2051--><p class="pricing-tier"><!--node-id2052-->ENTERPRISE<!--#--></p><h3 class="pricing-amount"><!--node-id2053-->Custom<!--#--><span style="font-size: 1.5rem;"><!--node-id2054-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id2055-->White-label &#38; partner solution<!--#--></p><!--placeholder2056--><ul class="pricing-features"><li data-node-hydration="2057"><i class="fas fa-check"></i><!--node-id2058--> Tailored bots for your needs<!--#--></li><li data-node-hydration="2059"><i class="fas fa-check"></i><!--node-id2060--> Commercial usage rights<!--#--></li><li data-node-hydration="2061"><i class="fas fa-check"></i><!--node-id2062--> Risk + compliance panels<!--#--></li><li data-node-hydration="2063"><i class="fas fa-check"></i><!--node-id2064--> White-label &#38; deployment options<!--#--></li></ul><div style="margin-top: auto;"><a class="btn btn-outline-custom w-100" href="/en-us/business/request" data-node-hydration="2065"><!--node-id2066-->Contact Sales<!--#--></a></div></div></div></div><!--placeholder2067--></div></section><section class="testimonials-section reveal-on-scroll" id="testimonials"><div class="container"><h2 class="section-title"><!--node-id2068-->What Traders Say<!--#--></h2><p class="section-subtitle"><!--node-id2069-->Join thousands of satisfied traders worldwide<!--#--></p><div class="row mt-5"><div class="col-lg-4 col-md-6 mb-4" data-node-hydration="2070"><div class="glass-card testimonial-card reveal-item lift-hover"><div class="testimonial-rating"><i class="fas fa-star" data-node-hydration="2071"></i><i class="fas fa-star" data-node-hydration="2072"></i><i class="fas fa-star" data-node-hydration="2073"></i><i class="fas fa-star" data-node-hydration="2074"></i><i class="fas fa-star" data-node-hydration="2075"></i></div><p class="testimonial-text"><!--node-id2076-->EpochalQuant transformed my trading completely. The automated strategies are incredibly effective, and I&#39;ve seen consistent profits every month.<!--#--></p><div class="testimonial-author"><div class="author-avatar"><!--node-id2077-->JD<!--#--></div><div class="author-info"><p class="author-name" style="margin: 0; font-weight: 600;"><!--node-id2078-->James Davidson<!--#--></p><p><!--node-id2079-->Professional Trader<!--#--></p></div></div></div></div><div class="col-lg-4 col-md-6 mb-4" data-node-hydration="2080"><div class="glass-card testimonial-card reveal-item lift-hover"><div class="testimonial-rating"><i class="fas fa-star" data-node-hydration="2081"></i><i class="fas fa-star" data-node-hydration="2082"></i><i class="fas fa-star" data-node-hydration="2083"></i><i class="fas fa-star" data-node-hydration="2084"></i><i class="fas fa-star" data-node-hydration="2085"></i></div><p class="testimonial-text"><!--node-id2086-->The real-time analytics and multi-exchange support are game-changers. I can monitor all my trades from one dashboard.<!--#--></p><div class="testimonial-author"><div class="author-avatar"><!--node-id2087-->EC<!--#--></div><div class="author-info"><p class="author-name" style="margin: 0; font-weight: 600;"><!--node-id2088-->Emily Chen<!--#--></p><p><!--node-id2089-->Crypto Investor<!--#--></p></div></div></div></div><div class="col-lg-4 col-md-6 mb-4" data-node-hydration="2090"><div class="glass-card testimonial-card reveal-item lift-hover"><div class="testimonial-rating"><i class="fas fa-star" data-node-hydration="2091"></i><i class="fas fa-star" data-node-hydration="2092"></i><i class="fas fa-star" data-node-hydration="2093"></i><i class="fas fa-star" data-node-hydration="2094"></i><i class="fas fa-star" data-node-hydration="2095"></i></div><p class="testimonial-text"><!--node-id2096-->As a developer, I appreciate the technical excellence behind EpochalQuant. The performance is exceptional and the security measures give me peace of mind.<!--#--></p><div class="testimonial-author"><div class="author-avatar"><!--node-id2097-->MR<!--#--></div><div class="author-info"><p class="author-name" style="margin: 0; font-weight: 600;"><!--node-id2098-->Marcus Rodriguez<!--#--></p><p><!--node-id2099-->Software Engineer &#38; Trader<!--#--></p></div></div></div></div></div></div></section><section class="cta-section reveal-on-scroll"><div class="container"><div class="glass-card cta-card reveal-item lift-hover"><h2 class="section-title" style="margin-bottom: 1.5rem;"><!--node-id2100-->Ready to Start Trading?<!--#--></h2><p class="section-subtitle" style="margin-bottom: 2.5rem;"><!--node-id2101-->Join thousands of traders who trust EpochalQuant for automated cryptocurrency trading<!--#--></p><div class="d-flex justify-content-center flex-wrap cta-actions"><a class="btn btn-primary-custom btn-lg mr-3 mb-2" href="/en-us/dashboard" data-node-hydration="2102"><!--node-id2103-->Start Free Trial<!--#--></a><a class="btn btn-outline-custom btn-lg mb-2" href="#pricing"><!--node-id2104-->View Pricing<!--#--></a></div><p class="mt-4" style="color: rgba(255,255,255,0.5); font-size: 0.9rem;"><!--node-id2105-->No credit card required • 14-day free trial • Cancel anytime<!--#--></p></div></div></section><footer class="footer reveal-on-scroll"><div class="container"><div class="row"><div class="col-lg-4 mb-4"><h3 class="mb-3" style="color: var(--accent-green); font-weight: 700;"><i class="fas fa-chart-line"></i><span style="margin-left: 0.5rem;"><!--node-id2106-->EpochalQuant<!--#--></span></h3><p style="color: rgba(255,255,255,0.6); line-height: 1.7;"><!--node-id2107-->Professional cryptocurrency trading bot platform with advanced AI algorithms, real-time analytics, and enterprise-grade security.<!--#--></p><div class="social-links mt-4"><a href="/en-us/business-request" aria-label="Contact sales" title="Contact sales" data-node-hydration="2108"><i class="fas fa-envelope"></i></a><a href="/en-us/affiliate" aria-label="Affiliate program" title="Affiliate program" data-node-hydration="2109"><i class="fas fa-users"></i></a><a href="/en-us/blog" aria-label="Blog" title="Blog" data-node-hydration="2110"><i class="fas fa-newspaper"></i></a><a href="/en-us/privacy" aria-label="Security and privacy" title="Security and privacy" data-node-hydration="2111"><i class="fas fa-shield-alt"></i></a></div></div><div class="col-lg-2 col-md-6 mb-4" data-node-hydration="2112"><h3 class="mb-3" style="font-weight: 600;"><!--node-id2113-->Product<!--#--></h3><ul class="footer-links"><li data-node-hydration="2114"><a href="#features" data-node-hydration="2115"><!--node-id2116-->Tools<!--#--></a></li><li data-node-hydration="2117"><a href="#pricing" data-node-hydration="2118"><!--node-id2119-->Pricing<!--#--></a></li><li data-node-hydration="2120"><a href="/en-us/dashboard" data-node-hydration="2121"><!--node-id2122-->Dashboard<!--#--></a></li><li data-node-hydration="2123"><a href="/en-us/analytics" data-node-hydration="2124"><!--node-id2125-->API &#38; gRPC Docs<!--#--></a></li></ul></div><div class="col-lg-2 col-md-6 mb-4" data-node-hydration="2126"><h3 class="mb-3" style="font-weight: 600;"><!--node-id2127-->Company<!--#--></h3><ul class="footer-links"><li data-node-hydration="2128"><a href="#features" data-node-hydration="2129"><!--node-id2130-->About Us<!--#--></a></li><li data-node-hydration="2131"><a href="/en-us/blog" data-node-hydration="2132"><!--node-id2133-->Blog<!--#--></a></li><li data-node-hydration="2134"><a href="/en-us/register" data-node-hydration="2135"><!--node-id2136-->Careers<!--#--></a></li><li data-node-hydration="2137"><a href="/en-us/business-request" data-node-hydration="2138"><!--node-id2139-->Contact<!--#--></a></li></ul></div><div class="col-lg-2 col-md-6 mb-4" data-node-hydration="2140"><h3 class="mb-3" style="font-weight: 600;"><!--node-id2141-->Resources<!--#--></h3><ul class="footer-links"><li data-node-hydration="2142"><a href="/en-us/freebies" data-node-hydration="2143"><!--node-id2144-->Help Center<!--#--></a></li><li data-node-hydration="2145"><a href="/en-us/affiliate" data-node-hydration="2146"><!--node-id2147-->Community<!--#--></a></li><li data-node-hydration="2148"><a href="#pricing" data-node-hydration="2149"><!--node-id2150-->Trading Guide<!--#--></a></li><li data-node-hydration="2151"><a href="/en-us/privacy" data-node-hydration="2152"><!--node-id2153-->Security<!--#--></a></li></ul></div><div class="col-lg-2 col-md-6 mb-4" data-node-hydration="2154"><h3 class="mb-3" style="font-weight: 600;"><!--node-id2155-->Legal<!--#--></h3><ul class="footer-links"><li data-node-hydration="2156"><a href="/en-us/privacy" data-node-hydration="2157"><!--node-id2158-->Privacy Policy<!--#--></a></li><li data-node-hydration="2159"><a href="/en-us/terms" data-node-hydration="2160"><!--node-id2161-->Terms of Service<!--#--></a></li><li data-node-hydration="2162"><a href="/en-us/privacy" data-node-hydration="2163"><!--node-id2164-->Cookie Policy<!--#--></a></li><li data-node-hydration="2165"><a href="/en-us/terms" data-node-hydration="2166"><!--node-id2167-->Compliance<!--#--></a></li></ul></div></div><hr style="border-color: rgba(255,255,255,0.1); margin: 3rem 0 2rem;"/><div class="row"><div class="col-md-6 text-center text-md-left"><p style="color: rgba(255,255,255,0.5); margin: 0;">© 2024 EpochalQuant Trading Platform. All rights reserved.</p></div><div class="col-md-6 text-center text-md-right"><p style="color: rgba(255,255,255,0.5); margin: 0;">Made with <i class="fas fa-heart" style="color: var(--accent-green);"></i> for traders</p></div></div></div></footer></main><!--placeholder2168--><div id="eq-cookie-banner" style="position: fixed; left: max(0.75rem, env(safe-area-inset-left)); right: max(0.75rem, env(safe-area-inset-right)); bottom: max(0.75rem, env(safe-area-inset-bottom)); z-index: 1200; display: flex; justify-content: center; align-items: flex-end; pointer-events: none;" data-node-hydration="2169"><div style="pointer-events: auto; width: min(1120px, 100%); max-height: min(100vh - 1.5rem, 42rem); overflow: auto; padding: 1.1rem; border-radius: 28px; border: 1px solid rgba(148, 163, 184, 0.16); background: radial-gradient(circle at top left, rgba(45, 212, 191, 0.12), transparent 30%), radial-gradient(circle at bottom right, rgba(96, 165, 250, 0.14), transparent 28%), linear-gradient(165deg, rgba(6, 14, 24, 0.98), rgba(10, 20, 28, 0.96)); box-shadow: 0 24px 64px rgba(0, 0, 0, 0.32); backdrop-filter: blur(18px);"><div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1rem; align-items: stretch;"><div style="min-width: 0; padding: 1rem 1.05rem; border-radius: 22px; border: 1px solid rgba(255,255,255,0.06); background: linear-gradient(135deg, rgba(255,255,255,0.05), rgba(255,255,255,0.015));"><div style="display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap; margin-bottom: 0.7rem;"><span style="display: inline-flex; align-items: center; padding: 0.26rem 0.58rem; border-radius: 999px; background: rgba(45, 212, 191, 0.14); border: 1px solid rgba(45, 212, 191, 0.2); color: #d9fff5; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase;"><!--node-id2170-->Privacy controls<!--#--></span><span style="display: inline-flex; align-items: center; padding: 0.26rem 0.58rem; border-radius: 999px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); color: var(--text-muted); font-size: 0.72rem; font-weight: 600;"><!--node-id2171-->Essential cookies always on<!--#--></span></div><div style="color: var(--text-light); font-weight: 800; font-size: 1.08rem; letter-spacing: -0.02em;"><!--node-id2172-->Choose how EpochalQuant uses cookies<!--#--></div><p style="margin: 0.55rem 0 0; color: var(--text-muted); max-width: 56rem; line-height: 1.6;"><!--node-id2173-->Essential cookies keep authentication, security, and trading workflows stable. Optional cookies help us measure product usage and improve the platform.<!--#--></p><div style="display: flex; gap: 0.55rem; flex-wrap: wrap; margin-top: 0.8rem;"><span style="display: inline-flex; align-items: center; padding: 0.34rem 0.6rem; border-radius: 999px; background: rgba(15, 118, 110, 0.16); border: 1px solid rgba(45, 212, 191, 0.18); color: #defef6; font-size: 0.76rem;"><!--node-id2174-->Security<!--#--></span><span style="display: inline-flex; align-items: center; padding: 0.34rem 0.6rem; border-radius: 999px; background: rgba(30, 41, 59, 0.45); border: 1px solid rgba(148, 163, 184, 0.14); color: #dbe7f3; font-size: 0.76rem;"><!--node-id2175-->Preferences<!--#--></span><span style="display: inline-flex; align-items: center; padding: 0.34rem 0.6rem; border-radius: 999px; background: rgba(30, 41, 59, 0.45); border: 1px solid rgba(148, 163, 184, 0.14); color: #dbe7f3; font-size: 0.76rem;"><!--node-id2176-->Analytics<!--#--></span></div><a href="/en-us/privacy" style="display: inline-block; margin-top: 0.8rem; color: var(--accent-green-light); font-size: 0.92rem; text-decoration: underline;" data-node-hydration="2177"><!--node-id2178-->Review privacy policy<!--#--></a></div><div style="display: grid; gap: 0.7rem; align-content: center; padding: 0.95rem; border-radius: 22px; border: 1px solid rgba(255,255,255,0.07); background: linear-gradient(180deg, rgba(8, 16, 28, 0.84), rgba(12, 18, 26, 0.92));"><div style="color: var(--text-light); font-weight: 700; font-size: 0.98rem;"><!--node-id2179-->Your choice<!--#--></div><p style="margin: 0; color: var(--text-muted); font-size: 0.9rem; line-height: 1.55;"><!--node-id2180-->Allow analytics for product insights, or keep only essential cookies.<!--#--></p><button id="eq-cookie-accept" class="btn btn-primary-custom" type="button" data-node-hydration="2181,click:1"><!--node-id2182-->Accept analytics cookies<!--#--></button><button id="eq-cookie-reject" class="btn btn-outline-custom" type="button" data-node-hydration="2183,click:1"><!--node-id2184-->Use essential only<!--#--></button></div></div></div></div></div></div>
-    <script src="/static/bootstrap_pre.js"></script>
-    <script type="module" src="/static/bootstrap.js"></script>
+    <div id="main" data-eq-ssr-root><div class="app-root" data-node-hydration="14"><nav class="navbar navbar-expand-lg fixed-top navbar-compact" id="mainNav"><div class="container"><a href="/en-us" class="navbar-brand" aria-current="page" data-node-hydration="15,click:1"><i class="fas fa-chart-line" data-node-hydration="16"></i><span style="margin-left: 0.5rem;" data-node-hydration="17"><!--node-id18-->EpochalQuant<!--#--></span></a><button class="navbar-toggler" data-node-hydration="19,click:1"><i class="fas fa-bars" style="color: var(--accent-green);"></i></button><div class="collapse navbar-collapse " id="navbarNav" data-node-hydration="20"><ul class="navbar-nav nav-primary"><li class="nav-item" data-node-hydration="21"><a class="nav-link" href="/en-us/#features" data-node-hydration="22"><!--node-id23-->Tools<!--#--></a></li><li class="nav-item" data-node-hydration="24"><a class="nav-link" href="/en-us/#pricing" data-node-hydration="25"><!--node-id26-->Pricing<!--#--></a></li><li class="nav-item" data-node-hydration="27"><a class="nav-link" href="/en-us/#testimonials" data-node-hydration="28"><!--node-id29-->Reviews<!--#--></a></li><li class="nav-item"><a href="/en-us/blog" class="nav-link" data-node-hydration="30,click:1"><!--node-id31-->Blog<!--#--></a></li><li class="nav-item"><a href="/en-us/login" class="nav-link" data-node-hydration="32,click:1"><!--node-id33-->Dashboard<!--#--></a></li><li class="nav-item"><a href="/en-us/agent" class="nav-link" data-node-hydration="34,click:1"><!--node-id35-->Agent<!--#--></a></li></ul><ul class="navbar-nav nav-secondary"><li class="nav-item nav-more"><details class="nav-more-menu"><summary class="nav-link nav-more-toggle"><!--node-id36-->More<!--#--></summary><div class="nav-more-panel"><a href="/en-us/register" class="nav-link" data-node-hydration="37,click:1"><!--node-id38-->Register<!--#--></a><a href="/en-us/freebies" class="nav-link" data-node-hydration="39,click:1"><!--node-id40-->Guides<!--#--></a><a href="/en-us/affiliate" class="nav-link" data-node-hydration="41,click:1"><!--node-id42-->Affiliates<!--#--></a><a href="/en-us/reseller" class="nav-link" data-node-hydration="43,click:1"><!--node-id44-->Resellers<!--#--></a><a href="/en-us/business" class="nav-link" data-node-hydration="45,click:1"><!--node-id46-->Business<!--#--></a><a href="/en-us/profile" class="nav-link" data-node-hydration="47,click:1"><!--node-id48-->Profile<!--#--></a></div></details></li></ul><div class="nav-actions"><a href="/en-us/login" class="btn btn-outline-custom" data-node-hydration="49,click:1"><!--node-id50-->Login<!--#--></a><a href="/en-us/register" class="btn btn-primary-custom nav-cta" data-node-hydration="51,click:1"><!--node-id52-->Start<!--#--></a><div class="language-switch"><i class="fas fa-globe"></i><label class="sr-only" for="language-select"><!--node-id53-->Language<!--#--></label><select class="language-select" id="language-select" value="en-us" data-node-hydration="54,change:1"><option value="en-us" selected=true data-node-hydration="55"><!--node-id56-->English<!--#--></option><option value="pt-br" data-node-hydration="57"><!--node-id58-->Português (BR)<!--#--></option><option value="es" data-node-hydration="59"><!--node-id60-->Español<!--#--></option></select></div></div></div></div></nav><main class="home-page" data-node-hydration="61"><section class="hero-section gradient-bg reveal-on-scroll"><div class="container"><div class="row align-items-center"><div class="col-lg-6 fade-in-up reveal-item"><p class="hero-subtitle"><!--node-id62-->Trading bots for a new era<!--#--></p><h1 class="hero-title"><!--node-id63-->Professional Crypto Trading, Automated<!--#--></h1><p class="hero-description"><!--node-id64-->Advanced cryptocurrency trading bot with real-time market analysis, technical indicators, and automated strategies. Trade with confidence using our enterprise-grade platform. Build, test, and launch automated strategies with real-time guidance from EpochalQuant.<!--#--></p><div class="d-flex flex-wrap gap-3 mb-4 hero-actions"><a class="btn btn-primary-custom mr-3 mb-2" href="/en-us/register" data-node-hydration="65"><!--node-id66-->Start<!--#--></a><a class="btn btn-outline-custom mb-2" href="#features"><!--node-id67-->Learn More<!--#--></a></div><div class="trust-badges"><p style="color: rgba(255,255,255,0.5); font-size: 0.9rem; margin-bottom: 1rem;"><!--node-id68-->TRUSTED BY TRADERS WORLDWIDE<!--#--></p><div class="d-flex align-items-center flex-wrap trust-badge-row"><div class="trust-badge mr-4" data-node-hydration="69"><i class="fas fa-shield-alt" style="font-size: 2rem;" data-node-hydration="70"></i></div><div class="trust-badge mr-4" data-node-hydration="71"><i class="fas fa-lock" style="font-size: 2rem;" data-node-hydration="72"></i></div><div class="trust-badge mr-4" data-node-hydration="73"><i class="fas fa-chart-line" style="font-size: 2rem;" data-node-hydration="74"></i></div><div class="trust-badge mr-4" data-node-hydration="75"><i class="fas fa-robot" style="font-size: 2rem;" data-node-hydration="76"></i></div></div></div></div><div class="col-lg-6 reveal-item"><div class="hero-signal-card" style="margin-top: 2rem; border-radius: 20px; padding: 0.9rem; background: radial-gradient(circle at 85% 5%, rgba(0,182,133,0.18), transparent 36%), linear-gradient(160deg, rgba(4,13,20,0.74), rgba(7,15,22,0.56));"><div class="d-flex justify-content-between align-items-start hero-signal-header" style="gap: 0.8rem; flex-wrap: wrap; margin-bottom: 0.65rem;"><div class="hero-signal-copy"><p class="hero-signal-kicker" style="margin: 0 0 0.2rem 0; color: rgba(184,216,230,0.68); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase;">Copy-trading live desk</p><h2 class="hero-signal-heading" style="margin: 0; color: var(--text-light); font-size: clamp(1.55rem, 2.5vw, 2.15rem); line-height: 1.05;"><!--node-id77-->BTC/USDT<!--#--></h2><p style="margin: 0.3rem 0 0 0; color: rgba(208,223,232,0.68); font-size: 0.82rem;"><!--node-id78-->Waiting for a bot stream<!--#--></p></div><div style="display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;"><span class="hero-signal-change" style="color: var(--accent-green); font-size: 0.78rem; font-weight: 700; background: rgba(0, 182, 133, 0.08); border: 1px solid rgba(0,182,133,0.22); padding: 0.32rem 0.62rem; border-radius: 999px;"><i class="fas fa-wave-square"></i> <!--node-id79-->Waiting for backend bot data<!--#--></span><span style="color: rgba(245,250,252,0.9); font-size: 0.78rem; font-weight: 700; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); padding: 0.32rem 0.62rem; border-radius: 999px;"><i class="fas fa-robot"></i> <!--node-id80-->Monitoring<!--#--></span></div></div><div style="display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.45rem; margin-bottom: 0.55rem;"><div title="Live bot feed" style="min-width: 0; padding: 0.42rem 0.5rem; border-radius: 10px; background: rgba(0,182,133,0.045); border: 1px solid rgba(0,182,133,0.08);" data-node-hydration="81"><p style="margin: 0 0 0.1rem 0; color: rgba(184,216,230,0.62); font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.07em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id82-->Price<!--#--></p><p style="margin: 0; color: var(--text-light); font-size: 0.82rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id83-->Waiting<!--#--></p></div><div title="Current observed volume" style="min-width: 0; padding: 0.42rem 0.5rem; border-radius: 10px; background: rgba(0,182,133,0.045); border: 1px solid rgba(0,182,133,0.08);" data-node-hydration="84"><p style="margin: 0 0 0.1rem 0; color: rgba(184,216,230,0.62); font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.07em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id85-->Volume<!--#--></p><p style="margin: 0; color: var(--text-light); font-size: 0.82rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id86-->Waiting<!--#--></p></div><div title="Signal engine" style="min-width: 0; padding: 0.42rem 0.5rem; border-radius: 10px; background: rgba(0,182,133,0.045); border: 1px solid rgba(0,182,133,0.08);" data-node-hydration="87"><p style="margin: 0 0 0.1rem 0; color: rgba(184,216,230,0.62); font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.07em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id88-->Buy Strength<!--#--></p><p style="margin: 0; color: var(--text-light); font-size: 0.82rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id89-->Waiting<!--#--></p></div><div title="Signal engine" style="min-width: 0; padding: 0.42rem 0.5rem; border-radius: 10px; background: rgba(0,182,133,0.045); border: 1px solid rgba(0,182,133,0.08);" data-node-hydration="90"><p style="margin: 0 0 0.1rem 0; color: rgba(184,216,230,0.62); font-size: 0.58rem; text-transform: uppercase; letter-spacing: 0.07em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id91-->Sell Strength<!--#--></p><p style="margin: 0; color: var(--text-light); font-size: 0.82rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id92-->Waiting<!--#--></p></div></div><div class="hero-signal-chart" style="margin-bottom: 0.55rem;"><div class="hero-chart-empty" style="padding: 3rem 1.5rem; border-radius: 20px; background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01)); border: 1px dashed rgba(255,255,255,0.14); text-align: center;" data-node-hydration="93"><div class="hero-chart-empty-title" style="font-size: 1.1rem; color: var(--text-light); font-weight: 700;">No bot stream available</div><p class="hero-chart-empty-copy" style="margin: 0.6rem auto 0 auto; max-width: 28rem; color: rgba(208,223,232,0.72);">The landing chart now waits for a backend bot because candles, indicators, price, and volume are all sourced from the selected trading bot instead of a static exchange preview.</p></div></div><div style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem; margin-bottom: 0.55rem;"><div title="Momentum strength" style="min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; padding: 0.38rem 0.5rem; border-radius: 9px; background: rgba(255,255,255,0.024); border: 1px solid rgba(255,255,255,0.045);" data-node-hydration="94"><span style="color: rgba(184,216,230,0.58); font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id95-->RSI<!--#--></span><span style="color: #f6fffb; font-size: 0.76rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id96-->Waiting<!--#--></span></div><div title="Trend acceleration" style="min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; padding: 0.38rem 0.5rem; border-radius: 9px; background: rgba(255,255,255,0.024); border: 1px solid rgba(255,255,255,0.045);" data-node-hydration="97"><span style="color: rgba(184,216,230,0.58); font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id98-->MACD<!--#--></span><span style="color: #f6fffb; font-size: 0.76rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id99-->Waiting<!--#--></span></div><div title="Short vs long bias" style="min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; padding: 0.38rem 0.5rem; border-radius: 9px; background: rgba(255,255,255,0.024); border: 1px solid rgba(255,255,255,0.045);" data-node-hydration="100"><span style="color: rgba(184,216,230,0.58); font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id101-->EMA Spread<!--#--></span><span style="color: #f6fffb; font-size: 0.76rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id102-->Waiting<!--#--></span></div><div title="Execution baseline" style="min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; padding: 0.38rem 0.5rem; border-radius: 9px; background: rgba(255,255,255,0.024); border: 1px solid rgba(255,255,255,0.045);" data-node-hydration="103"><span style="color: rgba(184,216,230,0.58); font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id104-->VWAP<!--#--></span><span style="color: #f6fffb; font-size: 0.76rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id105-->Waiting<!--#--></span></div><div title="Volatility envelope" style="min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; padding: 0.38rem 0.5rem; border-radius: 9px; background: rgba(255,255,255,0.024); border: 1px solid rgba(255,255,255,0.045);" data-node-hydration="106"><span style="color: rgba(184,216,230,0.58); font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id107-->Bollinger<!--#--></span><span style="color: #f6fffb; font-size: 0.76rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id108-->Waiting<!--#--></span></div><div title="Cloud structure" style="min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; padding: 0.38rem 0.5rem; border-radius: 9px; background: rgba(255,255,255,0.024); border: 1px solid rgba(255,255,255,0.045);" data-node-hydration="109"><span style="color: rgba(184,216,230,0.58); font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id110-->Ichimoku<!--#--></span><span style="color: #f6fffb; font-size: 0.76rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id111-->Waiting<!--#--></span></div></div><div class="hero-signal-stats" style="display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem;"><div class="hero-fact-card reveal-item" style="min-width: 0; padding: 0.48rem 0.55rem; border-radius: 10px; background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.045); text-align: left;" data-node-hydration="112"><div class="hero-fact-title" style="font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(184,216,230,0.56); margin-bottom: 0.18rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id113-->Source<!--#--></div><div class="hero-fact-detail" style="color: rgba(245,250,252,0.88); font-size: 0.74rem; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id114-->Backend bot snapshot<!--#--></div></div><div class="hero-fact-card reveal-item" style="min-width: 0; padding: 0.48rem 0.55rem; border-radius: 10px; background: rgba(255,255,255,0.025); border: 1px solid rgba(255,255,255,0.045); text-align: left;" data-node-hydration="115"><div class="hero-fact-title" style="font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.08em; color: rgba(184,216,230,0.56); margin-bottom: 0.18rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id116-->Status<!--#--></div><div class="hero-fact-detail" style="color: rgba(245,250,252,0.88); font-size: 0.74rem; font-weight: 600; line-height: 1.25; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;"><!--node-id117-->Waiting for an active bot<!--#--></div></div></div></div></div></div></div></section><section class="features-section reveal-on-scroll"><div class="container market-pulse-section" style="padding-top: 2.5rem; padding-bottom: 0.5rem;"><p class="market-pulse-kicker"><!--node-id118-->Market pulse<!--#--></p><h2 class="section-title market-pulse-title"><!--node-id119-->Your bot monitors dozens of crypto pairs for you, nonstop.<!--#--></h2><p class="section-subtitle market-pulse-subtitle"><!--node-id120-->Quickly scan where momentum is moving before launching or adjusting your strategies.<!--#--></p><div class="market-pulse-intro-card glass-card reveal-item lift-hover"><div class="market-pulse-intro-row"><p class="market-pulse-caption"><!--node-id121-->24h movers tracked from our live market feed.<!--#--></p><span class="market-pulse-live-pill"><!--node-id122-->Live market watch<!--#--></span></div></div><div class="glass-card market-pulse-empty" data-node-hydration="123"><p class="market-pulse-empty-title">Connecting to live market feed</p><p class="market-pulse-empty-copy">The panel requests the backend price feed first, then retries through Binance public 24h tickers while the bot stream initializes.</p></div></div></section><section class="features-section reveal-on-scroll" id="features"><div class="container" style="padding-top: 1.5rem;"><div class="platform-capability-callout"><h2 class="section-title" style="font-size: clamp(1.7rem, 3vw, 2.35rem); margin-top: 3.5rem;">What The SaaS Already Covers</h2><p class="section-subtitle" style="margin-bottom: 2rem;">Concrete product coverage belongs here, under why teams choose EpochalQuant. These are platform workflows already exposed in the product.</p><div class="platform-capability-grid"><div class="glass-card feature-card reveal-item lift-hover platform-capability-card" data-node-hydration="124"><div class="feature-icon"><i class="fas fa-exchange-alt" data-node-hydration="125"></i></div><h3 class="feature-title"><!--node-id126-->Exchange coverage<!--#--></h3><p class="feature-description"><!--node-id127-->EpochalQuant is built to operate across the venues traders already use instead of forcing a single execution path.<!--#--></p><ul class="platform-capability-list"><li data-node-hydration="128"><!--node-id129-->Binance, Coinbase, Kraken, and Bybit-ready workflows<!--#--></li><li data-node-hydration="130"><!--node-id131-->Broker-aware setup inside the bot form<!--#--></li><li data-node-hydration="132"><!--node-id133-->Credential routing and venue-specific controls<!--#--></li></ul></div><div class="glass-card feature-card reveal-item lift-hover platform-capability-card" data-node-hydration="134"><div class="feature-icon"><i class="fas fa-coins" data-node-hydration="135"></i></div><h3 class="feature-title"><!--node-id136-->Pair flexibility<!--#--></h3><p class="feature-description"><!--node-id137-->Use the trading pairs your exchange account already supports, with room for both spot and leverage-oriented setups.<!--#--></p><ul class="platform-capability-list"><li data-node-hydration="138"><!--node-id139-->Pairs like BTCUSDT, ETHUSDT, SOLUSDT and more<!--#--></li><li data-node-hydration="140"><!--node-id141-->Spot and futures-style symbol support<!--#--></li><li data-node-hydration="142"><!--node-id143-->Watchlists for monitoring multiple pairs<!--#--></li></ul></div><div class="glass-card feature-card reveal-item lift-hover platform-capability-card" data-node-hydration="144"><div class="feature-icon"><i class="fas fa-robot" data-node-hydration="145"></i></div><h3 class="feature-title"><!--node-id146-->Strategy toolkit<!--#--></h3><p class="feature-description"><!--node-id147-->The product already ships with multiple automation paths, so users are not limited to one generic trend bot.<!--#--></p><ul class="platform-capability-list"><li data-node-hydration="148"><!--node-id149-->Copy trading workflows<!--#--></li><li data-node-hydration="150"><!--node-id151-->DCA, limit-order, and sniper automation<!--#--></li><li data-node-hydration="152"><!--node-id153-->Portfolio and allocation-oriented flows<!--#--></li></ul></div><div class="glass-card feature-card reveal-item lift-hover platform-capability-card" data-node-hydration="154"><div class="feature-icon"><i class="fas fa-shield-alt" data-node-hydration="155"></i></div><h3 class="feature-title"><!--node-id156-->Operational controls<!--#--></h3><p class="feature-description"><!--node-id157-->Traders can validate setup decisions before sending live orders, with controls that are actually useful in production.<!--#--></p><ul class="platform-capability-list"><li data-node-hydration="158"><!--node-id159-->Simulation and live trading modes<!--#--></li><li data-node-hydration="160"><!--node-id161-->Stored credentials, inline credentials, and sizing presets<!--#--></li><li data-node-hydration="162"><!--node-id163-->Leverage, margin, and review-step controls<!--#--></li></ul></div></div></div></div></section><section class="pricing-section reveal-on-scroll" id="pricing"><div class="container"><h2 class="section-title"><!--node-id164-->Simple, Transparent Pricing<!--#--></h2><p class="section-subtitle"><!--node-id165-->Choose the perfect plan for your trading needs. Save 15% with annual billing!<!--#--></p><!--placeholder166--><!--placeholder167--><div class="d-flex justify-content-center" style="margin-top: 1.5rem;"><div class="glass-card reveal-item lift-hover pricing-cycle-shell" style="padding: 1rem 1.25rem; width: 100%; max-width: 520px;"><p class="mb-2 text-uppercase" style="letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);" data-node-hydration="168"><!--node-id169-->Billing cycle<!--#--></p><div class="d-flex" style="gap: 0.5rem;" data-node-hydration="170"><button type="button" class="btn btn-primary-custom" style="width: 118px; padding: 0.6rem 0.7rem; border-radius: 12px;" data-node-hydration="171,click:1"><!--node-id172-->Monthly<!--#--></button><button type="button" class="btn btn-outline-custom" style="width: 118px; padding: 0.6rem 0.7rem; border-radius: 12px;" data-node-hydration="173,click:1"><!--node-id174-->Annual<!--#--></button></div><p class="mt-2" style="color: rgba(255,255,255,0.65); font-size: 0.9rem;" data-node-hydration="175"><!--node-id176-->Annual billing charges 10 months for 12 months of service (about 16.7% savings).<!--#--></p></div></div><div class="mt-5 pricing-grid" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;"><div style="width: 100%;" data-node-hydration="177"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="178"><!--placeholder179--><p class="pricing-tier"><!--node-id180-->Free<!--#--></p><h3 class="pricing-amount"><!--node-id181-->$0<!--#--><span style="font-size: 1.5rem;"><!--node-id182-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id183-->Perfect for beginners<!--#--></p><!--placeholder184--><ul class="pricing-features"><li data-node-hydration="185"><i class="fas fa-check"></i><!--node-id186--> 1 Trading Bot<!--#--></li><li data-node-hydration="187"><i class="fas fa-check"></i><!--node-id188--> 2 Monte Carlo Simulations<!--#--></li><li data-node-hydration="189"><i class="fas fa-check"></i><!--node-id190--> 2 Backtests/Day<!--#--></li><li data-node-hydration="191"><i class="fas fa-check"></i><!--node-id192--> Monthly trading volume: $1,000<!--#--></li></ul><div style="margin-top: auto;"><a class="btn btn-outline-custom w-100" href="/en-us/login" data-node-hydration="193"><!--node-id194-->Start<!--#--></a></div></div></div><div style="width: 100%;" data-node-hydration="195"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="196"><!--placeholder197--><p class="pricing-tier"><!--node-id198-->BASIC<!--#--></p><h3 class="pricing-amount"><!--node-id199-->$27.70<!--#--><span style="font-size: 1.5rem;"><!--node-id200-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id201-->$27.70/mo<!--#--></p><!--placeholder202--><ul class="pricing-features"><li data-node-hydration="203"><i class="fas fa-check"></i><!--node-id204--> 3 Trading Bots<!--#--></li><li data-node-hydration="205"><i class="fas fa-check"></i><!--node-id206--> 10 Monte Carlo Simulations<!--#--></li><li data-node-hydration="207"><i class="fas fa-check"></i><!--node-id208--> 10 Backtests/Day<!--#--></li><li data-node-hydration="209"><i class="fas fa-check"></i><!--node-id210--> Monthly trading volume: $10,000<!--#--></li></ul><div style="margin-top: auto;"><button type="button" class="btn btn-outline-custom w-100" data-node-hydration="211,click:1"><!--node-id212-->Get Started<!--#--></button></div></div></div><div style="width: 100%;" data-node-hydration="213"><div class="glass-card pricing-card featured reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="214"><div class="pricing-badge" data-node-hydration="215">POPULAR</div><p class="pricing-tier"><!--node-id216-->PRO<!--#--></p><h3 class="pricing-amount"><!--node-id217-->$77.70<!--#--><span style="font-size: 1.5rem;"><!--node-id218-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id219-->$77.70/mo<!--#--></p><!--placeholder220--><ul class="pricing-features"><li data-node-hydration="221"><i class="fas fa-check"></i><!--node-id222--> 10 Trading Bots<!--#--></li><li data-node-hydration="223"><i class="fas fa-check"></i><!--node-id224--> 50 Monte Carlo Simulations<!--#--></li><li data-node-hydration="225"><i class="fas fa-check"></i><!--node-id226--> 50 Backtests/Day<!--#--></li><li data-node-hydration="227"><i class="fas fa-check"></i><!--node-id228--> Monthly trading volume: $35,000<!--#--></li></ul><div style="margin-top: auto;"><button type="button" class="btn btn-primary-custom w-100" data-node-hydration="229,click:1"><!--node-id230-->Get Started<!--#--></button></div></div></div><div style="width: 100%;" data-node-hydration="231"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="232"><!--placeholder233--><p class="pricing-tier"><!--node-id234-->ADVANCED<!--#--></p><h3 class="pricing-amount"><!--node-id235-->$147.70<!--#--><span style="font-size: 1.5rem;"><!--node-id236-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id237-->$147.70/mo<!--#--></p><!--placeholder238--><ul class="pricing-features"><li data-node-hydration="239"><i class="fas fa-check"></i><!--node-id240--> 25 Trading Bots<!--#--></li><li data-node-hydration="241"><i class="fas fa-check"></i><!--node-id242--> 200 Monte Carlo Simulations<!--#--></li><li data-node-hydration="243"><i class="fas fa-check"></i><!--node-id244--> 200 Backtests/Day<!--#--></li><li data-node-hydration="245"><i class="fas fa-check"></i><!--node-id246--> Monthly trading volume: $100,000<!--#--></li></ul><div style="margin-top: auto;"><button type="button" class="btn btn-outline-custom w-100" data-node-hydration="247,click:1"><!--node-id248-->Get Started<!--#--></button></div></div></div><div style="width: 100%;" data-node-hydration="249"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="250"><!--placeholder251--><p class="pricing-tier"><!--node-id252-->VIP<!--#--></p><h3 class="pricing-amount"><!--node-id253-->$277.70<!--#--><span style="font-size: 1.5rem;"><!--node-id254-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id255-->$277.70/mo<!--#--></p><!--placeholder256--><ul class="pricing-features"><li data-node-hydration="257"><i class="fas fa-check"></i><!--node-id258--> 50 Trading Bots<!--#--></li><li data-node-hydration="259"><i class="fas fa-check"></i><!--node-id260--> 1000 Monte Carlo Simulations<!--#--></li><li data-node-hydration="261"><i class="fas fa-check"></i><!--node-id262--> 1000 Backtests/Day<!--#--></li><li data-node-hydration="263"><i class="fas fa-check"></i><!--node-id264--> Monthly trading volume: $350,000<!--#--></li></ul><div style="margin-top: auto;"><button type="button" class="btn btn-outline-custom w-100" data-node-hydration="265,click:1"><!--node-id266-->Get Started<!--#--></button></div></div></div><div style="width: 100%;" data-node-hydration="267"><div class="glass-card pricing-card reveal-item lift-hover" style="height: 100%; display: flex; flex-direction: column;" data-node-hydration="268"><!--placeholder269--><p class="pricing-tier"><!--node-id270-->ENTERPRISE<!--#--></p><h3 class="pricing-amount"><!--node-id271-->Custom<!--#--><span style="font-size: 1.5rem;"><!--node-id272-->/mo<!--#--></span></h3><p class="pricing-period"><!--node-id273-->White-label &#38; partner solution<!--#--></p><!--placeholder274--><ul class="pricing-features"><li data-node-hydration="275"><i class="fas fa-check"></i><!--node-id276--> Fund management tools<!--#--></li><li data-node-hydration="277"><i class="fas fa-check"></i><!--node-id278--> Custom infrastructure deployment<!--#--></li><li data-node-hydration="279"><i class="fas fa-check"></i><!--node-id280--> Dedicated support team<!--#--></li><li data-node-hydration="281"><i class="fas fa-check"></i><!--node-id282--> White-label &#38; API solutions<!--#--></li><li data-node-hydration="283"><i class="fas fa-check"></i><!--node-id284--> Monthly trading volume: Unlimited<!--#--></li></ul><div style="margin-top: auto;"><a class="btn btn-outline-custom w-100" href="/en-us/business/request" data-node-hydration="285"><!--node-id286-->Contact Sales<!--#--></a></div></div></div></div><!--placeholder287--></div></section><section class="cta-section reveal-on-scroll"><div class="container"><div class="glass-card cta-card reveal-item lift-hover"><h2 class="section-title" style="margin-bottom: 1.5rem;"><!--node-id288-->Ready to Start Trading?<!--#--></h2><p class="section-subtitle" style="margin-bottom: 2.5rem;"><!--node-id289-->Join thousands of traders who trust EpochalQuant for automated cryptocurrency trading<!--#--></p><div class="d-flex justify-content-center flex-wrap cta-actions"><a class="btn btn-primary-custom btn-lg mr-3 mb-2" href="/en-us/login" data-node-hydration="290"><!--node-id291-->Start Free Trial<!--#--></a><a class="btn btn-outline-custom btn-lg mb-2" href="#pricing"><!--node-id292-->View Pricing<!--#--></a></div><p class="mt-4" style="color: rgba(255,255,255,0.5); font-size: 0.9rem;"><!--node-id293-->No credit card required • 14-day free trial • Cancel anytime<!--#--></p></div></div></section><footer class="footer reveal-on-scroll"><div class="container"><div class="row"><div class="col-lg-4 mb-4"><h3 class="mb-3" style="color: var(--accent-green); font-weight: 700;"><i class="fas fa-chart-line"></i><span style="margin-left: 0.5rem;"><!--node-id294-->EpochalQuant<!--#--></span></h3><p style="color: rgba(255,255,255,0.6); line-height: 1.7;"><!--node-id295-->Professional cryptocurrency trading bot platform with advanced AI algorithms, real-time analytics, and enterprise-grade security.<!--#--></p><div class="social-links mt-4"><a href="/en-us/business-request" aria-label="Contact sales" title="Contact sales" data-node-hydration="296"><i class="fas fa-envelope"></i></a><a href="/en-us/affiliate" aria-label="Affiliate program" title="Affiliate program" data-node-hydration="297"><i class="fas fa-users"></i></a><a href="/en-us/blog" aria-label="Blog" title="Blog" data-node-hydration="298"><i class="fas fa-newspaper"></i></a><a href="/en-us/privacy" aria-label="Security and privacy" title="Security and privacy" data-node-hydration="299"><i class="fas fa-shield-alt"></i></a></div></div><div class="col-lg-2 col-md-6 mb-4" data-node-hydration="300"><h3 class="mb-3" style="font-weight: 600;"><!--node-id301-->Product<!--#--></h3><ul class="footer-links"><li data-node-hydration="302"><a href="#features" data-node-hydration="303"><!--node-id304-->Tools<!--#--></a></li><li data-node-hydration="305"><a href="#pricing" data-node-hydration="306"><!--node-id307-->Pricing<!--#--></a></li><li data-node-hydration="308"><a href="/en-us/dashboard" data-node-hydration="309"><!--node-id310-->Dashboard<!--#--></a></li><li data-node-hydration="311"><a href="/en-us/analytics" data-node-hydration="312"><!--node-id313-->API &#38; gRPC Docs<!--#--></a></li></ul></div><div class="col-lg-2 col-md-6 mb-4" data-node-hydration="314"><h3 class="mb-3" style="font-weight: 600;"><!--node-id315-->Company<!--#--></h3><ul class="footer-links"><li data-node-hydration="316"><a href="#features" data-node-hydration="317"><!--node-id318-->About Us<!--#--></a></li><li data-node-hydration="319"><a href="/en-us/blog" data-node-hydration="320"><!--node-id321-->Blog<!--#--></a></li><li data-node-hydration="322"><a href="/en-us/register" data-node-hydration="323"><!--node-id324-->Careers<!--#--></a></li><li data-node-hydration="325"><a href="/en-us/business-request" data-node-hydration="326"><!--node-id327-->Contact<!--#--></a></li></ul></div><div class="col-lg-2 col-md-6 mb-4" data-node-hydration="328"><h3 class="mb-3" style="font-weight: 600;"><!--node-id329-->Resources<!--#--></h3><ul class="footer-links"><li data-node-hydration="330"><a href="/en-us/freebies" data-node-hydration="331"><!--node-id332-->Help Center<!--#--></a></li><li data-node-hydration="333"><a href="/en-us/affiliate" data-node-hydration="334"><!--node-id335-->Community<!--#--></a></li><li data-node-hydration="336"><a href="#pricing" data-node-hydration="337"><!--node-id338-->Trading Guide<!--#--></a></li><li data-node-hydration="339"><a href="/en-us/privacy" data-node-hydration="340"><!--node-id341-->Security<!--#--></a></li></ul></div><div class="col-lg-2 col-md-6 mb-4" data-node-hydration="342"><h3 class="mb-3" style="font-weight: 600;"><!--node-id343-->Legal<!--#--></h3><ul class="footer-links"><li data-node-hydration="344"><a href="/en-us/privacy" data-node-hydration="345"><!--node-id346-->Privacy Policy<!--#--></a></li><li data-node-hydration="347"><a href="/en-us/terms" data-node-hydration="348"><!--node-id349-->Terms of Service<!--#--></a></li><li data-node-hydration="350"><a href="/en-us/privacy" data-node-hydration="351"><!--node-id352-->Cookie Policy<!--#--></a></li><li data-node-hydration="353"><a href="/en-us/terms" data-node-hydration="354"><!--node-id355-->Compliance<!--#--></a></li></ul></div></div><hr style="border-color: rgba(255,255,255,0.1); margin: 3rem 0 2rem;"/><div class="row"><div class="col-md-6 text-center text-md-left"><p style="color: rgba(255,255,255,0.5); margin: 0;">© 2024 EpochalQuant Trading Platform. All rights reserved.</p></div><div class="col-md-6 text-center text-md-right"><p style="color: rgba(255,255,255,0.5); margin: 0;">Made with <i class="fas fa-heart" style="color: var(--accent-green);"></i> for traders</p></div></div></div></footer></main><!--placeholder356--><!--placeholder357--></div></div>
+    <div id="eq-client-root" data-eq-client-root></div>
+    <script src="/static/bootstrap_pre.js?v=2026-04-22-router-hydration-buttons-v2"></script>
+    <script type="module" src="/static/bootstrap.js?v=2026-04-22-router-hydration-buttons-v2"></script>
 </body>
 </html>

@@ -179,7 +179,11 @@ pub async fn logout_handler(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let refresh_token = cookie_value(&headers, "refresh_token");
-    if let Err(err) = auth_service.logout_session(refresh_token.as_deref()).await {
+    let access_token = extract_auth_token(&headers).ok();
+    if let Err(err) = auth_service
+        .logout_session(refresh_token.as_deref(), access_token.as_deref())
+        .await
+    {
         eprintln!("[auth][logout] failed to revoke refresh session: {err}");
     }
 

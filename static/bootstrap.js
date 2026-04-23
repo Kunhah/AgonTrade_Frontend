@@ -24,7 +24,54 @@ const hideBootNotice = () => {
   const el = document.getElementById("boot-init-notice");
   if (el) el.remove();
 };
-const BOOTSTRAP_VERSION = "2026-04-17-logout-and-register-fallback";
+const ensureClientRoot = () => {
+  let root = document.getElementById("eq-client-root");
+  if (!root) {
+    root = document.createElement("div");
+    root.id = "eq-client-root";
+    root.setAttribute("data-eq-client-root", "");
+    const ssrRoot = document.getElementById("main");
+    if (ssrRoot && ssrRoot.parentNode) {
+      ssrRoot.parentNode.insertBefore(root, ssrRoot.nextSibling);
+    } else {
+      document.body.appendChild(root);
+    }
+  }
+  return root;
+};
+const showClientRootWhenReady = () => {
+  const clientRoot = ensureClientRoot();
+  const ssrRoot = document.getElementById("main");
+  const reveal = () => {
+    if (!clientRoot.children.length) return false;
+    clientRoot.removeAttribute("aria-busy");
+    if (ssrRoot && ssrRoot !== clientRoot) {
+      ssrRoot.setAttribute("aria-hidden", "true");
+      ssrRoot.style.display = "none";
+    }
+    return true;
+  };
+  if (reveal()) return Promise.resolve(true);
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (value) => {
+      if (settled) return;
+      settled = true;
+      observer.disconnect();
+      resolve(value);
+    };
+    const observer = new MutationObserver(() => {
+      if (reveal()) finish(true);
+    });
+    observer.observe(clientRoot, { childList: true });
+    setTimeout(() => finish(reveal()), 1800);
+  });
+};
+const BOOTSTRAP_VERSION = "2026-04-22-router-hydration-buttons-v2";
+const cacheBust = (path) => {
+  const sep = path.includes("?") ? "&" : "?";
+  return `${path}${sep}v=${encodeURIComponent(BOOTSTRAP_VERSION)}`;
+};
 const LOGOUT_IN_PROGRESS_STORAGE_KEY = "eq_logout_in_progress";
 
 const currentLangFromPath = () => {
@@ -889,6 +936,8 @@ const getCookieValue = (name) => {
 };
 
 const COOKIE_CONSENT_KEY = "eq_cookie_consent_v1";
+const COOKIE_CONSENT_PROMPT_DELAY_MS = 2400;
+let cookieConsentPromptTimer = 0;
 
 const setCookieConsentFallback = (value) => {
   try {
@@ -926,6 +975,10 @@ const ensureCookieReopenFallback = () => {
 };
 
 const syncCookieConsentFallback = () => {
+  if (cookieConsentPromptTimer) {
+    clearTimeout(cookieConsentPromptTimer);
+    cookieConsentPromptTimer = 0;
+  }
   const banner = document.getElementById("eq-cookie-banner");
   let stored = "";
   try {
@@ -934,7 +987,10 @@ const syncCookieConsentFallback = () => {
   setCookieConsentFallback(stored || null);
 
   if (stored === "accepted" || stored === "rejected") {
-    if (banner) banner.style.display = "none";
+    if (banner) {
+      banner.classList.remove("eq-cookie-ready");
+      banner.style.display = "none";
+    }
     const chip = ensureCookieReopenFallback();
     chip.textContent = stored === "accepted"
       ? "Analytics cookies enabled"
@@ -943,9 +999,64 @@ const syncCookieConsentFallback = () => {
     return;
   }
 
-  if (banner) banner.style.display = "";
+  if (banner) {
+    banner.classList.remove("eq-cookie-ready");
+    Object.assign(banner.style, {
+      position: "fixed",
+      inset: "auto",
+      left: "max(0.85rem, env(safe-area-inset-left))",
+      right: "max(0.85rem, env(safe-area-inset-right))",
+      bottom: "max(0.85rem, env(safe-area-inset-bottom))",
+      zIndex: "1200",
+      display: "none",
+      justifyContent: "center",
+      alignItems: "flex-end",
+      pointerEvents: "none",
+      background: "transparent",
+      opacity: "0",
+      transform: "translate3d(0, 1rem, 0)",
+      transition: "opacity 360ms ease, transform 360ms ease",
+    });
+    banner.style.display = "none";
+    cookieConsentPromptTimer = setTimeout(() => {
+      let latest = "";
+      try {
+        latest = window.localStorage?.getItem(COOKIE_CONSENT_KEY) || "";
+      } catch (_) {}
+      if (latest === "accepted" || latest === "rejected") return;
+      banner.style.display = "";
+      requestAnimationFrame(() => {
+        banner.classList.add("eq-cookie-ready");
+        banner.style.opacity = "1";
+        banner.style.transform = "translate3d(0, 0, 0)";
+      });
+    }, COOKIE_CONSENT_PROMPT_DELAY_MS);
+  }
   const chip = document.getElementById("eq-cookie-reopen");
   if (chip) chip.style.display = "none";
+};
+
+const probeFrontendAssets = () => {
+  const logProbe = async (url, label) => {
+    try {
+      const resp = await fetch(url, { cache: "no-store" });
+      postLog(
+        resp.ok ? "info" : "error",
+        label,
+        `status=${resp.status} ct=${resp.headers.get("content-type") || ""} bytes=${resp.headers.get("content-length") || "n/a"}`
+      );
+    } catch (err) {
+      postLog("error", label, err && err.stack ? err.stack : String(err));
+    }
+  };
+
+  window.requestIdleCallback?.(() => {
+    logProbe(cacheBust("/epochalquant_frontend.js"), "asset-js");
+    logProbe(cacheBust("/epochalquant_frontend_bg.wasm"), "asset-wasm");
+  }) || setTimeout(() => {
+    logProbe(cacheBust("/epochalquant_frontend.js"), "asset-js");
+    logProbe(cacheBust("/epochalquant_frontend_bg.wasm"), "asset-wasm");
+  }, 0);
 };
 
 const clearAuthStorageFallback = async () => {
@@ -1889,32 +2000,25 @@ window.addEventListener("unhandledrejection", (evt) => {
       postLog("error", "init-timeout", `hydration watchdog exceeded ${hydrationWatchdogMs}ms`);
     }
   }, hydrationWatchdogMs);
+  let ssrHtml = "";
   try {
     await bootstrapAuthRouteGuard();
     initRegisterStepFallback();
     const main = document.getElementById("main");
-    const ssrHtml = main ? main.innerHTML : "";
+    ssrHtml = main ? main.innerHTML : "";
+    const clientRoot = ensureClientRoot();
+    clientRoot.setAttribute("aria-busy", "true");
     const startedAt = performance.now();
-    window.__eqBootStage = "probing_assets";
-    const jsResp = await fetch("/epochalquant_frontend.js", { cache: "no-store" });
-    postLog("info", "asset-js", `status=${jsResp.status} ct=${jsResp.headers.get("content-type") || ""}`);
-    const wasmResp = await fetch("/epochalquant_frontend_bg.wasm", { cache: "no-store" });
-    postLog(
-      "info",
-      "asset-wasm",
-      `status=${wasmResp.status} ct=${wasmResp.headers.get("content-type") || ""} bytes=${wasmResp.headers.get("content-length") || "n/a"}`
-    );
-    if (!jsResp.ok || !wasmResp.ok) {
-      throw new Error(`asset_probe_failed js=${jsResp.status} wasm=${wasmResp.status}`);
-    }
     window.__eqBootStage = "importing_module";
-    const mod = await import("/epochalquant_frontend.js");
+    const mod = await import(cacheBust("/epochalquant_frontend.js"));
+    probeFrontendAssets();
     const init = mod && (mod.default || mod.init);
     if (typeof init !== "function") {
       throw new Error("frontend module loaded but did not expose init()");
     }
     window.__eqBootStage = "running_init";
     await init();
+    await showClientRootWhenReady();
     window.__eqHydrated = true;
     window.__eqBootStage = "hydrated";
     hideBootNotice();
@@ -1923,6 +2027,14 @@ window.addEventListener("unhandledrejection", (evt) => {
     postLog("info", "init-ok", `elapsed_ms=${elapsed} ssr_chars=${ssrHtml.length}`);
   } catch (err) {
     window.__eqHydrated = false;
+    const main = document.getElementById("main");
+    if (main) {
+      main.style.display = "";
+      main.removeAttribute("aria-hidden");
+    }
+    if (main && !main.innerHTML.trim() && typeof ssrHtml === "string" && ssrHtml.trim()) {
+      main.innerHTML = ssrHtml;
+    }
     showBootNotice("Could not initialize the application. Please refresh. If it continues, check deployment environment variables.");
     postLog("error", "init", err && err.stack ? err.stack : String(err));
     try {

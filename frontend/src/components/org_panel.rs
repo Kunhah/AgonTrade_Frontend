@@ -327,8 +327,8 @@ pub fn OrgPanel(tier: i32) -> Element {
                 }
             }
             div { style: "display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap;",
-                button { class: "btn btn-primary-custom", onclick: create_org_action, "Create organization" }
-                button { class: "btn btn-outline-custom", onclick: move |_| load_orgs(), "Refresh orgs" }
+                button { r#type: "button", class: "btn btn-primary-custom", onclick: create_org_action, "Create organization" }
+                button { r#type: "button", class: "btn btn-outline-custom", onclick: move |_| load_orgs(), "Refresh orgs" }
             }
 
             if orgs.read().is_empty() {
@@ -385,7 +385,7 @@ pub fn OrgPanel(tier: i32) -> Element {
                     }
                 }
                 div { style: "display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap;",
-                    button { class: "btn btn-outline-custom", onclick: load_members_action, "Load members" }
+                    button { r#type: "button", class: "btn btn-outline-custom", onclick: load_members_action, "Load members" }
                 }
 
                 div { class: "dashboard-panel-copy", style: "margin-top: 0.85rem;",
@@ -414,7 +414,7 @@ pub fn OrgPanel(tier: i32) -> Element {
                         option { value: "viewer", "viewer" }
                     }
                 }
-                button { class: "btn btn-primary-custom", onclick: add_member_action, "Add member" }
+                button { r#type: "button", class: "btn btn-primary-custom", onclick: add_member_action, "Add member" }
 
                 div { class: "form-grid", style: "margin-top: 0.75rem;",
                     select {
@@ -434,8 +434,8 @@ pub fn OrgPanel(tier: i32) -> Element {
                     }
                 }
                 div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;",
-                    button { class: "btn btn-outline-custom", onclick: update_member_action, "Update role" }
-                    button { class: "btn btn-danger", onclick: remove_member_action, "Remove member" }
+                    button { r#type: "button", class: "btn btn-outline-custom", onclick: update_member_action, "Update role" }
+                    button { r#type: "button", class: "btn btn-danger", onclick: remove_member_action, "Remove member" }
                 }
 
                 if !members.read().is_empty() {

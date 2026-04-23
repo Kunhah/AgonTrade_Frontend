@@ -5,7 +5,10 @@ use std::{
 
 use dioxus::prelude::*;
 use epochalquant_frontend::{
-    app::{AppWithHistory, BOOTSTRAP_CSS, FONT_AWESOME_CSS, LANDING_CSS, RESPONSIVE_CSS, STYLE_CSS},
+    app::{
+        AppWithHistory, BOOTSTRAP_CSS, CRITICAL_BOOT_CSS, FONT_AWESOME_CSS, LANDING_CSS,
+        MOBILE_FIXES_CSS, RESPONSIVE_CSS, STYLE_CSS,
+    },
     i18n::{available_languages, t, Language},
     pages::blog::get_blog_posts,
     seo::{
@@ -18,6 +21,7 @@ use serde_json::json;
 const SITE_NAME: &str = "EpochalQuant Trading";
 const OG_IMAGE: &str = "/images/TradingUpscaled.jpeg";
 const DEFAULT_SITE_URL: &str = "https://epochalquant.trading";
+const FRONTEND_ASSET_VERSION: &str = "2026-04-22-router-hydration-buttons-v2";
 
 fn site_url() -> String {
     std::env::var("EPOCHALQUANT_SITE_URL")
@@ -94,11 +98,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 
 fn render_home(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
-    let path = if relative_path.is_empty() {
-        "/".to_string()
-    } else {
-        format!("/{}/", lang.as_path())
-    };
+    let path = format!("/{}/", lang.as_path());
     let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
@@ -279,11 +279,13 @@ fn render_document(
     let site_root = site_url();
     let image = seo.image.clone().unwrap_or_else(|| OG_IMAGE.to_string());
     let schema_block = schema.unwrap_or_else(|| organization_schema(lang));
+    let critical_boot_css = CRITICAL_BOOT_CSS;
     let bootstrap_css = BOOTSTRAP_CSS;
     let font_awesome_css = FONT_AWESOME_CSS;
     let style_css = STYLE_CSS;
     let responsive_css = RESPONSIVE_CSS;
     let landing_css = LANDING_CSS;
+    let mobile_fixes_css = MOBILE_FIXES_CSS;
 
     use std::fmt::Write;
 
@@ -335,17 +337,28 @@ fn render_document(
     let _ = writeln!(&mut doc, "    <script type=\"application/ld+json\">");
     let _ = writeln!(&mut doc, "{}", schema_block);
     let _ = writeln!(&mut doc, "    </script>");
+    let _ = writeln!(&mut doc, "    <style>{}</style>", critical_boot_css);
     let _ = writeln!(&mut doc, "    <style>{}</style>", bootstrap_css);
     let _ = writeln!(&mut doc, "    <style>{}</style>", font_awesome_css);
     let _ = writeln!(&mut doc, "    <style>{}</style>", style_css);
     let _ = writeln!(&mut doc, "    <style>{}</style>", responsive_css);
     let _ = writeln!(&mut doc, "    <style>{}</style>", landing_css);
+    let _ = writeln!(&mut doc, "    <style>{}</style>", mobile_fixes_css);
     let _ = writeln!(&mut doc, "</head>");
     let _ = writeln!(&mut doc, "<body>");
     let _ = writeln!(&mut doc, "    <noscript>This application requires JavaScript to run.</noscript>");
-    let _ = writeln!(&mut doc, "    <div id=\"main\">{}</div>", body);
-    let _ = writeln!(&mut doc, "    <script src=\"/static/bootstrap_pre.js\"></script>");
-    let _ = writeln!(&mut doc, "    <script type=\"module\" src=\"/static/bootstrap.js\"></script>");
+    let _ = writeln!(&mut doc, "    <div id=\"main\" data-eq-ssr-root>{}</div>", body);
+    let _ = writeln!(&mut doc, "    <div id=\"eq-client-root\" data-eq-client-root></div>");
+    let _ = writeln!(
+        &mut doc,
+        "    <script src=\"/static/bootstrap_pre.js?v={}\"></script>",
+        FRONTEND_ASSET_VERSION
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <script type=\"module\" src=\"/static/bootstrap.js?v={}\"></script>",
+        FRONTEND_ASSET_VERSION
+    );
     let _ = writeln!(&mut doc, "</body>");
     let _ = writeln!(&mut doc, "</html>");
 
