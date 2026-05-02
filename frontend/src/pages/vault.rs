@@ -333,6 +333,14 @@ struct Coupon {
     code: String,
     discount_percent: i32,
     active: bool,
+    #[serde(default)]
+    valid_until: Option<String>,
+    #[serde(default)]
+    max_redemptions: Option<i32>,
+    #[serde(default)]
+    times_redeemed: i32,
+    #[serde(default)]
+    allowed_tiers: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -340,12 +348,26 @@ struct CouponUpsertPayload {
     code: String,
     discount_percent: i32,
     active: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    valid_until: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_redemptions: Option<i32>,
+    allowed_tiers: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 struct CouponUpdatePayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
     discount_percent: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     active: Option<bool>,
+    /// Three-state: missing = leave alone, Some(None) = clear, Some(Some(_)) = set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    valid_until: Option<Option<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    max_redemptions: Option<Option<i32>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    allowed_tiers: Option<Vec<String>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -645,6 +667,9 @@ pub fn VaultPage(lang: Language) -> Element {
     let mut new_coupon_code = use_signal(String::new);
     let mut new_coupon_discount = use_signal(|| 10_i32);
     let mut new_coupon_active = use_signal(|| true);
+    let mut new_coupon_valid_until = use_signal(String::new);
+    let mut new_coupon_max_redemptions = use_signal(String::new);
+    let mut new_coupon_allowed_tiers = use_signal(String::new);
     let mut newsletter_subject = use_signal(String::new);
     let mut newsletter_html = use_signal(String::new);
     let newsletter_status = use_signal(|| Option::<String>::None);
@@ -1123,6 +1148,9 @@ pub fn VaultPage(lang: Language) -> Element {
             new_coupon_code,
             new_coupon_discount,
             new_coupon_active,
+            new_coupon_valid_until,
+            new_coupon_max_redemptions,
+            new_coupon_allowed_tiers,
             coupon_error
         ];
         move |_| {
@@ -1135,12 +1163,20 @@ pub fn VaultPage(lang: Language) -> Element {
                     coupon_error.set(Some("Coupon code is required.".to_string()));
                     return;
                 }
+                let valid_until = parse_admin_datetime_input(&new_coupon_valid_until.read());
+                let max_redemptions =
+                    parse_admin_optional_positive_int(&new_coupon_max_redemptions.read());
+                let allowed_tiers =
+                    parse_admin_tier_list(&new_coupon_allowed_tiers.read());
                 coupon_error.set(None);
                 spawn_local(async move {
                     let payload = CouponUpsertPayload {
                         code,
                         discount_percent: discount,
                         active,
+                        valid_until,
+                        max_redemptions,
+                        allowed_tiers,
                     };
                     match create_coupon(payload).await {
                         Ok(coupon) => {
@@ -1164,10 +1200,22 @@ pub fn VaultPage(lang: Language) -> Element {
         move |code: String| {
             #[cfg(target_arch = "wasm32")]
             {
-                let (discount_percent, active) = {
+                let (
+                    discount_percent,
+                    active,
+                    valid_until,
+                    max_redemptions,
+                    allowed_tiers,
+                ) = {
                     let list = coupons.read();
                     match list.iter().find(|c| c.code == code) {
-                        Some(coupon) => (coupon.discount_percent, coupon.active),
+                        Some(coupon) => (
+                            coupon.discount_percent,
+                            coupon.active,
+                            coupon.valid_until.clone(),
+                            coupon.max_redemptions,
+                            coupon.allowed_tiers.clone(),
+                        ),
                         None => return,
                     }
                 };
@@ -1175,6 +1223,13 @@ pub fn VaultPage(lang: Language) -> Element {
                     let payload = CouponUpdatePayload {
                         discount_percent: Some(discount_percent),
                         active: Some(active),
+                        // Always send the three optional fields as `Some(...)` so
+                        // the backend takes our local view of "set or cleared",
+                        // matching the vault edit semantics (admin sees a value,
+                        // admin saves: that value wins).
+                        valid_until: Some(valid_until),
+                        max_redemptions: Some(max_redemptions),
+                        allowed_tiers: Some(allowed_tiers),
                     };
                     match update_coupon(code.clone(), payload).await {
                         Ok(updated) => {
@@ -1891,6 +1946,36 @@ pub fn VaultPage(lang: Language) -> Element {
             let mut list = coupons.write();
             if let Some(coupon) = list.iter_mut().find(|c| c.code == code) {
                 coupon.active = value;
+            }
+        }
+    };
+
+    let mut set_coupon_valid_until = {
+        to_owned![coupons];
+        move |code: String, raw: String| {
+            let mut list = coupons.write();
+            if let Some(coupon) = list.iter_mut().find(|c| c.code == code) {
+                coupon.valid_until = parse_admin_datetime_input(&raw);
+            }
+        }
+    };
+
+    let mut set_coupon_max_redemptions = {
+        to_owned![coupons];
+        move |code: String, raw: String| {
+            let mut list = coupons.write();
+            if let Some(coupon) = list.iter_mut().find(|c| c.code == code) {
+                coupon.max_redemptions = parse_admin_optional_positive_int(&raw);
+            }
+        }
+    };
+
+    let mut set_coupon_allowed_tiers = {
+        to_owned![coupons];
+        move |code: String, raw: String| {
+            let mut list = coupons.write();
+            if let Some(coupon) = list.iter_mut().find(|c| c.code == code) {
+                coupon.allowed_tiers = parse_admin_tier_list(&raw);
             }
         }
     };
@@ -4418,6 +4503,39 @@ pub fn VaultPage(lang: Language) -> Element {
                             },
                         }
                     }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Valid until (UTC, optional)" }
+                        input {
+                            id: "vault-coupon-new-valid-until",
+                            class: "form-control",
+                            r#type: "datetime-local",
+                            value: "{new_coupon_valid_until.read()}",
+                            oninput: move |evt| new_coupon_valid_until.set(evt.value()),
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Max redemptions (blank = unlimited)" }
+                        input {
+                            id: "vault-coupon-new-max-redemptions",
+                            class: "form-control",
+                            r#type: "number",
+                            min: "1",
+                            placeholder: "unlimited",
+                            value: "{new_coupon_max_redemptions.read()}",
+                            oninput: move |evt| new_coupon_max_redemptions.set(evt.value()),
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Allowed tiers (comma-separated, blank = all)" }
+                        input {
+                            id: "vault-coupon-new-allowed-tiers",
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "basic,pro,advanced",
+                            value: "{new_coupon_allowed_tiers.read()}",
+                            oninput: move |evt| new_coupon_allowed_tiers.set(evt.value()),
+                        }
+                    }
                     div { style: "display: flex; align-items: center; gap: 0.5rem; padding-top: 1.5rem;",
                         input {
                             id: "vault-coupon-new-active",
@@ -4450,12 +4568,26 @@ pub fn VaultPage(lang: Language) -> Element {
                                 let code = coupon.code.clone();
                                 let code_for_discount = code.clone();
                                 let code_for_active = code.clone();
+                                let code_for_valid = code.clone();
+                                let code_for_max = code.clone();
+                                let code_for_tiers = code.clone();
                                 let code_for_save = code.clone();
                                 let code_for_delete = code.clone();
                                 let current_discount = coupon.discount_percent;
                                 let current_active = coupon.active;
+                                let current_valid_until_input = coupon
+                                    .valid_until
+                                    .as_deref()
+                                    .map(format_datetime_for_input)
+                                    .unwrap_or_default();
+                                let current_max = coupon
+                                    .max_redemptions
+                                    .map(|v| v.to_string())
+                                    .unwrap_or_default();
+                                let current_tiers_csv = coupon.allowed_tiers.join(",");
+                                let times_redeemed = coupon.times_redeemed;
                                 rsx! {
-                                    div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem;",
+                                    div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem;",
                                         div { style: "min-width: 160px; font-weight: 700; color: var(--text-light);", "{coupon.code}" }
                                         div { style: "display: flex; align-items: center; gap: 0.5rem;",
                                             span { style: "color: var(--text-muted); font-size: 0.85rem;", "Discount %" }
@@ -4471,6 +4603,38 @@ pub fn VaultPage(lang: Language) -> Element {
                                                     }
                                                 },
                                                 style: "width: 90px;",
+                                            }
+                                        }
+                                        div { style: "display: flex; flex-direction: column; gap: 0.25rem;",
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Valid until (UTC)" }
+                                            input {
+                                                class: "form-control",
+                                                r#type: "datetime-local",
+                                                value: "{current_valid_until_input}",
+                                                oninput: move |evt| set_coupon_valid_until(code_for_valid.clone(), evt.value()),
+                                                style: "min-width: 200px;",
+                                            }
+                                        }
+                                        div { style: "display: flex; flex-direction: column; gap: 0.25rem;",
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Max redemptions ({times_redeemed} used)" }
+                                            input {
+                                                class: "form-control",
+                                                r#type: "number",
+                                                min: "1",
+                                                placeholder: "unlimited",
+                                                value: "{current_max}",
+                                                oninput: move |evt| set_coupon_max_redemptions(code_for_max.clone(), evt.value()),
+                                                style: "width: 110px;",
+                                            }
+                                        }
+                                        div { style: "display: flex; flex-direction: column; gap: 0.25rem; flex: 1; min-width: 220px;",
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Allowed tiers (blank = all)" }
+                                            input {
+                                                class: "form-control",
+                                                r#type: "text",
+                                                placeholder: "basic,pro,...",
+                                                value: "{current_tiers_csv}",
+                                                oninput: move |evt| set_coupon_allowed_tiers(code_for_tiers.clone(), evt.value()),
                                             }
                                         }
                                         div { style: "display: flex; align-items: center; gap: 0.5rem;",
@@ -5612,6 +5776,10 @@ async fn fetch_coupons() -> Result<Vec<Coupon>, String> {
                 coupons: Vec<Coupon>,
             }
             let endpoint = vault_graphql_endpoint();
+            // GraphQL schema in this build does not yet expose the
+            // valid_until / max_redemptions / allowed_tiers / times_redeemed
+            // fields; if that transport is selected, those fields fall back to
+            // Default::default() on the client. REST stays the source of truth.
             let data: CouponsData = graphql_request(
                 &endpoint,
                 "query VaultCoupons { coupons { code discount_percent: discountPercent active } }",
@@ -5726,6 +5894,47 @@ async fn delete_coupon(code: String) -> Result<(), String> {
 #[cfg(not(target_arch = "wasm32"))]
 async fn delete_coupon(_code: String) -> Result<(), String> {
     Err("Coupon delete only supported in web build.".into())
+}
+
+/// Converts the `<input type="datetime-local">` value (e.g. `2026-12-31T23:59`)
+/// into the RFC3339 string the backend expects, or `None` if blank.
+/// The browser format is local time without timezone; we treat it as UTC.
+fn parse_admin_datetime_input(raw: &str) -> Option<String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let normalized = if trimmed.matches(':').count() >= 2 {
+        trimmed.to_string()
+    } else {
+        format!("{trimmed}:00")
+    };
+    Some(format!("{normalized}Z"))
+}
+
+fn parse_admin_optional_positive_int(raw: &str) -> Option<i32> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    trimmed.parse::<i32>().ok().filter(|v| *v >= 1)
+}
+
+fn parse_admin_tier_list(raw: &str) -> Vec<String> {
+    raw.split(',')
+        .map(|t| t.trim().to_lowercase())
+        .filter(|t| !t.is_empty())
+        .collect()
+}
+
+/// Converts an RFC3339 timestamp from the server (e.g. `2026-12-31T23:59:00Z`)
+/// into the `YYYY-MM-DDTHH:MM` form a `<input type="datetime-local">` accepts.
+fn format_datetime_for_input(raw: &str) -> String {
+    raw.split('.').next().unwrap_or(raw)
+        .trim_end_matches('Z')
+        .chars()
+        .take(16)
+        .collect()
 }
 
 #[cfg(target_arch = "wasm32")]

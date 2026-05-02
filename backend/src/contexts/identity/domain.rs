@@ -11,13 +11,31 @@ pub fn map_auth_error_public(err: crate::auth::AuthError) -> (StatusCode, String
             StatusCode::FORBIDDEN,
             "Please confirm your email before logging in.".into(),
         ),
-        crate::auth::AuthError::TwoFactorRequired => (
+        crate::auth::AuthError::TwoFactorRequired {
+            email_required,
+            totp_required,
+        } => (
             StatusCode::UNAUTHORIZED,
-            "Two-factor authentication required. Check your email for the verification code.".into(),
+            serde_json::json!({
+                "error": "Two-factor authentication required.",
+                "code": "two_factor_required",
+                "email_otp_required": email_required,
+                "totp_required": totp_required,
+            })
+            .to_string(),
         ),
-        crate::auth::AuthError::TwoFactorInvalid => (
+        crate::auth::AuthError::TwoFactorInvalid {
+            email_required,
+            totp_required,
+        } => (
             StatusCode::UNAUTHORIZED,
-            "Invalid two-factor authentication code.".into(),
+            serde_json::json!({
+                "error": "Invalid two-factor authentication code.",
+                "code": "two_factor_invalid",
+                "email_otp_required": email_required,
+                "totp_required": totp_required,
+            })
+            .to_string(),
         ),
         crate::auth::AuthError::AdminApprovalRequired => (
             StatusCode::FORBIDDEN,

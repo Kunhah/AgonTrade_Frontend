@@ -29,6 +29,18 @@ pub fn public_routes() -> Router {
             get(crypto_payment::crypto_status),
         )
         .route("/api/payment/webhook", post(stripe_payment::handle_webhook))
+        .route(
+            "/api/payment/annual-installments/status",
+            get(stripe_payment::annual_installment_status),
+        )
+        .route(
+            "/api/payment/annual-installments/cancel",
+            post(stripe_payment::cancel_annual_installments),
+        )
+        .route(
+            "/api/payment/annual-installments/resume",
+            post(stripe_payment::resume_annual_installments),
+        )
         .route("/payment/success", get(stripe_payment::payment_success))
         .route("/payment/cancel", get(stripe_payment::payment_cancel))
 }

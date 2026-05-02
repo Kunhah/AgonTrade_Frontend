@@ -441,7 +441,12 @@ impl ApiClient {
                         .get("message")
                         .and_then(|msg| msg.as_str())
                         .map(str::to_string)
-                        .or_else(|| value.get("error").and_then(|msg| msg.as_str()).map(str::to_string))
+                        .or_else(|| {
+                            value
+                                .get("error")
+                                .and_then(|msg| msg.as_str())
+                                .map(str::to_string)
+                        })
                 })
                 .unwrap_or_else(|| text.clone());
             return Err(format!("HTTP {}: {}", status.as_u16(), detail));
@@ -596,7 +601,8 @@ impl ApiClient {
 
     // Generic authed endpoints returning Value
     pub async fn get_json(&self, token: &str, path: &str) -> Result<Value, String> {
-        self.grpc_json("GET", path, None, self.auth_headers(token)).await
+        self.grpc_json("GET", path, None, self.auth_headers(token))
+            .await
     }
 
     pub async fn get_admin_json(&self, token: &str, path: &str) -> Result<Value, String> {

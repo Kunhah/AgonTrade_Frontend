@@ -35,7 +35,7 @@ pub fn LoginPage(lang: Language) -> Element {
                 if let Some(val) = decoded_query_param("registered") {
                     if !val.is_empty() && val != "0" {
                         registered_message.set(Some(
-                            "Registration successful. Check your email to confirm, then log in.".to_string(),
+                            crate::i18n::t(language, "register.success.notice").to_string(),
                         ));
                         show_allowance_prompt.set(true);
                         allowance_referrer.set(decoded_query_param("ref"));
@@ -74,7 +74,11 @@ pub fn LoginPage(lang: Language) -> Element {
             main { class: "main-content", style: "padding-top: 5.5rem;",
                 div { class: "container",
                     if let Some(msg) = registered_message.read().clone() {
-                        div { class: "alert alert-success", style: "margin-bottom: 1rem;", "{msg}" }
+                        div { class: "eq-panel eq-panel--accent eq-panel--tight eq-panel--no-crosshair",
+                            style: "margin-bottom: 1rem; display: flex; align-items: center; gap: 0.75rem;",
+                            span { class: "eq-pill eq-pill--accent eq-live" }
+                            p { style: "margin: 0; color: var(--eq-body-ink);", "{msg}" }
+                        }
                     }
                     if *show_allowance_prompt.read() {
                         AllowanceApprovalCard {
@@ -85,7 +89,7 @@ pub fn LoginPage(lang: Language) -> Element {
                     AuthPanel {
                         lang: language,
                         allow_register: true,
-                        restore_session: false,
+                        restore_session: true,
                         on_login: handle_auth,
                     }
                 }
@@ -107,9 +111,16 @@ struct PendingCheckout {
 #[cfg(target_arch = "wasm32")]
 fn pending_checkout_from_query() -> Option<PendingCheckout> {
     let tier = decoded_query_param("tier")?;
-    let billing = decoded_query_param("billing").unwrap_or_else(|| "monthly".to_string());
+    let billing = decoded_query_param("billing")
+        .filter(|value| matches!(value.as_str(), "monthly" | "annual" | "annual_installments"))
+        .unwrap_or_else(|| "monthly".to_string());
     let payment_method =
-        decoded_query_param("payment_method").unwrap_or_else(|| "card".to_string());
+        decoded_query_param("payment_method")
+            .map(|value| match value.as_str() {
+                "card" | "link" | "paypal" | "wallet" => "stripe".to_string(),
+                other => other.to_string(),
+            })
+            .unwrap_or_else(|| "stripe".to_string());
     Some(PendingCheckout {
         tier,
         billing,

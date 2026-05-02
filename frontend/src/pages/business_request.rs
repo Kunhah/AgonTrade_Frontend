@@ -6,6 +6,7 @@ use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_text;
 
+use crate::components::captcha::Captcha;
 use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, business_request_seo};
 
@@ -27,6 +28,24 @@ pub fn BusinessRequestPage(lang: Language) -> Element {
     let status = use_signal(|| Option::<String>::None);
     let error = use_signal(|| Option::<String>::None);
     let sending = use_signal(|| false);
+    let mut captcha_token = use_signal(|| Option::<String>::None);
+
+    use_hook(move || {
+        #[cfg(target_arch = "wasm32")]
+        {
+            if business_query_param("topic").as_deref() == Some("performance-billing") {
+                let tier = business_query_param("tier").unwrap_or_default();
+                let billing = business_query_param("billing").unwrap_or_default();
+                let tier_label = if tier.is_empty() { "(unspecified)".to_string() } else { tier };
+                let billing_label = if billing.is_empty() { "(unspecified)".to_string() } else { billing };
+                let prefill = format!(
+                    "Performance billing request — interested tier: {}, billing cycle: {}. Please contact me to set up performance-tied billing.",
+                    tier_label, billing_label,
+                );
+                notes.set(prefill);
+            }
+        }
+    });
 
     let submit = {
         to_owned![
@@ -39,13 +58,24 @@ pub fn BusinessRequestPage(lang: Language) -> Element {
             notes,
             status,
             error,
-            sending
+            sending,
+            captcha_token
         ];
         move |_| {
             let email = contact_email.read().trim().to_string();
             let org = org_name.read().trim().to_string();
             if email.is_empty() || org.is_empty() {
                 error.set(Some(t(language, "business.request.error.required").to_string()));
+                status.set(None);
+                return;
+            }
+            let captcha_value = captcha_token.read().clone();
+            if captcha_value
+                .as_ref()
+                .map(|v| v.trim().is_empty())
+                .unwrap_or(true)
+            {
+                error.set(Some(t(language, "captcha.required").to_string()));
                 status.set(None);
                 return;
             }
@@ -62,6 +92,7 @@ pub fn BusinessRequestPage(lang: Language) -> Element {
                     deployment: deployment.read().trim().to_string(),
                     volume_estimate: volume.read().trim().to_string(),
                     notes: notes.read().trim().to_string(),
+                    cf_turnstile_token: captcha_value.clone(),
                 };
                 let mut status = status.clone();
                 let mut error = error.clone();
@@ -162,6 +193,16 @@ pub fn BusinessRequestPage(lang: Language) -> Element {
                             value: "{notes.read()}",
                             oninput: move |evt| notes.set(evt.value()),
                         }
+                        div { style: "margin: 0.6rem 0;",
+                            Captcha {
+                                lang: language,
+                                theme: "dark".to_string(),
+                                on_token: {
+                                    let mut t = captcha_token;
+                                    move |token: Option<String>| t.set(token)
+                                },
+                            }
+                        }
                         button {
                             class: "btn btn-primary-custom",
                             disabled: *sending.read(),
@@ -184,6 +225,7 @@ struct BusinessRequestPayload {
     deployment: String,
     volume_estimate: String,
     notes: String,
+    cf_turnstile_token: Option<String>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -196,4 +238,12 @@ async fn send_business_request(payload: BusinessRequestPayload) -> Result<String
 #[cfg(not(target_arch = "wasm32"))]
 async fn send_business_request(_payload: BusinessRequestPayload) -> Result<String, String> {
     Err(t(Language::EnUs, "business.request.status.web_only").to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn business_query_param(name: &str) -> Option<String> {
+    let window = web_sys::window()?;
+    let search = window.location().search().ok()?;
+    let params = web_sys::UrlSearchParams::new_with_str(&search).ok()?;
+    params.get(name).filter(|v| !v.is_empty())
 }

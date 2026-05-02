@@ -1,3 +1,14 @@
 [target.wasm32-unknown-unknown]
 rustflags = ["--cfg", "getrandom_backend=\"wasm_js\""]
 
+[target.aarch64-linux-android]
+linker = "scripts/android-aarch64-clang.sh"
+ar = "scripts/android-llvm-ar.sh"
+
+[env]
+"CC_aarch64-linux-android" = { value = "scripts/android-aarch64-clang.sh", relative = true }
+"CC_aarch64_linux_android" = { value = "scripts/android-aarch64-clang.sh", relative = true }
+"CXX_aarch64-linux-android" = { value = "scripts/android-aarch64-clang++.sh", relative = true }
+"CXX_aarch64_linux_android" = { value = "scripts/android-aarch64-clang++.sh", relative = true }
+"AR_aarch64-linux-android" = { value = "scripts/android-llvm-ar.sh", relative = true }
+"AR_aarch64_linux_android" = { value = "scripts/android-llvm-ar.sh", relative = true }

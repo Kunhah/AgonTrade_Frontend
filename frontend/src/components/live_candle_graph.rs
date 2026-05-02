@@ -18,6 +18,8 @@ use {
 use crate::utils::grpc_proxy::grpc_text;
 
 use super::candle_graph::{Candle, CandleGraph};
+use super::pro_candle_graph::ProCandleGraph;
+use crate::i18n::Language;
 
 const MAX_CANDLES: usize = 72;
 // Prefer standard TLS port 443 so production proxies/firewalls are less likely to block it.
@@ -32,16 +34,87 @@ const STATUS_CONNECTED_COINBASE: &str = "Connected (Coinbase)";
 const STATUS_CONNECTED_BITSTAMP: &str = "Connected (Bitstamp)";
 const STATUS_SWITCHING: &str = "Switching broker...";
 
+fn live_graph_text(lang: Language, key: &'static str) -> &'static str {
+    match lang {
+        Language::EnUs => match key {
+            "connecting" => "Connecting...",
+            "fetching" => "Fetching history...",
+            "offline" => "Offline preview",
+            "error" => "Error",
+            "bot_data" => "Bot Data",
+            "live" => "Live",
+            "no_data_ssr" => "No data (SSR)",
+            _ => key,
+        },
+        Language::PtBr => match key {
+            "connecting" => "Conectando...",
+            "fetching" => "Buscando historico...",
+            "offline" => "Previa offline",
+            "error" => "Erro",
+            "bot_data" => "Dados do Bot",
+            "live" => "Ao vivo",
+            "no_data_ssr" => "Sem dados (SSR)",
+            _ => live_graph_text(Language::EnUs, key),
+        },
+        Language::Es => match key {
+            "connecting" => "Conectando...",
+            "fetching" => "Cargando historial...",
+            "offline" => "Vista previa offline",
+            "error" => "Error",
+            "bot_data" => "Datos del Bot",
+            "live" => "En vivo",
+            "no_data_ssr" => "Sin datos (SSR)",
+            _ => live_graph_text(Language::EnUs, key),
+        },
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum DataSource {
-    Binance { symbol: String, interval: String },
-    TradingBot { bot_id: String, ws_url: String },
+    Binance {
+        symbol: String,
+        interval: String,
+    },
+    TradingBot {
+        bot_id: String,
+        ws_url: String,
+        // Optional Binance-compatible symbol (e.g. "BTCUSDT") used to seed the
+        // chart with historical klines while the bot websocket establishes.
+        symbol: Option<String>,
+        // Optional interval ("1m"|"5m"|...) for that historical seed.
+        interval: Option<String>,
+    },
     Mock,
 }
 
 impl Default for DataSource {
     fn default() -> Self {
         DataSource::Mock
+    }
+}
+
+impl DataSource {
+    pub fn trading_bot(bot_id: impl Into<String>, ws_url: impl Into<String>) -> Self {
+        DataSource::TradingBot {
+            bot_id: bot_id.into(),
+            ws_url: ws_url.into(),
+            symbol: None,
+            interval: None,
+        }
+    }
+
+    pub fn trading_bot_with_history(
+        bot_id: impl Into<String>,
+        ws_url: impl Into<String>,
+        symbol: impl Into<String>,
+        interval: impl Into<String>,
+    ) -> Self {
+        DataSource::TradingBot {
+            bot_id: bot_id.into(),
+            ws_url: ws_url.into(),
+            symbol: Some(symbol.into()),
+            interval: Some(interval.into()),
+        }
     }
 }
 
@@ -58,6 +131,27 @@ pub struct BotIchimokuSnapshot {
     pub kijun_sen: Option<f64>,
     pub senkou_span_a: Option<f64>,
     pub senkou_span_b: Option<f64>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CandleStats {
+    pub count: usize,
+    pub lowest: Option<f64>,
+    pub highest: Option<f64>,
+    pub ma_fast: Option<f64>,
+    pub ma_slow: Option<f64>,
+    pub last_volume: Option<f64>,
+    pub time_start: Option<String>,
+    pub time_end: Option<String>,
+    pub last_price: Option<f64>,
+    pub rsi: Option<f64>,
+    pub macd: Option<f64>,
+    pub macd_signal: Option<f64>,
+    pub ema_short: Option<f64>,
+    pub ema_long: Option<f64>,
+    pub vwap: Option<f64>,
+    pub bollinger_upper: Option<f64>,
+    pub bollinger_lower: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -196,29 +290,38 @@ impl Drop for WsHandle {
 
 #[component]
 pub fn LiveCandleGraph(
+    #[props(default = Language::EnUs)] lang: Language,
     #[props(default = DataSource::Mock)] source: DataSource,
     #[props(default = 260)] height: u32,
     #[props(default)] on_bot_snapshot: Option<EventHandler<BotRealtimeSnapshot>>,
+    #[props(default)] on_candle_stats: Option<EventHandler<CandleStats>>,
+    /// When true, renders the pro-grade chart with crosshair, tooltip, zoom, pan,
+    /// and interval selector. Otherwise the simple inline candle graph is shown.
+    #[props(default = false)] pro: bool,
+    /// Called when the user clicks an interval button (only fires when pro=true).
+    #[props(default)] on_interval_change: Option<EventHandler<String>>,
 ) -> Element {
     let mut candles = use_signal(Vec::<Candle>::new);
-    let mut connection_status = use_signal(|| "Connecting...");
+    let mut connection_status = use_signal(|| live_graph_text(lang, "connecting"));
     let mut display_pair = use_signal(|| "BTC/USDT".to_string());
     let mut display_timeframe = use_signal(|| "1m".to_string());
     let _attempted_source = use_signal(|| Option::<String>::None);
-    let source_state = use_memo(move || source.clone());
 
     #[cfg(target_arch = "wasm32")]
     let ws_handle: Signal<Option<Rc<RefCell<Option<WsHandle>>>>> = use_signal(|| None);
 
     #[cfg(target_arch = "wasm32")]
     {
-        let source_state_for_effect = source_state.clone();
         #[cfg(target_arch = "wasm32")]
         let mut ws_handle = ws_handle.clone();
         let mut attempted_source = _attempted_source.clone();
 
-        use_effect(move || {
-            let source_clone = source_state_for_effect.read().clone();
+        // use_reactive! turns the non-reactive `source` prop into a reactive
+        // dependency, so the effect actually re-runs when the parent passes a
+        // new source (e.g. when the homepage's landing bot loads async and
+        // upgrades the source from Mock → Binance/TradingBot).
+        use_effect(use_reactive!(|source| {
+            let source_clone = source.clone();
             let fallback_stage = Rc::new(Cell::new(0u8));
             let source_key = data_source_key(&source_clone);
             if attempted_source.peek().as_deref() == Some(source_key.as_str()) {
@@ -238,7 +341,7 @@ pub fn LiveCandleGraph(
                 DataSource::Binance { symbol, interval } => {
                     display_pair.set(format_pair(symbol));
                     display_timeframe.set(interval.clone());
-                    connection_status.set("Fetching history...");
+                    connection_status.set(live_graph_text(lang, "fetching"));
                     spawn_local({
                         let mut candles = candles.clone();
                         let mut status = connection_status.clone();
@@ -246,10 +349,10 @@ pub fn LiveCandleGraph(
                             TimeoutFuture::new(4000).await;
                             let status_value = *status.read();
                             if candles.read().is_empty()
-                                && (status_value == "Fetching history..." || status_value == "Connecting...")
+                                && (status_value == live_graph_text(lang, "fetching") || status_value == live_graph_text(lang, "connecting"))
                             {
                                 candles.set(mock_live_candles());
-                                status.set("Offline preview");
+                                status.set(live_graph_text(lang, "offline"));
                             }
                         }
                     });
@@ -263,13 +366,13 @@ pub fn LiveCandleGraph(
                                 Ok(list) => {
                                     candles.set(list);
                                     if *status.read() != "Connected" {
-                                        status.set("Connecting...");
+                                        status.set(live_graph_text(lang, "connecting"));
                                     }
                                 }
                                 Err(_) => {
                                     if *status.read() != "Connected" {
                                         candles.set(mock_live_candles());
-                                        status.set("Offline preview");
+                                        status.set(live_graph_text(lang, "offline"));
                                     }
                                 }
                             }
@@ -345,7 +448,7 @@ pub fn LiveCandleGraph(
                                 ),
                                 _ => {
                                     log_ws("fallback", "all websocket providers failed; using offline preview");
-                                    status.set("Offline preview");
+                                    status.set(live_graph_text(lang, "offline"));
                                     candles.set(mock_live_candles());
                                     None
                                 }
@@ -354,7 +457,7 @@ pub fn LiveCandleGraph(
                                 ws_handle.set(Some(Rc::new(RefCell::new(Some(handle)))));
                                 fallback_running_for_closure.set(false);
                             } else if stage >= 2 {
-                                status.set("Offline preview");
+                                status.set(live_graph_text(lang, "offline"));
                                 candles.set(mock_live_candles());
                                 fallback_running_for_closure.set(false);
                             } else if let Some(next) = fallback_next {
@@ -378,17 +481,44 @@ pub fn LiveCandleGraph(
                         candles,
                         connection_status,
                         Some(fallback.clone()),
+                        on_bot_snapshot.clone(),
                     ) {
                         ws_handle.set(Some(Rc::new(RefCell::new(Some(handle)))));
                     } else {
-                        connection_status.set("Error");
+                        connection_status.set(live_graph_text(lang, "error"));
                         (*fallback.borrow_mut())();
                     }
                 }
-                DataSource::TradingBot { bot_id: _, ws_url } => {
-                    display_pair.set("Bot Data".to_string());
-                    display_timeframe.set("Live".to_string());
-                    connection_status.set("Connecting...");
+                DataSource::TradingBot {
+                    bot_id: _,
+                    ws_url,
+                    symbol,
+                    interval,
+                } => {
+                    if let Some(sym) = symbol.as_ref() {
+                        display_pair.set(format_pair(sym));
+                    } else {
+                        display_pair.set(live_graph_text(lang, "bot_data").to_string());
+                    }
+                    if let Some(iv) = interval.as_ref() {
+                        display_timeframe.set(iv.clone());
+                    } else {
+                        display_timeframe.set(live_graph_text(lang, "live").to_string());
+                    }
+                    connection_status.set(live_graph_text(lang, "connecting"));
+                    // Seed history from Binance when a fallback symbol+interval is provided.
+                    if let (Some(sym), Some(iv)) = (symbol.clone(), interval.clone()) {
+                        spawn_local({
+                            let mut candles = candles.clone();
+                            async move {
+                                if let Ok(list) = fetch_binance_klines(&sym, &iv).await {
+                                    if candles.read().is_empty() && !list.is_empty() {
+                                        candles.set(list);
+                                    }
+                                }
+                            }
+                        });
+                    }
                     spawn_local({
                         let mut candles = candles.clone();
                         let mut status = connection_status.clone();
@@ -396,10 +526,10 @@ pub fn LiveCandleGraph(
                             TimeoutFuture::new(4000).await;
                             let status_value = *status.read();
                             if candles.read().is_empty()
-                                && (status_value == "Connecting..." || status_value == "Error")
+                                && (status_value == live_graph_text(lang, "connecting") || status_value == live_graph_text(lang, "error"))
                             {
                                 candles.set(mock_live_candles());
-                                status.set("Offline preview");
+                                status.set(live_graph_text(lang, "offline"));
                             }
                         }
                     });
@@ -411,34 +541,59 @@ pub fn LiveCandleGraph(
                     ) {
                         ws_handle.set(Some(Rc::new(RefCell::new(Some(handle)))));
                     } else {
-                        connection_status.set("Error");
+                        connection_status.set(live_graph_text(lang, "error"));
                     }
                 }
                 DataSource::Mock => {
                     candles.set(mock_live_candles());
-                    connection_status.set("Offline preview");
+                    connection_status.set(live_graph_text(lang, "offline"));
                 }
             }
-        });
+        }));
     }
 
     #[cfg(not(target_arch = "wasm32"))]
     {
         use_effect(move || {
             candles.set(Vec::new());
-            connection_status.set("No data (SSR)");
+            connection_status.set(live_graph_text(lang, "no_data_ssr"));
         });
     }
 
     let current_candles = candles.read().clone();
+    {
+        let handler = on_candle_stats.clone();
+        let candles_signal = candles.clone();
+        use_effect(move || {
+            let current = candles_signal.read().clone();
+            let stats = compute_candle_stats(&current);
+            if let Some(handler) = handler.as_ref() {
+                handler.call(stats);
+            }
+        });
+    }
     let pair = display_pair.read().clone();
     let timeframe = display_timeframe.read().clone();
     let status = *connection_status.read();
     let is_connected = status.starts_with("Connected");
-    let is_connecting = matches!(
-        status,
-        "Connecting..." | "Fetching history..." | STATUS_SWITCHING
-    );
+    let is_connecting = status == live_graph_text(lang, "connecting")
+        || status == live_graph_text(lang, "fetching")
+        || status == STATUS_SWITCHING;
+
+    if pro {
+        return rsx! {
+            ProCandleGraph {
+                pair: pair,
+                timeframe: timeframe,
+                data: current_candles,
+                height: height,
+                status_label: status.to_string(),
+                is_connected: is_connected,
+                is_connecting: is_connecting,
+                on_interval_change: on_interval_change.clone(),
+            }
+        };
+    }
 
     rsx! {
         div {
@@ -481,7 +636,16 @@ fn format_pair(symbol: &str) -> String {
 fn data_source_key(source: &DataSource) -> String {
     match source {
         DataSource::Binance { symbol, interval } => format!("binance:{symbol}:{interval}"),
-        DataSource::TradingBot { bot_id, ws_url } => format!("bot:{bot_id}:{ws_url}"),
+        DataSource::TradingBot {
+            bot_id,
+            ws_url,
+            symbol,
+            interval,
+        } => format!(
+            "bot:{bot_id}:{ws_url}:{}:{}",
+            symbol.as_deref().unwrap_or("-"),
+            interval.as_deref().unwrap_or("-"),
+        ),
         DataSource::Mock => "mock".to_string(),
     }
 }
@@ -675,6 +839,170 @@ fn extract_text_from_message(e: &MessageEvent) -> Option<String> {
     None
 }
 
+fn compute_candle_stats(candles: &[Candle]) -> CandleStats {
+    if candles.is_empty() {
+        return CandleStats::default();
+    }
+    let highest = candles.iter().map(|c| c.high).fold(f64::MIN, f64::max);
+    let lowest = candles.iter().map(|c| c.low).fold(f64::MAX, f64::min);
+    let last_volume = candles.last().map(|c| c.volume);
+    let last_price = candles.last().map(|c| c.close);
+    let time_start = candles.first().map(|c| c.time.clone());
+    let time_end = candles.last().map(|c| c.time.clone());
+    let ma_fast = moving_average_close(candles, 7);
+    let ma_slow = moving_average_close(candles, 21);
+    let rsi = compute_rsi(candles, 14);
+    let ema_short = compute_ema(candles, 12);
+    let ema_long = compute_ema(candles, 26);
+    let (macd, macd_signal) = compute_macd(candles);
+    let (bollinger_upper, bollinger_lower) = compute_bollinger(candles, 20, 2.0);
+    let vwap = compute_vwap(candles);
+    CandleStats {
+        count: candles.len(),
+        lowest: if lowest.is_finite() { Some(lowest) } else { None },
+        highest: if highest.is_finite() { Some(highest) } else { None },
+        ma_fast,
+        ma_slow,
+        last_volume,
+        time_start,
+        time_end,
+        last_price,
+        rsi,
+        macd,
+        macd_signal,
+        ema_short,
+        ema_long,
+        vwap,
+        bollinger_upper,
+        bollinger_lower,
+    }
+}
+
+fn moving_average_close(candles: &[Candle], period: usize) -> Option<f64> {
+    if candles.len() < period || period == 0 {
+        return None;
+    }
+    let slice = &candles[candles.len() - period..];
+    let sum: f64 = slice.iter().map(|c| c.close).sum();
+    Some(sum / period as f64)
+}
+
+fn compute_rsi(candles: &[Candle], period: usize) -> Option<f64> {
+    if candles.len() <= period || period == 0 {
+        return None;
+    }
+    let mut gains = 0.0_f64;
+    let mut losses = 0.0_f64;
+    // Wilder's smoothing seed on the first `period` differences.
+    for i in 1..=period {
+        let diff = candles[i].close - candles[i - 1].close;
+        if diff >= 0.0 {
+            gains += diff;
+        } else {
+            losses += -diff;
+        }
+    }
+    let mut avg_gain = gains / period as f64;
+    let mut avg_loss = losses / period as f64;
+    for i in (period + 1)..candles.len() {
+        let diff = candles[i].close - candles[i - 1].close;
+        let gain = if diff >= 0.0 { diff } else { 0.0 };
+        let loss = if diff < 0.0 { -diff } else { 0.0 };
+        avg_gain = (avg_gain * (period as f64 - 1.0) + gain) / period as f64;
+        avg_loss = (avg_loss * (period as f64 - 1.0) + loss) / period as f64;
+    }
+    if avg_loss == 0.0 {
+        return if avg_gain > 0.0 { Some(100.0) } else { Some(50.0) };
+    }
+    let rs = avg_gain / avg_loss;
+    Some(100.0 - 100.0 / (1.0 + rs))
+}
+
+fn compute_ema(candles: &[Candle], period: usize) -> Option<f64> {
+    if candles.len() < period || period == 0 {
+        return None;
+    }
+    let k = 2.0 / (period as f64 + 1.0);
+    // Seed with SMA of the first `period` closes.
+    let seed: f64 = candles[..period].iter().map(|c| c.close).sum::<f64>() / period as f64;
+    let mut ema = seed;
+    for candle in &candles[period..] {
+        ema = candle.close * k + ema * (1.0 - k);
+    }
+    Some(ema)
+}
+
+fn compute_ema_series(closes: &[f64], period: usize) -> Vec<f64> {
+    if closes.len() < period || period == 0 {
+        return Vec::new();
+    }
+    let k = 2.0 / (period as f64 + 1.0);
+    let mut out = Vec::with_capacity(closes.len() - period + 1);
+    let seed: f64 = closes[..period].iter().sum::<f64>() / period as f64;
+    out.push(seed);
+    let mut prev = seed;
+    for &price in &closes[period..] {
+        let next = price * k + prev * (1.0 - k);
+        out.push(next);
+        prev = next;
+    }
+    out
+}
+
+fn compute_macd(candles: &[Candle]) -> (Option<f64>, Option<f64>) {
+    if candles.len() < 35 {
+        return (None, None);
+    }
+    let closes: Vec<f64> = candles.iter().map(|c| c.close).collect();
+    let ema12 = compute_ema_series(&closes, 12);
+    let ema26 = compute_ema_series(&closes, 26);
+    if ema12.is_empty() || ema26.is_empty() {
+        return (None, None);
+    }
+    // Align ema12 and ema26 on the latest `ema26.len()` values.
+    let offset = ema12.len() - ema26.len();
+    let macd_series: Vec<f64> = (0..ema26.len())
+        .map(|i| ema12[i + offset] - ema26[i])
+        .collect();
+    let macd_last = *macd_series.last().unwrap();
+    let signal_series = compute_ema_series(&macd_series, 9);
+    let signal_last = signal_series.last().copied();
+    (Some(macd_last), signal_last)
+}
+
+fn compute_bollinger(candles: &[Candle], period: usize, stddev_mult: f64) -> (Option<f64>, Option<f64>) {
+    if candles.len() < period || period == 0 {
+        return (None, None);
+    }
+    let slice = &candles[candles.len() - period..];
+    let mean: f64 = slice.iter().map(|c| c.close).sum::<f64>() / period as f64;
+    let variance: f64 = slice
+        .iter()
+        .map(|c| {
+            let d = c.close - mean;
+            d * d
+        })
+        .sum::<f64>()
+        / period as f64;
+    let stddev = variance.sqrt();
+    (
+        Some(mean + stddev_mult * stddev),
+        Some(mean - stddev_mult * stddev),
+    )
+}
+
+fn compute_vwap(candles: &[Candle]) -> Option<f64> {
+    let total_volume: f64 = candles.iter().map(|c| c.volume).sum();
+    if total_volume <= 0.0 {
+        return None;
+    }
+    let typical_sum: f64 = candles
+        .iter()
+        .map(|c| ((c.high + c.low + c.close) / 3.0) * c.volume)
+        .sum();
+    Some(typical_sum / total_volume)
+}
+
 #[cfg(target_arch = "wasm32")]
 fn create_binance_ws(
     symbol: String,
@@ -682,6 +1010,7 @@ fn create_binance_ws(
     mut candles: Signal<Vec<Candle>>,
     mut status: Signal<&'static str>,
     fallback: Option<Rc<RefCell<dyn FnMut()>>>,
+    on_bot_snapshot: Option<EventHandler<BotRealtimeSnapshot>>,
 ) -> Option<WsHandle> {
     let stream = format!("{}@kline_{}", symbol.to_lowercase(), interval);
     let url = format!("{}/{}", BINANCE_WS_BASE, stream);
@@ -710,17 +1039,20 @@ fn create_binance_ws(
     }) as Box<dyn FnMut()>);
     ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
 
+    let on_message_symbol = symbol.clone();
     let on_message = Closure::wrap(Box::new(move |e: MessageEvent| {
         if let Some(txt) = extract_text_from_message(&e) {
             if let Ok(event) = serde_json::from_str::<BinanceKlineEvent>(&txt) {
                 let k = &event.kline;
+                let price: f64 = k.close.parse().unwrap_or(0.0);
+                let volume: f64 = k.volume.parse().unwrap_or(0.0);
                 let new_candle = Candle {
                     time: format_timestamp(k.open_time),
                     open: k.open.parse().unwrap_or(0.0),
                     high: k.high.parse().unwrap_or(0.0),
                     low: k.low.parse().unwrap_or(0.0),
-                    close: k.close.parse().unwrap_or(0.0),
-                    volume: k.volume.parse().unwrap_or(0.0),
+                    close: price,
+                    volume,
                 };
 
                 let mut current = candles.read().clone();
@@ -737,6 +1069,17 @@ fn create_binance_ws(
                 }
 
                 candles.set(current);
+
+                if let Some(handler) = on_bot_snapshot.as_ref() {
+                    let snapshot = BotRealtimeSnapshot {
+                        msg_type: Some(event.event_type.clone()),
+                        symbol: Some(on_message_symbol.clone()),
+                        price: Some(price),
+                        volume: Some(volume),
+                        ..Default::default()
+                    };
+                    handler.call(snapshot);
+                }
             }
         }
     }) as Box<dyn FnMut(MessageEvent)>);

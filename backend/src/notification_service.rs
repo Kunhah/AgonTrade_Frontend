@@ -159,13 +159,11 @@ struct NotificationEvent {
 impl NotificationService {
     pub async fn new_from_env() -> Result<Self, NotificationError> {
         dotenvy::dotenv().ok();
-        let database_url = env::var("POSTGRES_DATABASE_URL")
-            .or_else(|_| env::var("DATABASE_URL"))
-            .map_err(|_| {
-                NotificationError::Validation(
-                    "POSTGRES_DATABASE_URL or DATABASE_URL must be set".into(),
-                )
-            })?;
+        let database_url = postgres::database_url_from_env().map_err(|_| {
+            NotificationError::Validation(
+                "POSTGRES_DATABASE_URL or DATABASE_URL must be set".into(),
+            )
+        })?;
         let pool = postgres::connect(&database_url, 1, 10)
             .await
             .map_err(|e| NotificationError::Database(e.to_string()))?;
@@ -173,7 +171,11 @@ impl NotificationService {
         let telegram_bot_token = env::var("TELEGRAM_NOTIFICATION_BOT_TOKEN")
             .ok()
             .filter(|value| !value.trim().is_empty())
-            .or_else(|| env::var("TELOXIDE_TOKEN").ok().filter(|value| !value.trim().is_empty()));
+            .or_else(|| {
+                env::var("TELOXIDE_TOKEN")
+                    .ok()
+                    .filter(|value| !value.trim().is_empty())
+            });
         Ok(Self {
             pool,
             client: Client::new(),
@@ -251,10 +253,26 @@ impl NotificationService {
         .bind(telegram_chat_id)
         .bind(patch.discord_enabled.unwrap_or(current.discord_enabled))
         .bind(discord_webhook_url)
-        .bind(patch.trial_notifications.unwrap_or(current.trial_notifications))
-        .bind(patch.upgrade_notifications.unwrap_or(current.upgrade_notifications))
-        .bind(patch.incident_notifications.unwrap_or(current.incident_notifications))
-        .bind(patch.support_notifications.unwrap_or(current.support_notifications))
+        .bind(
+            patch
+                .trial_notifications
+                .unwrap_or(current.trial_notifications),
+        )
+        .bind(
+            patch
+                .upgrade_notifications
+                .unwrap_or(current.upgrade_notifications),
+        )
+        .bind(
+            patch
+                .incident_notifications
+                .unwrap_or(current.incident_notifications),
+        )
+        .bind(
+            patch
+                .support_notifications
+                .unwrap_or(current.support_notifications),
+        )
         .bind(
             patch
                 .bot_alert_notifications
@@ -328,8 +346,13 @@ impl NotificationService {
             action_url: None,
             metadata: json!({ "kind": "test" }),
         };
-        self.notify_user_by_id(user.user_id, Some(payload.channels.unwrap_or_default()), &event, email_service)
-            .await
+        self.notify_user_by_id(
+            user.user_id,
+            Some(payload.channels.unwrap_or_default()),
+            &event,
+            email_service,
+        )
+        .await
     }
 
     pub async fn notify_trial_started_by_email(
@@ -362,7 +385,8 @@ impl NotificationService {
             action_url: Some("/en-us/dashboard".to_string()),
             metadata: json!({ "kind": "trial_started" }),
         };
-        self.notify_target(target, None, &event, email_service).await
+        self.notify_target(target, None, &event, email_service)
+            .await
     }
 
     pub async fn notify_plan_upgraded_by_email(
@@ -395,7 +419,8 @@ impl NotificationService {
                 "amount_cents": amount_cents,
             }),
         };
-        self.notify_target(target, None, &event, email_service).await
+        self.notify_target(target, None, &event, email_service)
+            .await
     }
 
     pub async fn create_incident(
@@ -406,7 +431,9 @@ impl NotificationService {
     ) -> Result<IncidentRecord, NotificationError> {
         let id = Uuid::new_v4();
         let severity = payload.severity.unwrap_or_else(|| "warning".to_string());
-        let status = payload.status.unwrap_or_else(|| "investigating".to_string());
+        let status = payload
+            .status
+            .unwrap_or_else(|| "investigating".to_string());
         let resolved_at = if status.eq_ignore_ascii_case("resolved") {
             Some(Utc::now())
         } else {
@@ -463,8 +490,13 @@ impl NotificationService {
             action_url: payload.action_url,
             metadata: json!({ "kind": "admin_broadcast" }),
         };
-        self.broadcast(&event, payload.channels, payload.tier_at_least, email_service)
-            .await
+        self.broadcast(
+            &event,
+            payload.channels,
+            payload.tier_at_least,
+            email_service,
+        )
+        .await
     }
 
     pub async fn run_trial_nudge_worker(self: Arc<Self>, email_service: Arc<EmailService>) {
@@ -542,7 +574,10 @@ impl NotificationService {
                 self.dispatch_stream_order_lifecycle_event(envelope, email_service)
                     .await
             }
-            "audit.event_recorded" => self.dispatch_stream_audit_event(envelope, email_service).await,
+            "audit.event_recorded" => {
+                self.dispatch_stream_audit_event(envelope, email_service)
+                    .await
+            }
             _ => Ok(()),
         }
     }
@@ -739,7 +774,8 @@ impl NotificationService {
                     action_url: Some("/en-us/dashboard".to_string()),
                     metadata,
                 };
-                self.notify_target(target, None, &event, email_service).await?;
+                self.notify_target(target, None, &event, email_service)
+                    .await?;
             }
         }
 
@@ -798,7 +834,8 @@ impl NotificationService {
                 action_url: Some("/en-us/profile".to_string()),
                 metadata: json!({ "day": elapsed_days }),
             };
-            self.notify_target(target.clone(), None, &event, email_service).await?;
+            self.notify_target(target.clone(), None, &event, email_service)
+                .await?;
             if target.prefs.email_enabled && target.prefs.trial_notifications {
                 if let Err(err) = email_service
                     .send_trial_sequence_email(&target.email, &target.username, day)
@@ -833,7 +870,10 @@ impl NotificationService {
             let user_id: Uuid = row.try_get("user_id").map_err(db_err)?;
             let event_id: Uuid = row.try_get("event_id").map_err(db_err)?;
             let status: String = row.try_get("status").map_err(db_err)?;
-            if !matches!(status.as_str(), "rejected" | "failed" | "cancelled" | "expired") {
+            if !matches!(
+                status.as_str(),
+                "rejected" | "failed" | "cancelled" | "expired"
+            ) {
                 continue;
             }
 
@@ -1003,7 +1043,8 @@ impl NotificationService {
                         action_url: Some("/en-us/dashboard".to_string()),
                         metadata,
                     };
-                    self.notify_target(target, None, &event, email_service).await?;
+                    self.notify_target(target, None, &event, email_service)
+                        .await?;
                 }
             }
         }
@@ -1068,7 +1109,8 @@ impl NotificationService {
         let Some(target) = self.lookup_target_by_id(user_id).await? else {
             return Ok(());
         };
-        self.notify_target(target, channels, event, email_service).await
+        self.notify_target(target, channels, event, email_service)
+            .await
     }
 
     pub async fn notify_bot_stopped(
@@ -1097,7 +1139,8 @@ impl NotificationService {
             action_url: Some("/en-us/dashboard".to_string()),
             metadata: json!({ "bot_id": bot_id, "bot_name": bot_name, "symbol": symbol }),
         };
-        self.notify_user_by_id(user_id, None, &event, email_service).await
+        self.notify_user_by_id(user_id, None, &event, email_service)
+            .await
     }
 
     async fn notify_target(
@@ -1115,10 +1158,7 @@ impl NotificationService {
             && category_enabled(&target.prefs, &event.category)
             && !target.email.trim().is_empty()
         {
-            match self
-                .deliver_email(&target, event, email_service)
-                .await
-            {
+            match self.deliver_email(&target, event, email_service).await {
                 Ok(()) => {}
                 Err(err) => last_error = Some(err.to_string()),
             }
@@ -1190,16 +1230,20 @@ impl NotificationService {
                 "Telegram delivery unavailable: missing TELEGRAM_NOTIFICATION_BOT_TOKEN".into(),
             )
         })?;
-        let chat_id = target
-            .prefs
-            .telegram_chat_id
-            .as_deref()
-            .ok_or_else(|| NotificationError::Validation("Telegram chat id is missing".into()))?;
-        let id = self.insert_delivery(target.user_id, event, "telegram").await?;
+        let chat_id =
+            target.prefs.telegram_chat_id.as_deref().ok_or_else(|| {
+                NotificationError::Validation("Telegram chat id is missing".into())
+            })?;
+        let id = self
+            .insert_delivery(target.user_id, event, "telegram")
+            .await?;
         let text = render_chat_message(event);
         let response = self
             .client
-            .post(format!("https://api.telegram.org/bot{}/sendMessage", bot_token))
+            .post(format!(
+                "https://api.telegram.org/bot{}/sendMessage",
+                bot_token
+            ))
             .json(&json!({
                 "chat_id": chat_id,
                 "text": text,
@@ -1222,12 +1266,12 @@ impl NotificationService {
         target: &NotificationTarget,
         event: &NotificationEvent,
     ) -> Result<(), NotificationError> {
-        let webhook_url = target
-            .prefs
-            .discord_webhook_url
-            .as_deref()
-            .ok_or_else(|| NotificationError::Validation("Discord webhook URL is missing".into()))?;
-        let id = self.insert_delivery(target.user_id, event, "discord").await?;
+        let webhook_url = target.prefs.discord_webhook_url.as_deref().ok_or_else(|| {
+            NotificationError::Validation("Discord webhook URL is missing".into())
+        })?;
+        let id = self
+            .insert_delivery(target.user_id, event, "discord")
+            .await?;
         let response = self
             .client
             .post(webhook_url)
@@ -1618,7 +1662,10 @@ fn extract_auth_token(headers: &HeaderMap) -> Result<String, (StatusCode, String
         }
     }
 
-    if let Some(cookie_header) = headers.get(axum::http::header::COOKIE).and_then(|v| v.to_str().ok()) {
+    if let Some(cookie_header) = headers
+        .get(axum::http::header::COOKIE)
+        .and_then(|v| v.to_str().ok())
+    {
         for part in cookie_header.split(';').map(|value| value.trim()) {
             if let Some(token) = part.strip_prefix("access_token=") {
                 return Ok(token.to_string());

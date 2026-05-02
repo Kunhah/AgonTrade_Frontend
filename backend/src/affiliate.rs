@@ -28,6 +28,15 @@ pub struct AffiliatePayout {
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct AffiliateLeaderboardEntry {
+    pub rank: i64,
+    pub affiliate_address: String,
+    pub username: Option<String>,
+    pub referral_count: i64,
+    pub total_payout_cents: i64,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AffiliateWhitelistEntry {
     pub email: String,
     pub crypto_wallet: Option<String>,
@@ -67,8 +76,7 @@ pub struct AffiliateService {
 impl AffiliateService {
     pub async fn new_from_env() -> Result<Self, String> {
         dotenvy::dotenv().ok();
-        let database_url = std::env::var("POSTGRES_DATABASE_URL")
-            .or_else(|_| std::env::var("DATABASE_URL"))
+        let database_url = postgres::database_url_from_env()
             .map_err(|_| "POSTGRES_DATABASE_URL is required".to_string())?;
         let pool = postgres::connect(&database_url, 1, 5)
             .await
@@ -423,6 +431,53 @@ impl AffiliateService {
         chain
     }
 
+    pub async fn get_leaderboard(&self, limit: i64) -> Vec<AffiliateLeaderboardEntry> {
+        let limit = limit.clamp(1, 100);
+        let rows = sqlx::query(
+            r#"
+            WITH refs AS (
+                SELECT a.affiliate_address,
+                       COUNT(*) FILTER (
+                           WHERE s.email IS NULL OR a.email <> s.email
+                       ) AS referral_count
+                FROM affiliate_attributions a
+                LEFT JOIN affiliate_sellers s ON s.affiliate_address = a.affiliate_address
+                GROUP BY a.affiliate_address
+            ),
+            pays AS (
+                SELECT affiliate_address, COALESCE(SUM(amount_cents), 0)::BIGINT AS total_cents
+                FROM affiliate_payouts
+                GROUP BY affiliate_address
+            )
+            SELECT r.affiliate_address,
+                   sel.username AS affiliate_username,
+                   r.referral_count::BIGINT AS referral_count,
+                   COALESCE(p.total_cents, 0)::BIGINT AS total_payout_cents
+            FROM refs r
+            LEFT JOIN affiliate_sellers sel ON sel.affiliate_address = r.affiliate_address
+            LEFT JOIN pays p ON p.affiliate_address = r.affiliate_address
+            WHERE r.referral_count > 0
+            ORDER BY r.referral_count DESC, total_payout_cents DESC, r.affiliate_address ASC
+            LIMIT $1
+            "#,
+        )
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default();
+
+        rows.into_iter()
+            .enumerate()
+            .map(|(idx, row)| AffiliateLeaderboardEntry {
+                rank: (idx as i64) + 1,
+                affiliate_address: row.try_get("affiliate_address").unwrap_or_default(),
+                username: row.try_get("affiliate_username").ok().flatten(),
+                referral_count: row.try_get("referral_count").unwrap_or_default(),
+                total_payout_cents: row.try_get("total_payout_cents").unwrap_or_default(),
+            })
+            .collect()
+    }
+
     pub async fn get_payouts_for_affiliate(&self, affiliate_address: &str) -> Vec<AffiliatePayout> {
         sqlx::query(
             r#"
@@ -459,7 +514,9 @@ fn affiliate_payout_from_row(row: sqlx::postgres::PgRow) -> AffiliatePayout {
         affiliate_address: row.try_get("affiliate_address").unwrap_or_default(),
         user_email: row.try_get("user_email").unwrap_or(None),
         amount_cents: row.try_get("amount_cents").unwrap_or_default(),
-        currency: row.try_get("currency").unwrap_or_else(|_| "usd".to_string()),
+        currency: row
+            .try_get("currency")
+            .unwrap_or_else(|_| "usd".to_string()),
         reason: row.try_get("reason").unwrap_or_default(),
         created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),
         subscription_id: row.try_get("subscription_id").unwrap_or(None),

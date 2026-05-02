@@ -54,7 +54,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .filter(|post| post.published)
         .collect();
 
-    render_home(default_lang, "", &out_dir)?;
+    render_root_redirect(&out_dir)?;
     render_blog(default_lang, "blog", &out_dir)?;
     for post in &blog_posts {
         render_blog_post(default_lang, &post.slug, &format!("blog/{}", post.slug), &out_dir)?;
@@ -299,6 +299,12 @@ fn render_document(
     let _ = writeln!(&mut doc, "    <meta name=\"description\" content=\"{}\">", escape_attr(&seo.description));
     let _ = writeln!(&mut doc, "    <meta name=\"robots\" content=\"index, follow\">");
     let _ = writeln!(&mut doc, "    <meta name=\"theme-color\" content=\"#00b685\">");
+    let turnstile_site_key = std::env::var("EQ_TURNSTILE_SITE_KEY").unwrap_or_default();
+    let _ = writeln!(
+        &mut doc,
+        "    <meta name=\"eq-turnstile-site-key\" content=\"{}\">",
+        escape_attr(&turnstile_site_key)
+    );
     let canonical_url = absolute_url(&site_root, &seo.path);
     let _ = writeln!(&mut doc, "    <link rel=\"canonical\" href=\"{}\">", canonical_url);
 
@@ -363,6 +369,69 @@ fn render_document(
     let _ = writeln!(&mut doc, "</html>");
 
     doc
+}
+
+fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    use std::fmt::Write;
+
+    let site_root = site_url();
+    let canonical_url = absolute_url(&site_root, "/en-us/");
+    let root_url = absolute_url(&site_root, "/");
+
+    let mut doc = String::new();
+    let _ = writeln!(&mut doc, "<!doctype html>");
+    let _ = writeln!(&mut doc, "<html lang=\"en\">");
+    let _ = writeln!(&mut doc, "<head>");
+    let _ = writeln!(&mut doc, "    <meta charset=\"UTF-8\">");
+    let _ = writeln!(&mut doc, "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">");
+    let _ = writeln!(&mut doc, "    <title>EpochalQuant Trading</title>");
+    let _ = writeln!(&mut doc, "    <meta name=\"robots\" content=\"index, follow\">");
+    let _ = writeln!(&mut doc, "    <link rel=\"canonical\" href=\"{}\">", canonical_url);
+    let _ = writeln!(&mut doc, "    <link rel=\"alternate\" hreflang=\"x-default\" href=\"{}\">", root_url);
+    for lang in available_languages() {
+        let alt_url = absolute_url(&site_root, &format!("/{}/", lang.as_path()));
+        let _ = writeln!(
+            &mut doc,
+            "    <link rel=\"alternate\" hreflang=\"{}\" href=\"{}\">",
+            lang.hreflang(),
+            alt_url
+        );
+    }
+    // Inline language-detection redirect runs before <body> is parsed, so the
+    // browser never paints a wrong-language SSR or fires entrance animations
+    // on a page that's about to be replaced.
+    let _ = writeln!(&mut doc, "    <script>");
+    let _ = writeln!(&mut doc, "      (function() {{");
+    let _ = writeln!(&mut doc, "        var langs = [];");
+    let _ = writeln!(&mut doc, "        try {{ if (Array.isArray(navigator.languages)) langs = langs.concat(navigator.languages); }} catch (e) {{}}");
+    let _ = writeln!(&mut doc, "        try {{ if (navigator.language) langs.push(navigator.language); }} catch (e) {{}}");
+    let _ = writeln!(&mut doc, "        var target = '/en-us/';");
+    let _ = writeln!(&mut doc, "        for (var i = 0; i < langs.length; i++) {{");
+    let _ = writeln!(&mut doc, "          var l = String(langs[i] || '').toLowerCase();");
+    let _ = writeln!(&mut doc, "          if (l === 'pt-br' || l === 'pt' || l === 'pt_pt') {{ target = '/pt-br/'; break; }}");
+    let _ = writeln!(&mut doc, "          if (l === 'es' || l === 'es-es' || l === 'es_mx') {{ target = '/es/'; break; }}");
+    let _ = writeln!(&mut doc, "          if (l === 'en-us' || l === 'en' || l === 'en_gb' || l === 'en-au') {{ target = '/en-us/'; break; }}");
+    let _ = writeln!(&mut doc, "        }}");
+    let _ = writeln!(&mut doc, "        window.location.replace(target);");
+    let _ = writeln!(&mut doc, "      }})();");
+    let _ = writeln!(&mut doc, "    </script>");
+    let _ = writeln!(&mut doc, "    <style>");
+    let _ = writeln!(&mut doc, "      :root {{ color-scheme: dark; }}");
+    let _ = writeln!(&mut doc, "      html, body {{ min-height: 100%; margin: 0; background: #030712; color: #edf7f4; font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }}");
+    let _ = writeln!(&mut doc, "      .eq-redirect {{ position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; padding: 1.5rem; text-align: center; }}");
+    let _ = writeln!(&mut doc, "      .eq-redirect a {{ color: #00b685; }}");
+    let _ = writeln!(&mut doc, "    </style>");
+    let _ = writeln!(&mut doc, "</head>");
+    let _ = writeln!(&mut doc, "<body>");
+    let _ = writeln!(&mut doc, "    <noscript>");
+    let _ = writeln!(&mut doc, "      <div class=\"eq-redirect\">");
+    let _ = writeln!(&mut doc, "        <p>Choose a language: <a href=\"/en-us/\">English</a> &middot; <a href=\"/pt-br/\">Portugu&ecirc;s</a> &middot; <a href=\"/es/\">Espa&ntilde;ol</a></p>");
+    let _ = writeln!(&mut doc, "      </div>");
+    let _ = writeln!(&mut doc, "    </noscript>");
+    let _ = writeln!(&mut doc, "</body>");
+    let _ = writeln!(&mut doc, "</html>");
+
+    write_page(out_dir, "", &doc)
 }
 
 fn write_page(out_dir: &Path, relative_path: &str, contents: &str) -> Result<(), Box<dyn std::error::Error>> {

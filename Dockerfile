@@ -5,6 +5,18 @@
 ARG RUST_VERSION=1.88
 FROM rust:${RUST_VERSION}-slim AS builder
 WORKDIR /usr/src/app
+
+# Pin the toolchain via env so rustup uses the channel that's *already
+# installed* in the rust image (minimal profile: cargo + rust-std + rustc),
+# instead of honoring rust-toolchain.toml's `components = ["rustfmt",
+# "clippy"]` and downloading them from static.rust-lang.org. cargo build
+# does not need clippy or rustfmt; the toml is for dev linting only.
+ENV RUSTUP_TOOLCHAIN=1.88.0
+
+# Cargo network resilience — retry transient HTTP failures.
+ENV CARGO_NET_RETRY=10
+ENV CARGO_HTTP_TIMEOUT=60
+
 ARG CARGO_INCREMENTAL=0
 ENV CARGO_INCREMENTAL=${CARGO_INCREMENTAL} \
     CARGO_PROFILE_RELEASE_DEBUG=0 \
@@ -25,9 +37,49 @@ RUN apt-get update \
     binutils \
  && rm -rf /var/lib/apt/lists/*
 
-# Install wasm target and wasm-pack for web builds
-RUN rustup target add wasm32-unknown-unknown \
- && curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+# Install wasm target and wasm-pack for web builds.
+#
+# `rustup target add wasm32-unknown-unknown` downloads rust-std for that
+# target from static.rust-lang.org. Cloudflare in front of that CDN
+# regularly has HTTP/2 stream resets ("unspecific protocol error
+# detected") for VPS IPs, which rustup's built-in retry (~4 attempts in
+# ~10 min) is not enough to recover from. Wrap in a shell retry loop
+# with longer gaps so we get up to ~30 minutes of grace, and disable
+# HTTP/2 multiplexing in cargo as a defense in depth.
+ENV CARGO_HTTP_MULTIPLEXING=false
+
+RUN set -eux; \
+    for attempt in 1 2 3 4 5 6 7 8; do \
+        if rustup target add wasm32-unknown-unknown; then \
+            echo "rustup target add wasm32 succeeded on attempt ${attempt}"; \
+            break; \
+        fi; \
+        if [ "${attempt}" = "8" ]; then \
+            echo "rustup target add wasm32 FAILED after 8 attempts" >&2; \
+            exit 1; \
+        fi; \
+        echo "rustup target add wasm32 failed on attempt ${attempt}; sleeping 30s before retry..."; \
+        sleep 30; \
+    done; \
+    rustup target list --installed | grep -q wasm32-unknown-unknown
+
+RUN set -eux; \
+    for attempt in 1 2 3 4 5; do \
+        if curl --fail --location \
+                --retry 5 --retry-delay 10 --connect-timeout 15 \
+                https://rustwasm.github.io/wasm-pack/installer/init.sh \
+                -sSfo /tmp/wasm-pack-init.sh; then \
+            sh /tmp/wasm-pack-init.sh; \
+            command -v wasm-pack >/dev/null && break; \
+        fi; \
+        if [ "${attempt}" = "5" ]; then \
+            echo "wasm-pack install FAILED after 5 attempts" >&2; \
+            exit 1; \
+        fi; \
+        echo "wasm-pack install failed on attempt ${attempt}; sleeping 20s..."; \
+        sleep 20; \
+    done; \
+    rm -f /tmp/wasm-pack-init.sh
 
 # Copy workspace manifests first to leverage Docker layer cache for dependencies
 COPY Cargo.toml Cargo.lock ./

@@ -7,6 +7,8 @@ use uuid::Uuid;
 
 #[path = "../passwords.rs"]
 mod passwords;
+#[path = "../shared/postgres.rs"]
+mod postgres;
 
 use passwords::hash_password;
 
@@ -43,8 +45,7 @@ Or: admin_user_upsert --from-env"
         std::process::exit(2);
     }
 
-    let database_url = env::var("POSTGRES_DATABASE_URL")
-        .or_else(|_| env::var("DATABASE_URL"))
+    let database_url = postgres::database_url_from_env()
         .map_err(|_| "POSTGRES_DATABASE_URL or DATABASE_URL must be set")?;
     let pool = PgPoolOptions::new()
         .min_connections(1)

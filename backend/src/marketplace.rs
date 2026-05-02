@@ -158,8 +158,7 @@ pub struct MarketplaceService {
 impl MarketplaceService {
     pub async fn new_from_env() -> Result<Self, String> {
         dotenvy::dotenv().ok();
-        let database_url = std::env::var("POSTGRES_DATABASE_URL")
-            .or_else(|_| std::env::var("DATABASE_URL"))
+        let database_url = postgres::database_url_from_env()
             .map_err(|_| "POSTGRES_DATABASE_URL is required".to_string())?;
         let pool = postgres::connect(&database_url, 1, 5)
             .await
@@ -180,7 +179,8 @@ impl MarketplaceService {
         let is_public = req.is_public.unwrap_or(true);
         let price_cents = 0_i64;
         let performance_source = normalize_performance_source(req.performance_source.as_deref());
-        let performance_data_origin = normalize_performance_data_origin(req.performance_data_origin.as_deref());
+        let performance_data_origin =
+            normalize_performance_data_origin(req.performance_data_origin.as_deref());
         let (monthly_return_pct, max_drawdown_pct, win_rate_pct, total_trades) =
             sanitize_performance_metrics(
                 &performance_source,
@@ -297,7 +297,9 @@ impl MarketplaceService {
         let is_public = req.is_public.unwrap_or(existing.is_public);
         let price_cents = 0_i64;
         let performance_source = normalize_performance_source(
-            req.performance_source.as_deref().or(Some(existing.performance_source.as_str())),
+            req.performance_source
+                .as_deref()
+                .or(Some(existing.performance_source.as_str())),
         );
         let performance_data_origin = normalize_performance_data_origin(
             req.performance_data_origin
@@ -312,13 +314,20 @@ impl MarketplaceService {
                 req.win_rate_pct.or(existing.win_rate_pct),
                 req.total_trades.or(existing.total_trades),
             );
-        let license_kind =
-            normalize_license_kind(req.license_kind.as_deref().or(Some(existing.license_kind.as_str())));
-        let allow_modifications = req.allow_modifications.unwrap_or(existing.allow_modifications);
-        let allow_redistribution =
-            req.allow_redistribution.unwrap_or(existing.allow_redistribution);
-        let allow_commercial_use =
-            req.allow_commercial_use.unwrap_or(existing.allow_commercial_use);
+        let license_kind = normalize_license_kind(
+            req.license_kind
+                .as_deref()
+                .or(Some(existing.license_kind.as_str())),
+        );
+        let allow_modifications = req
+            .allow_modifications
+            .unwrap_or(existing.allow_modifications);
+        let allow_redistribution = req
+            .allow_redistribution
+            .unwrap_or(existing.allow_redistribution);
+        let allow_commercial_use = req
+            .allow_commercial_use
+            .unwrap_or(existing.allow_commercial_use);
         let moderation_status = normalize_moderation_status(
             req.moderation_status
                 .as_deref()
@@ -390,7 +399,9 @@ impl MarketplaceService {
         let is_public = req.is_public.unwrap_or(existing.is_public);
         let price_cents = 0_i64;
         let performance_source = normalize_performance_source(
-            req.performance_source.as_deref().or(Some(existing.performance_source.as_str())),
+            req.performance_source
+                .as_deref()
+                .or(Some(existing.performance_source.as_str())),
         );
         let performance_data_origin = normalize_performance_data_origin(
             req.performance_data_origin
@@ -405,13 +416,20 @@ impl MarketplaceService {
                 req.win_rate_pct.or(existing.win_rate_pct),
                 req.total_trades.or(existing.total_trades),
             );
-        let license_kind =
-            normalize_license_kind(req.license_kind.as_deref().or(Some(existing.license_kind.as_str())));
-        let allow_modifications = req.allow_modifications.unwrap_or(existing.allow_modifications);
-        let allow_redistribution =
-            req.allow_redistribution.unwrap_or(existing.allow_redistribution);
-        let allow_commercial_use =
-            req.allow_commercial_use.unwrap_or(existing.allow_commercial_use);
+        let license_kind = normalize_license_kind(
+            req.license_kind
+                .as_deref()
+                .or(Some(existing.license_kind.as_str())),
+        );
+        let allow_modifications = req
+            .allow_modifications
+            .unwrap_or(existing.allow_modifications);
+        let allow_redistribution = req
+            .allow_redistribution
+            .unwrap_or(existing.allow_redistribution);
+        let allow_commercial_use = req
+            .allow_commercial_use
+            .unwrap_or(existing.allow_commercial_use);
         let moderation_status = normalize_moderation_status(
             req.moderation_status
                 .as_deref()
@@ -475,19 +493,13 @@ impl MarketplaceService {
         Ok(())
     }
 
-    pub async fn delete_strategy(
-        &self,
-        strategy_id: Uuid,
-        author_id: Uuid,
-    ) -> Result<(), String> {
-        let result = sqlx::query(
-            "DELETE FROM marketplace_strategies WHERE id=$1 AND author_id=$2",
-        )
-        .bind(strategy_id)
-        .bind(author_id)
-        .execute(&self.pool)
-        .await
-        .map_err(|e| format!("Failed to delete strategy: {e}"))?;
+    pub async fn delete_strategy(&self, strategy_id: Uuid, author_id: Uuid) -> Result<(), String> {
+        let result = sqlx::query("DELETE FROM marketplace_strategies WHERE id=$1 AND author_id=$2")
+            .bind(strategy_id)
+            .bind(author_id)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| format!("Failed to delete strategy: {e}"))?;
 
         if result.rows_affected() == 0 {
             return Err("Strategy not found or not authorized".to_string());
@@ -496,14 +508,12 @@ impl MarketplaceService {
     }
 
     pub async fn get_strategy(&self, id: Uuid) -> Result<Strategy, String> {
-        let row = sqlx::query(
-            "SELECT * FROM marketplace_strategies WHERE id=$1",
-        )
-        .bind(id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| format!("Failed to get strategy: {e}"))?
-        .ok_or_else(|| "Strategy not found".to_string())?;
+        let row = sqlx::query("SELECT * FROM marketplace_strategies WHERE id=$1")
+            .bind(id)
+            .fetch_optional(&self.pool)
+            .await
+            .map_err(|e| format!("Failed to get strategy: {e}"))?
+            .ok_or_else(|| "Strategy not found".to_string())?;
 
         Ok(row_to_strategy(&row))
     }
@@ -600,7 +610,8 @@ impl MarketplaceService {
             _ => "total_copies DESC, avg_rating DESC",
         };
 
-        let count_sql = format!("SELECT COUNT(*) as cnt FROM marketplace_strategies {where_clause}");
+        let count_sql =
+            format!("SELECT COUNT(*) as cnt FROM marketplace_strategies {where_clause}");
         let list_sql = format!(
             "SELECT * FROM marketplace_strategies {where_clause} ORDER BY {sort} LIMIT {per_page} OFFSET {offset}"
         );
@@ -677,14 +688,13 @@ impl MarketplaceService {
             return Err("Strategy is not available".to_string());
         }
 
-        let existing = sqlx::query(
-            "SELECT id FROM marketplace_copies WHERE strategy_id=$1 AND user_id=$2",
-        )
-        .bind(strategy_id)
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| format!("Failed to check existing copy: {e}"))?;
+        let existing =
+            sqlx::query("SELECT id FROM marketplace_copies WHERE strategy_id=$1 AND user_id=$2")
+                .bind(strategy_id)
+                .bind(user_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|e| format!("Failed to check existing copy: {e}"))?;
 
         if existing.is_some() {
             return Err("You have already copied this strategy".to_string());
@@ -747,30 +757,30 @@ impl MarketplaceService {
         }
 
         let _ = self.get_strategy(strategy_id).await?;
-        let has_copy = sqlx::query(
-            "SELECT id FROM marketplace_copies WHERE strategy_id=$1 AND user_id=$2",
-        )
-        .bind(strategy_id)
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| format!("Failed to verify copied strategy: {e}"))?
-        .is_some();
+        let has_copy =
+            sqlx::query("SELECT id FROM marketplace_copies WHERE strategy_id=$1 AND user_id=$2")
+                .bind(strategy_id)
+                .bind(user_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|e| format!("Failed to verify copied strategy: {e}"))?
+                .is_some();
         if !has_copy {
-            return Err("Save the strategy to your marketplace library before leaving a review".to_string());
+            return Err(
+                "Save the strategy to your marketplace library before leaving a review".to_string(),
+            );
         }
         let usage_type = normalize_usage_type(req.usage_type.as_deref());
         let duration_days = req.duration_days.filter(|days| *days >= 0);
 
         let now = Utc::now();
-        let existing = sqlx::query(
-            "SELECT id FROM marketplace_ratings WHERE strategy_id=$1 AND user_id=$2",
-        )
-        .bind(strategy_id)
-        .bind(user_id)
-        .fetch_optional(&self.pool)
-        .await
-        .map_err(|e| format!("Failed to check existing rating: {e}"))?;
+        let existing =
+            sqlx::query("SELECT id FROM marketplace_ratings WHERE strategy_id=$1 AND user_id=$2")
+                .bind(strategy_id)
+                .bind(user_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|e| format!("Failed to check existing rating: {e}"))?;
 
         let rating_id = if let Some(row) = existing {
             let rid: Uuid = row.get("id");
@@ -903,13 +913,12 @@ impl MarketplaceService {
     }
 
     pub async fn admin_list_strategies(&self, limit: i64) -> Result<Vec<Strategy>, String> {
-        let rows = sqlx::query(
-            "SELECT * FROM marketplace_strategies ORDER BY created_at DESC LIMIT $1",
-        )
-        .bind(limit.clamp(1, 500))
-        .fetch_all(&self.pool)
-        .await
-        .map_err(|e| format!("Failed to list admin marketplace strategies: {e}"))?;
+        let rows =
+            sqlx::query("SELECT * FROM marketplace_strategies ORDER BY created_at DESC LIMIT $1")
+                .bind(limit.clamp(1, 500))
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| format!("Failed to list admin marketplace strategies: {e}"))?;
         Ok(rows.iter().map(row_to_strategy).collect())
     }
 }
@@ -952,7 +961,12 @@ fn row_to_strategy(row: &sqlx::postgres::PgRow) -> Strategy {
 }
 
 fn normalize_performance_source(value: Option<&str>) -> String {
-    match value.unwrap_or("self_reported").trim().to_lowercase().as_str() {
+    match value
+        .unwrap_or("self_reported")
+        .trim()
+        .to_lowercase()
+        .as_str()
+    {
         "verified_live" => "verified_live",
         "verified_paper" => "verified_paper",
         "backtest" => "backtest",
@@ -976,7 +990,12 @@ fn normalize_performance_data_origin(value: Option<&str>) -> String {
 }
 
 fn normalize_license_kind(value: Option<&str>) -> String {
-    match value.unwrap_or("personal_use").trim().to_lowercase().as_str() {
+    match value
+        .unwrap_or("personal_use")
+        .trim()
+        .to_lowercase()
+        .as_str()
+    {
         "no_redistribution" => "no_redistribution",
         "modifiable" => "modifiable",
         "commercial_use_allowed" => "commercial_use_allowed",

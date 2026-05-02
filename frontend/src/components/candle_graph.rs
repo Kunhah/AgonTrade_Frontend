@@ -38,12 +38,19 @@ pub fn CandleGraph(
         return rsx! {
             div {
                 class: "card",
-                style: "background: linear-gradient(180deg, #0f1720 0%, #0a1118 100%); border-radius: 22px; overflow: hidden; border: 1px solid rgba(255,255,255,0.06);",
+                style: "background: linear-gradient(180deg, #111a24 0%, #0a1118 100%); border-radius: 22px; overflow: hidden; border: 1px solid rgba(118, 138, 160, 0.14); box-shadow: inset 0 1px 0 rgba(255,255,255,0.03);",
                 div {
-                    style: "display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding: 1rem 1rem 0;",
+                    style: "display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; padding: 1rem 1rem 0.8rem;",
                     div {
-                        h3 { style: "margin: 0; color: var(--text-light);", "{pair}" }
-                        p { style: "margin: 0.25rem 0 0; color: var(--text-muted); font-size: 0.82rem;", "{timeframe} live chart" }
+                        style: "display: flex; align-items: center; gap: 0.85rem;",
+                        div {
+                            style: "width: 42px; height: 42px; border-radius: 14px; background: linear-gradient(135deg, #19d79b 0%, #0f6f54 100%); display: grid; place-items: center; color: #071015; font-weight: 700; font-size: 0.92rem;",
+                            {pair.chars().filter(|ch| ch.is_alphanumeric()).take(3).collect::<String>()}
+                        }
+                        div {
+                            h3 { style: "margin: 0; color: var(--text-light); font-size: 1.1rem;", "{pair}" }
+                            p { style: "margin: 0.2rem 0 0; color: var(--text-muted); font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase;", "{timeframe} live market view" }
+                        }
                     }
                     span {
                         style: "padding: 0.4rem 0.65rem; border-radius: 999px; background: rgba(255,255,255,0.05); color: var(--text-muted); font-size: 0.76rem;",
@@ -51,8 +58,23 @@ pub fn CandleGraph(
                     }
                 }
                 div {
-                    style: "height: 300px; display: grid; place-items: center; color: var(--text-muted); font-size: 0.95rem;",
+                    style: format!("height: {}px; display: grid; place-items: center; color: var(--text-muted); font-size: 0.95rem; background: linear-gradient(180deg, rgba(255,255,255,0.015) 0%, rgba(255,255,255,0) 100%);", height),
                     "No candles available yet"
+                }
+                div {
+                    style: "display: flex; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; padding: 0.85rem 1rem 1rem; border-top: 1px solid rgba(255,255,255,0.05);",
+                    div {
+                        style: "display: flex; gap: 0.55rem; flex-wrap: wrap;",
+                        {legend_badge("Candles", "#1dd29b")}
+                        {legend_badge("MA 7", "#f9b44d")}
+                        {legend_badge("MA 21", "#53b7ff")}
+                        {legend_badge("Volume", "#cfb3ff")}
+                    }
+                    div {
+                        style: format!("display: flex; gap: 0.7rem; flex-wrap: wrap; font-family: {};", VALUE_FONT),
+                        span { style: "color: var(--text-muted); font-size: 0.78rem;", "High --" }
+                        span { style: "color: var(--text-muted); font-size: 0.78rem;", "Low --" }
+                    }
                 }
             }
         };
@@ -137,16 +159,6 @@ pub fn CandleGraph(
                         "Live"
                     }
                 }
-            }
-
-            div {
-                style: "display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.55rem; padding: 0 1rem 0.95rem;",
-                {info_chip("Window", format!("{} candles", candles.len()), "#9bc7ff")}
-                {info_chip("Range", format!("{lowest:.4} - {highest:.4}"), "#8fe0c1")}
-                {info_chip("MA 7", format!("{fast_value:.4}"), "#ffb84d")}
-                {info_chip("MA 21", format!("{slow_value:.4}"), "#61b6ff")}
-                {info_chip("Volume", compact_number(last_volume), "#cfb3ff")}
-                {info_chip("Span", format!("{time_start} -> {time_end}"), "#d7dde8")}
             }
 
             svg {

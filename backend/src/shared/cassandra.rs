@@ -40,7 +40,12 @@ pub async fn fetch_diagnostics(
 
     let local_rows = local.into_rows_result().map_err(|e| e.to_string())?;
     let mut local_iter = local_rows
-        .rows::<(Option<String>, Option<String>, Option<String>, Option<String>)>()
+        .rows::<(
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+        )>()
         .map_err(|e| e.to_string())?;
     if let Some(row) = local_iter.next().transpose().map_err(|e| e.to_string())? {
         (cluster_name, data_center, rack, release_version) = row;
@@ -63,9 +68,7 @@ pub async fn fetch_diagnostics(
         .await
         .map_err(|e| e.to_string())?;
     let tables_rows = tables.into_rows_result().map_err(|e| e.to_string())?;
-    let mut tables_iter = tables_rows
-        .rows::<(String,)>()
-        .map_err(|e| e.to_string())?;
+    let mut tables_iter = tables_rows.rows::<(String,)>().map_err(|e| e.to_string())?;
     let mut table_names = Vec::new();
     while let Some((table_name,)) = tables_iter.next().transpose().map_err(|e| e.to_string())? {
         table_names.push(table_name);

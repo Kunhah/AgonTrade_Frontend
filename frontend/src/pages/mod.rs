@@ -18,3 +18,7 @@ pub mod privacy;
 pub mod terms;
 pub mod crypto_checkout;
 pub mod marketplace;
+pub mod backtest;
+pub mod copy_trading;
+pub mod beginner_guide;
+pub mod broker_api_guide;

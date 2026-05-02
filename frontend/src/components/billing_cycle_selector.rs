@@ -3,7 +3,8 @@ use dioxus::prelude::*;
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BillingCycle {
     Monthly,
-    Annual,
+    AnnualUpfront,
+    AnnualInstallments,
 }
 
 #[derive(Props, Clone, PartialEq)]
@@ -12,7 +13,8 @@ pub struct BillingCycleSelectorProps {
     pub on_change: EventHandler<BillingCycle>,
     pub title: &'static str,
     pub monthly_label: &'static str,
-    pub annual_label: &'static str,
+    pub annual_upfront_label: &'static str,
+    pub annual_installments_label: &'static str,
     #[props(default)]
     pub helper_text: Option<&'static str>,
 }
@@ -24,9 +26,13 @@ pub fn BillingCycleSelector(props: BillingCycleSelectorProps) -> Element {
         let on_change = props.on_change.clone();
         move |_| on_change.call(BillingCycle::Monthly)
     };
-    let on_change_annual = {
+    let on_change_annual_upfront = {
         let on_change = props.on_change.clone();
-        move |_| on_change.call(BillingCycle::Annual)
+        move |_| on_change.call(BillingCycle::AnnualUpfront)
+    };
+    let on_change_annual_installments = {
+        let on_change = props.on_change.clone();
+        move |_| on_change.call(BillingCycle::AnnualInstallments)
     };
 
     rsx! {
@@ -45,10 +51,17 @@ pub fn BillingCycleSelector(props: BillingCycleSelectorProps) -> Element {
             }
             button {
                 r#type: "button",
-                class: format!("btn {}", if matches!(selected, BillingCycle::Annual) { "btn-primary-custom" } else { "btn-outline-custom" }),
+                class: format!("btn {}", if matches!(selected, BillingCycle::AnnualUpfront) { "btn-primary-custom" } else { "btn-outline-custom" }),
                 style: "width: 118px; padding: 0.6rem 0.7rem; border-radius: 12px;",
-                onclick: on_change_annual,
-                "{props.annual_label}"
+                onclick: on_change_annual_upfront,
+                "{props.annual_upfront_label}"
+            }
+            button {
+                r#type: "button",
+                class: format!("btn {}", if matches!(selected, BillingCycle::AnnualInstallments) { "btn-primary-custom" } else { "btn-outline-custom" }),
+                style: "width: 150px; padding: 0.6rem 0.7rem; border-radius: 12px;",
+                onclick: on_change_annual_installments,
+                "{props.annual_installments_label}"
             }
         }
         if let Some(helper_text) = props.helper_text {

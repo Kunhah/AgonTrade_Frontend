@@ -1,5 +1,5 @@
+use anyhow::{anyhow, Result};
 use chrono::{DateTime, Utc};
-use anyhow::{Result, anyhow};
 use reqwest::Client;
 use serde::Serialize;
 

@@ -1,10 +1,10 @@
-use std::{env, sync::Arc};
+use std::sync::Arc;
 
 use ammonia::Builder;
 use axum::{
-    Extension,
     extract::{Json, Path},
     http::StatusCode,
+    Extension,
 };
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
@@ -66,7 +66,10 @@ pub struct BlogPostUpdateRequest {
 pub async fn list_public_posts(
     Extension(blog_service): Extension<Arc<BlogService>>,
 ) -> Result<Json<Vec<BlogPost>>, StatusCode> {
-    let posts = blog_service.list_published().await.map_err(map_blog_error)?;
+    let posts = blog_service
+        .list_published()
+        .await
+        .map_err(map_blog_error)?;
     Ok(Json(posts))
 }
 
@@ -81,7 +84,10 @@ pub async fn create_admin_post(
     Extension(blog_service): Extension<Arc<BlogService>>,
     Json(payload): Json<BlogPostCreateRequest>,
 ) -> Result<Json<BlogPost>, StatusCode> {
-    let post = blog_service.create_post(payload).await.map_err(map_blog_error)?;
+    let post = blog_service
+        .create_post(payload)
+        .await
+        .map_err(map_blog_error)?;
     Ok(Json(post))
 }
 
@@ -101,7 +107,10 @@ pub async fn delete_admin_post(
     Extension(blog_service): Extension<Arc<BlogService>>,
     Path(slug): Path<String>,
 ) -> Result<StatusCode, StatusCode> {
-    blog_service.delete_post(&slug).await.map_err(map_blog_error)?;
+    blog_service
+        .delete_post(&slug)
+        .await
+        .map_err(map_blog_error)?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -116,8 +125,7 @@ fn map_blog_error(err: BlogError) -> StatusCode {
 impl BlogService {
     pub async fn new_from_env() -> Result<Self, BlogError> {
         dotenvy::dotenv().ok();
-        let database_url = env::var("POSTGRES_DATABASE_URL")
-            .or_else(|_| env::var("DATABASE_URL"))
+        let database_url = postgres::database_url_from_env()
             .map_err(|_| BlogError::Database("POSTGRES_DATABASE_URL is required".into()))?;
         let pool = postgres::connect(&database_url, 1, 5)
             .await
@@ -303,7 +311,11 @@ fn validate_post_fields(slug: &str, title: &str, excerpt: &str) -> Result<(), Bl
 fn normalize_optional(value: Option<String>) -> Option<String> {
     value.and_then(|v| {
         let trimmed = v.trim().to_string();
-        if trimmed.is_empty() { None } else { Some(trimmed) }
+        if trimmed.is_empty() {
+            None
+        } else {
+            Some(trimmed)
+        }
     })
 }
 

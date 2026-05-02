@@ -93,8 +93,12 @@ pub async fn fetch_diagnostics() -> ValkeyDiagnosticsReport {
                 used_memory_human: parsed.get("used_memory_human").cloned(),
                 used_memory_peak_human: parsed.get("used_memory_peak_human").cloned(),
                 maxmemory_human: parsed.get("maxmemory_human").cloned(),
-                evicted_keys: parsed.get("evicted_keys").and_then(|v| v.parse::<u64>().ok()),
-                keyspace_hits: parsed.get("keyspace_hits").and_then(|v| v.parse::<u64>().ok()),
+                evicted_keys: parsed
+                    .get("evicted_keys")
+                    .and_then(|v| v.parse::<u64>().ok()),
+                keyspace_hits: parsed
+                    .get("keyspace_hits")
+                    .and_then(|v| v.parse::<u64>().ok()),
                 keyspace_misses: parsed
                     .get("keyspace_misses")
                     .and_then(|v| v.parse::<u64>().ok()),

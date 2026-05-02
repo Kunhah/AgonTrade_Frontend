@@ -9,6 +9,7 @@ use serde_json::Value;
 
 use crate::{
     app::Route,
+    components::captcha::Captcha,
     i18n::{t, Language},
     seo::{apply_seo, register_seo},
 };
@@ -21,12 +22,12 @@ use crate::utils::grpc_proxy::grpc_text;
 #[derive(Clone, Copy)]
 struct RegisterTierOption {
     id: &'static str,
-    name: &'static str,
-    price: &'static str,
-    summary: &'static str,
+    name_key: &'static str,
+    price_key: &'static str,
+    summary_key: &'static str,
     featured: bool,
     accent: &'static str,
-    bullets: [&'static str; 3],
+    bullet_keys: [&'static str; 3],
 }
 
 #[component]
@@ -48,6 +49,7 @@ pub fn RegisterPage(lang: Language) -> Element {
     let mut selected_billing = use_signal(initial_selected_billing);
     let mut selected_payment_method = use_signal(initial_selected_payment_method);
     let mut accept_legal = use_signal(|| false);
+    let mut captcha_token = use_signal(|| Option::<String>::None);
     let affiliate = use_signal(affiliate_from_query);
     let status_message = use_signal(|| Option::<String>::None);
     let trial_message = use_signal(|| Option::<String>::None);
@@ -64,7 +66,8 @@ pub fn RegisterPage(lang: Language) -> Element {
             confirm_password,
             error_message,
             current_step,
-            debug_trace
+            debug_trace,
+            language
         ];
         move |_| {
             let username_val = username.read().trim().to_string();
@@ -108,7 +111,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                 debug_trace.set("step1_validation_error: missing_fields".to_string());
                 #[cfg(target_arch = "wasm32")]
                 log_register("register:step1_validation_error missing_fields");
-                error_message.set(Some("All fields are required.".into()));
+                error_message.set(Some(t(language, "register.error.fields_required").to_string()));
                 return;
             }
             if username.read().trim().chars().count() < 3 {
@@ -116,7 +119,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                 #[cfg(target_arch = "wasm32")]
                 log_register("register:step1_validation_error username_too_short");
                 error_message.set(Some(
-                    "Username must have at least 3 characters.".to_string(),
+                    t(language, "register.error.username_too_short").to_string(),
                 ));
                 return;
             }
@@ -124,7 +127,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                 debug_trace.set("step1_validation_error: invalid_email".to_string());
                 #[cfg(target_arch = "wasm32")]
                 log_register("register:step1_validation_error invalid_email");
-                error_message.set(Some("Please enter a valid email address.".to_string()));
+                error_message.set(Some(t(language, "register.fallback.invalid_email").to_string()));
                 return;
             }
             if password.read().chars().count() < 8 {
@@ -132,7 +135,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                 #[cfg(target_arch = "wasm32")]
                 log_register("register:step1_validation_error weak_password");
                 error_message.set(Some(
-                    "Password must have at least 8 characters.".to_string(),
+                    t(language, "register.fallback.password_too_short").to_string(),
                 ));
                 return;
             }
@@ -140,7 +143,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                 debug_trace.set("step1_validation_error: password_mismatch".to_string());
                 #[cfg(target_arch = "wasm32")]
                 log_register("register:step1_validation_error password_mismatch");
-                error_message.set(Some("Passwords do not match.".to_string()));
+                error_message.set(Some(t(language, "register.fallback.password_mismatch").to_string()));
                 return;
             }
             debug_trace.set("step1_continue_success".to_string());
@@ -175,6 +178,7 @@ pub fn RegisterPage(lang: Language) -> Element {
             debug_trace,
             loading,
             accept_legal,
+            captcha_token,
             language
         ];
         move || {
@@ -238,6 +242,17 @@ pub fn RegisterPage(lang: Language) -> Element {
                     error_message.set(Some(t(language, "register.legal.error").to_string()));
                     return;
                 }
+                let captcha_value = captcha_token.read().clone();
+                if captcha_value
+                    .as_ref()
+                    .map(|v| v.trim().is_empty())
+                    .unwrap_or(true)
+                {
+                    log_register("register:validation_error captcha_missing");
+                    debug_trace.set("validation_error: captcha_missing".to_string());
+                    error_message.set(Some(t(language, "captcha.required").to_string()));
+                    return;
+                }
                 if username_val.trim().is_empty()
                     || email_val.trim().is_empty()
                     || password_val.trim().is_empty()
@@ -254,28 +269,28 @@ pub fn RegisterPage(lang: Language) -> Element {
                         )
                         .await;
                     });
-                    error_message.set(Some("All fields are required.".into()));
+                    error_message.set(Some(t(language, "register.error.fields_required").to_string()));
                     return;
                 }
                 if username_val.trim().chars().count() < 3 {
                     log_register("register:validation_error username_too_short");
                     debug_trace.set("validation_error: username_too_short".to_string());
                     error_message.set(Some(
-                        "Username must have at least 3 characters.".to_string(),
+                        t(language, "register.error.username_too_short").to_string(),
                     ));
                     return;
                 }
                 if !looks_like_email(&email_val) {
                     log_register("register:validation_error invalid_email");
                     debug_trace.set("validation_error: invalid_email".to_string());
-                    error_message.set(Some("Please enter a valid email address.".to_string()));
+                    error_message.set(Some(t(language, "register.fallback.invalid_email").to_string()));
                     return;
                 }
                 if password_val.chars().count() < 8 {
                     log_register("register:validation_error weak_password");
                     debug_trace.set("validation_error: weak_password".to_string());
                     error_message.set(Some(
-                        "Password must have at least 8 characters.".to_string(),
+                        t(language, "register.fallback.password_too_short").to_string(),
                     ));
                     return;
                 }
@@ -291,7 +306,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                         )
                         .await;
                     });
-                    error_message.set(Some("Passwords do not match.".to_string()));
+                    error_message.set(Some(t(language, "register.fallback.password_mismatch").to_string()));
                     return;
                 }
                 loading.set(true);
@@ -303,12 +318,14 @@ pub fn RegisterPage(lang: Language) -> Element {
                     debug_trace.set("request: /api/auth/register".to_string());
                     send_frontend_log("register", "info", "start", None).await;
                     match perform_register_with_affiliate(
+                        language,
                         &username_val,
                         &email_val,
                         &password_val,
                         affiliate_val.clone(),
                         true,
                         language.as_path(),
+                        captcha_value.clone(),
                     )
                     .await
                     {
@@ -361,7 +378,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                     }
 
                     if selected_tier_val == "free" {
-                        if let Ok(msg) = activate_trial(&email_val).await {
+                        if let Ok(msg) = activate_trial(language, &email_val).await {
                             trial_message.set(Some(msg));
                         }
                     }
@@ -371,7 +388,7 @@ pub fn RegisterPage(lang: Language) -> Element {
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
-                error_message.set(Some("Registration is only supported in the web build.".into()));
+                error_message.set(Some(t(language, "register.error.web_only").to_string()));
             }
         }
     };
@@ -421,9 +438,9 @@ pub fn RegisterPage(lang: Language) -> Element {
                                     if *current_step.read() == 1 { "rgba(41, 212, 138, 0.45)" } else { "rgba(148, 163, 184, 0.18)" },
                                     if *current_step.read() == 1 { "linear-gradient(135deg, rgba(13, 79, 62, 0.95), rgba(9, 20, 24, 0.95))" } else { "rgba(10, 14, 22, 0.72)" },
                                 ),
-                                div { style: "color: var(--text-muted); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700;", "Step 1" }
-                                div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.2rem;", "Account details" }
-                                p { style: "color: var(--text-muted); margin: 0.3rem 0 0; font-size: 0.92rem;", "Fill in your identity and access credentials first." }
+                                div { style: "color: var(--text-muted); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700;", { t(language, "register.step1.label") } }
+                                div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.2rem;", { t(language, "register.step1.title") } }
+                                p { style: "color: var(--text-muted); margin: 0.3rem 0 0; font-size: 0.92rem;", { t(language, "register.step1.description") } }
                             }
                             div {
                                 style: format!(
@@ -431,9 +448,9 @@ pub fn RegisterPage(lang: Language) -> Element {
                                     if *current_step.read() == 2 { "rgba(41, 212, 138, 0.45)" } else { "rgba(148, 163, 184, 0.18)" },
                                     if *current_step.read() == 2 { "linear-gradient(135deg, rgba(13, 79, 62, 0.95), rgba(9, 20, 24, 0.95))" } else { "rgba(10, 14, 22, 0.72)" },
                                 ),
-                                div { style: "color: var(--text-muted); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700;", "Step 2" }
-                                div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.2rem;", "Plan and checkout" }
-                                p { style: "color: var(--text-muted); margin: 0.3rem 0 0; font-size: 0.92rem;", "Choose the tier, billing, and payment path before creating the account." }
+                                div { style: "color: var(--text-muted); font-size: 0.75rem; letter-spacing: 0.08em; text-transform: uppercase; font-weight: 700;", { t(language, "register.step2.label") } }
+                                div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.2rem;", { t(language, "register.step2.title") } }
+                                p { style: "color: var(--text-muted); margin: 0.3rem 0 0; font-size: 0.92rem;", { t(language, "register.step2.description") } }
                             }
                         }
 
@@ -485,7 +502,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                                             }
                                         }
                                         div { class: "form-group",
-                                            label { class: "form-label", "Confirm password" }
+                                            label { class: "form-label", { t(language, "register.confirm_password") } }
                                             input {
                                                 id: "register-confirm-password",
                                                 class: "form-input",
@@ -498,9 +515,9 @@ pub fn RegisterPage(lang: Language) -> Element {
                                     }
                                     div {
                                         style: "border-radius: 22px; border: 1px solid rgba(148, 163, 184, 0.16); background: linear-gradient(145deg, rgba(9, 13, 22, 0.96), rgba(10, 28, 26, 0.88)); padding: 1.2rem;",
-                                        div { style: "color: var(--text-light); font-weight: 700; font-size: 1.04rem;", "Secure onboarding" }
+                                        div { style: "color: var(--text-light); font-weight: 700; font-size: 1.04rem;", { t(language, "register.secure_onboarding.title") } }
                                         p { style: "color: var(--text-muted); margin: 0.45rem 0 0; line-height: 1.6;",
-                                            "This first step only captures the account identity. Tier selection and payment options appear in the next screen so the layout can stay wider and easier to scan."
+                                            { t(language, "register.secure_onboarding.body") }
                                         }
                                     }
                                     button {
@@ -509,7 +526,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                                         r#type: "button",
                                         onclick: go_to_plan_step,
                                         style: "width: 100%;",
-                                        "Next: choose your tier"
+                                        { t(language, "register.next_step") }
                                     }
                                 }
                             }
@@ -524,9 +541,9 @@ pub fn RegisterPage(lang: Language) -> Element {
                                 div {
                                     style: "border-radius: 24px; border: 1px solid rgba(56, 189, 248, 0.18); background: linear-gradient(160deg, rgba(8, 14, 24, 0.98), rgba(7, 24, 25, 0.95)); padding: 1.1rem;",
                                     div { class: "form-group",
-                                        label { class: "form-label", "Choose your plan" }
+                                        label { class: "form-label", { t(language, "register.plan.label") } }
                                         p { style: "color: var(--text-muted); margin: 0 0 0.9rem; font-size: 0.94rem;",
-                                            "Accounts are created on the free tier first. If you pick a paid plan, checkout continues right after login."
+                                            { t(language, "register.plan.help") }
                                         }
                                         div { class: "register-tier-grid", style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.85rem;",
                                             for option in tier_options.clone() {
@@ -546,17 +563,17 @@ pub fn RegisterPage(lang: Language) -> Element {
                                                     ),
                                                     onclick: move |_| selected_tier.set(option.id.to_string()),
                                                     if option.featured {
-                                                        span { style: "position: absolute; top: 0.8rem; right: 0.8rem; font-size: 0.68rem; letter-spacing: 0.08em; font-weight: 700; color: #04140f; background: #33d69f; border: 1px solid rgba(255,255,255,0.24); border-radius: 999px; padding: 0.18rem 0.55rem;", "MOST POPULAR" }
+                                                        span { style: "position: absolute; top: 0.8rem; right: 0.8rem; font-size: 0.68rem; letter-spacing: 0.08em; font-weight: 700; color: #04140f; background: #33d69f; border: 1px solid rgba(255,255,255,0.24); border-radius: 999px; padding: 0.18rem 0.55rem;", { t(language, "register.tier.popular") } }
                                                     }
                                                     if *selected_tier.read() == option.id {
                                                         span { style: "position: absolute; top: 0.85rem; left: 0.85rem; width: 28px; height: 28px; border-radius: 999px; background: rgba(52, 211, 153, 0.18); border: 1px solid rgba(52, 211, 153, 0.7); display: inline-flex; align-items: center; justify-content: center; color: #8ff7c8; font-weight: 800;", "✓" }
                                                     }
-                                                    strong { style: "font-size: 1.05rem; padding-right: 5.8rem; margin-top: 1.8rem;", "{option.name}" }
-                                                    div { style: "font-size: 1.2rem; font-weight: 700; color: var(--text-light);", "{option.price}" }
-                                                    div { style: "font-size: 0.89rem; color: var(--text-muted); line-height: 1.5;", "{option.summary}" }
+                                                    strong { style: "font-size: 1.05rem; padding-right: 5.8rem; margin-top: 1.8rem;", { t(language, option.name_key) } }
+                                                    div { style: "font-size: 1.2rem; font-weight: 700; color: var(--text-light);", { t(language, option.price_key) } }
+                                                    div { style: "font-size: 0.89rem; color: var(--text-muted); line-height: 1.5;", { t(language, option.summary_key) } }
                                                     ul { style: "margin: 0.35rem 0 0; padding-left: 1rem; color: var(--text-muted); display: grid; gap: 0.3rem; font-size: 0.84rem;",
-                                                        for bullet in option.bullets {
-                                                            li { "{bullet}" }
+                                                        for bullet_key in option.bullet_keys {
+                                                            li { { t(language, bullet_key) } }
                                                         }
                                                     }
                                                 }
@@ -565,26 +582,25 @@ pub fn RegisterPage(lang: Language) -> Element {
                                     }
                                     div { class: "register-checkout-grid", style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem;" ,
                                         div { class: "form-group", style: "margin-bottom: 0;",
-                                            label { class: "form-label", "Billing cycle" }
+                                            label { class: "form-label", { t(language, "register.billing.label") } }
                                             select {
                                                 class: "form-input",
                                                 value: "{selected_billing.read()}",
                                                 onchange: move |evt| selected_billing.set(evt.value()),
-                                                option { value: "monthly", "Monthly" }
-                                                option { value: "annual", "Annual" }
+                                                option { value: "monthly", { t(language, "register.billing.monthly") } }
+                                                option { value: "annual", { t(language, "register.billing.annual") } }
+                                                option { value: "annual_installments", { t(language, "register.billing.annual_installments") } }
                                             }
                                         }
                                         div { class: "form-group", style: "margin-bottom: 0;",
-                                            label { class: "form-label", "Payment method" }
+                                            label { class: "form-label", { t(language, "register.payment.label") } }
                                             select {
                                                 class: "form-input",
                                                 value: "{selected_payment_method.read()}",
                                                 onchange: move |evt| selected_payment_method.set(evt.value()),
-                                                option { value: "card", "Card / wallets" }
-                                                option { value: "link", "Link" }
-                                                option { value: "paypal", "PayPal" }
-                                                option { value: "crypto", "Crypto" }
-                                                option { value: "performance", "Pay tied to performance" }
+                                                option { value: "stripe", { t(language, "register.payment.stripe") } }
+                                                option { value: "crypto", { t(language, "register.payment.crypto") } }
+                                                option { value: "performance", { t(language, "register.payment.performance") } }
                                             }
                                         }
                                     }
@@ -618,6 +634,17 @@ pub fn RegisterPage(lang: Language) -> Element {
                                             }
                                         }
                                     }
+                                    div { class: "form-group", style: "margin-top: 0.25rem;",
+                                        label { class: "form-label", style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "captcha.label") } }
+                                        Captcha {
+                                            lang: language,
+                                            theme: "dark".to_string(),
+                                            on_token: {
+                                                let mut t = captcha_token;
+                                                move |token: Option<String>| t.set(token)
+                                            },
+                                        }
+                                    }
                                     div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 0.5rem;",
                                         button {
                                             id: "register-back-step",
@@ -625,7 +652,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                                             r#type: "button",
                                             onclick: go_to_identity_step,
                                             style: "flex: 1 1 180px;",
-                                            "Back"
+                                            { t(language, "register.back") }
                                         }
                                         button {
                                             class: "btn btn-primary",
@@ -633,47 +660,57 @@ pub fn RegisterPage(lang: Language) -> Element {
                                             onclick: on_click_submit,
                                             disabled: *loading.read(),
                                             style: "flex: 1 1 240px;",
-                                            { if *loading.read() { "Submitting..." } else { t(language, "register.submit") } }
+                                            { if *loading.read() { t(language, "register.submitting") } else { t(language, "register.submit") } }
                                         }
                                     }
                                 }
                                 div {
                                     style: "border-radius: 24px; border: 1px solid rgba(41, 212, 138, 0.2); background: linear-gradient(180deg, rgba(10, 18, 26, 0.96), rgba(7, 24, 21, 0.94)); padding: 1.1rem; position: sticky; top: 6.5rem;",
-                                    div { style: "color: var(--text-muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700;", "Selection" }
+                                    div { style: "color: var(--text-muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.08em; font-weight: 700;", { t(language, "register.summary.selection") } }
                                     div { style: "color: var(--text-light); font-size: 1.35rem; font-weight: 700; margin-top: 0.35rem;",
-                                        "{selected_plan_name(selected_tier.read().as_str(), &tier_options)}"
+                                        "{selected_plan_name(language, selected_tier.read().as_str(), &tier_options)}"
                                     }
                                     div { style: "color: var(--accent-green); font-size: 1rem; font-weight: 700; margin-top: 0.25rem;",
-                                        "{selected_plan_price(selected_tier.read().as_str(), &tier_options)}"
+                                        "{selected_plan_price(language, selected_tier.read().as_str(), &tier_options)}"
                                     }
                                     p { style: "color: var(--text-muted); line-height: 1.6; margin: 0.8rem 0 0;",
-                                        "{selected_plan_summary(selected_tier.read().as_str(), &tier_options)}"
+                                        "{selected_plan_summary(language, selected_tier.read().as_str(), &tier_options)}"
                                     }
                                     div { style: "margin-top: 1rem; padding-top: 1rem; border-top: 1px solid rgba(148, 163, 184, 0.14); display: grid; gap: 0.55rem; color: var(--text-muted); font-size: 0.92rem;",
-                                        div { strong { style: "color: var(--text-light);", "Billing: " } "{selected_billing.read()}" }
-                                        div { strong { style: "color: var(--text-light);", "Payment: " } "{selected_payment_method.read()}" }
-                                        div { strong { style: "color: var(--text-light);", "Account: " } "{email.read()}" }
+                                        div { strong { style: "color: var(--text-light);", { t(language, "register.summary.billing") } } { selected_billing_label(language, selected_billing.read().as_str()) } }
+                                        div { strong { style: "color: var(--text-light);", { t(language, "register.summary.payment") } } { selected_payment_label(language, selected_payment_method.read().as_str()) } }
+                                        div { strong { style: "color: var(--text-light);", { t(language, "register.summary.account") } } "{email.read()}" }
                                     }
                                 }
                             }
                         }
 
                         if let Some(msg) = status_message.read().clone() {
-                            div { class: "alert alert-success", style: "margin-top: 1rem;", "{msg}" }
+                            div { class: "eq-panel eq-panel--accent eq-panel--tight eq-panel--no-crosshair",
+                                style: "margin-top: 1rem; display: flex; align-items: center; gap: 0.6rem;",
+                                span { class: "eq-pill eq-pill--accent eq-live" }
+                                p { style: "margin: 0; color: var(--eq-body-ink);", "{msg}" }
+                            }
                         }
                         if !debug_trace.read().is_empty() {
-                            div { class: "alert alert-secondary", style: "margin-top: 0.5rem; font-family: monospace; font-size: 0.85rem; white-space: pre-wrap;",
+                            div { class: "eq-panel eq-panel--flat eq-panel--tight eq-panel--no-crosshair",
+                                style: "margin-top: 0.5rem; font-family: 'IBM Plex Mono', monospace; font-size: 0.85rem; white-space: pre-wrap; color: var(--text-muted);",
                                 "debug: {debug_trace.read().as_str()}"
                             }
                         }
                         if let Some(err) = error_message.read().clone() {
-                            div { class: "alert alert-danger", style: "margin-top: 0.5rem;", "{err}" }
+                            div { class: "eq-panel eq-panel--tight eq-panel--no-crosshair",
+                                style: "margin-top: 0.5rem; border-color: rgba(255, 71, 87, 0.35); background: rgba(255, 71, 87, 0.06);",
+                                p { style: "margin: 0; color: #ffb3ba;", "{err}" }
+                            }
                         }
                         if let Some(msg) = trial_message.read().clone() {
-                            div { class: "alert alert-info", style: "margin-top: 0.5rem;",
-                                strong { "Your free month is active." }
-                                p { style: "margin: 0.4rem 0 0; color: var(--text-muted);", "{msg}" }
-                                Link { class: "btn btn-outline-custom", to: Route::LoginRoute { lang: language }, "Log in and deploy your first bot" }
+                            div { class: "eq-panel eq-panel--accent",
+                                style: "margin-top: 0.5rem;",
+                                p { class: "eq-kicker", { t(language, "register.trial.active") } }
+                                p { class: "eq-display eq-display--md", style: "margin-bottom: 0.6rem;", { t(language, "register.trial.welcome") } }
+                                p { style: "margin: 0 0 1rem; color: var(--eq-body-ink);", "{msg}" }
+                                Link { class: "btn btn-outline-custom", to: Route::LoginRoute { lang: language }, { t(language, "register.trial.login_cta") } }
                             }
                         }
                     }
@@ -743,74 +780,115 @@ fn register_tier_options() -> Vec<RegisterTierOption> {
     vec![
         RegisterTierOption {
             id: "free",
-            name: "Free",
-            price: "$0",
-            summary: "Open your account with the free workspace and one bot slot.",
+            name_key: "register.tier.free.name",
+            price_key: "register.tier.free.price",
+            summary_key: "register.tier.free.summary",
             featured: false,
             accent: "rgba(125, 211, 252, 0.48)",
-            bullets: ["1 active bot", "2 Monte Carlo simulations", "Monthly trading volume: $1,000"],
+            bullet_keys: [
+                "register.tier.free.bullet1",
+                "register.tier.free.bullet2",
+                "register.tier.free.bullet3",
+            ],
         },
         RegisterTierOption {
             id: "basic",
-            name: "Basic",
-            price: "$27.70/mo",
-            summary: "More bots, more research depth, and a clean step up from Starter.",
+            name_key: "register.tier.basic.name",
+            price_key: "register.tier.basic.price",
+            summary_key: "register.tier.basic.summary",
             featured: false,
             accent: "rgba(96, 165, 250, 0.48)",
-            bullets: ["Expanded bot capacity", "10 Monte Carlo simulations", "Monthly trading volume: $10,000"],
+            bullet_keys: [
+                "register.tier.basic.bullet1",
+                "register.tier.basic.bullet2",
+                "register.tier.basic.bullet3",
+            ],
         },
         RegisterTierOption {
             id: "pro",
-            name: "Pro",
-            price: "$77.70/mo",
-            summary: "Best balance of bot capacity, simulations, and execution features.",
+            name_key: "register.tier.pro.name",
+            price_key: "register.tier.pro.price",
+            summary_key: "register.tier.pro.summary",
             featured: true,
             accent: "rgba(52, 211, 153, 0.72)",
-            bullets: ["Balanced execution limits", "50 Monte Carlo simulations", "Monthly trading volume: $35,000"],
+            bullet_keys: [
+                "register.tier.pro.bullet1",
+                "register.tier.pro.bullet2",
+                "register.tier.pro.bullet3",
+            ],
         },
         RegisterTierOption {
             id: "advanced",
-            name: "Advanced",
-            price: "$147.70/mo",
-            summary: "Higher limits and stronger research depth for active operators.",
+            name_key: "register.tier.advanced.name",
+            price_key: "register.tier.advanced.price",
+            summary_key: "register.tier.advanced.summary",
             featured: false,
             accent: "rgba(250, 204, 21, 0.48)",
-            bullets: ["Higher execution ceilings", "200 Monte Carlo simulations", "Monthly trading volume: $100,000"],
+            bullet_keys: [
+                "register.tier.advanced.bullet1",
+                "register.tier.advanced.bullet2",
+                "register.tier.advanced.bullet3",
+            ],
         },
         RegisterTierOption {
             id: "vip",
-            name: "VIP",
-            price: "$277.70/mo",
-            summary: "Large-scale retail access with premium limits and expanded operational headroom.",
+            name_key: "register.tier.vip.name",
+            price_key: "register.tier.vip.price",
+            summary_key: "register.tier.vip.summary",
             featured: false,
             accent: "rgba(168, 85, 247, 0.48)",
-            bullets: ["50 Trading Bots", "1000 Monte Carlo simulations", "Monthly trading volume: $350,000"],
+            bullet_keys: [
+                "register.tier.vip.bullet1",
+                "register.tier.vip.bullet2",
+                "register.tier.vip.bullet3",
+            ],
         }
     ]
 }
 
-fn selected_plan_name<'a>(selected_tier: &str, options: &'a [RegisterTierOption]) -> &'a str {
-    options
+fn selected_plan_name(language: Language, selected_tier: &str, options: &[RegisterTierOption]) -> &'static str {
+    let key = options
         .iter()
         .find(|option| option.id == selected_tier)
-        .map(|option| option.name)
-        .unwrap_or("Pro")
+        .map(|option| option.name_key)
+        .unwrap_or("register.tier.pro.name");
+    t(language, key)
 }
 
-fn selected_plan_price<'a>(selected_tier: &str, options: &'a [RegisterTierOption]) -> &'a str {
-    options
+fn selected_plan_price(language: Language, selected_tier: &str, options: &[RegisterTierOption]) -> &'static str {
+    let key = options
         .iter()
         .find(|option| option.id == selected_tier)
-        .map(|option| option.price)
-        .unwrap_or("$77.70/mo")
+        .map(|option| option.price_key)
+        .unwrap_or("register.tier.pro.price");
+    t(language, key)
 }
 
-fn selected_plan_summary<'a>(selected_tier: &str, options: &'a [RegisterTierOption]) -> &'a str {
-    options
+fn selected_plan_summary(language: Language, selected_tier: &str, options: &[RegisterTierOption]) -> &'static str {
+    let key = options
         .iter()
         .find(|option| option.id == selected_tier)
-        .map(|option| option.summary)
-        .unwrap_or("Best balance of bot capacity, simulations, and execution features.")
+        .map(|option| option.summary_key)
+        .unwrap_or("register.tier.pro.summary");
+    t(language, key)
+}
+
+fn selected_billing_label(language: Language, billing: &str) -> &'static str {
+    let key = match billing {
+        "annual" => "register.billing.annual",
+        "annual_installments" => "register.billing.annual_installments",
+        _ => "register.billing.monthly",
+    };
+    t(language, key)
+}
+
+fn selected_payment_label(language: Language, payment: &str) -> &'static str {
+    let key = match payment {
+        "crypto" => "register.payment.crypto",
+        "performance" => "register.payment.performance",
+        _ => "register.payment.stripe",
+    };
+    t(language, key)
 }
 
 fn initial_selected_tier() -> String {
@@ -821,14 +899,18 @@ fn initial_selected_tier() -> String {
 
 fn initial_selected_billing() -> String {
     query_param("billing")
-        .filter(|value| matches!(value.as_str(), "monthly" | "annual"))
+        .filter(|value| matches!(value.as_str(), "monthly" | "annual" | "annual_installments"))
         .unwrap_or_else(|| "monthly".to_string())
 }
 
 fn initial_selected_payment_method() -> String {
     query_param("payment_method")
-        .filter(|value| matches!(value.as_str(), "card" | "link" | "paypal" | "crypto" | "performance"))
-        .unwrap_or_else(|| "card".to_string())
+        .map(|value| match value.as_str() {
+            "card" | "link" | "paypal" | "wallet" => "stripe".to_string(),
+            other => other.to_string(),
+        })
+        .filter(|value| matches!(value.as_str(), "stripe" | "crypto" | "performance"))
+        .unwrap_or_else(|| "stripe".to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -863,30 +945,30 @@ fn looks_like_email(email: &str) -> bool {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn parse_register_error(raw: String) -> String {
+fn parse_register_error(language: Language, raw: String) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return "Registration failed. Please try again.".to_string();
+        return t(language, "register.error.try_again").to_string();
     }
     if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
         if let Some(msg) = value.get("message").and_then(|m| m.as_str()) {
-            return friendly_register_error(msg);
+            return friendly_register_error(language, msg);
         }
         if let Some(msg) = value.get("error").and_then(|m| m.as_str()) {
-            return friendly_register_error(msg);
+            return friendly_register_error(language, msg);
         }
         if let Some(msg) = value.get("detail").and_then(|m| m.as_str()) {
-            return friendly_register_error(msg);
+            return friendly_register_error(language, msg);
         }
     }
-    friendly_register_error(trimmed)
+    friendly_register_error(language, trimmed)
 }
 
 #[cfg(target_arch = "wasm32")]
-fn friendly_register_error(message: &str) -> String {
+fn friendly_register_error(language: Language, message: &str) -> String {
     let normalized = message.trim();
     if normalized.is_empty() {
-        return "Registration failed. Please try again.".to_string();
+        return t(language, "register.error.try_again").to_string();
     }
     let lower = normalized.to_lowercase();
     if lower.contains("http 500")
@@ -898,64 +980,60 @@ fn friendly_register_error(message: &str) -> String {
             "register:cause synthetic_http_500_transport reason={normalized}"
         ));
         return format!(
-            "HTTP 500: Registration failed because frontend could not communicate with backend. Reason: {normalized}"
+            "{}{normalized}",
+            t(language, "register.fallback.http500_prefix")
         );
     }
     if lower.contains("email") && lower.contains("use") {
         log_register("register:cause email already in use");
-        return "This e-mail is already registered.".to_string();
+        return t(language, "register.error.email_already").to_string();
     }
     if lower.contains("email") && lower.contains("exist") {
         log_register("register:cause email already exists");
-        return "This e-mail is already registered.".to_string();
+        return t(language, "register.error.email_already").to_string();
     }
     if lower.contains("username") && lower.contains("exists") {
         log_register("register:cause username already exists");
-        return "This username is already taken.".to_string();
+        return t(language, "register.error.username_taken").to_string();
     }
     if lower.contains("already exists") {
         log_register("register:cause account already exists");
-        return "An account with these details already exists.".to_string();
+        return t(language, "register.error.account_exists").to_string();
     }
     if lower.contains("username, email, and password are required") {
         log_register("register:cause required_fields_missing_backend");
-        return "Please fill in username, e-mail, and password.".to_string();
+        return t(language, "register.error.required_fields_backend").to_string();
     }
     if lower.contains("terms of service") || lower.contains("risk acknowledgment") {
         log_register("register:cause legal_acceptance_required_backend");
-        return "You need to accept the terms, privacy policy, and risk acknowledgment."
-            .to_string();
+        return t(language, "register.error.legal_required_backend").to_string();
     }
     if lower.contains("valid email is required") {
         log_register("register:cause invalid_email_backend");
-        return "Please enter a valid e-mail address.".to_string();
+        return t(language, "register.error.invalid_email_backend").to_string();
     }
     if lower.contains("password") && lower.contains("short") {
         log_register("register:cause weak_password_backend");
-        return "Password is too short. Use at least 8 characters.".to_string();
+        return t(language, "register.error.password_short_backend").to_string();
     }
     if lower.contains("could not send confirmation email") || lower.contains("email send failed") {
         log_register("register:cause confirmation_email_send_failed");
-        return "Account created, but we could not send the confirmation e-mail. Please try again shortly."
-            .to_string();
+        return t(language, "register.error.confirmation_email_failed").to_string();
     }
     if lower.contains("configuration")
         || lower.contains("temporarily unavailable")
         || lower.contains("database")
     {
         log_register("register:cause backend_unavailable");
-        return "Registration is temporarily unavailable. Please try again in a few minutes."
-            .to_string();
+        return t(language, "register.error.backend_unavailable").to_string();
     }
     if lower.contains("authentication failed unexpectedly") {
         log_register("register:cause unexpected backend failure");
-        return "Registration failed due to an unexpected server error. Please try again."
-            .to_string();
+        return t(language, "register.error.unexpected_failure").to_string();
     }
     if lower.contains("service unavailable") {
         log_register("register:cause service unavailable");
-        return "Registration service is unavailable right now. Please try again shortly."
-            .to_string();
+        return t(language, "register.error.service_unavailable").to_string();
     }
     if lower.contains("failed to fetch")
         || lower.contains("network/cors error")
@@ -966,11 +1044,12 @@ fn friendly_register_error(message: &str) -> String {
             "register:cause backend unreachable or CORS reason={normalized}"
         ));
         return format!(
-            "HTTP 500: Registration failed because frontend could not communicate with backend. Reason: {normalized}"
+            "{}{normalized}",
+            t(language, "register.fallback.http500_prefix")
         );
     }
     log_register(&format!("register:cause backend_response {}", normalized));
-    format!("Registration failed: {normalized}")
+    format!("{}{normalized}", t(language, "register.error.generic_prefix"))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1000,22 +1079,25 @@ async fn send_frontend_log(
 
 #[cfg(target_arch = "wasm32")]
 async fn perform_register_with_affiliate(
+    language: Language,
     username: &str,
     email: &str,
     password: &str,
     affiliate_address: Option<String>,
     legal_accepted: bool,
     consent_language: &str,
+    captcha_token: Option<String>,
 ) -> Result<String, String> {
     send_frontend_log(
         "register",
         "info",
         "request_started",
         Some(format!(
-            "affiliate_present={} legal_accepted={} consent_language={}",
+            "affiliate_present={} legal_accepted={} consent_language={} captcha_present={}",
             affiliate_address.is_some(),
             legal_accepted,
-            consent_language
+            consent_language,
+            captcha_token.is_some(),
         )),
     )
     .await;
@@ -1028,13 +1110,14 @@ async fn perform_register_with_affiliate(
         "privacy_accepted": legal_accepted,
         "risk_acknowledged": legal_accepted,
         "consent_language": consent_language,
+        "cf_turnstile_token": captcha_token,
     });
     let response = match grpc_text("POST", "/api/auth/register", Some(body.to_string())).await {
         Ok(value) => value,
         Err(err) => {
             log_register("register:request_failed");
             send_frontend_log("register", "error", "request_failed", None).await;
-            return Err(parse_register_error(err));
+            return Err(parse_register_error(language, err));
         }
     };
     log_register("register:response status=200");
@@ -1064,26 +1147,28 @@ async fn perform_register_with_affiliate(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn perform_register_with_affiliate(
+    language: Language,
     _username: &str,
     _email: &str,
     _password: &str,
     _affiliate_address: Option<String>,
     _legal_accepted: bool,
     _consent_language: &str,
+    _captcha_token: Option<String>,
 ) -> Result<String, String> {
-    Err("Registration is only supported in the web build.".into())
+    Err(t(language, "register.error.web_only").to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn activate_trial(email: &str) -> Result<String, String> {
+async fn activate_trial(language: Language, email: &str) -> Result<String, String> {
     let body = serde_json::json!({
         "email": email,
     });
     let _ = grpc_text("POST", "/api/trial/activate", Some(body.to_string())).await?;
-    Ok("Next step: log in and deploy your first bot in 10 minutes.".to_string())
+    Ok(t(language, "register.trial.next_step").to_string())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn activate_trial(_email: &str) -> Result<String, String> {
-    Err("Trial activation is only supported in the web build.".into())
+async fn activate_trial(language: Language, _email: &str) -> Result<String, String> {
+    Err(t(language, "register.error.web_only").to_string())
 }

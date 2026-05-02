@@ -295,7 +295,10 @@ const showOtpStep = (form) => {
 
 const ensureFallbackOtpInput = (form) => {
   if (!(form instanceof HTMLFormElement)) return null;
-  const existing = form.querySelector("#otp, #otp-fallback");
+  if (window.__eqHydrated) return null;
+  const existing = form.querySelector(
+    "#otp, #otp-fallback, #verification-code, #otp-email, #otp-totp",
+  );
   if (existing) return existing;
 
   const wrap = document.createElement("div");
@@ -688,7 +691,10 @@ const runAuthFallback = async (form, id, source) => {
   if (id === "login-form") {
     const identifier = form.querySelector("#identifier")?.value?.trim() || "";
     const password = form.querySelector("#password")?.value || "";
-    const otp = form.querySelector("#otp, #otp-fallback")?.value?.trim() || null;
+    const otp =
+      form.querySelector("#otp, #otp-fallback, #verification-code, #otp-email")?.value?.trim() ||
+      null;
+    const totp = form.querySelector("#otp-totp")?.value?.trim() || null;
     const lang = currentLangFromPath();
 
     if (!identifier || !password) {
@@ -699,7 +705,8 @@ const runAuthFallback = async (form, id, source) => {
       const response = await apiFetchWithFallback("POST", "/api/auth/login", {
         username: identifier,
         password,
-        otp_code: otp,
+        email_otp_code: otp,
+        totp_code: totp,
         machine_fingerprint: machineFingerprintLight(),
       });
       const payload = await parseJsonSafe(response);
@@ -950,28 +957,11 @@ const setCookieConsentFallback = (value) => {
   window.__eqAnalyticsConsent = value === "accepted";
 };
 
-const ensureCookieReopenFallback = () => {
-  let chip = document.getElementById("eq-cookie-reopen");
-  if (chip) return chip;
-  chip = document.createElement("button");
-  chip.id = "eq-cookie-reopen";
-  chip.type = "button";
-  chip.className = "btn btn-outline-custom";
-  chip.style.position = "fixed";
-  chip.style.right = "max(0.75rem, env(safe-area-inset-right))";
-  chip.style.bottom = "max(0.75rem, env(safe-area-inset-bottom))";
-  chip.style.zIndex = "1100";
-  chip.style.borderRadius = "999px";
-  chip.style.background = "rgba(8, 15, 26, 0.9)";
-  chip.style.maxWidth = "min(100vw - 1.5rem, 22rem)";
-  chip.addEventListener("click", () => {
-    try {
-      window.localStorage?.removeItem(COOKIE_CONSENT_KEY);
-    } catch (_) {}
-    syncCookieConsentFallback();
-  });
-  document.body.appendChild(chip);
-  return chip;
+const removeCookieReopenFallback = () => {
+  const chip = document.getElementById("eq-cookie-reopen");
+  if (chip && chip.parentNode) {
+    chip.parentNode.removeChild(chip);
+  }
 };
 
 const syncCookieConsentFallback = () => {
@@ -991,11 +981,7 @@ const syncCookieConsentFallback = () => {
       banner.classList.remove("eq-cookie-ready");
       banner.style.display = "none";
     }
-    const chip = ensureCookieReopenFallback();
-    chip.textContent = stored === "accepted"
-      ? "Analytics cookies enabled"
-      : "Only essential cookies enabled";
-    chip.style.display = "";
+    removeCookieReopenFallback();
     return;
   }
 
@@ -1032,8 +1018,7 @@ const syncCookieConsentFallback = () => {
       });
     }, COOKIE_CONSENT_PROMPT_DELAY_MS);
   }
-  const chip = document.getElementById("eq-cookie-reopen");
-  if (chip) chip.style.display = "none";
+  removeCookieReopenFallback();
 };
 
 const probeFrontendAssets = () => {
@@ -1937,6 +1922,9 @@ document.addEventListener("submit", async (evt) => {
   if (id !== "register-form" && id !== "login-form") return;
 
   form.dataset.eqSubmitTs = String(Date.now());
+  // After Dioxus has hydrated, it handles the submit via its own onsubmit.
+  // Don't run the JS fallback or we'll race two parallel auth requests.
+  if (window.__eqHydrated) return;
   evt.preventDefault();
   await runAuthFallback(form, id, "submit");
 }, false);
@@ -1950,11 +1938,16 @@ document.addEventListener("click", (evt) => {
   if (!(form instanceof HTMLFormElement)) return;
   const id = form.id || "";
   if (id !== "register-form" && id !== "login-form") return;
+  // Once Dioxus is hydrated it owns the form lifecycle. The fallback only
+  // exists for the brief pre-hydration window where the WASM module hasn't
+  // loaded yet — running it after hydration would race with the Rust handler.
+  if (window.__eqHydrated) return;
 
   const clickTs = Date.now();
   form.dataset.eqClickTs = String(clickTs);
   // If Dioxus prevents native submit, execute fallback manually.
   setTimeout(() => {
+    if (window.__eqHydrated) return;
     const submitTs = Number(form.dataset.eqSubmitTs || "0");
     if (submitTs >= clickTs) return;
     runAuthFallback(form, id, "click-fallback");
@@ -1985,12 +1978,7 @@ window.addEventListener("unhandledrejection", (evt) => {
     setCookieConsentFallback("rejected");
     syncCookieConsentFallback();
   });
-  document.getElementById("eq-cookie-reopen")?.addEventListener("click", () => {
-    try {
-      window.localStorage?.removeItem(COOKIE_CONSENT_KEY);
-    } catch (_) {}
-    syncCookieConsentFallback();
-  });
+  removeCookieReopenFallback();
   postLog("info", "version", BOOTSTRAP_VERSION);
   const hydrationWatchdogMs = 8000;
   setTimeout(() => {

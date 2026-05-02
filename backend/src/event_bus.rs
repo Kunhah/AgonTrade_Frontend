@@ -104,7 +104,11 @@ impl EventBus {
         unreachable!()
     }
 
-    pub async fn read(&self, count: usize, block_ms: usize) -> Result<Vec<StreamEvent>, EventBusError> {
+    pub async fn read(
+        &self,
+        count: usize,
+        block_ms: usize,
+    ) -> Result<Vec<StreamEvent>, EventBusError> {
         for attempt in 1..=3 {
             match self.client.get_multiplexed_async_connection().await {
                 Ok(mut conn) => {
@@ -194,7 +198,8 @@ fn parse_stream_events(value: RedisValue) -> Result<Vec<StreamEvent>, EventBusEr
                 continue;
             }
             let fields = entry_parts.pop().unwrap_or(RedisValue::Nil);
-            let stream_id = value_to_string(&entry_parts[0]).ok_or(EventBusError::InvalidPayload)?;
+            let stream_id =
+                value_to_string(&entry_parts[0]).ok_or(EventBusError::InvalidPayload)?;
             let event_json = event_field_value(fields).ok_or(EventBusError::InvalidPayload)?;
             let envelope = serde_json::from_str::<EventEnvelope>(&event_json)?;
             events.push(StreamEvent {

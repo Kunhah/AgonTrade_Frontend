@@ -15,6 +15,125 @@ use crate::utils::grpc_proxy::grpc_text;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::http::rest_json;
 
+fn marketplace_text(lang: Language, key: &'static str) -> &'static str {
+    match lang {
+        Language::EnUs => match key {
+            "title_required" => "Title is required",
+            "published" => "Strategy published successfully!",
+            "saved" => "Strategy snapshot saved to your marketplace library.",
+            "rating_submitted" => "Rating submitted!",
+            "updated" => "Strategy updated.",
+            "removed" => "Strategy removed.",
+            "title" => "Strategy Marketplace",
+            "subtitle" => "Discover, share, and copy community trading configurations. Listings do not display self-reported performance claims.",
+            "cancel" => "Cancel",
+            "publish" => "Publish Strategy",
+            "all_strategies" => "All Strategies",
+            "my_strategies" => "My Strategies",
+            "sign_in_publish" => "Sign in to publish",
+            "dismiss" => "Dismiss",
+            "publish_form" => "Publish Your Strategy",
+            "field.title" => "Title",
+            "field.description" => "Description",
+            "field.pair" => "Trading Pair",
+            "field.exchange" => "Exchange",
+            "field.timeframe" => "Timeframe",
+            "field.strategy_type" => "Strategy Type",
+            "field.risk" => "Risk Level",
+            "field.config" => "Configuration JSON",
+            "publish_note" => "Performance claims are not accepted in marketplace listings. Share the configuration and strategy description only.",
+            "publishing" => "Publishing...",
+            "search_placeholder" => "Search strategies, authors...",
+            "search" => "Search",
+            "all_exchanges" => "All Exchanges",
+            "all_pairs" => "All Pairs",
+            "all_types" => "All Types",
+            "all_risk" => "All Risk Levels",
+            "stats.strategies" => "Strategies",
+            "loading" => "Loading strategies...",
+            "empty.title" => "No strategies found",
+            "empty.body" => "Be the first to publish a trading strategy!",
+            _ => key,
+        },
+        Language::PtBr => match key {
+            "title_required" => "O titulo e obrigatorio",
+            "published" => "Estrategia publicada com sucesso!",
+            "saved" => "Snapshot da estrategia salvo na sua biblioteca do marketplace.",
+            "rating_submitted" => "Avaliacao enviada!",
+            "updated" => "Estrategia atualizada.",
+            "removed" => "Estrategia removida.",
+            "title" => "Marketplace de Estrategias",
+            "subtitle" => "Descubra, compartilhe e copie configuracoes de trading da comunidade. Os anuncios nao exibem alegacoes de performance auto-reportadas.",
+            "cancel" => "Cancelar",
+            "publish" => "Publicar estrategia",
+            "all_strategies" => "Todas as estrategias",
+            "my_strategies" => "Minhas estrategias",
+            "sign_in_publish" => "Entre para publicar",
+            "dismiss" => "Fechar",
+            "publish_form" => "Publique sua estrategia",
+            "field.title" => "Titulo",
+            "field.description" => "Descricao",
+            "field.pair" => "Par de trading",
+            "field.exchange" => "Corretora",
+            "field.timeframe" => "Timeframe",
+            "field.strategy_type" => "Tipo de estrategia",
+            "field.risk" => "Nivel de risco",
+            "field.config" => "JSON de configuracao",
+            "publish_note" => "Alegacoes de performance nao sao aceitas nas listagens do marketplace. Compartilhe apenas a configuracao e a descricao da estrategia.",
+            "publishing" => "Publicando...",
+            "search_placeholder" => "Buscar estrategias, autores...",
+            "search" => "Buscar",
+            "all_exchanges" => "Todas as corretoras",
+            "all_pairs" => "Todos os pares",
+            "all_types" => "Todos os tipos",
+            "all_risk" => "Todos os niveis de risco",
+            "stats.strategies" => "Estrategias",
+            "loading" => "Carregando estrategias...",
+            "empty.title" => "Nenhuma estrategia encontrada",
+            "empty.body" => "Seja o primeiro a publicar uma estrategia de trading!",
+            _ => marketplace_text(Language::EnUs, key),
+        },
+        Language::Es => match key {
+            "title_required" => "El titulo es obligatorio",
+            "published" => "Estrategia publicada con exito!",
+            "saved" => "Snapshot de la estrategia guardado en tu biblioteca del marketplace.",
+            "rating_submitted" => "Resena enviada!",
+            "updated" => "Estrategia actualizada.",
+            "removed" => "Estrategia eliminada.",
+            "title" => "Marketplace de Estrategias",
+            "subtitle" => "Descubre, comparte y copia configuraciones de trading de la comunidad. Las fichas no muestran afirmaciones de rendimiento auto-reportadas.",
+            "cancel" => "Cancelar",
+            "publish" => "Publicar estrategia",
+            "all_strategies" => "Todas las estrategias",
+            "my_strategies" => "Mis estrategias",
+            "sign_in_publish" => "Inicia sesion para publicar",
+            "dismiss" => "Cerrar",
+            "publish_form" => "Publica tu estrategia",
+            "field.title" => "Titulo",
+            "field.description" => "Descripcion",
+            "field.pair" => "Par de trading",
+            "field.exchange" => "Exchange",
+            "field.timeframe" => "Timeframe",
+            "field.strategy_type" => "Tipo de estrategia",
+            "field.risk" => "Nivel de riesgo",
+            "field.config" => "JSON de configuracion",
+            "publish_note" => "Las afirmaciones de rendimiento no se aceptan en los listados del marketplace. Comparte solo la configuracion y la descripcion de la estrategia.",
+            "publishing" => "Publicando...",
+            "search_placeholder" => "Buscar estrategias, autores...",
+            "search" => "Buscar",
+            "all_exchanges" => "Todos los exchanges",
+            "all_pairs" => "Todos los pares",
+            "all_types" => "Todos los tipos",
+            "all_risk" => "Todos los niveles de riesgo",
+            "stats.strategies" => "Estrategias",
+            "loading" => "Cargando estrategias...",
+            "empty.title" => "No se encontraron estrategias",
+            "empty.body" => "Se el primero en publicar una estrategia de trading!",
+            _ => marketplace_text(Language::EnUs, key),
+        },
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 #[derive(Clone, Debug, Deserialize)]
 struct Strategy {
@@ -112,7 +231,7 @@ fn merge_strategy_into_bot_payload(strategy: &StrategyItem) -> Value {
 
 #[component]
 pub fn MarketplacePage(lang: Language) -> Element {
-    let _language = lang;
+    let language = lang;
 
     let mut strategies: Signal<Vec<StrategyItem>> = use_signal(Vec::new);
     let mut total_count = use_signal(|| 0i64);
@@ -281,7 +400,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                 let title = pub_title.read().clone();
                 let desc = pub_description.read().clone();
                 if title.trim().is_empty() {
-                    error_msg.set(Some("Title is required".to_string()));
+                    error_msg.set(Some(marketplace_text(language, "title_required").to_string()));
                     return;
                 }
                 publishing.set(true);
@@ -310,7 +429,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
 
                     match grpc_text("POST", "/api/marketplace/strategies", Some(body.to_string())).await {
                         Ok(_) => {
-                            success_msg.set(Some("Strategy published successfully!".to_string()));
+                            success_msg.set(Some(marketplace_text(language, "published").to_string()));
                             show_publish.set(false);
                             pub_title.set(String::new());
                             pub_description.set(String::new());
@@ -334,7 +453,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                 spawn_local(async move {
                     let url = format!("/api/marketplace/strategies/{}/copy", sid);
                     match grpc_text("POST", &url, Some("{}".to_string())).await {
-                        Ok(_) => success_msg.set(Some("Strategy snapshot saved to your marketplace library.".to_string())),
+                        Ok(_) => success_msg.set(Some(marketplace_text(language, "saved").to_string())),
                         Err(e) => error_msg.set(Some(e)),
                     }
                 });
@@ -400,7 +519,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                         let url = format!("/api/marketplace/strategies/{}/rate", sid);
                         match grpc_text("POST", &url, Some(body.to_string())).await {
                             Ok(_) => {
-                                success_msg.set(Some("Rating submitted!".to_string()));
+                                success_msg.set(Some(marketplace_text(language, "rating_submitted").to_string()));
                                 selected_strategy.set(None);
                                 rating_review.set(String::new());
                                 fetch();
@@ -536,7 +655,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                 spawn_local(async move {
                     match grpc_text("PUT", &url, Some(body.to_string())).await {
                         Ok(_) => {
-                            success_msg.set(Some("Strategy updated.".to_string()));
+                            success_msg.set(Some(marketplace_text(language, "updated").to_string()));
                             admin_edit_strategy.set(None);
                             fetch();
                         }
@@ -558,7 +677,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                 spawn_local(async move {
                     match grpc_text("DELETE", &url, None).await {
                         Ok(_) => {
-                            success_msg.set(Some("Strategy removed.".to_string()));
+                            success_msg.set(Some(marketplace_text(language, "removed").to_string()));
                             admin_edit_strategy.set(None);
                             detail_strategy.set(None);
                             fetch();
@@ -575,8 +694,8 @@ pub fn MarketplacePage(lang: Language) -> Element {
         div { class: "mp-container",
             div { class: "mp-header",
                 div { class: "mp-header-top",
-                    h1 { class: "mp-title", "Strategy Marketplace" }
-                    p { class: "mp-subtitle", "Discover, share, and copy community trading configurations. Listings do not display self-reported performance claims." }
+                    h1 { class: "mp-title", { marketplace_text(language, "title") } }
+                    p { class: "mp-subtitle", { marketplace_text(language, "subtitle") } }
                 }
                 div { class: "mp-header-actions",
                     if *is_logged_in.read() {
@@ -586,7 +705,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                 let current = *show_publish.read();
                                 show_publish.set(!current);
                             },
-                            if *show_publish.read() { "Cancel" } else { "Publish Strategy" }
+                            { if *show_publish.read() { marketplace_text(language, "cancel") } else { marketplace_text(language, "publish") } }
                         }
                         button {
                             class: if *show_my_strategies.read() { "mp-btn mp-btn-accent" } else { "mp-btn mp-btn-outline" },
@@ -599,13 +718,13 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                     fetch();
                                 }
                             },
-                            if *show_my_strategies.read() { "All Strategies" } else { "My Strategies" }
+                            { if *show_my_strategies.read() { marketplace_text(language, "all_strategies") } else { marketplace_text(language, "my_strategies") } }
                         }
                     } else {
                         dioxus_router::Link {
-                            to: Route::LoginRoute { lang: _language },
+                            to: Route::LoginRoute { lang: language },
                             class: "mp-btn mp-btn-outline",
-                            "Sign in to publish"
+                            { marketplace_text(language, "sign_in_publish") }
                         }
                     }
                 }
@@ -614,22 +733,22 @@ pub fn MarketplacePage(lang: Language) -> Element {
             if let Some(ref msg) = *success_msg.read() {
                 div { class: "mp-alert mp-alert-success",
                     span { "{msg}" }
-                    button { class: "mp-alert-close", r#type: "button", aria_label: "Dismiss success message", onclick: move |_| success_msg.set(None), "Dismiss" }
+                    button { class: "mp-alert-close", r#type: "button", aria_label: "Dismiss success message", onclick: move |_| success_msg.set(None), { marketplace_text(language, "dismiss") } }
                 }
             }
             if let Some(ref msg) = *error_msg.read() {
                 div { class: "mp-alert mp-alert-error",
                     span { "{msg}" }
-                    button { class: "mp-alert-close", r#type: "button", aria_label: "Dismiss error message", onclick: move |_| error_msg.set(None), "Dismiss" }
+                    button { class: "mp-alert-close", r#type: "button", aria_label: "Dismiss error message", onclick: move |_| error_msg.set(None), { marketplace_text(language, "dismiss") } }
                 }
             }
 
             if *show_publish.read() {
                 div { class: "mp-publish-form",
-                    h2 { class: "mp-form-title", "Publish Your Strategy" }
+                    h2 { class: "mp-form-title", { marketplace_text(language, "publish_form") } }
                     div { class: "mp-form-grid",
                         div { class: "mp-form-group mp-form-full",
-                            label { "Title" }
+                            label { { marketplace_text(language, "field.title") } }
                             input {
                                 r#type: "text",
                                 placeholder: "e.g. Conservative BTC Grid Bot",
@@ -638,7 +757,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             }
                         }
                         div { class: "mp-form-group mp-form-full",
-                            label { "Description" }
+                            label { { marketplace_text(language, "field.description") } }
                             textarea {
                                 placeholder: "Describe your strategy, how it works, and when it performs best...",
                                 rows: "4",
@@ -647,7 +766,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             }
                         }
                         div { class: "mp-form-group",
-                            label { "Trading Pair" }
+                            label { { marketplace_text(language, "field.pair") } }
                             select {
                                 value: "{pub_pair}",
                                 onchange: move |e| pub_pair.set(e.value()),
@@ -664,7 +783,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             }
                         }
                         div { class: "mp-form-group",
-                            label { "Exchange" }
+                            label { { marketplace_text(language, "field.exchange") } }
                             select {
                                 value: "{pub_exchange}",
                                 onchange: move |e| pub_exchange.set(e.value()),
@@ -675,7 +794,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             }
                         }
                         div { class: "mp-form-group",
-                            label { "Timeframe" }
+                            label { { marketplace_text(language, "field.timeframe") } }
                             select {
                                 value: "{pub_timeframe}",
                                 onchange: move |e| pub_timeframe.set(e.value()),
@@ -688,7 +807,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             }
                         }
                         div { class: "mp-form-group",
-                            label { "Strategy Type" }
+                            label { { marketplace_text(language, "field.strategy_type") } }
                             select {
                                 value: "{pub_type}",
                                 onchange: move |e| pub_type.set(e.value()),
@@ -703,7 +822,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             }
                         }
                         div { class: "mp-form-group",
-                            label { "Risk Level" }
+                            label { { marketplace_text(language, "field.risk") } }
                             select {
                                 value: "{pub_risk}",
                                 onchange: move |e| pub_risk.set(e.value()),
@@ -714,7 +833,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             }
                         }
                         div { class: "mp-form-group mp-form-full",
-                            label { "Configuration JSON" }
+                            label { { marketplace_text(language, "field.config") } }
                             textarea {
                                 rows: "6",
                                 placeholder: r#"{{"buy_factor": 1.02, "sell_factor": 0.98, "grid_levels": 10, ...}}"#,
@@ -725,7 +844,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                         }
                         div { class: "mp-form-group mp-form-full",
                             p { class: "mp-empty-text", style: "margin: 0;",
-                                "Performance claims are not accepted in marketplace listings. Share the configuration and strategy description only."
+                                { marketplace_text(language, "publish_note") }
                             }
                         }
                     }
@@ -734,7 +853,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             class: "mp-btn mp-btn-primary",
                             disabled: *publishing.read(),
                             onclick: publish_strategy,
-                            if *publishing.read() { "Publishing..." } else { "Publish Strategy" }
+                            { if *publishing.read() { marketplace_text(language, "publishing") } else { marketplace_text(language, "publish") } }
                         }
                     }
                 }
@@ -744,7 +863,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                 div { class: "mp-search-box",
                     input {
                         r#type: "text",
-                        placeholder: "Search strategies, authors...",
+                        placeholder: marketplace_text(language, "search_placeholder"),
                         value: "{search_query}",
                         oninput: move |e| search_query.set(e.value()),
                         onkeypress: {
@@ -759,7 +878,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                     button {
                         class: "mp-btn mp-btn-small",
                         onclick: move |_| do_search(()),
-                        "Search"
+                        { marketplace_text(language, "search") }
                     }
                 }
                 div { class: "mp-filter-row",
@@ -774,7 +893,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                 fetch();
                             }
                         },
-                        option { value: "", "All Exchanges" }
+                        option { value: "", { marketplace_text(language, "all_exchanges") } }
                         option { value: "binance", "Binance" }
                         option { value: "kraken", "Kraken" }
                         option { value: "coinbase", "Coinbase" }
@@ -791,7 +910,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                 fetch();
                             }
                         },
-                        option { value: "", "All Pairs" }
+                        option { value: "", { marketplace_text(language, "all_pairs") } }
                         option { value: "BTC/USDT", "BTC/USDT" }
                         option { value: "ETH/USDT", "ETH/USDT" }
                         option { value: "SOL/USDT", "SOL/USDT" }
@@ -809,7 +928,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                 fetch();
                             }
                         },
-                        option { value: "", "All Types" }
+                        option { value: "", { marketplace_text(language, "all_types") } }
                         option { value: "grid", "Grid" }
                         option { value: "dca", "DCA" }
                         option { value: "scalping", "Scalping" }
@@ -829,7 +948,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                 fetch();
                             }
                         },
-                        option { value: "", "All Risk Levels" }
+                        option { value: "", { marketplace_text(language, "all_risk") } }
                         option { value: "low", "Low Risk" }
                         option { value: "medium", "Medium Risk" }
                         option { value: "high", "High Risk" }
@@ -857,20 +976,20 @@ pub fn MarketplacePage(lang: Language) -> Element {
             div { class: "mp-stats-bar",
                 div { class: "mp-stat",
                     span { class: "mp-stat-value", "{total_count}" }
-                    span { class: "mp-stat-label", "Strategies" }
+                    span { class: "mp-stat-label", { marketplace_text(language, "stats.strategies") } }
                 }
             }
 
             if *loading.read() {
                 div { class: "mp-loading",
                     div { class: "mp-spinner" }
-                    p { "Loading strategies..." }
+                    p { { marketplace_text(language, "loading") } }
                 }
             } else if strategies.read().is_empty() {
                 div { class: "mp-empty",
                     div { class: "mp-empty-icon", "~" }
-                    h3 { "No strategies found" }
-                    p { "Be the first to publish a trading strategy!" }
+                    h3 { { marketplace_text(language, "empty.title") } }
+                    p { { marketplace_text(language, "empty.body") } }
                 }
             } else {
                 if let Some(ref detail) = *detail_strategy.read() {

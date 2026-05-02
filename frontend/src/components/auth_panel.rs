@@ -1,9 +1,9 @@
 use dioxus::prelude::*;
 
 #[cfg(target_arch = "wasm32")]
-use serde_json::Value;
-#[cfg(target_arch = "wasm32")]
 use serde::Deserialize;
+#[cfg(target_arch = "wasm32")]
+use serde_json::Value;
 #[cfg(target_arch = "wasm32")]
 use sha2::{Digest, Sha256};
 #[cfg(target_arch = "wasm32")]
@@ -11,7 +11,10 @@ use wasm_bindgen::JsCast;
 #[cfg(target_arch = "wasm32")]
 use web_sys::window;
 
+use crate::components::captcha::Captcha;
 use crate::i18n::{t, Language};
+
+const LOGIN_FAILURES_BEFORE_CAPTCHA: u32 = 3;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_text;
 #[cfg(target_arch = "wasm32")]
@@ -33,7 +36,11 @@ const LOGOUT_IN_PROGRESS_STORAGE_KEY: &str = "eq_logout_in_progress";
 #[cfg(target_arch = "wasm32")]
 fn bootstrap_current_user() -> Option<CurrentUserResponse> {
     let window = web_sys::window()?;
-    let value = js_sys::Reflect::get(&window, &wasm_bindgen::JsValue::from_str("__eqBootstrapUser")).ok()?;
+    let value = js_sys::Reflect::get(
+        &window,
+        &wasm_bindgen::JsValue::from_str("__eqBootstrapUser"),
+    )
+    .ok()?;
     if value.is_null() || value.is_undefined() {
         return None;
     }
@@ -122,17 +129,32 @@ fn set_logout_in_progress(active: bool) {
 struct LoginState {
     identifier_input: String,
     password_input: String,
-    otp_input: String,
-    requires_verification_code: bool,
+    email_otp_input: String,
+    totp_input: String,
+    requires_email_otp: bool,
+    requires_totp: bool,
     loading: bool,
     error: Option<String>,
+    failure_count: u32,
+    captcha_token: Option<String>,
+}
+
+impl LoginState {
+    fn requires_verification_code(&self) -> bool {
+        self.requires_email_otp || self.requires_totp
+    }
+
+    fn requires_captcha(&self) -> bool {
+        self.failure_count >= LOGIN_FAILURES_BEFORE_CAPTCHA
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
 #[derive(Clone, Debug)]
 struct LoginFailure {
     message: String,
-    requires_verification_code: bool,
+    requires_email_otp: bool,
+    requires_totp: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -186,7 +208,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                         }
                     }
                     if let Some(err) = decoded_query_param(OAUTH_ERROR_PARAM) {
-                        login.write().error = Some(friendly_oauth_error(&err));
+                        login.write().error = Some(friendly_oauth_error(language, &err));
                         return;
                     }
                     if let Some(user) = bootstrap_current_user() {
@@ -232,6 +254,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
         #[cfg(target_arch = "wasm32")]
         {
             scrub_sensitive_query_params();
+            remove_bootstrap_fallback_otp();
         }
     });
 
@@ -241,9 +264,43 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
             #[cfg(target_arch = "wasm32")]
             {
                 let form = login.read().clone();
-                if form.identifier_input.trim().is_empty() || form.password_input.trim().is_empty() {
+                let in_verify = form.requires_verification_code();
+                if in_verify {
+                    if form.identifier_input.trim().is_empty()
+                        || form.password_input.trim().is_empty()
+                    {
+                        login.write().requires_email_otp = false;
+                        login.write().requires_totp = false;
+                        login.write().error = Some(
+                            t(language, "auth.error.session_timeout").to_string(),
+                        );
+                        return;
+                    }
+                    let needs_email = form.requires_email_otp;
+                    let needs_totp = form.requires_totp;
+                    let email_filled = !form.email_otp_input.trim().is_empty();
+                    let totp_filled = !form.totp_input.trim().is_empty();
+                    if (needs_email && !email_filled) || (needs_totp && !totp_filled) {
+                        login.write().error = Some(
+                            t(language, "auth.error.verification_code_required").to_string(),
+                        );
+                        return;
+                    }
+                } else if form.identifier_input.trim().is_empty()
+                    || form.password_input.trim().is_empty()
+                {
                     login.write().error =
                         Some(t(language, "dashboard.auth.error.missing_credentials").to_string());
+                    return;
+                }
+                if form.requires_captcha()
+                    && form
+                        .captcha_token
+                        .as_ref()
+                        .map(|v| v.trim().is_empty())
+                        .unwrap_or(true)
+                {
+                    login.write().error = Some(t(language, "captcha.required").to_string());
                     return;
                 }
                 login.write().loading = true;
@@ -260,9 +317,10 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                             "info",
                             "start",
                             Some(format!(
-                                "identifier={} otp_present={}",
+                                "identifier={} email_otp_present={} totp_present={}",
                                 form.identifier_input.trim(),
-                                !form.otp_input.trim().is_empty()
+                                !form.email_otp_input.trim().is_empty(),
+                                !form.totp_input.trim().is_empty()
                             )),
                         )
                         .await;
@@ -270,7 +328,9 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                             language,
                             &form.identifier_input,
                             &form.password_input,
-                            &form.otp_input,
+                            &form.email_otp_input,
+                            &form.totp_input,
+                            form.captcha_token.clone(),
                         )
                         .await
                         {
@@ -281,10 +341,11 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                                     "info",
                                     "success",
                                     Some(format!(
-                                        "user={} identifier={} otp_present={}",
+                                        "user={} identifier={} email_otp_present={} totp_present={}",
                                         session.username,
                                         form.identifier_input.trim(),
-                                        !form.otp_input.trim().is_empty()
+                                        !form.email_otp_input.trim().is_empty(),
+                                        !form.totp_input.trim().is_empty()
                                     )),
                                 )
                                 .await;
@@ -301,9 +362,10 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                                     "error",
                                     "failure",
                                     Some(format!(
-                                        "identifier={} requires_verification_code={} cause={}",
+                                        "identifier={} requires_email_otp={} requires_totp={} cause={}",
                                         form.identifier_input.trim(),
-                                        err.requires_verification_code,
+                                        err.requires_email_otp,
+                                        err.requires_totp,
                                         err.message
                                     )),
                                 )
@@ -311,9 +373,20 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                                 let mut login_write = login.write();
                                 login_write.error = Some(err.message.clone());
                                 login_write.loading = false;
-                                login_write.password_input.clear();
-                                if err.requires_verification_code {
-                                    login_write.requires_verification_code = true;
+                                if err.requires_email_otp || err.requires_totp {
+                                    login_write.requires_email_otp = err.requires_email_otp;
+                                    login_write.requires_totp = err.requires_totp;
+                                } else {
+                                    login_write.password_input.clear();
+                                    login_write.failure_count =
+                                        login_write.failure_count.saturating_add(1);
+                                }
+                                login_write.captcha_token = None;
+                                if !err.requires_email_otp {
+                                    login_write.email_otp_input.clear();
+                                }
+                                if !err.requires_totp {
+                                    login_write.totp_input.clear();
                                 }
                             }
                         }
@@ -322,7 +395,8 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
-                login.write().error = Some(t(language, "dashboard.auth.error.web_only").to_string());
+                login.write().error =
+                    Some(t(language, "dashboard.auth.error.web_only").to_string());
             }
         }
     };
@@ -334,88 +408,200 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
             submit_login();
         }
     };
-    let handle_login_click = {
-        let mut submit_login = submit_login.clone();
-        move |evt: MouseEvent| {
-            evt.prevent_default();
-            submit_login();
-        }
-    };
-
     let show_register = props.allow_register;
     let register_href = format!("/{}/register", language.as_path());
     let reset_href = format!("/{}/reset-password", language.as_path());
 
+    let in_verify_step = login.read().requires_verification_code();
+    let needs_email = login.read().requires_email_otp;
+    let needs_totp = login.read().requires_totp;
+    let needs_captcha = login.read().requires_captcha();
+    let identifier_value = login.read().identifier_input.clone();
+
     rsx! {
         div { class: "auth-form",
-            h2 { style: "color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;", { t(language, "dashboard.auth.title") } }
+            h2 { style: "color: var(--accent-green); margin-bottom: 1.5rem; text-align: center;",
+                if in_verify_step {
+                    { t(language, "auth.verify.title") }
+                } else {
+                    { t(language, "dashboard.auth.title") }
+                }
+            }
             form { id: "login-form", onsubmit: handle_login, autocomplete: "off",
-                div { class: "form-group",
-                    label { class: "form-label", r#for: "identifier", { t(language, "dashboard.auth.identifier") } }
-                    input {
-                        r#type: "text",
-                        id: "identifier",
-                        class: "form-input",
-                        required: true,
-                        autocomplete: "off",
-                        placeholder: t(language, "dashboard.auth.identifier_placeholder"),
-                        value: "{login.read().identifier_input}",
-                        oninput: move |e| login.write().identifier_input = e.value(),
-                    }
-                }
-                div { class: "form-group",
-                    label { class: "form-label", r#for: "password", { t(language, "dashboard.auth.password") } }
-                    input {
-                        r#type: "password",
-                        id: "password",
-                        class: "form-input",
-                        required: true,
-                        autocomplete: "off",
-                        value: "{login.read().password_input}",
-                        oninput: move |e| login.write().password_input = e.value(),
-                    }
-                }
-                div { class: "form-group", style: "margin-top: -0.15rem; display: flex; gap: 0.75rem; align-items: center; justify-content: space-between; flex-wrap: wrap;",
-                    a {
-                        class: "btn btn-link",
-                        href: "{reset_href}",
-                        style: "padding: 0; font-size: 0.9rem; font-weight: 600; color: rgba(146, 177, 164, 0.96); text-decoration: none; display: inline-flex; align-items: center; gap: 0.42rem;",
-                        span {
-                            style: "display: inline-flex; width: 1.28rem; height: 1.28rem; align-items: center; justify-content: center; border-radius: 999px; background: rgba(122, 156, 142, 0.12); border: 1px solid rgba(122, 156, 142, 0.2); color: rgba(178, 212, 196, 0.9); font-size: 0.76rem;",
-                            "?"
-                        }
-                        { t(language, "auth.reset.link") }
-                    }
-                }
-                if login.read().requires_verification_code {
+                if !in_verify_step {
                     div { class: "form-group",
-                        label { class: "form-label", r#for: "otp", { t(language, "dashboard.auth.verification_label") } }
+                        label { class: "form-label", r#for: "identifier", { t(language, "dashboard.auth.identifier") } }
                         input {
                             r#type: "text",
-                            id: "otp",
+                            id: "identifier",
                             class: "form-input",
+                            required: true,
                             autocomplete: "off",
-                            placeholder: t(language, "dashboard.auth.verification_placeholder"),
-                            value: "{login.read().otp_input}",
-                            oninput: move |e| login.write().otp_input = e.value(),
+                            placeholder: t(language, "dashboard.auth.identifier_placeholder"),
+                            value: "{login.read().identifier_input}",
+                            oninput: move |e| login.write().identifier_input = e.value(),
                         }
-                        small {
-                            style: "display: block; margin-top: 0.4rem; color: var(--text-muted);",
-                            { t(language, "dashboard.auth.verification_help") }
+                    }
+                    div { class: "form-group",
+                        label { class: "form-label", r#for: "password", { t(language, "dashboard.auth.password") } }
+                        input {
+                            r#type: "password",
+                            id: "password",
+                            class: "form-input",
+                            required: true,
+                            autocomplete: "off",
+                            value: "{login.read().password_input}",
+                            oninput: move |e| login.write().password_input = e.value(),
+                        }
+                    }
+                    div { class: "form-group", style: "margin-top: -0.15rem; display: flex; gap: 0.75rem; align-items: center; justify-content: space-between; flex-wrap: wrap;",
+                        a {
+                            class: "btn btn-link",
+                            href: "{reset_href}",
+                            style: "padding: 0; font-size: 0.9rem; font-weight: 600; color: rgba(146, 177, 164, 0.96); text-decoration: none; display: inline-flex; align-items: center; gap: 0.42rem;",
+                            span {
+                                style: "display: inline-flex; width: 1.28rem; height: 1.28rem; align-items: center; justify-content: center; border-radius: 999px; background: rgba(122, 156, 142, 0.12); border: 1px solid rgba(122, 156, 142, 0.2); color: rgba(178, 212, 196, 0.9); font-size: 0.76rem;",
+                                "?"
+                            }
+                            { t(language, "auth.reset.link") }
+                        }
+                    }
+                } else {
+                    div { class: "form-group",
+                        style: "padding: 0.85rem 0.95rem; border-radius: 12px; background: rgba(0,182,133,0.08); border: 1px solid rgba(0,182,133,0.28); color: var(--text-light); display: flex; align-items: flex-start; gap: 0.7rem;",
+                        span {
+                            style: "flex: 0 0 auto; display: inline-flex; width: 1.6rem; height: 1.6rem; align-items: center; justify-content: center; border-radius: 999px; background: rgba(0,182,133,0.18); color: var(--accent-green); font-weight: 700;",
+                            "2"
+                        }
+                        div {
+                            style: "flex: 1 1 auto;",
+                            div { style: "font-weight: 700; margin-bottom: 0.15rem;",
+                                if needs_email && needs_totp {
+                                    { t(language, "auth.verify.both_codes_title") }
+                                } else if needs_totp {
+                                    { t(language, "auth.verify.totp_title") }
+                                } else {
+                                    { t(language, "auth.verify.email_title") }
+                                }
+                            }
+                            div { style: "color: var(--text-muted); font-size: 0.92rem; line-height: 1.4;",
+                                if needs_email && needs_totp {
+                                    {format!("{} {}. {}", t(language, "auth.verify.signed_in_as"), identifier_value, t(language, "auth.verify.both_codes_explanation"))}
+                                } else if needs_totp {
+                                    {format!("{} {}. {}", t(language, "auth.verify.signed_in_as"), identifier_value, t(language, "auth.verify.totp_explanation"))}
+                                } else {
+                                    {format!("{} {}. {}", t(language, "auth.verify.signed_in_as"), identifier_value, t(language, "auth.verify.email_explanation"))}
+                                }
+                            }
+                        }
+                    }
+                    if needs_email && needs_totp {
+                        div { class: "form-group",
+                            label { class: "form-label", r#for: "otp-email", { t(language, "auth.verify.email_label") } }
+                            input {
+                                r#type: "text",
+                                id: "otp-email",
+                                class: "form-input",
+                                autocomplete: "one-time-code",
+                                inputmode: "numeric",
+                                maxlength: "8",
+                                placeholder: t(language, "auth.verify.email_placeholder"),
+                                value: "{login.read().email_otp_input}",
+                                oninput: move |e| login.write().email_otp_input = e.value(),
+                            }
+                        }
+                        div { class: "form-group",
+                            label { class: "form-label", r#for: "otp-totp", { t(language, "auth.verify.totp_label") } }
+                            input {
+                                r#type: "text",
+                                id: "otp-totp",
+                                class: "form-input",
+                                autocomplete: "one-time-code",
+                                inputmode: "numeric",
+                                maxlength: "6",
+                                placeholder: t(language, "auth.verify.totp_placeholder"),
+                                value: "{login.read().totp_input}",
+                                oninput: move |e| login.write().totp_input = e.value(),
+                            }
+                        }
+                    } else {
+                        div { class: "form-group",
+                            label { class: "form-label", r#for: "verification-code", { t(language, "auth.verify.code_label") } }
+                            input {
+                                r#type: "text",
+                                id: "verification-code",
+                                class: "form-input",
+                                style: "font-size: 1.15rem; letter-spacing: 0.18em; text-align: center; font-family: 'Roboto Mono', ui-monospace, monospace;",
+                                autocomplete: "one-time-code",
+                                inputmode: "numeric",
+                                maxlength: "8",
+                                placeholder: "123456",
+                                autofocus: true,
+                                value: if needs_totp { "{login.read().totp_input}" } else { "{login.read().email_otp_input}" },
+                                oninput: move |e| {
+                                    let value = e.value();
+                                    let mut state = login.write();
+                                    if state.requires_totp {
+                                        state.totp_input = value;
+                                    } else {
+                                        state.email_otp_input = value;
+                                    }
+                                },
+                            }
+                        }
+                    }
+                }
+                if needs_captcha && !in_verify_step {
+                    div { class: "form-group",
+                        label { class: "form-label", style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "captcha.label") } }
+                        p { style: "color: var(--text-muted); font-size: 0.85rem; margin: 0 0 0.4rem;", { t(language, "captcha.help") } }
+                        Captcha {
+                            lang: language,
+                            theme: "dark".to_string(),
+                            on_token: move |token: Option<String>| {
+                                login.write().captcha_token = token;
+                            },
                         }
                     }
                 }
                 div { class: "form-group",
                     button {
                         r#type: "submit",
-                        onclick: handle_login_click,
                         class: "btn btn-primary",
                         style: "width: 100%;",
                         disabled: login.read().loading,
-                        { if login.read().loading { "Signing in..." } else { t(language, "dashboard.auth.login_button") } }
+                        {
+                            if login.read().loading {
+                                if in_verify_step { t(language, "auth.verify.verifying") } else { t(language, "auth.verify.signing_in") }
+                            } else if in_verify_step {
+                                t(language, "auth.verify.submit")
+                            } else {
+                                t(language, "dashboard.auth.login_button")
+                            }
+                        }
                     }
                 }
-                if show_register {
+                if in_verify_step {
+                    div { class: "form-group", style: "text-align: center; margin-top: 0.25rem;",
+                        button {
+                            r#type: "button",
+                            class: "btn btn-link",
+                            style: "background: transparent; border: 0; color: var(--text-muted); font-size: 0.88rem; cursor: pointer; padding: 0.4rem;",
+                            disabled: login.read().loading,
+                            onclick: move |_| {
+                                let mut state = login.write();
+                                state.requires_email_otp = false;
+                                state.requires_totp = false;
+                                state.email_otp_input.clear();
+                                state.totp_input.clear();
+                                state.password_input.clear();
+                                state.error = None;
+                            },
+                            { t(language, "auth.verify.use_different") }
+                        }
+                    }
+                }
+                if !in_verify_step && show_register {
                     div { class: "form-group", style: "text-align: center; margin-top: 0.5rem;",
                         a {
                             class: "btn btn-secondary",
@@ -431,19 +617,21 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                     div { id: "auth-error", class: "error-message hidden" }
                 }
             }
-            div { style: "text-align: center; margin: 1rem 0 0.75rem; color: var(--text-muted); font-size: 0.9rem;",
-                { t(language, "auth.oauth.divider") }
-            }
-            div { style: "display: grid; gap: 0.6rem;",
-                a {
-                    class: "btn btn-secondary",
-                    href: "/api/auth/google",
-                    { t(language, "auth.oauth.google") }
+            if !in_verify_step {
+                div { style: "text-align: center; margin: 1rem 0 0.75rem; color: var(--text-muted); font-size: 0.9rem;",
+                    { t(language, "auth.oauth.divider") }
                 }
-                a {
-                    class: "btn btn-secondary",
-                    href: "/api/auth/x",
-                    { t(language, "auth.oauth.x") }
+                div { style: "display: grid; gap: 0.6rem;",
+                    a {
+                        class: "btn btn-secondary",
+                        href: "/api/auth/google",
+                        { t(language, "auth.oauth.google") }
+                    }
+                    a {
+                        class: "btn btn-secondary",
+                        href: "/api/auth/x",
+                        { t(language, "auth.oauth.x") }
+                    }
                 }
             }
         }
@@ -466,7 +654,6 @@ pub fn clear_auth_storage() {
             );
         }
         notify_auth_changed();
-
     }
 }
 
@@ -517,11 +704,11 @@ fn clear_local_storage(key: &str) {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn friendly_oauth_error(raw: &str) -> String {
+fn friendly_oauth_error(language: Language, raw: &str) -> String {
     if raw.is_empty() {
-        "Social login failed. Please try again.".to_string()
+        t(language, "auth.oauth.error_generic").to_string()
     } else {
-        format!("Social login failed: {raw}")
+        format!("{}{raw}", t(language, "auth.oauth.error_prefix"))
     }
 }
 
@@ -531,19 +718,25 @@ fn parse_login_error(language: Language, raw: String) -> LoginFailure {
     if trimmed.is_empty() {
         return LoginFailure {
             message: t(language, "dashboard.auth.error.login_failed").to_string(),
-            requires_verification_code: false,
+            requires_email_otp: false,
+            requires_totp: false,
         };
     }
     if let Ok(value) = serde_json::from_str::<Value>(trimmed) {
-        if let Some(msg) = value.get("error").and_then(|m| m.as_str()) {
-            return friendly_login_error(language, msg);
+        let msg = value
+            .get("error")
+            .and_then(|m| m.as_str())
+            .or_else(|| value.get("message").and_then(|m| m.as_str()))
+            .or_else(|| value.get("detail").and_then(|m| m.as_str()))
+            .unwrap_or(trimmed);
+        let mut failure = friendly_login_error(language, msg);
+        if let Some(required) = value.get("email_otp_required").and_then(|v| v.as_bool()) {
+            failure.requires_email_otp = required;
         }
-        if let Some(msg) = value.get("message").and_then(|m| m.as_str()) {
-            return friendly_login_error(language, msg);
+        if let Some(required) = value.get("totp_required").and_then(|v| v.as_bool()) {
+            failure.requires_totp = required;
         }
-        if let Some(msg) = value.get("detail").and_then(|m| m.as_str()) {
-            return friendly_login_error(language, msg);
-        }
+        return failure;
     }
     friendly_login_error(language, trimmed)
 }
@@ -554,7 +747,8 @@ fn friendly_login_error(language: Language, message: &str) -> LoginFailure {
     if normalized.is_empty() {
         return LoginFailure {
             message: t(language, "dashboard.auth.error.login_failed").to_string(),
-            requires_verification_code: false,
+            requires_email_otp: false,
+            requires_totp: false,
         };
     }
     let lower = normalized.to_lowercase();
@@ -563,12 +757,16 @@ fn friendly_login_error(language: Language, message: &str) -> LoginFailure {
         || lower.contains("all request targets failed")
         || lower.contains("request build error")
     {
-        log_auth(&format!("login:cause synthetic_http_500_transport reason={normalized}"));
+        log_auth(&format!(
+            "login:cause synthetic_http_500_transport reason={normalized}"
+        ));
         return LoginFailure {
             message: format!(
-                "HTTP 500: Login failed because frontend could not communicate with backend. Reason: {normalized}"
+                "{}{normalized}",
+                t(language, "dashboard.auth.error.fallback_http500_prefix")
             ),
-            requires_verification_code: false,
+            requires_email_otp: false,
+            requires_totp: false,
         };
     }
     if lower.contains("failed to fetch")
@@ -576,33 +774,40 @@ fn friendly_login_error(language: Language, message: &str) -> LoginFailure {
         || lower.contains("network error")
         || lower.contains("cors")
     {
-        log_auth(&format!("login:cause backend unreachable or CORS reason={normalized}"));
+        log_auth(&format!(
+            "login:cause backend unreachable or CORS reason={normalized}"
+        ));
         return LoginFailure {
             message: format!(
-                "HTTP 500: Login failed because frontend could not communicate with backend. Reason: {normalized}"
+                "{}{normalized}",
+                t(language, "dashboard.auth.error.fallback_http500_prefix")
             ),
-            requires_verification_code: false,
+            requires_email_otp: false,
+            requires_totp: false,
         };
     }
     if lower.contains("invalid credentials") {
         log_auth("login:cause invalid credentials");
         return LoginFailure {
             message: t(language, "dashboard.auth.error.invalid_credentials").to_string(),
-            requires_verification_code: false,
+            requires_email_otp: false,
+            requires_totp: false,
         };
     }
     if lower.contains("not found") {
         log_auth("login:cause user not found");
         return LoginFailure {
             message: t(language, "dashboard.auth.error.invalid_credentials").to_string(),
-            requires_verification_code: false,
+            requires_email_otp: false,
+            requires_totp: false,
         };
     }
     if lower.contains("confirm your email") {
         log_auth("login:cause email unconfirmed");
         return LoginFailure {
             message: t(language, "dashboard.auth.error.confirm_email").to_string(),
-            requires_verification_code: false,
+            requires_email_otp: false,
+            requires_totp: false,
         };
     }
     if lower.contains("csrf")
@@ -612,15 +817,17 @@ fn friendly_login_error(language: Language, message: &str) -> LoginFailure {
     {
         log_auth("login:cause session or csrf");
         return LoginFailure {
-            message: "Your session expired. Please refresh and try again.".to_string(),
-            requires_verification_code: false,
+            message: t(language, "auth.error.session_expired").to_string(),
+            requires_email_otp: false,
+            requires_totp: false,
         };
     }
     if lower.contains("unauthorized") {
         log_auth("login:cause unauthorized");
         return LoginFailure {
             message: t(language, "dashboard.auth.error.login_failed").to_string(),
-            requires_verification_code: false,
+            requires_email_otp: false,
+            requires_totp: false,
         };
     }
     if lower.contains("two-factor authentication required")
@@ -629,7 +836,8 @@ fn friendly_login_error(language: Language, message: &str) -> LoginFailure {
         log_auth("login:cause verification required");
         return LoginFailure {
             message: t(language, "dashboard.auth.error.verification_required").to_string(),
-            requires_verification_code: true,
+            requires_email_otp: true,
+            requires_totp: false,
         };
     }
     if lower.contains("invalid two-factor authentication code")
@@ -638,14 +846,16 @@ fn friendly_login_error(language: Language, message: &str) -> LoginFailure {
         log_auth("login:cause invalid verification code");
         return LoginFailure {
             message: t(language, "dashboard.auth.error.invalid_verification_code").to_string(),
-            requires_verification_code: true,
+            requires_email_otp: true,
+            requires_totp: false,
         };
     }
     if lower.contains("another admin must approve this login") {
         log_auth("login:cause admin approval required");
         return LoginFailure {
             message: t(language, "dashboard.auth.error.admin_approval_required").to_string(),
-            requires_verification_code: false,
+            requires_email_otp: false,
+            requires_totp: false,
         };
     }
     if lower.contains("temporarily unavailable")
@@ -655,17 +865,17 @@ fn friendly_login_error(language: Language, message: &str) -> LoginFailure {
     {
         log_auth("login:cause backend unavailable");
         return LoginFailure {
-            message: "Login is temporarily unavailable. Please try again in a few minutes."
-                .to_string(),
-            requires_verification_code: false,
+            message: t(language, "auth.error.temporarily_unavailable").to_string(),
+            requires_email_otp: false,
+            requires_totp: false,
         };
     }
     if lower.contains("authentication failed unexpectedly") {
         log_auth("login:cause unexpected backend failure");
         return LoginFailure {
-            message: "Login failed due to an unexpected server error. Please try again."
-                .to_string(),
-            requires_verification_code: false,
+            message: t(language, "auth.error.unexpected_failure").to_string(),
+            requires_email_otp: false,
+            requires_totp: false,
         };
     }
     log_auth(&format!("login:cause backend_response {}", normalized));
@@ -675,7 +885,8 @@ fn friendly_login_error(language: Language, message: &str) -> LoginFailure {
             t(language, "dashboard.auth.error.generic_prefix"),
             normalized
         ),
-        requires_verification_code: false,
+        requires_email_otp: false,
+        requires_totp: false,
     }
 }
 
@@ -684,22 +895,40 @@ async fn perform_login(
     language: Language,
     identifier: &str,
     password: &str,
-    otp_code: &str,
+    email_otp_code: &str,
+    totp_code: &str,
+    captcha_token: Option<String>,
 ) -> Result<AuthSession, LoginFailure> {
     let machine_fingerprint = machine_fingerprint();
-    let otp_value = {
-        let trimmed = otp_code.trim();
+    let email_otp_value = {
+        let trimmed = email_otp_code.trim();
         if trimmed.is_empty() {
             Value::Null
         } else {
             Value::String(trimmed.to_string())
         }
     };
+    let totp_value = {
+        let trimmed = totp_code.trim();
+        if trimmed.is_empty() {
+            Value::Null
+        } else {
+            Value::String(trimmed.to_string())
+        }
+    };
+    let captcha_value = captcha_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty())
+        .map(|v| Value::String(v.to_string()))
+        .unwrap_or(Value::Null);
     let body = serde_json::json!({
         "username": identifier,
         "password": password,
-        "otp_code": otp_value,
+        "email_otp_code": email_otp_value,
+        "totp_code": totp_value,
         "machine_fingerprint": machine_fingerprint,
+        "cf_turnstile_token": captcha_value,
     });
     let response = match rest_text("POST", "/api/auth/login", Some(body.to_string())).await {
         Ok(value) => value,
@@ -710,22 +939,21 @@ async fn perform_login(
         }
     };
     log_auth("login:response status=200");
-    send_frontend_log(
-        "login",
-        "info",
-        "response",
-        Some("status=200".to_string()),
-    )
-    .await;
+    send_frontend_log("login", "info", "response", Some("status=200".to_string())).await;
 
     let value: Value = serde_json::from_str(&response).map_err(|e| LoginFailure {
         message: format!("{e:?}"),
-        requires_verification_code: false,
+        requires_email_otp: false,
+        requires_totp: false,
     })?;
+    let fallback_session = session_from_login_payload(&value);
     log_auth("login:validating session via /api/users/me");
     match fetch_current_user().await {
         Ok(current) if !current.username.trim().is_empty() => {
-            log_auth(&format!("login:session confirmed user={}", current.username));
+            log_auth(&format!(
+                "login:session confirmed user={}",
+                current.username
+            ));
             return Ok(AuthSession {
                 username: current.username,
                 tier: current.tier,
@@ -738,19 +966,63 @@ async fn perform_login(
         }
         Err(err) => {
             log_auth(&format!("login:session validation failed {}", err));
+            if let Some(session) = fallback_session.clone() {
+                if is_rate_limited_error(&err) {
+                    log_auth(&format!(
+                        "login:accepting login payload after rate-limited session validation user={}",
+                        session.username
+                    ));
+                    return Ok(session);
+                }
+            }
         }
     }
-    if refresh_session().await.is_ok() {
-        log_auth("login:refresh after login succeeded, retrying /api/users/me");
-        if let Ok(current) = fetch_current_user().await {
-            if !current.username.trim().is_empty() {
-                log_auth(&format!("login:session confirmed after refresh user={}", current.username));
-                return Ok(AuthSession {
-                    username: current.username,
-                    tier: current.tier,
-                    is_admin: current.is_admin,
-                    post_login_path: current.post_login_path,
-                });
+    match refresh_session().await {
+        Ok(()) => {
+            log_auth("login:refresh after login succeeded, retrying /api/users/me");
+            match fetch_current_user().await {
+                Ok(current) if !current.username.trim().is_empty() => {
+                    log_auth(&format!(
+                        "login:session confirmed after refresh user={}",
+                        current.username
+                    ));
+                    return Ok(AuthSession {
+                        username: current.username,
+                        tier: current.tier,
+                        is_admin: current.is_admin,
+                        post_login_path: current.post_login_path,
+                    });
+                }
+                Ok(_) => {
+                    log_auth("login:session validation after refresh returned empty username");
+                }
+                Err(err) => {
+                    log_auth(&format!(
+                        "login:session validation after refresh failed {}",
+                        err
+                    ));
+                    if let Some(session) = fallback_session.clone() {
+                        if is_rate_limited_error(&err) {
+                            log_auth(&format!(
+                                "login:accepting login payload after rate-limited refresh validation user={}",
+                                session.username
+                            ));
+                            return Ok(session);
+                        }
+                    }
+                }
+            }
+        }
+        Err(err) => {
+            log_auth(&format!("login:refresh after login failed {}", err));
+            if let Some(session) = fallback_session.clone() {
+                if is_rate_limited_error(&err) {
+                    log_auth(&format!(
+                        "login:accepting login payload after rate-limited refresh user={}",
+                        session.username
+                    ));
+                    return Ok(session);
+                }
             }
         }
     }
@@ -762,14 +1034,47 @@ async fn perform_login(
         .to_string();
     Err(LoginFailure {
         message: if fallback_user.is_empty() {
-            "Login response succeeded, but the browser session was not established.".to_string()
+            t(language, "auth.error.session_not_established").to_string()
         } else {
             format!(
-                "Login succeeded for {fallback_user}, but the browser session was not established."
+                "{} {fallback_user}{}",
+                t(language, "auth.error.session_succeeded_for"),
+                t(language, "auth.error.session_not_established_user")
             )
         },
-        requires_verification_code: false,
+        requires_email_otp: false,
+        requires_totp: false,
     })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn session_from_login_payload(value: &Value) -> Option<AuthSession> {
+    let username = value.get("username")?.as_str()?.trim();
+    if username.is_empty() {
+        return None;
+    }
+    Some(AuthSession {
+        username: username.to_string(),
+        tier: value
+            .get("tier")
+            .and_then(|v| v.as_i64())
+            .unwrap_or_default() as i32,
+        is_admin: value
+            .get("is_admin")
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false),
+        post_login_path: value
+            .get("post_login_path")
+            .and_then(|v| v.as_str())
+            .filter(|v| !v.trim().is_empty())
+            .unwrap_or("/dashboard")
+            .to_string(),
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn is_rate_limited_error(err: &str) -> bool {
+    err.to_ascii_lowercase().contains("too many requests")
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -801,8 +1106,9 @@ fn machine_fingerprint() -> String {
             ));
         }
         parts.push(format!("dpr:{:.2}", win.device_pixel_ratio()));
-        let resolved = js_sys::Intl::DateTimeFormat::new(&js_sys::Array::new(), &js_sys::Object::new())
-            .resolved_options();
+        let resolved =
+            js_sys::Intl::DateTimeFormat::new(&js_sys::Array::new(), &js_sys::Object::new())
+                .resolved_options();
         let tz = js_sys::Reflect::get(&resolved, &"timeZone".into())
             .ok()
             .and_then(|v| v.as_string())
@@ -835,13 +1141,42 @@ fn scrub_sensitive_query_params() {
     }
     let pathname = location.pathname().unwrap_or_else(|_| "/".to_string());
     if let Ok(history) = window.history() {
-        let _ = history.replace_state_with_url(
-            &wasm_bindgen::JsValue::NULL,
-            "",
-            Some(&pathname),
-        );
+        let _ = history.replace_state_with_url(&wasm_bindgen::JsValue::NULL, "", Some(&pathname));
     }
     log_auth("login:scrubbed sensitive query params from URL");
+}
+
+#[cfg(target_arch = "wasm32")]
+fn remove_bootstrap_fallback_otp() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Some(document) = window.document() else {
+        return;
+    };
+    for id in [
+        "otp-fallback-wrap",
+        "otp-fallback",
+        "otp-back-btn",
+        "otp-step-title",
+        "otp-step-help",
+        "login-inline-error",
+    ] {
+        if let Some(element) = document.get_element_by_id(id) {
+            element.remove();
+        }
+    }
+    for id in ["identifier", "password"] {
+        if let Some(element) = document.get_element_by_id(id) {
+            let _ = element.remove_attribute("readonly");
+            if let Some(parent) = element.parent_element() {
+                let _ = parent.remove_attribute("style");
+            }
+        }
+    }
+    if let Some(form) = document.get_element_by_id("login-form") {
+        let _ = form.remove_attribute("data-eq-otp-mode");
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -850,12 +1185,7 @@ fn log_auth(message: &str) {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn send_frontend_log(
-    source: &str,
-    level: &str,
-    event: &str,
-    detail: Option<String>,
-) {
+async fn send_frontend_log(source: &str, level: &str, event: &str, detail: Option<String>) {
     let message = if let Some(detail) = detail {
         format!("{event} | {detail}")
     } else {

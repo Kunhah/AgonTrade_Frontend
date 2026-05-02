@@ -1,4 +1,9 @@
-use axum::{extract::{Json, Path}, http::StatusCode, response::IntoResponse, Extension};
+use axum::{
+    extract::{Json, Path},
+    http::StatusCode,
+    response::IntoResponse,
+    Extension,
+};
 use chrono::{DateTime, Utc};
 use lettre::message::{header::ContentType, Mailbox, Message};
 use lettre::transport::smtp::authentication::Credentials;
@@ -168,11 +173,16 @@ impl EmailService {
         let email_provider = EmailProvider::from_env()?;
         let resend_api_key = env::var("RESEND_API_KEY").unwrap_or_else(|_| "".to_string());
         let from_email = env::var("RESEND_FROM_EMAIL")
-            .unwrap_or_else(|_| "EpochalQuant <no-reply@epochalquant.trading>".to_string());
+            .unwrap_or_else(|_| "EpochalQuant <no-reply@epochalquant.cloud>".to_string());
         let app_base_url =
             env::var("APP_BASE_URL").unwrap_or_else(|_| "http://localhost:5000".to_string());
         let allow_confirmation_fallback = env::var("ALLOW_EMAIL_DELIVERY_FALLBACK")
-            .map(|value| matches!(value.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+            .map(|value| {
+                matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                )
+            })
             .unwrap_or(false);
         let smtp_mailer = match email_provider {
             EmailProvider::Smtp => Some(build_smtp_mailer_from_env()?),
@@ -193,6 +203,13 @@ impl EmailService {
             }
         };
 
+        tracing::info!(
+            provider = ?email_provider,
+            from_email = %from_email,
+            resend_api_key_set = !resend_api_key.trim().is_empty(),
+            "EmailService configured"
+        );
+
         Ok(Self {
             session,
             keyspace,
@@ -208,9 +225,7 @@ impl EmailService {
 
     fn session_ref(&self) -> Result<&Arc<Session>, EmailError> {
         self.session.as_ref().ok_or_else(|| {
-            EmailError::Database(
-                "Cassandra unavailable - email features disabled".to_string(),
-            )
+            EmailError::Database("Cassandra unavailable - email features disabled".to_string())
         })
     }
 
@@ -232,14 +247,16 @@ impl EmailService {
         let html = confirmation_email_html(username, &confirmation_link);
         match self
             .send_email(
-            &[email.to_string()],
-            "Confirm your EpochalQuant login",
-            &html,
-        )
-        .await
+                &[email.to_string()],
+                "Confirm your EpochalQuant login",
+                &html,
+            )
+            .await
         {
             Ok(()) => Ok(()),
-            Err(err) if self.allow_confirmation_fallback && can_fallback_confirmation_email(&err) => {
+            Err(err)
+                if self.allow_confirmation_fallback && can_fallback_confirmation_email(&err) =>
+            {
                 tracing::warn!(
                     email = %email,
                     username = %username,
@@ -583,7 +600,8 @@ impl EmailService {
         );
         query.set_consistency(EMAIL_CONSISTENCY);
 
-        let result = self.session_ref()?
+        let result = self
+            .session_ref()?
             .query_unpaged(query, (true,))
             .await
             .map_err(|e| EmailError::Database(e.to_string()))?;
@@ -780,7 +798,8 @@ impl EmailService {
             let send_outcome = if assigned.is_empty() {
                 Ok(())
             } else {
-                self.send_email(assigned, &variant.subject, &variant.html).await
+                self.send_email(assigned, &variant.subject, &variant.html)
+                    .await
             };
             let (status, sent_at) = match send_outcome {
                 Ok(()) => ("sent", Some(Utc::now())),
@@ -847,7 +866,8 @@ impl EmailService {
             "SELECT id, name, subject, status, recipient_count, created_at, sent_at FROM email_campaigns_by_created WHERE bucket = ?",
         );
         query.set_consistency(EMAIL_CONSISTENCY);
-        let result = self.session_ref()?
+        let result = self
+            .session_ref()?
             .query_unpaged(query, ("all",))
             .await
             .map_err(|e| EmailError::Database(e.to_string()))?;
@@ -895,7 +915,8 @@ impl EmailService {
             "SELECT label, subject, allocation_percent, recipient_count, status, sent_at FROM email_campaign_variants WHERE campaign_id = ?",
         );
         query.set_consistency(EMAIL_CONSISTENCY);
-        let result = self.session_ref()?
+        let result = self
+            .session_ref()?
             .query_unpaged(query, (campaign_id,))
             .await
             .map_err(|e| EmailError::Database(e.to_string()))?;
@@ -903,14 +924,7 @@ impl EmailService {
             .into_rows_result()
             .map_err(|e| EmailError::Database(e.to_string()))?;
         let mut rows = rows_result
-            .rows::<(
-                String,
-                String,
-                i32,
-                i32,
-                String,
-                Option<DateTime<Utc>>,
-            )>()
+            .rows::<(String, String, i32, i32, String, Option<DateTime<Utc>>)>()
             .map_err(|e| EmailError::Database(e.to_string()))?;
 
         let mut variants = Vec::new();
@@ -969,19 +983,17 @@ impl EmailService {
         subject: &str,
         html: &str,
     ) -> Result<(), EmailError> {
-        let mailer = self
-            .smtp_mailer
-            .as_ref()
-            .ok_or_else(|| EmailError::Configuration("SMTP provider selected but SMTP mailer missing".into()))?;
-        let from: Mailbox = self
-            .from_email
-            .parse()
-            .map_err(|e| EmailError::Configuration(format!("invalid RESEND_FROM_EMAIL/SMTP from address: {e}")))?;
+        let mailer = self.smtp_mailer.as_ref().ok_or_else(|| {
+            EmailError::Configuration("SMTP provider selected but SMTP mailer missing".into())
+        })?;
+        let from: Mailbox = self.from_email.parse().map_err(|e| {
+            EmailError::Configuration(format!("invalid RESEND_FROM_EMAIL/SMTP from address: {e}"))
+        })?;
         let mut builder = Message::builder().from(from).subject(subject);
         for recipient in recipients {
-            let mailbox: Mailbox = recipient
-                .parse()
-                .map_err(|e| EmailError::Validation(format!("invalid recipient email {recipient}: {e}")))?;
+            let mailbox: Mailbox = recipient.parse().map_err(|e| {
+                EmailError::Validation(format!("invalid recipient email {recipient}: {e}"))
+            })?;
             builder = builder.to(mailbox);
         }
         let message = builder
@@ -1049,6 +1061,7 @@ impl EmailService {
             tracing::error!(
                 recipients = ?recipients,
                 subject = %subject,
+                from = %self.from_email,
                 status = %status,
                 body = %text,
                 "email delivery rejected by provider"
@@ -1062,7 +1075,8 @@ impl EmailService {
             "SELECT subscribed, subscribed_at, unsubscribed_at FROM newsletter_subscribers WHERE email = ?",
         );
         query.set_consistency(EMAIL_CONSISTENCY);
-        let result = self.session_ref()?
+        let result = self
+            .session_ref()?
             .query_unpaged(query, (email,))
             .await
             .map_err(|e| EmailError::Database(e.to_string()))?;
@@ -1114,21 +1128,32 @@ impl EmailProvider {
 }
 
 fn build_smtp_mailer_from_env() -> Result<AsyncSmtpTransport<Tokio1Executor>, EmailError> {
-    let host = env::var("SMTP_HOST")
-        .map_err(|_| EmailError::Configuration("SMTP_HOST must be set when EMAIL_DELIVERY_PROVIDER=smtp".into()))?;
+    let host = env::var("SMTP_HOST").map_err(|_| {
+        EmailError::Configuration("SMTP_HOST must be set when EMAIL_DELIVERY_PROVIDER=smtp".into())
+    })?;
     let port = env::var("SMTP_PORT")
         .ok()
         .and_then(|value| value.parse::<u16>().ok())
         .unwrap_or(587);
-    let username = env::var("SMTP_USERNAME").ok().filter(|value| !value.trim().is_empty());
-    let password = env::var("SMTP_PASSWORD").ok().filter(|value| !value.trim().is_empty());
+    let username = env::var("SMTP_USERNAME")
+        .ok()
+        .filter(|value| !value.trim().is_empty());
+    let password = env::var("SMTP_PASSWORD")
+        .ok()
+        .filter(|value| !value.trim().is_empty());
     let use_starttls = env::var("SMTP_USE_STARTTLS")
-        .map(|value| !matches!(value.trim().to_ascii_lowercase().as_str(), "0" | "false" | "no" | "off"))
+        .map(|value| {
+            !matches!(
+                value.trim().to_ascii_lowercase().as_str(),
+                "0" | "false" | "no" | "off"
+            )
+        })
         .unwrap_or(true);
 
     let mut builder = if use_starttls {
-        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&host)
-            .map_err(|e| EmailError::Configuration(format!("failed to configure SMTP STARTTLS relay: {e}")))?
+        AsyncSmtpTransport::<Tokio1Executor>::starttls_relay(&host).map_err(|e| {
+            EmailError::Configuration(format!("failed to configure SMTP STARTTLS relay: {e}"))
+        })?
     } else {
         AsyncSmtpTransport::<Tokio1Executor>::builder_dangerous(&host)
     };
@@ -1278,7 +1303,11 @@ fn validate_email(email: &str) -> Result<(), EmailError> {
     if local.is_empty() || local.len() > 64 {
         return Err(EmailError::Validation("invalid email".into()));
     }
-    if domain.is_empty() || !domain.contains('.') || domain.starts_with('.') || domain.ends_with('.') {
+    if domain.is_empty()
+        || !domain.contains('.')
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+    {
         return Err(EmailError::Validation("invalid email".into()));
     }
     Ok(())

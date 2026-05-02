@@ -1,7 +1,10 @@
 use dioxus::prelude::*;
 
+use crate::i18n::{t, Language};
+
 #[component]
 pub fn UpsellPopup(
+    lang: Language,
     show: bool,
     on_close: EventHandler<()>,
     on_cta: EventHandler<()>,
@@ -17,30 +20,30 @@ pub fn UpsellPopup(
                     class: "upsell-close",
                     r#type: "button",
                     onclick: move |_| on_close.call(()),
-                    "X"
+                    { t(lang, "common.close") }
                 }
-                p { class: "upsell-eyebrow", "E-book sent" }
-                h3 { class: "upsell-title", "Your vault is on the way." }
+                p { class: "upsell-eyebrow", { t(lang, "upsell.eyebrow") } }
+                h3 { class: "upsell-title", { t(lang, "upsell.title") } }
                 p { class: "upsell-copy",
-                    "Before you go, activate your free month and try the full EpochalQuant bot."
+                    { t(lang, "upsell.body") }
                 }
                 ul { class: "upsell-list",
-                    li { "30-day full access" }
-                    li { "No credit card required" }
-                    li { "Founder discount before trial ends" }
+                    li { { t(lang, "upsell.list1") } }
+                    li { { t(lang, "upsell.list2") } }
+                    li { { t(lang, "upsell.list3") } }
                 }
                 div { class: "upsell-actions",
                     button {
                         class: "btn btn-primary-custom",
                         r#type: "button",
                         onclick: move |_| on_cta.call(()),
-                        "Start my free month"
+                        { t(lang, "upsell.cta.primary") }
                     }
                     button {
                         class: "btn btn-outline-custom",
                         r#type: "button",
                         onclick: move |_| on_close.call(()),
-                        "Maybe later"
+                        { t(lang, "upsell.cta.secondary") }
                     }
                 }
             }

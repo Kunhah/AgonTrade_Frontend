@@ -8,7 +8,8 @@ use axum::{
 };
 use oauth2::{
     basic::BasicClient, reqwest::async_http_client, AuthUrl, AuthorizationCode, ClientId,
-    ClientSecret, CsrfToken, RedirectUrl, Scope, TokenResponse, TokenUrl,
+    ClientSecret, CsrfToken, PkceCodeChallenge, PkceCodeVerifier, RedirectUrl, Scope,
+    TokenResponse, TokenUrl,
 };
 use serde::Deserialize;
 use serde_json::Value;
@@ -52,20 +53,25 @@ pub async fn google_auth_handler() -> Result<Response, (StatusCode, String)> {
         "google",
         auth_url.to_string(),
         csrf_state.secret(),
+        None,
     ))
 }
 
 pub async fn x_auth_handler() -> Result<Response, (StatusCode, String)> {
     let client = x_client()?;
+    let (pkce_challenge, pkce_verifier) = PkceCodeChallenge::new_random_sha256();
     let (auth_url, csrf_state) = client
         .authorize_url(CsrfToken::new_random)
         .add_scope(Scope::new("users.read".to_string()))
+        .add_scope(Scope::new("tweet.read".to_string()))
+        .set_pkce_challenge(pkce_challenge)
         .url();
 
     Ok(redirect_with_state(
         "x",
         auth_url.to_string(),
         csrf_state.secret(),
+        Some(pkce_verifier.secret()),
     ))
 }
 
@@ -82,6 +88,7 @@ pub async fn google_callback_handler(
         query,
         auth_service,
         GOOGLE_USERINFO_URL,
+        None,
     )
     .await
 }
@@ -92,7 +99,17 @@ pub async fn x_callback_handler(
     Query(query): Query<OAuthCallbackQuery>,
 ) -> Result<Response, (StatusCode, String)> {
     let client = x_client()?;
-    handle_oauth_callback("x", client, headers, query, auth_service, X_USERINFO_URL).await
+    let pkce_verifier = read_pkce_cookie(&headers, "x");
+    handle_oauth_callback(
+        "x",
+        client,
+        headers,
+        query,
+        auth_service,
+        X_USERINFO_URL,
+        pkce_verifier,
+    )
+    .await
 }
 
 async fn handle_oauth_callback(
@@ -102,6 +119,7 @@ async fn handle_oauth_callback(
     query: OAuthCallbackQuery,
     auth_service: Arc<AuthService>,
     userinfo_url: &str,
+    pkce_verifier: Option<String>,
 ) -> Result<Response, (StatusCode, String)> {
     if let Some(err) = query.error.clone() {
         let detail = query.error_description.clone().unwrap_or(err.clone());
@@ -126,8 +144,11 @@ async fn handle_oauth_callback(
         return Ok(redirect_with_error("Authentication failed."));
     }
 
-    let token_response = client
-        .exchange_code(AuthorizationCode::new(code))
+    let mut exchange = client.exchange_code(AuthorizationCode::new(code));
+    if let Some(verifier) = pkce_verifier {
+        exchange = exchange.set_pkce_verifier(PkceCodeVerifier::new(verifier));
+    }
+    let token_response = exchange
         .request_async(async_http_client)
         .await
         .map_err(|e| {
@@ -153,10 +174,20 @@ async fn handle_oauth_callback(
         (StatusCode::BAD_REQUEST, "Authentication failed".into())
     })?;
 
-    let login = auth_service
+    let login = match auth_service
         .authenticate_oauth(identity.email, identity.username)
         .await
-        .map_err(map_auth_error)?;
+    {
+        Ok(login) => login,
+        Err(AuthError::AdminOauthBlocked) => {
+            println!("[auth][oauth] provider={} admin oauth blocked", provider);
+            oauth_failure_delay().await;
+            return Ok(redirect_with_error(
+                "Admin accounts must sign in with email and password.",
+            ));
+        }
+        Err(err) => return Err(map_auth_error(err)),
+    };
 
     Ok(redirect_with_token(
         login.access_token,
@@ -272,10 +303,7 @@ async fn fetch_userinfo(url: &str, access_token: &str) -> Result<Value, (StatusC
     })
 }
 
-fn resolve_identity(
-    provider: &str,
-    value: &Value,
-) -> Result<OAuthIdentity, (StatusCode, String)> {
+fn resolve_identity(provider: &str, value: &Value) -> Result<OAuthIdentity, (StatusCode, String)> {
     match provider {
         "google" => {
             let email = value
@@ -317,20 +345,65 @@ fn resolve_identity(
             };
             Ok(OAuthIdentity { email, username })
         }
-        "x" => Err((
-            StatusCode::BAD_REQUEST,
-            "X OAuth is unavailable until verified email support is implemented.".into(),
-        )),
+        "x" => {
+            let data = value.get("data").unwrap_or(value);
+            let id = data
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if id.is_empty() {
+                return Err((StatusCode::BAD_REQUEST, "X account missing id.".into()));
+            }
+            let handle = data
+                .get("username")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let display = data
+                .get("name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let domain = env::var("X_EMAIL_DOMAIN")
+                .unwrap_or_else(|_| "x.oauth".to_string())
+                .trim()
+                .trim_start_matches('@')
+                .to_lowercase();
+            let email = format!("{}@{}", id, domain);
+            let username = if !handle.is_empty() {
+                handle
+            } else if !display.is_empty() {
+                display
+            } else {
+                format!("x_{}", id)
+            };
+            Ok(OAuthIdentity { email, username })
+        }
         _ => Err((StatusCode::BAD_REQUEST, "Unknown OAuth provider.".into())),
     }
 }
 
-fn redirect_with_state(provider: &str, url: String, state: &str) -> Response {
+fn redirect_with_state(
+    provider: &str,
+    url: String,
+    state: &str,
+    pkce_verifier: Option<&str>,
+) -> Response {
     let mut headers = HeaderMap::new();
     headers.insert(
         axum::http::header::SET_COOKIE,
         oauth_state_cookie(provider, state),
     );
+    if let Some(verifier) = pkce_verifier {
+        headers.append(
+            axum::http::header::SET_COOKIE,
+            oauth_pkce_cookie(provider, verifier),
+        );
+    }
     (headers, Redirect::temporary(&url)).into_response()
 }
 
@@ -376,6 +449,26 @@ fn oauth_state_cookie(provider: &str, state: &str) -> HeaderValue {
     let cookie =
         format!("oauth_state_{provider}={state}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600");
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn oauth_pkce_cookie(provider: &str, verifier: &str) -> HeaderValue {
+    let cookie = format!(
+        "oauth_pkce_{provider}={verifier}; HttpOnly; SameSite=Lax; Path=/; Max-Age=600"
+    );
+    HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
+}
+
+fn read_pkce_cookie(headers: &HeaderMap, provider: &str) -> Option<String> {
+    let cookie_header = headers
+        .get(axum::http::header::COOKIE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("");
+    let target = format!("oauth_pkce_{}=", provider);
+    cookie_header
+        .split(';')
+        .map(|part| part.trim())
+        .find_map(|part| part.strip_prefix(&target))
+        .map(|value| value.to_string())
 }
 
 fn auth_cookie(name: &str, value: &str, max_age_seconds: i64) -> HeaderValue {

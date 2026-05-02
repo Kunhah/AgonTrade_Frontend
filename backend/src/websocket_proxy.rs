@@ -113,7 +113,10 @@ async fn handle_websocket(socket: WebSocket, bot_id: Uuid, token: String) {
 }
 
 async fn handle_public_copy_source_websocket(socket: WebSocket, bot_id: Uuid) {
-    info!("Public copy-source WebSocket connection established for bot {}", bot_id);
+    info!(
+        "Public copy-source WebSocket connection established for bot {}",
+        bot_id
+    );
 
     let backend_ws_url = std::env::var("EPOCHALQUANT_BACKEND_WS_URL")
         .unwrap_or_else(|_| "ws://localhost:8080".to_string());
@@ -121,8 +124,14 @@ async fn handle_public_copy_source_websocket(socket: WebSocket, bot_id: Uuid) {
     let backend_url = format!("{}/ws/public-copy/{}", backend_ws_url, bot_id);
 
     match connect_to_backend(backend_url, socket, None).await {
-        Ok(_) => info!("Public copy-source WebSocket proxy session completed for bot {}", bot_id),
-        Err(e) => error!("Public copy-source WebSocket proxy error for bot {}: {}", bot_id, e),
+        Ok(_) => info!(
+            "Public copy-source WebSocket proxy session completed for bot {}",
+            bot_id
+        ),
+        Err(e) => error!(
+            "Public copy-source WebSocket proxy error for bot {}: {}",
+            bot_id, e
+        ),
     }
 }
 
@@ -134,10 +143,9 @@ async fn connect_to_backend(
     // Preserve the authenticated user context so the bot backend can enforce ownership.
     let mut request = backend_url.into_client_request()?;
     if let Some(token) = token {
-        request.headers_mut().insert(
-            "Authorization",
-            format!("Bearer {}", token).parse()?,
-        );
+        request
+            .headers_mut()
+            .insert("Authorization", format!("Bearer {}", token).parse()?);
     }
     let (backend_ws, _) = connect_async(request).await?;
 

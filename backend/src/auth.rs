@@ -4,9 +4,11 @@ use base64::{engine::general_purpose::STANDARD as BASE64_STANDARD, Engine as _};
 use bcrypt::{hash, verify, DEFAULT_COST};
 use chrono::{DateTime, Duration, Utc};
 use dotenvy::dotenv;
+use hmac::{Hmac, Mac};
 use jsonwebtoken::{decode, encode, Algorithm, DecodingKey, EncodingKey, Header, Validation};
-use rand::Rng;
+use rand::{Rng, RngCore};
 use serde::{Deserialize, Serialize};
+use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use sqlx::{PgPool, Row};
 use thiserror::Error;
@@ -22,12 +24,17 @@ const ROLE_ADMIN_ALIASES: &[&str] = &["warden-7f9c42"];
 const TERMS_VERSION: &str = "2026-02-ai-draft-v1";
 const PRIVACY_VERSION: &str = "2026-02-ai-draft-v1";
 const DUMMY_PASSWORD_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$5v2YvH6vJ9l6A5PoZQ3j2Q$7fJ5FhV2QZ/2qk6ju5M2s8hN0Xngf3QmAqS0QY1i4V0";
+const TOTP_PERIOD_SECONDS: i64 = 30;
+const TOTP_DIGITS: u32 = 6;
+const TOTP_SECRET_BYTES: usize = 20;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct LoginRequest {
     pub username: String,
     pub password: String,
     pub otp_code: Option<String>,
+    pub email_otp_code: Option<String>,
+    pub totp_code: Option<String>,
     pub machine_fingerprint: Option<String>,
 }
 
@@ -107,14 +114,36 @@ pub struct CurrentUserResponse {
     pub confirmed: bool,
     pub email_verified: bool,
     pub two_factor_enabled: bool,
+    pub email_two_factor_enabled: bool,
+    pub totp_enabled: bool,
+    pub totp_setup_pending: bool,
     pub tier: i32,
     pub is_admin: bool,
+    pub admin_mfa_required: bool,
     pub post_login_path: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CurrentUserUpdateRequest {
     pub two_factor_enabled: Option<bool>,
+    pub email_two_factor_enabled: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TotpSetupResponse {
+    pub secret: String,
+    pub otpauth_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TotpVerifyRequest {
+    pub code: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct TotpStatusResponse {
+    pub success: bool,
+    pub totp_enabled: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -293,11 +322,19 @@ pub enum AuthError {
     #[error("configuration error: {0}")]
     Configuration(String),
     #[error("two-factor authentication required")]
-    TwoFactorRequired,
+    TwoFactorRequired {
+        email_required: bool,
+        totp_required: bool,
+    },
     #[error("invalid two-factor authentication code")]
-    TwoFactorInvalid,
+    TwoFactorInvalid {
+        email_required: bool,
+        totp_required: bool,
+    },
     #[error("admin login blocked pending approval by another admin")]
     AdminApprovalRequired,
+    #[error("admin accounts cannot sign in via OAuth")]
+    AdminOauthBlocked,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -331,6 +368,9 @@ struct UserRecord {
     password_reset_expires_at: Option<DateTime<Utc>>,
     access_tokens_invalid_before: Option<DateTime<Utc>>,
     two_factor_enabled: bool,
+    email_two_factor_enabled: bool,
+    totp_enabled: bool,
+    two_factor_secret: Option<String>,
     last_login_ip: Option<String>,
     last_machine_fingerprint: Option<String>,
     terms_accepted: bool,
@@ -409,13 +449,11 @@ pub struct AuthService {
 impl AuthService {
     pub async fn new_from_env(email_service: Arc<EmailService>) -> Result<Self, AuthError> {
         dotenv().ok();
-        let database_url = env::var("POSTGRES_DATABASE_URL")
-            .or_else(|_| env::var("DATABASE_URL"))
-            .map_err(|_| {
-                AuthError::Configuration(
-                    "POSTGRES_DATABASE_URL or DATABASE_URL must be set".to_string(),
-                )
-            })?;
+        let database_url = postgres::database_url_from_env().map_err(|_| {
+            AuthError::Configuration(
+                "POSTGRES_DATABASE_URL or DATABASE_URL must be set".to_string(),
+            )
+        })?;
         let pool = postgres::connect(&database_url, 1, 10)
             .await
             .map_err(|e| AuthError::Database(format!("failed Postgres auth init: {e}")))?;
@@ -591,9 +629,25 @@ impl AuthService {
                 .await?;
         }
 
-        let requires_2fa = admin_user || user.two_factor_enabled || (ip_changed && fp_changed);
-        let two_factor_verified = if requires_2fa {
-            match login.otp_code.as_deref() {
+        let requires_email_2fa = admin_user
+            || user.email_two_factor_enabled
+            || legacy_email_mfa_enabled(&user)
+            || (ip_changed && fp_changed);
+        let requires_totp_2fa = user.totp_enabled;
+        let provided_email_code = login
+            .email_otp_code
+            .as_deref()
+            .or(login.otp_code.as_deref())
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+        let provided_totp_code = login
+            .totp_code
+            .as_deref()
+            .map(str::trim)
+            .filter(|value| !value.is_empty());
+
+        let email_factor_valid = if requires_email_2fa {
+            match provided_email_code {
                 Some(code) => {
                     self.verify_two_factor_code(
                         user.id,
@@ -606,24 +660,46 @@ impl AuthService {
                 None => false,
             }
         } else {
-            false
+            true
+        };
+        let totp_factor_valid = if requires_totp_2fa {
+            match provided_totp_code {
+                Some(code) => self.verify_totp_code(&user, code)?,
+                None => false,
+            }
+        } else {
+            true
         };
 
-        if requires_2fa && !two_factor_verified {
-            self.issue_two_factor_code(
-                &user,
-                normalized_ip.as_deref(),
-                normalized_fp.as_deref(),
-                if admin_user {
-                    "admin_login"
-                } else if ip_changed && fp_changed {
-                    "device_change"
-                } else {
-                    "two_factor_enabled"
-                },
-            )
-            .await?;
-            return Err(AuthError::TwoFactorRequired);
+        if (requires_email_2fa && provided_email_code.is_some() && !email_factor_valid)
+            || (requires_totp_2fa && provided_totp_code.is_some() && !totp_factor_valid)
+        {
+            return Err(AuthError::TwoFactorInvalid {
+                email_required: requires_email_2fa,
+                totp_required: requires_totp_2fa,
+            });
+        }
+
+        if !email_factor_valid || !totp_factor_valid {
+            if requires_email_2fa && !email_factor_valid {
+                self.issue_two_factor_code(
+                    &user,
+                    normalized_ip.as_deref(),
+                    normalized_fp.as_deref(),
+                    if admin_user {
+                        "admin_login"
+                    } else if ip_changed && fp_changed {
+                        "device_change"
+                    } else {
+                        "two_factor_enabled"
+                    },
+                )
+                .await?;
+            }
+            return Err(AuthError::TwoFactorRequired {
+                email_required: requires_email_2fa,
+                totp_required: requires_totp_2fa,
+            });
         }
 
         let now = Utc::now();
@@ -643,10 +719,32 @@ impl AuthService {
                 .await?;
         }
 
-        let (access_token, refresh_token, expires_in) =
-            generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
+        let (access_token, refresh_token, expires_in) = generate_jwt_tokens(
+            user.id,
+            &user.username,
+            user.tier.as_i32(),
+        )
+        .map_err(|err| {
+            tracing::error!(user_id = %user.id, %err, "post-2FA token issuance failed; check JWT env vars");
+            AuthError::Configuration(
+                "Authentication service is misconfigured: token issuance failed.".to_string(),
+            )
+        })?;
         self.persist_refresh_session(&user, &refresh_token, None)
-            .await?;
+            .await
+            .map_err(|err| match err {
+                AuthError::InvalidCredentials => {
+                    tracing::error!(
+                        user_id = %user.id,
+                        "post-2FA refresh-token validation rejected the freshly issued token; this is a server configuration problem (likely JWT_PUBLIC_SECRET does not match JWT_ACCESS_SECRET)"
+                    );
+                    AuthError::Configuration(
+                        "Authentication service is misconfigured: token validation failed."
+                            .to_string(),
+                    )
+                }
+                other => other,
+            })?;
         let is_admin = is_admin_user(&user);
         let post_login_path = post_login_path_for_user(&user);
 
@@ -726,6 +824,9 @@ impl AuthService {
         if !user.confirmed {
             return Err(AuthError::Unconfirmed);
         }
+        if is_admin_user(&user) {
+            return Err(AuthError::AdminOauthBlocked);
+        }
 
         let (access_token, refresh_token, expires_in) =
             generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
@@ -757,6 +858,9 @@ impl AuthService {
             .fetch_user_by_email(email)
             .await?
             .ok_or(AuthError::InvalidCredentials)?;
+        if is_admin_user(&user) {
+            return Err(AuthError::AdminOauthBlocked);
+        }
         let (access_token, refresh_token, expires_in) =
             generate_jwt_tokens(user.id, &user.username, user.tier.as_i32())?;
         self.persist_refresh_session(&user, &refresh_token, None)
@@ -1071,15 +1175,23 @@ impl AuthService {
             return Err(AuthError::InvalidCredentials);
         }
         let is_admin = is_admin_user(&user);
+        let two_factor_enabled = effective_two_factor_enabled(&user);
+        let email_two_factor_enabled =
+            user.email_two_factor_enabled || legacy_email_mfa_enabled(&user);
+        let totp_setup_pending = user.two_factor_secret.is_some() && !user.totp_enabled;
         let post_login_path = post_login_path_for_user(&user);
         Ok(CurrentUserResponse {
             username: user.username,
             email: user.email,
             confirmed: user.confirmed,
             email_verified: user.confirmed,
-            two_factor_enabled: user.two_factor_enabled,
+            two_factor_enabled,
+            email_two_factor_enabled,
+            totp_enabled: user.totp_enabled,
+            totp_setup_pending,
             tier: user.tier.as_i32(),
             is_admin,
+            admin_mfa_required: is_admin,
             post_login_path,
         })
     }
@@ -1099,21 +1211,131 @@ impl AuthService {
             return Err(AuthError::InvalidCredentials);
         }
 
-        let next_two_factor_enabled = patch.two_factor_enabled.unwrap_or(user.two_factor_enabled);
+        let requested_email_2fa = patch
+            .email_two_factor_enabled
+            .or(patch.two_factor_enabled)
+            .unwrap_or(user.email_two_factor_enabled || legacy_email_mfa_enabled(&user));
+        let is_admin = is_admin_user(&user);
+        let next_email_two_factor_enabled = if is_admin { true } else { requested_email_2fa };
         sqlx::query(
             r#"
             UPDATE users
-            SET two_factor_enabled = $1,
+            SET email_two_factor_enabled = $1,
+                two_factor_enabled = $2,
                 updated_at = NOW()
-            WHERE id = $2
+            WHERE id = $3
             "#,
         )
-        .bind(next_two_factor_enabled)
+        .bind(next_email_two_factor_enabled)
+        .bind(next_email_two_factor_enabled || user.totp_enabled)
         .bind(user.id)
         .execute(&self.pool)
         .await
         .map_err(|e| AuthError::Database(e.to_string()))?;
 
+        self.get_current_user(token).await
+    }
+
+    pub async fn begin_totp_setup(&self, token: &str) -> Result<TotpSetupResponse, AuthError> {
+        let claims = validate_access_token(token)?;
+        let user = self
+            .fetch_user(&claims.username)
+            .await?
+            .ok_or(AuthError::InvalidCredentials)?;
+        self.assert_access_token_active(&claims, &user)?;
+        if !user.is_active {
+            return Err(AuthError::InvalidCredentials);
+        }
+
+        let secret = generate_totp_secret();
+        sqlx::query(
+            r#"
+            UPDATE users
+            SET two_factor_secret = $1,
+                totp_enabled = FALSE,
+                two_factor_enabled = email_two_factor_enabled,
+                updated_at = NOW()
+            WHERE id = $2
+            "#,
+        )
+        .bind(&secret)
+        .bind(user.id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        Ok(TotpSetupResponse {
+            secret: secret.clone(),
+            otpauth_url: build_totp_otpauth_url(&user.email, &user.username, &secret),
+        })
+    }
+
+    pub async fn verify_totp_setup(
+        &self,
+        token: &str,
+        payload: TotpVerifyRequest,
+    ) -> Result<CurrentUserResponse, AuthError> {
+        let claims = validate_access_token(token)?;
+        let user = self
+            .fetch_user(&claims.username)
+            .await?
+            .ok_or(AuthError::InvalidCredentials)?;
+        self.assert_access_token_active(&claims, &user)?;
+        if !user.is_active {
+            return Err(AuthError::InvalidCredentials);
+        }
+        let code = payload.code.trim();
+        if !verify_totp_secret(user.two_factor_secret.as_deref(), code)? {
+            return Err(AuthError::TwoFactorInvalid {
+                email_required: false,
+                totp_required: true,
+            });
+        }
+        sqlx::query(
+            r#"
+            UPDATE users
+            SET totp_enabled = TRUE,
+                two_factor_enabled = TRUE,
+                updated_at = NOW()
+            WHERE id = $1
+            "#,
+        )
+        .bind(user.id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        self.get_current_user(token).await
+    }
+
+    pub async fn disable_totp(&self, token: &str) -> Result<CurrentUserResponse, AuthError> {
+        let claims = validate_access_token(token)?;
+        let user = self
+            .fetch_user(&claims.username)
+            .await?
+            .ok_or(AuthError::InvalidCredentials)?;
+        self.assert_access_token_active(&claims, &user)?;
+        if !user.is_active {
+            return Err(AuthError::InvalidCredentials);
+        }
+        if is_admin_user(&user) {
+            return Err(AuthError::Validation(
+                "Admin accounts cannot disable authenticator-app MFA.".to_string(),
+            ));
+        }
+        sqlx::query(
+            r#"
+            UPDATE users
+            SET totp_enabled = FALSE,
+                two_factor_secret = NULL,
+                two_factor_enabled = email_two_factor_enabled,
+                updated_at = NOW()
+            WHERE id = $1
+            "#,
+        )
+        .bind(user.id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
         self.get_current_user(token).await
     }
 
@@ -1192,8 +1414,12 @@ impl AuthService {
         refresh_token: Option<&str>,
         access_token: Option<&str>,
     ) -> Result<(), AuthError> {
-        if let Some(access_token) = access_token.map(str::trim).filter(|value| !value.is_empty()) {
-            self.invalidate_access_tokens_for_token(access_token).await?;
+        if let Some(access_token) = access_token
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+        {
+            self.invalidate_access_tokens_for_token(access_token)
+                .await?;
         }
 
         let Some(refresh_token) = refresh_token
@@ -1218,10 +1444,7 @@ impl AuthService {
         Ok(())
     }
 
-    pub async fn list_pg_query_stats(
-        &self,
-        limit: i64,
-    ) -> Result<PgQueryStatsReport, AuthError> {
+    pub async fn list_pg_query_stats(&self, limit: i64) -> Result<PgQueryStatsReport, AuthError> {
         let extension_installed = sqlx::query_scalar::<_, bool>(
             "SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements')",
         )
@@ -1383,9 +1606,9 @@ impl AuthService {
 
         match result {
             Ok(_) => Ok(()),
-            Err(err) if is_unique_violation(&err) => {
-                Err(AuthError::AlreadyExists("Username or email already exists".into()))
-            }
+            Err(err) if is_unique_violation(&err) => Err(AuthError::AlreadyExists(
+                "Username or email already exists".into(),
+            )),
             Err(err) => Err(AuthError::Database(err.to_string())),
         }
     }
@@ -1532,7 +1755,9 @@ impl AuthService {
                 target_email: row.try_get("target_email").unwrap_or_default(),
                 ip: row.try_get("ip").ok(),
                 machine_fingerprint: row.try_get("machine_fingerprint").ok(),
-                status: row.try_get("status").unwrap_or_else(|_| "pending".to_string()),
+                status: row
+                    .try_get("status")
+                    .unwrap_or_else(|_| "pending".to_string()),
                 created_at: row.get("created_at"),
                 expires_at: row.get("expires_at"),
                 approved_by: row.try_get("approved_by").ok(),
@@ -1591,7 +1816,8 @@ impl AuthService {
             r#"
             SELECT id, username, email, password_hash, tier, roles, is_active, email_verified,
                    confirmation_token, password_reset_token_hash, password_reset_sent_at,
-                   password_reset_expires_at, access_tokens_invalid_before, two_factor_enabled, last_login_ip, last_machine_fingerprint,
+                   password_reset_expires_at, access_tokens_invalid_before, two_factor_enabled,
+                   email_two_factor_enabled, totp_enabled, two_factor_secret, last_login_ip, last_machine_fingerprint,
                    terms_accepted, privacy_accepted, risk_acknowledged, terms_version,
                    privacy_version, consent_language, consent_ip, consent_user_agent
             FROM users
@@ -1724,7 +1950,10 @@ impl AuthService {
         self.revoke_refresh_session_by_jti(&claims.jti).await
     }
 
-    async fn invalidate_access_tokens_for_token(&self, access_token: &str) -> Result<(), AuthError> {
+    async fn invalidate_access_tokens_for_token(
+        &self,
+        access_token: &str,
+    ) -> Result<(), AuthError> {
         let claims = match validate_access_token(access_token) {
             Ok(claims) => claims,
             Err(_) => return Ok(()),
@@ -1751,7 +1980,8 @@ impl AuthService {
             r#"
             SELECT id, username, email, password_hash, tier, roles, is_active, email_verified,
                    confirmation_token, password_reset_token_hash, password_reset_sent_at,
-                   password_reset_expires_at, access_tokens_invalid_before, two_factor_enabled, last_login_ip, last_machine_fingerprint,
+                   password_reset_expires_at, access_tokens_invalid_before, two_factor_enabled,
+                   email_two_factor_enabled, totp_enabled, two_factor_secret, last_login_ip, last_machine_fingerprint,
                    terms_accepted, privacy_accepted, risk_acknowledged, terms_version,
                    privacy_version, consent_language, consent_ip, consent_user_agent
             FROM users
@@ -1974,7 +2204,11 @@ impl AuthService {
             machine_fingerprint = ?machine_fingerprint,
             "2FA verification failed for all challenge candidates"
         );
-        Err(AuthError::TwoFactorInvalid)
+        Ok(false)
+    }
+
+    fn verify_totp_code(&self, user: &UserRecord, code: &str) -> Result<bool, AuthError> {
+        verify_totp_secret(user.two_factor_secret.as_deref(), code)
     }
 
     async fn enforce_admin_login_approval(
@@ -2009,7 +2243,9 @@ impl AuthService {
             let request_id: Uuid = row.get("request_id");
             let stored_ip: Option<String> = row.try_get("ip").ok();
             let stored_fp: Option<String> = row.try_get("machine_fingerprint").ok();
-            let status: String = row.try_get("status").unwrap_or_else(|_| "pending".to_string());
+            let status: String = row
+                .try_get("status")
+                .unwrap_or_else(|_| "pending".to_string());
             let expires_at: DateTime<Utc> = row.get("expires_at");
             if stored_ip != ip || stored_fp != fp || expires_at <= now {
                 continue;
@@ -2149,7 +2385,9 @@ impl AuthService {
             target_email: row.try_get("target_email").unwrap_or_default(),
             ip: row.try_get("ip").ok(),
             machine_fingerprint: row.try_get("machine_fingerprint").ok(),
-            status: row.try_get("status").unwrap_or_else(|_| "pending".to_string()),
+            status: row
+                .try_get("status")
+                .unwrap_or_else(|_| "pending".to_string()),
             created_at: row.get("created_at"),
             expires_at: row.get("expires_at"),
             approved_by: row.try_get("approved_by").ok(),
@@ -2212,6 +2450,9 @@ fn user_record_from_row(row: sqlx::postgres::PgRow) -> UserRecord {
         password_reset_expires_at: row.try_get("password_reset_expires_at").ok(),
         access_tokens_invalid_before: row.try_get("access_tokens_invalid_before").ok(),
         two_factor_enabled: row.try_get("two_factor_enabled").unwrap_or(false),
+        email_two_factor_enabled: row.try_get("email_two_factor_enabled").unwrap_or(false),
+        totp_enabled: row.try_get("totp_enabled").unwrap_or(false),
+        two_factor_secret: row.try_get("two_factor_secret").ok(),
         last_login_ip: row.try_get("last_login_ip").ok(),
         last_machine_fingerprint: row.try_get("last_machine_fingerprint").ok(),
         terms_accepted: row.try_get("terms_accepted").unwrap_or(false),
@@ -2223,6 +2464,118 @@ fn user_record_from_row(row: sqlx::postgres::PgRow) -> UserRecord {
         consent_ip: row.try_get("consent_ip").ok(),
         consent_user_agent: row.try_get("consent_user_agent").ok(),
     }
+}
+
+fn legacy_email_mfa_enabled(user: &UserRecord) -> bool {
+    user.two_factor_enabled && !user.email_two_factor_enabled && !user.totp_enabled
+}
+
+fn effective_two_factor_enabled(user: &UserRecord) -> bool {
+    user.email_two_factor_enabled || user.totp_enabled || legacy_email_mfa_enabled(user)
+}
+
+fn generate_totp_secret() -> String {
+    let mut bytes = [0_u8; TOTP_SECRET_BYTES];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    base32_encode(&bytes)
+}
+
+fn build_totp_otpauth_url(email: &str, username: &str, secret: &str) -> String {
+    let issuer = "EpochalQuant";
+    let account = if email.trim().is_empty() {
+        username.trim()
+    } else {
+        email.trim()
+    };
+    format!(
+        "otpauth://totp/{}:{}?secret={}&issuer={}&algorithm=SHA1&digits={}&period={}",
+        urlencoding::encode(issuer),
+        urlencoding::encode(account),
+        secret,
+        urlencoding::encode(issuer),
+        TOTP_DIGITS,
+        TOTP_PERIOD_SECONDS
+    )
+}
+
+fn verify_totp_secret(secret: Option<&str>, code: &str) -> Result<bool, AuthError> {
+    let secret = secret
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| AuthError::Validation("Authenticator app is not configured.".to_string()))?;
+    let normalized_code: String = code.chars().filter(|ch| ch.is_ascii_digit()).collect();
+    if normalized_code.len() != TOTP_DIGITS as usize {
+        return Ok(false);
+    }
+    let secret_bytes = base32_decode(secret)
+        .ok_or_else(|| AuthError::Configuration("Stored TOTP secret is invalid.".to_string()))?;
+    let step = Utc::now().timestamp().div_euclid(TOTP_PERIOD_SECONDS);
+    for offset in [-1_i64, 0, 1] {
+        if totp_at_step(&secret_bytes, step + offset)? == normalized_code {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+fn totp_at_step(secret: &[u8], step: i64) -> Result<String, AuthError> {
+    let counter = step.max(0) as u64;
+    let mut mac = Hmac::<Sha1>::new_from_slice(secret)
+        .map_err(|e| AuthError::Configuration(format!("Invalid TOTP secret: {e}")))?;
+    mac.update(&counter.to_be_bytes());
+    let result = mac.finalize().into_bytes();
+    let offset = (result[19] & 0x0f) as usize;
+    let binary = ((u32::from(result[offset]) & 0x7f) << 24)
+        | (u32::from(result[offset + 1]) << 16)
+        | (u32::from(result[offset + 2]) << 8)
+        | u32::from(result[offset + 3]);
+    let otp = binary % 10_u32.pow(TOTP_DIGITS);
+    Ok(format!("{otp:0width$}", width = TOTP_DIGITS as usize))
+}
+
+fn base32_encode(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 32] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let mut output = String::new();
+    let mut buffer = 0_u16;
+    let mut bits_left = 0_u8;
+    for &byte in bytes {
+        buffer = (buffer << 8) | u16::from(byte);
+        bits_left += 8;
+        while bits_left >= 5 {
+            let index = ((buffer >> (bits_left - 5)) & 0x1f) as usize;
+            output.push(ALPHABET[index] as char);
+            bits_left -= 5;
+        }
+    }
+    if bits_left > 0 {
+        let index = ((buffer << (5 - bits_left)) & 0x1f) as usize;
+        output.push(ALPHABET[index] as char);
+    }
+    output
+}
+
+fn base32_decode(value: &str) -> Option<Vec<u8>> {
+    let mut buffer = 0_u32;
+    let mut bits_left = 0_u8;
+    let mut output = Vec::new();
+    for ch in value.chars() {
+        if ch == '=' || ch.is_whitespace() {
+            continue;
+        }
+        let upper = ch.to_ascii_uppercase();
+        let digit = match upper {
+            'A'..='Z' => upper as u8 - b'A',
+            '2'..='7' => upper as u8 - b'2' + 26,
+            _ => return None,
+        };
+        buffer = (buffer << 5) | u32::from(digit);
+        bits_left += 5;
+        if bits_left >= 8 {
+            output.push(((buffer >> (bits_left - 8)) & 0xff) as u8);
+            bits_left -= 8;
+        }
+    }
+    Some(output)
 }
 
 async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
@@ -2260,6 +2613,8 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS password_reset_expires_at TIMESTAMPTZ",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS access_tokens_invalid_before TIMESTAMPTZ",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS email_two_factor_enabled BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS totp_enabled BOOLEAN NOT NULL DEFAULT FALSE",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS two_factor_secret TEXT",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_ip TEXT",
@@ -2291,6 +2646,28 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
     }
+
+    sqlx::query(
+        r#"
+        UPDATE users
+        SET email_two_factor_enabled = TRUE
+        WHERE two_factor_enabled = TRUE
+          AND email_two_factor_enabled = FALSE
+          AND totp_enabled = FALSE
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AuthError::Database(e.to_string()))?;
+    sqlx::query(
+        r#"
+        UPDATE users
+        SET two_factor_enabled = (email_two_factor_enabled OR totp_enabled)
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AuthError::Database(e.to_string()))?;
 
     sqlx::query(
         r#"
@@ -2475,10 +2852,20 @@ pub fn validate_jwt_token(token: &str) -> Result<Claims, AuthError> {
     validation.leeway = 30;
     validation.validate_nbf = true;
 
-    let token_data =
-        decode::<Claims>(token, &key, &validation).map_err(|_| AuthError::InvalidCredentials)?;
+    let token_data = decode::<Claims>(token, &key, &validation).map_err(|e| {
+        tracing::error!(
+            error = %e,
+            "JWT decode failed; check JWT_ACCESS_SECRET / JWT_PUBLIC_SECRET / JWT_ISSUER / JWT_AUDIENCE env vars"
+        );
+        AuthError::InvalidCredentials
+    })?;
     let now = Utc::now().timestamp();
     if token_data.claims.iat > now + 30 {
+        tracing::error!(
+            iat = token_data.claims.iat,
+            now = now,
+            "JWT iat is in the future beyond leeway; clock skew or generation bug"
+        );
         return Err(AuthError::InvalidCredentials);
     }
     Ok(token_data.claims)
@@ -2621,15 +3008,19 @@ fn is_email(value: &str) -> bool {
     if local.is_empty() || local.len() > 64 {
         return false;
     }
-    if domain.is_empty() || !domain.contains('.') || domain.starts_with('.') || domain.ends_with('.') {
+    if domain.is_empty()
+        || !domain.contains('.')
+        || domain.starts_with('.')
+        || domain.ends_with('.')
+    {
         return false;
     }
-    let valid_local = local.bytes().all(|b| {
-        b.is_ascii_alphanumeric() || b"!#$%&'*+/=?^_`{|}~.-".contains(&b)
-    });
-    let valid_domain = domain.bytes().all(|b| {
-        b.is_ascii_alphanumeric() || b == b'.' || b == b'-'
-    });
+    let valid_local = local
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b"!#$%&'*+/=?^_`{|}~.-".contains(&b));
+    let valid_domain = domain
+        .bytes()
+        .all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-');
     valid_local && valid_domain
 }
 

@@ -15,10 +15,10 @@ const AUTH_HANDLER_TIMEOUT: Duration = Duration::from_secs(12);
 
 use crate::affiliate::AffiliateRegisterRequest;
 use crate::auth::{
-    self, AuthService, ConfirmationResponse, CurrentUserResponse, LoginRequest as AuthLoginRequest,
-    CurrentUserUpdateRequest, PasswordResetConfirmRequest, PasswordResetRequest,
-    PasswordResetResponse, RegisterRequest, RegisterResponse, TrialActivateRequest,
-    TrialActivateResponse,
+    self, AuthService, ConfirmationResponse, CurrentUserResponse, CurrentUserUpdateRequest,
+    LoginRequest as AuthLoginRequest, PasswordResetConfirmRequest, PasswordResetRequest,
+    PasswordResetResponse, RegisterRequest, RegisterResponse, TotpSetupResponse, TotpVerifyRequest,
+    TrialActivateRequest, TrialActivateResponse,
 };
 use crate::business_metrics::MetricsDelta;
 use crate::contexts::identity::application::IdentityApplication;
@@ -407,7 +407,9 @@ pub async fn current_user_update_handler(
 pub async fn trial_activate_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
     Extension(business_metrics): Extension<Arc<crate::business_metrics::BusinessMetricsService>>,
-    Extension(notification_service): Extension<Arc<crate::notification_service::NotificationService>>,
+    Extension(notification_service): Extension<
+        Arc<crate::notification_service::NotificationService>,
+    >,
     Extension(email_service): Extension<Arc<crate::email_service::EmailService>>,
     Json(payload): Json<TrialActivateRequest>,
 ) -> Result<Json<TrialActivateResponse>, (StatusCode, String)> {
@@ -434,6 +436,57 @@ pub async fn trial_activate_handler(
             IdentityApplication::auth_failure_delay().await;
             Err(map_auth_error_public(err))
         }
+    }
+}
+
+pub async fn current_user_totp_setup_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> Result<Json<TotpSetupResponse>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, String::new()))?;
+    match tokio::time::timeout(AUTH_HANDLER_TIMEOUT, auth_service.begin_totp_setup(&token)).await {
+        Ok(Ok(resp)) => Ok(Json(resp)),
+        Ok(Err(err)) => Err(map_auth_error_public(err)),
+        Err(_) => Err((
+            StatusCode::GATEWAY_TIMEOUT,
+            "totp setup timed out".to_string(),
+        )),
+    }
+}
+
+pub async fn current_user_totp_verify_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Json(payload): Json<TotpVerifyRequest>,
+) -> Result<Json<CurrentUserResponse>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, String::new()))?;
+    match tokio::time::timeout(
+        AUTH_HANDLER_TIMEOUT,
+        auth_service.verify_totp_setup(&token, payload),
+    )
+    .await
+    {
+        Ok(Ok(resp)) => Ok(Json(resp)),
+        Ok(Err(err)) => Err(map_auth_error_public(err)),
+        Err(_) => Err((
+            StatusCode::GATEWAY_TIMEOUT,
+            "totp verification timed out".to_string(),
+        )),
+    }
+}
+
+pub async fn current_user_totp_disable_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> Result<Json<CurrentUserResponse>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, String::new()))?;
+    match tokio::time::timeout(AUTH_HANDLER_TIMEOUT, auth_service.disable_totp(&token)).await {
+        Ok(Ok(resp)) => Ok(Json(resp)),
+        Ok(Err(err)) => Err(map_auth_error_public(err)),
+        Err(_) => Err((
+            StatusCode::GATEWAY_TIMEOUT,
+            "totp disable timed out".to_string(),
+        )),
     }
 }
 
@@ -477,18 +530,16 @@ fn auth_cookie(name: &str, value: &str, max_age_seconds: i64) -> HeaderValue {
 fn public_cookie(name: &str, value: &str, max_age_seconds: i64) -> HeaderValue {
     let secure = is_secure_cookie();
     let secure_attr = if secure { "; Secure" } else { "" };
-    let cookie = format!(
-        "{name}={value}; Path=/; Max-Age={max_age_seconds}; SameSite=Lax{secure_attr}"
-    );
+    let cookie =
+        format!("{name}={value}; Path=/; Max-Age={max_age_seconds}; SameSite=Lax{secure_attr}");
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
 fn csrf_cookie(value: &str, max_age_seconds: i64) -> HeaderValue {
     let secure = is_secure_cookie();
     let secure_attr = if secure { "; Secure" } else { "" };
-    let cookie = format!(
-        "csrf_token={value}; Path=/; Max-Age={max_age_seconds}; SameSite=Lax{secure_attr}"
-    );
+    let cookie =
+        format!("csrf_token={value}; Path=/; Max-Age={max_age_seconds}; SameSite=Lax{secure_attr}");
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
@@ -496,8 +547,7 @@ fn clear_cookie(name: &str, http_only: bool) -> HeaderValue {
     let secure = is_secure_cookie();
     let secure_attr = if secure { "; Secure" } else { "" };
     let http_only_attr = if http_only { "; HttpOnly" } else { "" };
-    let cookie =
-        format!("{name}=; Path=/; Max-Age=0; SameSite=Lax{http_only_attr}{secure_attr}");
+    let cookie = format!("{name}=; Path=/; Max-Age=0; SameSite=Lax{http_only_attr}{secure_attr}");
     HeaderValue::from_str(&cookie).unwrap_or_else(|_| HeaderValue::from_static(""))
 }
 
@@ -516,7 +566,12 @@ fn is_secure_cookie() -> bool {
 
 fn resolve_client_ip(headers: &HeaderMap, addr: SocketAddr) -> std::net::IpAddr {
     let trust_proxy = std::env::var("TRUST_PROXY_HEADERS")
-        .map(|v| matches!(v.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        .map(|v| {
+            matches!(
+                v.trim().to_ascii_lowercase().as_str(),
+                "1" | "true" | "yes" | "on"
+            )
+        })
         .unwrap_or(false);
 
     if trust_proxy {

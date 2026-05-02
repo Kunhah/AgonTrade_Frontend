@@ -6,6 +6,7 @@ use wasm_bindgen::JsValue;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
 
+use crate::components::captcha::Captcha;
 use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, reset_password_seo};
 #[cfg(target_arch = "wasm32")]
@@ -28,14 +29,19 @@ pub fn ResetPasswordPage(lang: Language) -> Element {
     let loading = use_signal(|| false);
     let error_message = use_signal(|| Option::<String>::None);
     let status_message = use_signal(|| Option::<String>::None);
+    let mut captcha_token = use_signal(|| Option::<String>::None);
 
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
             to_owned![token];
             move || {
-                if token.read().trim().is_empty() {
-                    token.set(decoded_query_param("token").unwrap_or_default());
+                if token.peek().trim().is_empty() {
+                    if let Some(value) = decoded_query_param("token")
+                        .filter(|v| !v.trim().is_empty())
+                    {
+                        token.set(value);
+                    }
                 }
                 scrub_reset_token_query_param();
             }
@@ -45,7 +51,7 @@ pub fn ResetPasswordPage(lang: Language) -> Element {
     let has_token = !token.read().trim().is_empty();
 
     let mut submit_request = {
-        to_owned![email, loading, error_message, status_message];
+        to_owned![email, loading, error_message, status_message, captcha_token];
         move || {
             #[cfg(target_arch = "wasm32")]
             {
@@ -54,13 +60,22 @@ pub fn ResetPasswordPage(lang: Language) -> Element {
                     error_message.set(Some(t(language, "reset.error.email_required").to_string()));
                     return;
                 }
+                let captcha_value = captcha_token.read().clone();
+                if captcha_value
+                    .as_ref()
+                    .map(|v| v.trim().is_empty())
+                    .unwrap_or(true)
+                {
+                    error_message.set(Some(t(language, "captcha.required").to_string()));
+                    return;
+                }
 
                 loading.set(true);
                 error_message.set(None);
                 status_message.set(None);
 
                 spawn_local(async move {
-                    match request_password_reset(&email_value).await {
+                    match request_password_reset(&email_value, captcha_value.clone()).await {
                         Ok(message) => status_message.set(Some(message)),
                         Err(message) => error_message.set(Some(message)),
                     }
@@ -215,6 +230,17 @@ pub fn ResetPasswordPage(lang: Language) -> Element {
                                     { t(language, "reset.request_help") }
                                 }
                                 div { class: "form-group",
+                                    label { class: "form-label", style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "captcha.label") } }
+                                    Captcha {
+                                        lang: language,
+                                        theme: "dark".to_string(),
+                                        on_token: {
+                                            let mut t = captcha_token;
+                                            move |token: Option<String>| t.set(token)
+                                        },
+                                    }
+                                }
+                                div { class: "form-group",
                                     button {
                                         r#type: "submit",
                                         class: "btn btn-primary",
@@ -260,9 +286,13 @@ async fn perform_password_reset(token: &str, password: &str) -> Result<String, S
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn request_password_reset(email: &str) -> Result<String, String> {
+async fn request_password_reset(
+    email: &str,
+    captcha_token: Option<String>,
+) -> Result<String, String> {
     let body = serde_json::json!({
         "email": email,
+        "cf_turnstile_token": captcha_token,
     });
     let response = grpc_text("POST", "/api/auth/password-reset/request", Some(body.to_string()))
         .await?;

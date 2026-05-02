@@ -21,6 +21,7 @@ use web_sys::{
 };
 
 use crate::{
+    components::agent_chat_widget::AgentChatWidget,
     components::cookie_consent::CookieConsentBanner,
     components::mobile_app_prompt::MobileAppPrompt,
     i18n::{
@@ -47,6 +48,10 @@ use crate::{
         terms::TermsPage,
         crypto_checkout::CryptoCheckoutPage,
         marketplace::MarketplacePage,
+        backtest::BacktestPage,
+        copy_trading::CopyTradingPage,
+        beginner_guide::BeginnerGuidePage,
+        broker_api_guide::BrokerApiGuidePage,
     },
     pages::login::LoginPage,
 };
@@ -78,6 +83,18 @@ body {
 
 #eq-cookie-banner:not(.eq-cookie-ready) {
   display: none !important;
+}
+
+/* The SSR root is painted before the WASM client tree mounts, then hidden
+   once the client root has children. Suppress animations and transitions
+   inside it so the SSR shows the final state without animating — otherwise
+   the same animations would replay when the client tree mounts. */
+[data-eq-ssr-root],
+[data-eq-ssr-root] *,
+[data-eq-ssr-root] *::before,
+[data-eq-ssr-root] *::after {
+  animation: none !important;
+  transition: none !important;
 }
 "#;
 pub const BOOTSTRAP_CSS: &str = include_str!("../../css/bootstrap.css");
@@ -341,6 +358,7 @@ struct HeaderUser {
     email: String,
     tier: i32,
     is_admin: bool,
+    totp_enabled: bool,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -353,6 +371,8 @@ struct CurrentUserResponse {
     tier: i32,
     #[serde(default)]
     is_admin: bool,
+    #[serde(default)]
+    totp_enabled: bool,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -363,6 +383,7 @@ impl From<CurrentUserResponse> for HeaderUser {
             email: user.email,
             tier: user.tier,
             is_admin: user.is_admin,
+            totp_enabled: user.totp_enabled,
         }
     }
 }
@@ -387,6 +408,7 @@ fn bootstrap_header_user() -> Option<HeaderUser> {
         email: String::new(),
         tier: 0,
         is_admin: false,
+        totp_enabled: true,
     })
 }
 
@@ -458,6 +480,18 @@ pub enum Route {
     #[route("/marketplace")]
     MarketplaceAuto {},
 
+    #[route("/backtest")]
+    BacktestAuto {},
+
+    #[route("/copy-trading")]
+    CopyTradingAuto {},
+
+    #[route("/beginner-guide")]
+    BeginnerGuideAuto {},
+
+    #[route("/broker-api-guide")]
+    BrokerApiGuideAuto {},
+
     #[route("/:lang/analytics")]
     AnalyticsRoute { lang: Language },
 
@@ -517,6 +551,18 @@ pub enum Route {
 
     #[route("/:lang/marketplace")]
     MarketplaceRoute { lang: Language },
+
+    #[route("/:lang/backtest")]
+    BacktestRoute { lang: Language },
+
+    #[route("/:lang/copy-trading")]
+    CopyTradingRoute { lang: Language },
+
+    #[route("/:lang/beginner-guide")]
+    BeginnerGuideRoute { lang: Language },
+
+    #[route("/:lang/broker-api-guide")]
+    BrokerApiGuideRoute { lang: Language },
 
     #[route("/:lang")]
     HomeRoute { lang: Language },
@@ -645,6 +691,26 @@ fn MarketplaceRoute(lang: Language) -> Element {
 }
 
 #[component]
+fn BacktestRoute(lang: Language) -> Element {
+    rsx!( BacktestPage { lang } )
+}
+
+#[component]
+fn CopyTradingRoute(lang: Language) -> Element {
+    rsx!( CopyTradingPage { lang } )
+}
+
+#[component]
+fn BeginnerGuideRoute(lang: Language) -> Element {
+    rsx!( BeginnerGuidePage { lang } )
+}
+
+#[component]
+fn BrokerApiGuideRoute(lang: Language) -> Element {
+    rsx!( BrokerApiGuidePage { lang } )
+}
+
+#[component]
 fn BlogRoute(lang: Language) -> Element {
     rsx!( BlogPage { lang } )
 }
@@ -697,11 +763,29 @@ fn AppShell() -> Element {
     }
     #[cfg(target_arch = "wasm32")]
     {
-        let route = route.clone();
-        use_effect(move || {
-            let _ = route.clone();
-            init_scroll_reveal();
-        });
+        let mut prev_route_signal = use_signal(String::new);
+        let current_route_str = route.to_string();
+        let prev_value = prev_route_signal.peek().clone();
+        let first_mount = prev_value.is_empty();
+        let route_changed = !first_mount && prev_value != current_route_str;
+        if first_mount || prev_value != current_route_str {
+            prev_route_signal.set(current_route_str);
+        }
+
+        if first_mount {
+            use_effect(move || {
+                init_scroll_reveal();
+            });
+        }
+        if route_changed {
+            spawn_local(async move {
+                TimeoutFuture::new(0).await;
+                if let Some(window) = web_sys::window() {
+                    let _ = window.scroll_to_with_x_and_y(0.0, 0.0);
+                }
+                reveal_all_now();
+            });
+        }
     }
     #[cfg(target_arch = "wasm32")]
     {
@@ -768,9 +852,28 @@ fn AppShell() -> Element {
                     div { class: format!("collapse navbar-collapse {}", if *nav_open.read() { "show" } else { "" }), id: "navbarNav",
                         ul { class: "navbar-nav nav-primary",
                             if on_home {
-                                li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#features", lang_path), { t(language, "home.nav.features") } } }
-                                li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#pricing", lang_path), { t(language, "home.nav.pricing") } } }
-                                li { class: "nav-item", a { class: "nav-link", href: format!("/{}/#testimonials", lang_path), { t(language, "home.nav.testimonials") } } }
+                                li { class: "nav-item",
+                                    a {
+                                        class: "nav-link",
+                                        href: format!("/{}/#features", lang_path),
+                                        onclick: move |evt| {
+                                            evt.prevent_default();
+                                            scroll_to_anchor("features");
+                                        },
+                                        { t(language, "home.nav.features") }
+                                    }
+                                }
+                                li { class: "nav-item",
+                                    a {
+                                        class: "nav-link",
+                                        href: format!("/{}/#pricing", lang_path),
+                                        onclick: move |evt| {
+                                            evt.prevent_default();
+                                            scroll_to_anchor("pricing");
+                                        },
+                                        { t(language, "home.nav.pricing") }
+                                    }
+                                }
                             } else {
                                 li { class: "nav-item", Link { class: "nav-link", to: Route::HomeRoute { lang: language }, { t(language, "nav.home") } } }
                             }
@@ -782,13 +885,17 @@ fn AppShell() -> Element {
                                     Link { class: "nav-link", to: Route::LoginRoute { lang: language }, { t(language, "dashboard.title") } }
                                 }
                             }
-                            li { class: "nav-item", Link { class: "nav-link", to: Route::AgentRoute { lang: language }, "Agent" } }
+                            li { class: "nav-item", Link { class: "nav-link", to: Route::AgentRoute { lang: language }, { t(language, "nav.agent") } } }
                         }
                         ul { class: "navbar-nav nav-secondary",
                             li { class: "nav-item nav-more",
                                 details { class: "nav-more-menu",
                                     summary { class: "nav-link nav-more-toggle", { t(language, "nav.more") } }
                                     div { class: "nav-more-panel",
+                                        Link { class: "nav-link", to: Route::BeginnerGuideRoute { lang: language }, "Beginner guide" }
+                                        Link { class: "nav-link", to: Route::CopyTradingRoute { lang: language }, "Copy trading" }
+                                        Link { class: "nav-link", to: Route::BacktestRoute { lang: language }, "Backtest" }
+                                        Link { class: "nav-link", to: Route::BrokerApiGuideRoute { lang: language }, "Broker setup" }
                                         Link { class: "nav-link", to: Route::RegisterRoute { lang: language }, { t(language, "nav.register") } }
                                         Link { class: "nav-link", to: Route::FreebiesRoute { lang: language }, { t(language, "nav.freebies") } }
                                         Link { class: "nav-link", to: Route::AffiliateRoute { lang: language }, { t(language, "nav.affiliate") } }
@@ -854,9 +961,27 @@ fn AppShell() -> Element {
                     }
                 }
             }
+            if let Some(user) = header_user.read().clone() {
+                if user.is_admin && !user.totp_enabled {
+                    div {
+                        class: "alert alert-warning",
+                        style: "margin: 5rem 1rem 0; border-radius: 12px; display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;",
+                        i { class: "fas fa-shield-alt", style: "font-size: 1.2rem;" }
+                        span { style: "flex: 1 1 240px;",
+                            "Admin accounts must use both email and authenticator-app MFA. Set up your authenticator app to finish securing this account."
+                        }
+                        Link {
+                            class: "btn btn-primary-custom btn-sm",
+                            to: Route::ProfileRoute { lang: language },
+                            "Set up authenticator"
+                        }
+                    }
+                }
+            }
             Outlet::<Route> {}
             MobileAppPrompt { lang: language }
             CookieConsentBanner { lang: language }
+            AgentChatWidget { lang: language }
         }
     }
 }
@@ -883,7 +1008,7 @@ fn HeaderAccountMenu(props: HeaderAccountMenuProps) -> Element {
     };
     let settings_label = t(language, "nav.settings");
     let logout_label = if props.logout_pending {
-        "Signing out..."
+        t(language, "nav.logout_pending")
     } else {
         t(language, "nav.logout")
     };
@@ -1161,6 +1286,53 @@ fn debug_log(msg: impl std::fmt::Display) {
     }
 }
 
+fn scroll_to_anchor(id: &str) {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let Some(window) = web_sys::window() else {
+            return;
+        };
+        let Some(document) = window.document() else {
+            return;
+        };
+        let selector = format!("#{}", id);
+        if let Ok(Some(node)) = document.query_selector(&selector) {
+            if let Ok(element) = node.dyn_into::<DomElement>() {
+                element.scroll_into_view_with_bool(true);
+            }
+        }
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = id;
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn reveal_all_now() {
+    let Some(window) = web_sys::window() else {
+        return;
+    };
+    let Some(document) = window.document() else {
+        return;
+    };
+    if let Some(root) = document.document_element() {
+        let _ = root.class_list().add_1("reveal-ready");
+    }
+    let Ok(nodes) = document.query_selector_all(".reveal-on-scroll") else {
+        return;
+    };
+    for i in 0..nodes.length() {
+        let Some(node) = nodes.item(i) else {
+            continue;
+        };
+        let Ok(element) = node.dyn_into::<DomElement>() else {
+            continue;
+        };
+        let _ = element.class_list().add_1("is-visible");
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 fn init_scroll_reveal() {
     let Some(window) = web_sys::window() else {
@@ -1175,9 +1347,21 @@ fn init_scroll_reveal() {
     if nodes.length() == 0 {
         return;
     }
-    if let Some(first_node) = nodes.item(0) {
-        if let Ok(first_element) = first_node.dyn_into::<DomElement>() {
-            let _ = first_element.class_list().add_1("is-visible");
+    // Skip the entrance animation for anything already in (or above) the viewport
+    // by marking it visible before `reveal-ready` is applied. The SSR already
+    // showed this content in its final state, so animating it back in on
+    // hydration would just look like the page reloading.
+    let viewport_height = window
+        .inner_height()
+        .ok()
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.0);
+    for i in 0..nodes.length() {
+        let Some(node) = nodes.item(i) else { continue };
+        let Ok(element) = node.dyn_into::<DomElement>() else { continue };
+        let rect = element.get_bounding_client_rect();
+        if rect.top() < viewport_height && rect.bottom() > 0.0 {
+            let _ = element.class_list().add_1("is-visible");
         }
     }
     if let Some(root) = document.document_element() {
@@ -1390,6 +1574,46 @@ fn MarketplaceAuto() -> Element {
     rsx!( div {} )
 }
 
+#[component]
+fn BacktestAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::BacktestRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
+#[component]
+fn CopyTradingAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::CopyTradingRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
+#[component]
+fn BeginnerGuideAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::BeginnerGuideRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
+#[component]
+fn BrokerApiGuideAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::BrokerApiGuideRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
 #[cfg(test)]
 mod tests {
     use super::Route;
@@ -1417,6 +1641,10 @@ mod tests {
         assert!(matches!(Route::from_str("/business/request"), Ok(Route::BusinessRequestAuto {})));
         assert!(matches!(Route::from_str("/privacy"), Ok(Route::PrivacyAuto {})));
         assert!(matches!(Route::from_str("/terms"), Ok(Route::TermsAuto {})));
+        assert!(matches!(Route::from_str("/backtest"), Ok(Route::BacktestAuto {})));
+        assert!(matches!(Route::from_str("/copy-trading"), Ok(Route::CopyTradingAuto {})));
+        assert!(matches!(Route::from_str("/beginner-guide"), Ok(Route::BeginnerGuideAuto {})));
+        assert!(matches!(Route::from_str("/broker-api-guide"), Ok(Route::BrokerApiGuideAuto {})));
     }
 
     #[test]
@@ -1535,7 +1763,11 @@ fn current_language(route: &Route) -> Language {
         | Route::PrivacyRoute { lang }
         | Route::TermsRoute { lang }
         | Route::CryptoCheckoutRoute { lang, .. }
-        | Route::MarketplaceRoute { lang } => *lang,
+        | Route::MarketplaceRoute { lang }
+        | Route::BacktestRoute { lang }
+        | Route::CopyTradingRoute { lang }
+        | Route::BeginnerGuideRoute { lang }
+        | Route::BrokerApiGuideRoute { lang } => *lang,
         Route::BlogAuto {}
         | Route::BlogPostAuto { .. }
         | Route::DashboardAuto {}
@@ -1554,7 +1786,11 @@ fn current_language(route: &Route) -> Language {
         | Route::BusinessRequestAuto {}
         | Route::PrivacyAuto {}
         | Route::TermsAuto {}
-        | Route::MarketplaceAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
+        | Route::MarketplaceAuto {}
+        | Route::BacktestAuto {}
+        | Route::CopyTradingAuto {}
+        | Route::BeginnerGuideAuto {}
+        | Route::BrokerApiGuideAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
         Route::NotFoundPage { _rest } => {
             if let Some(first) = _rest.first() {
                 language_from_path(first)
@@ -1595,6 +1831,10 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::TermsAuto {} | Route::TermsRoute { .. } => Route::TermsRoute { lang: language },
         Route::CryptoCheckoutRoute { invoice_id, .. } => Route::CryptoCheckoutRoute { lang: language, invoice_id: invoice_id.clone() },
         Route::MarketplaceAuto {} | Route::MarketplaceRoute { .. } => Route::MarketplaceRoute { lang: language },
+        Route::BacktestAuto {} | Route::BacktestRoute { .. } => Route::BacktestRoute { lang: language },
+        Route::CopyTradingAuto {} | Route::CopyTradingRoute { .. } => Route::CopyTradingRoute { lang: language },
+        Route::BeginnerGuideAuto {} | Route::BeginnerGuideRoute { .. } => Route::BeginnerGuideRoute { lang: language },
+        Route::BrokerApiGuideAuto {} | Route::BrokerApiGuideRoute { .. } => Route::BrokerApiGuideRoute { lang: language },
         Route::NotFoundPage { .. } => Route::HomeRoute { lang: language },
     }
 }

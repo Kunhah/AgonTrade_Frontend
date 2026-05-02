@@ -63,7 +63,10 @@ impl FrontendGrpcService {
     }
 
     fn extract_token(metadata: &tonic::metadata::MetadataMap) -> Result<String, Status> {
-        if let Some(raw) = metadata.get("authorization").and_then(|value| value.to_str().ok()) {
+        if let Some(raw) = metadata
+            .get("authorization")
+            .and_then(|value| value.to_str().ok())
+        {
             let token = raw.strip_prefix("Bearer ").unwrap_or(raw);
             if !token.is_empty() {
                 return Ok(token.to_string());

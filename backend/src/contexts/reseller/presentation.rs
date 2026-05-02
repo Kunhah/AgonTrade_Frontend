@@ -13,8 +13,8 @@ use crate::{
     reseller::{
         ResellerPerformanceEntry, ResellerPricingConfig, ResellerPricingConfigUpdateRequest,
         ResellerPurchaseQuote, ResellerPurchaseRequest, ResellerRegisterRequest, ResellerSale,
-        ResellerWhitelistDeleteRequest, ResellerWhitelistEntry, ResellerWhitelistUpsertRequest,
-        ResellerService,
+        ResellerService, ResellerWhitelistDeleteRequest, ResellerWhitelistEntry,
+        ResellerWhitelistUpsertRequest,
     },
     stripe_payment::StripeService,
 };
@@ -55,8 +55,14 @@ pub fn admin_routes() -> Router {
             "/resellers/pricing-config",
             put(reseller_admin_pricing_put_handler),
         )
-        .route("/resellers/whitelist", get(reseller_admin_whitelist_list_handler))
-        .route("/resellers/whitelist", post(reseller_admin_whitelist_upsert_handler))
+        .route(
+            "/resellers/whitelist",
+            get(reseller_admin_whitelist_list_handler),
+        )
+        .route(
+            "/resellers/whitelist",
+            post(reseller_admin_whitelist_upsert_handler),
+        )
         .route(
             "/resellers/whitelist/delete",
             post(reseller_admin_whitelist_delete_handler),

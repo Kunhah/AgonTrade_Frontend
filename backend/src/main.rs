@@ -50,14 +50,15 @@ mod crypto_payment;
 mod email_service;
 mod event_bus;
 mod grpc;
-mod oauth;
-mod passwords;
 mod marketplace;
 mod notification_service;
+mod oauth;
+mod passwords;
 mod reseller;
 mod shared;
 mod statistics;
 mod stripe_payment;
+mod wallet_service;
 mod websocket_proxy;
 
 use affiliate::{
@@ -83,6 +84,7 @@ use marketplace::MarketplaceService;
 use notification_service::NotificationService;
 use reseller::ResellerService;
 use stripe_payment::StripeService;
+use wallet_service::{WalletError, WalletService};
 use websocket_proxy::{public_copy_source_websocket_handler, websocket_handler};
 
 const ADMIN_API_PREFIX: &str = "/api/vault-9f3c7b";
@@ -425,11 +427,21 @@ fn build_cors_layer() -> CorsLayer {
         .filter_map(|o| HeaderValue::from_str(o).ok())
         .collect();
 
-    let effective_origins = if origins.is_empty() { fallback_origins } else { origins };
+    let effective_origins = if origins.is_empty() {
+        fallback_origins
+    } else {
+        origins
+    };
 
     CorsLayer::new()
         .allow_origin(effective_origins)
-        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
         .allow_headers([
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
@@ -484,11 +496,21 @@ fn build_grpc_cors_layer() -> CorsLayer {
         .filter_map(|o| HeaderValue::from_str(o).ok())
         .collect();
 
-    let effective_grpc_origins = if origins.is_empty() { fallback_grpc_origins } else { origins };
+    let effective_grpc_origins = if origins.is_empty() {
+        fallback_grpc_origins
+    } else {
+        origins
+    };
 
     CorsLayer::new()
         .allow_origin(effective_grpc_origins)
-        .allow_methods([Method::GET, Method::POST, Method::PUT, Method::DELETE, Method::OPTIONS])
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
         .allow_headers(headers)
         .allow_credentials(true)
 }
@@ -594,7 +616,12 @@ async fn main() {
             .await
             .expect("Failed to init notification service"),
     );
-    tokio::spawn(notification_service.clone().run_trial_nudge_worker(email_service.clone()));
+    let wallet_service = Arc::new(WalletService::new_from_env().await);
+    tokio::spawn(
+        notification_service
+            .clone()
+            .run_trial_nudge_worker(email_service.clone()),
+    );
     let bot_event_stream_enabled = std::env::var("BOT_EVENT_STREAM_ENABLED")
         .map(|value| value == "1" || value.eq_ignore_ascii_case("true"))
         .unwrap_or(true);
@@ -604,10 +631,11 @@ async fn main() {
     if bot_event_stream_enabled {
         match event_bus::EventBus::from_env() {
             Ok(event_bus) => {
-                tokio::spawn(notification_service.clone().run_bot_event_stream_worker(
-                    event_bus,
-                    email_service.clone(),
-                ));
+                tokio::spawn(
+                    notification_service
+                        .clone()
+                        .run_bot_event_stream_worker(event_bus, email_service.clone()),
+                );
             }
             Err(err) => {
                 tracing::warn!("bot event stream disabled: {}", err);
@@ -615,7 +643,11 @@ async fn main() {
         }
     }
     if bot_event_polling_fallback || !bot_event_stream_enabled {
-        tokio::spawn(notification_service.clone().run_bot_event_worker(email_service.clone()));
+        tokio::spawn(
+            notification_service
+                .clone()
+                .run_bot_event_worker(email_service.clone()),
+        );
     }
 
     // ServeDir points to the Dioxus build output folder.
@@ -799,6 +831,7 @@ async fn main() {
             "/register-onchain",
             post(affiliate_register_onchain_handler),
         )
+        .route("/leaderboard", get(affiliate_leaderboard_handler))
         .layer(GovernorLayer::new(affiliate_rate_limit));
 
     // Reseller routes with rate limiting
@@ -867,7 +900,10 @@ async fn main() {
             "/users/{user_id}/bots/{bot_id}",
             put(admin_update_user_bot_handler),
         )
-        .route("/users/{id}/audit-events", get(admin_list_user_audit_handler))
+        .route(
+            "/users/{id}/audit-events",
+            get(admin_list_user_audit_handler),
+        )
         .route(
             "/users/{user_id}/bots/{bot_id}",
             delete(admin_delete_user_bot_handler),
@@ -884,9 +920,18 @@ async fn main() {
             "/security/admin-login-approvals/{request_id}/approve",
             post(admin_approve_login_approval_handler),
         )
-        .route("/db/postgres/query-stats", get(admin_pg_query_stats_handler))
-        .route("/db/cassandra/diagnostics", get(admin_cassandra_diagnostics_handler))
-        .route("/db/valkey/diagnostics", get(admin_valkey_diagnostics_handler))
+        .route(
+            "/db/postgres/query-stats",
+            get(admin_pg_query_stats_handler),
+        )
+        .route(
+            "/db/cassandra/diagnostics",
+            get(admin_cassandra_diagnostics_handler),
+        )
+        .route(
+            "/db/valkey/diagnostics",
+            get(admin_valkey_diagnostics_handler),
+        )
         .route("/leads/hot", get(admin_hot_leads_handler))
         .route("/affiliate/link", post(affiliate_link_handler))
         .route(
@@ -906,8 +951,14 @@ async fn main() {
             post(notification_service::admin_incident_create_handler)
                 .get(notification_service::incidents_handler),
         )
-        .route("/affiliates/whitelist", get(admin_list_affiliate_whitelist_handler))
-        .route("/affiliates/whitelist", post(admin_upsert_affiliate_whitelist_handler))
+        .route(
+            "/affiliates/whitelist",
+            get(admin_list_affiliate_whitelist_handler),
+        )
+        .route(
+            "/affiliates/whitelist",
+            post(admin_upsert_affiliate_whitelist_handler),
+        )
         .route(
             "/affiliates/whitelist/delete",
             post(admin_delete_affiliate_whitelist_handler),
@@ -918,6 +969,10 @@ async fn main() {
 
     // Create router
     let app = Router::new()
+        // Liveness probe — used by Dokploy/Traefik healthchecks,
+        // UptimeRobot, and k6 load tests. Intentionally cheap: no DB,
+        // no Valkey hit, just "the process is up and serving HTTP".
+        .route("/health", get(|| async { "ok" }))
         // Rate-limited auth routes
         .nest("/api/auth", auth_routes)
         .route(
@@ -925,6 +980,18 @@ async fn main() {
             get(identity_routes::current_user_handler)
                 .put(identity_routes::current_user_update_handler)
                 .delete(current_user_delete_handler),
+        )
+        .route(
+            "/api/users/me/mfa/totp/setup",
+            post(identity_routes::current_user_totp_setup_handler),
+        )
+        .route(
+            "/api/users/me/mfa/totp/verify",
+            post(identity_routes::current_user_totp_verify_handler),
+        )
+        .route(
+            "/api/users/me/mfa/totp",
+            delete(identity_routes::current_user_totp_disable_handler),
         )
         .route("/api/users/me/export", get(current_user_export_handler))
         .route(
@@ -1151,15 +1218,41 @@ async fn main() {
         .nest("/api/affiliate", affiliate_routes)
         .nest("/api/reseller", reseller_public_routes)
         .route("/api/marketplace/strategies", get(marketplace_list_handler))
-        .route("/api/marketplace/strategies", post(marketplace_create_handler))
-        .route("/api/marketplace/strategies/{id}", get(marketplace_get_handler))
-        .route("/api/marketplace/strategies/{id}", put(marketplace_update_handler))
-        .route("/api/marketplace/strategies/{id}", delete(marketplace_delete_handler))
-        .route("/api/marketplace/strategies/{id}/copy", post(marketplace_copy_handler))
-        .route("/api/marketplace/strategies/{id}/rate", post(marketplace_rate_handler))
-        .route("/api/marketplace/strategies/{id}/ratings", get(marketplace_ratings_handler))
-        .route("/api/marketplace/my-copies", get(marketplace_my_copies_handler))
+        .route(
+            "/api/marketplace/strategies",
+            post(marketplace_create_handler),
+        )
+        .route(
+            "/api/marketplace/strategies/{id}",
+            get(marketplace_get_handler),
+        )
+        .route(
+            "/api/marketplace/strategies/{id}",
+            put(marketplace_update_handler),
+        )
+        .route(
+            "/api/marketplace/strategies/{id}",
+            delete(marketplace_delete_handler),
+        )
+        .route(
+            "/api/marketplace/strategies/{id}/copy",
+            post(marketplace_copy_handler),
+        )
+        .route(
+            "/api/marketplace/strategies/{id}/rate",
+            post(marketplace_rate_handler),
+        )
+        .route(
+            "/api/marketplace/strategies/{id}/ratings",
+            get(marketplace_ratings_handler),
+        )
+        .route(
+            "/api/marketplace/my-copies",
+            get(marketplace_my_copies_handler),
+        )
         .route("/api/config/referral", get(referral_config_handler))
+        .route("/api/wallet/link", post(wallet_link_handler))
+        .route("/api/wallet/me", get(wallet_get_handler))
         // WebSocket proxy
         .route("/ws/{bot_id}", get(websocket_handler))
         .route(
@@ -1188,6 +1281,7 @@ async fn main() {
         .layer(Extension(reseller_service))
         .layer(Extension(marketplace_service))
         .layer(Extension(notification_service))
+        .layer(Extension(wallet_service))
         .layer(Extension(business_metrics_service))
         .layer(Extension(admin_trap_guard))
         .layer(cors)
@@ -1629,6 +1723,19 @@ async fn affiliate_register_onchain_handler(
     }))
 }
 
+#[derive(Deserialize)]
+struct AffiliateLeaderboardQuery {
+    limit: Option<i64>,
+}
+
+async fn affiliate_leaderboard_handler(
+    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+    Query(query): Query<AffiliateLeaderboardQuery>,
+) -> Json<Vec<affiliate::AffiliateLeaderboardEntry>> {
+    let limit = query.limit.unwrap_or(20);
+    Json(affiliate_service.get_leaderboard(limit).await)
+}
+
 async fn affiliate_link_handler(
     Extension(affiliate_service): Extension<Arc<AffiliateService>>,
     Json(payload): Json<AffiliateLinkRequest>,
@@ -1711,7 +1818,9 @@ async fn referral_config_handler(Query(query): Query<ReferralConfigQuery>) -> im
         available_chains: Vec<String>,
         contract_address: String,
         allowance_spender_address: Option<String>,
-        allowance_token_address: Option<String>,
+        // List of ERC20 tokens (lowercased 0x-prefixed) the user must approve to the
+        // chain's Swap contract before the bot can pull funds for trades.
+        allowance_tokens: Vec<String>,
     }
 
     let chain = match select_referral_chain(query.chain.as_deref()) {
@@ -1732,16 +1841,91 @@ async fn referral_config_handler(Query(query): Query<ReferralConfigQuery>) -> im
             .ok()
             .and_then(|value| normalize_optional_env_value(&value))
     });
-    let allowance_token_address = referral_allowance_token_for_chain(&chain);
+    let allowance_tokens = referral_allowance_tokens_for_chain(&chain);
 
     Json(ReferralConfigResponse {
         selected_chain: chain,
         available_chains,
         contract_address,
         allowance_spender_address,
-        allowance_token_address,
+        allowance_tokens,
     })
     .into_response()
+}
+
+#[derive(Deserialize)]
+struct WalletLinkRequest {
+    wallet_address: String,
+    chain: String,
+}
+
+async fn wallet_link_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(wallet_service): Extension<Arc<WalletService>>,
+    headers: HeaderMap,
+    Json(req): Json<WalletLinkRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|c| (c, "Unauthorized".to_string()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+    let chain =
+        select_referral_chain(Some(&req.chain)).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let linked = wallet_service
+        .link_wallet(identity.user_id, &chain, &req.wallet_address)
+        .await
+        .map_err(map_wallet_error)?;
+    Ok(Json(serde_json::json!({
+        "linked": true,
+        "chain": linked.chain,
+        "wallet_address": linked.wallet_address,
+        "linked_at": linked.linked_at,
+    })))
+}
+
+#[derive(Deserialize)]
+struct WalletGetQuery {
+    chain: Option<String>,
+}
+
+async fn wallet_get_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(wallet_service): Extension<Arc<WalletService>>,
+    headers: HeaderMap,
+    Query(query): Query<WalletGetQuery>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|c| (c, "Unauthorized".to_string()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+    let chain =
+        select_referral_chain(query.chain.as_deref()).map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let wallet = wallet_service
+        .get_wallet(identity.user_id, &chain)
+        .await
+        .map_err(map_wallet_error)?;
+    Ok(Json(match wallet {
+        Some(w) => serde_json::json!({
+            "linked": true,
+            "chain": w.chain,
+            "wallet_address": w.wallet_address,
+            "linked_at": w.linked_at,
+        }),
+        None => serde_json::json!({ "linked": false, "chain": chain }),
+    }))
+}
+
+fn map_wallet_error(err: WalletError) -> (StatusCode, String) {
+    match err {
+        WalletError::Unavailable => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "wallet storage unavailable".to_string(),
+        ),
+        WalletError::Invalid(msg) => (StatusCode::BAD_REQUEST, msg),
+        WalletError::Database(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg),
+    }
 }
 
 fn load_referral_config_from_yaml() -> (Option<String>, Option<String>, Option<String>) {
@@ -1896,14 +2080,74 @@ fn referral_allowance_spender_for_chain(chain: &str) -> Option<String> {
         .and_then(|value| normalize_optional_env_value(&value))
 }
 
-fn referral_allowance_token_for_chain(chain: &str) -> Option<String> {
+fn referral_allowance_tokens_for_chain(chain: &str) -> Vec<String> {
     let path = std::env::var("CRYPTO_GATEWAY_CONFIG_PATH")
         .unwrap_or_else(|_| format!("{}/config/crypto_gateway.yml", env!("CARGO_MANIFEST_DIR")));
     let raw = std::fs::read_to_string(path).unwrap_or_default();
     let yaml: serde_yaml::Value = serde_yaml::from_str(&raw).unwrap_or(serde_yaml::Value::Null);
-    env_referral_chain_value("ALLOWANCE_TOKEN_ADDRESS", chain)
-        .or_else(|| yaml_chain_text(&yaml, chain, "allowance_token_address"))
-        .and_then(|value| normalize_optional_env_value(&value))
+
+    // ALLOWANCE_TOKENS__<CHAIN> may be either a JSON array of addresses or a comma-separated list.
+    let raw_tokens = env_referral_chain_value("ALLOWANCE_TOKENS", chain)
+        .or_else(|| yaml_chain_text(&yaml, chain, "allowance_tokens"));
+
+    let mut tokens: Vec<String> = match raw_tokens {
+        Some(value) => parse_token_list(&value),
+        None => Vec::new(),
+    };
+
+    // YAML form may also expose a list directly under chains.<chain>.allowance_tokens.
+    if tokens.is_empty() {
+        if let Some(seq) = yaml
+            .get("chains")
+            .and_then(|chains| chains.get(chain))
+            .and_then(|node| node.get("allowance_tokens"))
+            .and_then(|node| node.as_sequence())
+        {
+            for item in seq {
+                if let Some(addr) = item.as_str() {
+                    if let Some(normalized) = normalize_optional_env_value(addr) {
+                        tokens.push(normalized.to_ascii_lowercase());
+                    }
+                }
+            }
+        }
+    }
+
+    tokens.sort();
+    tokens.dedup();
+    tokens
+}
+
+fn parse_token_list(value: &str) -> Vec<String> {
+    let trimmed = value.trim();
+    if trimmed.starts_with('[') {
+        if let Ok(serde_json::Value::Array(items)) =
+            serde_json::from_str::<serde_json::Value>(trimmed)
+        {
+            return items
+                .into_iter()
+                .filter_map(|item| match item {
+                    // Bare address strings: ["0x...", "0x..."]
+                    serde_json::Value::String(s) => Some(s),
+                    // Object form: [{"symbol":"...","address":"0x...","decimals":6}]
+                    serde_json::Value::Object(map) => map
+                        .get("address")
+                        .and_then(|v| v.as_str())
+                        .map(|s| s.to_string()),
+                    _ => None,
+                })
+                .filter_map(|s| normalize_optional_env_value(&s))
+                .map(|s| s.to_ascii_lowercase())
+                .collect();
+        }
+    }
+    trimmed
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .filter_map(|s| normalize_optional_env_value(s))
+        .map(|s| s.to_ascii_lowercase())
+        .collect()
 }
 
 fn yaml_u64(root: &serde_yaml::Value, key: &str) -> Option<u64> {
@@ -2318,9 +2562,11 @@ async fn current_user_delete_handler(
         .delete_current_user(identity.user_id)
         .await
         .map_err(map_auth_error_public)?;
-    Ok(identity_routes::logout_handler(Extension(auth_service), headers)
-        .await
-        .into_response())
+    Ok(
+        identity_routes::logout_handler(Extension(auth_service), headers)
+            .await
+            .into_response(),
+    )
 }
 
 async fn admin_list_users_handler(
@@ -2522,7 +2768,11 @@ async fn sync_admin_auth_user(
         consent_user_agent: None,
     };
     match auth_service
-        .admin_sync_user(current.email.as_deref(), Some(current.username.as_str()), patch)
+        .admin_sync_user(
+            current.email.as_deref(),
+            Some(current.username.as_str()),
+            patch,
+        )
         .await
     {
         Ok(()) | Err(AuthError::NotFound) => Ok(()),
@@ -2829,7 +3079,10 @@ async fn proxy_stop_bot(
         .get_user_identity(&token)
         .await
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
-    let bot_snapshot = api_client.get_json(&token, &format!("/api/bots/{id}")).await.ok();
+    let bot_snapshot = api_client
+        .get_json(&token, &format!("/api/bots/{id}"))
+        .await
+        .ok();
     match api_client.stop_bot(&token, id).await {
         Ok(response) => {
             let bot_name = bot_snapshot
@@ -2841,7 +3094,13 @@ async fn proxy_stop_bot(
                 .and_then(|value| value.get("symbol"))
                 .and_then(|value| value.as_str());
             let _ = notification_service
-                .notify_bot_stopped(identity.user_id, id, bot_name, symbol, email_service.as_ref())
+                .notify_bot_stopped(
+                    identity.user_id,
+                    id,
+                    bot_name,
+                    symbol,
+                    email_service.as_ref(),
+                )
                 .await;
             Ok(Json(response))
         }
@@ -3169,7 +3428,10 @@ async fn proxy_broker_market_data(
     Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    let symbol = query.get("symbol").cloned().ok_or(StatusCode::BAD_REQUEST)?;
+    let symbol = query
+        .get("symbol")
+        .cloned()
+        .ok_or(StatusCode::BAD_REQUEST)?;
     let broker_type = query
         .get("broker_type")
         .cloned()

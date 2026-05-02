@@ -3750,3 +3750,446 @@ h1, h2, h3, h4, h5 {
     transform: none !important;
   }
 }
+
+/* ================================================================
+   EQ DESIGN SYSTEM — extracted from the homepage hero.
+   Reusable classes for anywhere below the hero, and across pages.
+   Naming: eq-* prefix to avoid collision with existing/bootstrap.
+   ================================================================ */
+
+:root {
+  /* Tokens derived from hero-signal-card + hero-fact-card. */
+  --eq-surface-0: rgba(5, 9, 14, 0.72);
+  --eq-surface-1: rgba(8, 13, 22, 0.96);
+  --eq-surface-2: rgba(7, 12, 20, 0.95);
+  --eq-surface-inline: rgba(255, 255, 255, 0.025);
+  --eq-hairline: rgba(211, 223, 236, 0.08);
+  --eq-hairline-strong: rgba(211, 223, 236, 0.18);
+  --eq-kicker-ink: rgba(164, 182, 173, 0.82);
+  --eq-label-ink: rgba(170, 189, 179, 0.72);
+  --eq-body-ink: rgba(223, 232, 228, 0.82);
+  --eq-accent-ink: #cbf5e1;
+  --eq-accent-wash: rgba(63, 207, 155, 0.08);
+  --eq-accent-edge: rgba(141, 227, 187, 0.22);
+  --eq-shadow-panel: 0 24px 56px rgba(0, 0, 0, 0.3), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --eq-shadow-inset: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  --eq-radius-panel: 22px;
+  --eq-radius-tile: 14px;
+  --eq-radius-chip: 999px;
+}
+
+/* -- Panel: the signature layered-gradient surface with hairline and inset glow. */
+.eq-panel {
+  position: relative;
+  padding: clamp(1.2rem, 2vw, 1.5rem);
+  border-radius: var(--eq-radius-panel);
+  background:
+    linear-gradient(180deg, var(--eq-surface-1), var(--eq-surface-2)),
+    radial-gradient(circle at top right, rgba(63, 207, 155, 0.12), transparent 38%);
+  border: 1px solid var(--eq-hairline);
+  box-shadow: var(--eq-shadow-panel);
+  color: var(--text-light);
+}
+
+.eq-panel--flat {
+  background: var(--eq-surface-inline);
+  box-shadow: var(--eq-shadow-inset);
+}
+
+.eq-panel--accent {
+  background:
+    linear-gradient(180deg, var(--eq-surface-1), var(--eq-surface-2)),
+    radial-gradient(circle at 88% 8%, rgba(63, 207, 155, 0.28), transparent 38%),
+    radial-gradient(circle at 10% 98%, rgba(106, 166, 255, 0.16), transparent 42%);
+  border-color: var(--eq-accent-edge);
+}
+
+.eq-panel--tight {
+  padding: 0.85rem;
+  border-radius: var(--eq-radius-tile);
+}
+
+/* -- Corner crosshairs: unique brutalist-ish hairlines that say "trading terminal"
+      without being gimmicky. Purely decorative; pointer-events off. */
+.eq-panel::before,
+.eq-panel::after {
+  content: "";
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-color: var(--eq-hairline-strong);
+  border-style: solid;
+  pointer-events: none;
+  opacity: 0.65;
+}
+
+.eq-panel::before {
+  top: 10px;
+  left: 10px;
+  border-width: 1px 0 0 1px;
+}
+
+.eq-panel::after {
+  bottom: 10px;
+  right: 10px;
+  border-width: 0 1px 1px 0;
+}
+
+.eq-panel--no-crosshair::before,
+.eq-panel--no-crosshair::after {
+  display: none;
+}
+
+/* -- Kicker: the uppercase mono micro-label used above headings.
+      "Copy-trading live desk" / "Live" / "24h" style. */
+.eq-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 0.75rem;
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  color: var(--eq-kicker-ink);
+}
+
+.eq-kicker::before {
+  content: "";
+  display: inline-block;
+  width: 24px;
+  height: 1px;
+  background: var(--eq-accent-edge);
+}
+
+.eq-kicker--center {
+  justify-content: center;
+}
+
+.eq-kicker--center::after {
+  content: "";
+  display: inline-block;
+  width: 24px;
+  height: 1px;
+  background: var(--eq-accent-edge);
+}
+
+/* -- Display heading: Space Grotesk with tight negative tracking.
+      Pair with .eq-kicker above it. */
+.eq-display {
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.05;
+  color: var(--text-light);
+  margin: 0;
+}
+
+.eq-display--xl { font-size: clamp(2rem, 4.6vw, 3.2rem); }
+.eq-display--lg { font-size: clamp(1.6rem, 3vw, 2.35rem); }
+.eq-display--md { font-size: clamp(1.3rem, 2vw, 1.7rem); }
+
+/* -- Body copy tuned for dark surfaces. */
+.eq-lede {
+  color: var(--eq-body-ink);
+  font-size: clamp(1rem, 1.3vw, 1.1rem);
+  line-height: 1.65;
+  max-width: 62ch;
+  margin: 0.75rem auto 0;
+}
+
+.eq-lede--left {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+/* -- Pill: small, translucent, rounded-full info chip.
+      Matches the "Live" / "+2.41% 24h" pills in the hero. */
+.eq-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.32rem 0.72rem;
+  border-radius: var(--eq-radius-chip);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  background: rgba(255, 255, 255, 0.04);
+  color: rgba(245, 250, 252, 0.9);
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+
+.eq-pill--accent {
+  background: var(--eq-accent-wash);
+  border-color: var(--eq-accent-edge);
+  color: var(--eq-accent-ink);
+}
+
+.eq-pill--gold {
+  background: var(--accent-gold-glow);
+  border-color: rgba(208, 176, 106, 0.28);
+  color: #f0dca0;
+}
+
+.eq-pill__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+}
+
+/* -- Stat tile: label-above-value terminal cell. */
+.eq-stat {
+  min-width: 0;
+  padding: 0.7rem 0.85rem;
+  border-radius: var(--eq-radius-tile);
+  background: var(--eq-surface-inline);
+  border: 1px solid var(--eq-hairline);
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.eq-stat:hover {
+  border-color: var(--eq-accent-edge);
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.eq-stat__label {
+  margin: 0 0 0.2rem;
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 0.64rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--eq-label-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.eq-stat__value {
+  margin: 0;
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: var(--text-light);
+  line-height: 1.25;
+}
+
+.eq-stat__value--xl { font-size: 1.6rem; }
+
+.eq-stat__hint {
+  margin: 0.3rem 0 0;
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.eq-stat-grid {
+  display: grid;
+  gap: 0.55rem;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+}
+
+/* -- Divider label: section separator with a label in the middle,
+      flanked by hairlines. Used between page sections instead of a big H2. */
+.eq-divider-label {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 1rem;
+  margin: 3.5rem auto 1.25rem;
+  max-width: 900px;
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--eq-kicker-ink);
+}
+
+.eq-divider-label::before,
+.eq-divider-label::after {
+  content: "";
+  height: 1px;
+  background: linear-gradient(90deg, transparent, var(--eq-hairline-strong), transparent);
+}
+
+/* -- Section wrapper: consistent vertical rhythm below the hero. */
+.eq-section {
+  padding: 4.5rem 0 3rem;
+  position: relative;
+}
+
+.eq-section--tight {
+  padding: 2.75rem 0 2rem;
+}
+
+.eq-section__header {
+  max-width: 720px;
+  margin: 0 auto 2.25rem;
+  text-align: center;
+}
+
+.eq-section__header--left {
+  margin-left: 0;
+  margin-right: auto;
+  text-align: left;
+}
+
+/* -- Grid of panels with breathable gutter. */
+.eq-grid {
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+.eq-grid--3 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+
+.eq-grid--2 {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+@media (max-width: 960px) {
+  .eq-grid--3 { grid-template-columns: 1fr; }
+  .eq-grid--2 { grid-template-columns: 1fr; }
+}
+
+/* -- Feature block: icon on left, copy on right.
+      Replaces the generic "icon above, three lines below" AI-template look. */
+.eq-feature {
+  display: grid;
+  grid-template-columns: 46px 1fr;
+  gap: 1rem;
+  align-items: start;
+  padding: 1.1rem 1.15rem;
+  border-radius: var(--eq-radius-tile);
+  background: var(--eq-surface-inline);
+  border: 1px solid var(--eq-hairline);
+  transition: border-color var(--transition-smooth), transform var(--transition-smooth), background var(--transition-smooth);
+}
+
+.eq-feature:hover {
+  border-color: var(--eq-accent-edge);
+  background: rgba(255, 255, 255, 0.04);
+  transform: translateY(-2px);
+}
+
+.eq-feature__icon {
+  width: 46px;
+  height: 46px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  border: 1px solid var(--eq-accent-edge);
+  background: var(--eq-accent-wash);
+  color: var(--accent-green-light);
+  font-size: 1.15rem;
+}
+
+.eq-feature__title {
+  margin: 0 0 0.35rem;
+  font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+  font-size: 1.05rem;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--text-light);
+}
+
+.eq-feature__body {
+  margin: 0;
+  color: var(--eq-body-ink);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.eq-feature__list {
+  list-style: none;
+  margin: 0.7rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.25rem;
+}
+
+.eq-feature__list li {
+  position: relative;
+  padding-left: 1.1rem;
+  font-size: 0.85rem;
+  color: var(--eq-body-ink);
+  line-height: 1.5;
+}
+
+.eq-feature__list li::before {
+  content: "›";
+  position: absolute;
+  left: 0;
+  top: -1px;
+  color: var(--accent-green-light);
+  font-weight: 700;
+}
+
+/* -- Row divider: fine hairline with fade-out at edges. */
+.eq-hairline {
+  height: 1px;
+  border: 0;
+  background: linear-gradient(90deg, transparent, var(--eq-hairline-strong), transparent);
+  margin: 2.5rem 0;
+}
+
+/* -- CTA surface: accent-edged panel with subtle corner glow.
+      Contrasts visually with regular panels so end-of-page CTAs
+      read as a destination instead of another card. */
+.eq-cta {
+  position: relative;
+  padding: clamp(2rem, 5vw, 3.5rem);
+  border-radius: var(--eq-radius-panel);
+  background:
+    linear-gradient(160deg, rgba(6, 11, 18, 0.94), rgba(4, 9, 14, 0.94)),
+    radial-gradient(circle at 15% 20%, rgba(63, 207, 155, 0.18), transparent 40%),
+    radial-gradient(circle at 85% 80%, rgba(106, 166, 255, 0.12), transparent 42%);
+  border: 1px solid var(--eq-accent-edge);
+  overflow: hidden;
+  text-align: center;
+}
+
+.eq-cta::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.02) 0 1px, transparent 1px 80px),
+    repeating-linear-gradient(0deg, rgba(255, 255, 255, 0.015) 0 1px, transparent 1px 80px);
+  mask-image: radial-gradient(circle at center, black 40%, transparent 75%);
+  -webkit-mask-image: radial-gradient(circle at center, black 40%, transparent 75%);
+  pointer-events: none;
+}
+
+.eq-cta > * { position: relative; }
+
+/* -- Typed cursor for hero-style kickers that should feel "live".
+      Opt-in only — add .eq-live to an .eq-pill. */
+.eq-live::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent-green);
+  box-shadow: 0 0 10px rgba(63, 207, 155, 0.6);
+  animation: eqLivePulse 1.6s ease-in-out infinite;
+}
+
+@keyframes eqLivePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.45; transform: scale(0.85); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .eq-live::before { animation: none; }
+}

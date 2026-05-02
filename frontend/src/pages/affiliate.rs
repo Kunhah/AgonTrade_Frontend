@@ -20,6 +20,204 @@ struct ExampleEarning {
     payout: &'static str,
 }
 
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Debug, Deserialize)]
+struct LeaderboardEntry {
+    rank: i64,
+    affiliate_address: String,
+    username: Option<String>,
+    referral_count: i64,
+    total_payout_cents: i64,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Debug)]
+struct LeaderboardEntry {
+    rank: i64,
+    affiliate_address: String,
+    username: Option<String>,
+    referral_count: i64,
+    total_payout_cents: i64,
+}
+
+fn affiliate_text(lang: Language, key: &'static str) -> &'static str {
+    match lang {
+        Language::EnUs => match key {
+            "error.sign_in" => "Sign in to activate your affiliate link.",
+            "error.code_required" => "Add an affiliate code to continue.",
+            "error.web_only" => "Affiliate activation is only supported in the web build.",
+            "status.activated" => "Affiliate activated. Your link is ready.",
+            "hero.eyebrow" => "Affiliate Program",
+            "hero.title" => "Earn by referring traders",
+            "hero.subtitle" => "Share your link and collect recurring commissions whenever your referrals subscribe.",
+            "hero.highlight1" => "Recurring revenue lifetime",
+            "hero.highlight2" => "3-tier payouts",
+            "hero.highlight3" => "Instant activation",
+            "card.title" => "One-click affiliate activation",
+            "card.body" => "Use your username as your referral code or edit it before activating.",
+            "card.code" => "Affiliate code",
+            "card.hint" => "Sign in to activate your link.",
+            "card.sign_in" => "Sign in",
+            "card.activating" => "Activating...",
+            "card.activate" => "Activate now",
+            "card.link" => "Your referral link",
+            "commission.title" => "Commission %",
+            "commission.body" => "Three tiers, paid on the discounted amount every renewal.",
+            "commission.tier1.body" => "Direct referrals",
+            "commission.tier2.body" => "Referrals of your affiliates",
+            "commission.tier3.body" => "Third-level referrals",
+            "earnings.title" => "Example earnings",
+            "earnings.body" => "See what recurring payouts can look like each month.",
+            "disclosure.title" => "Affiliate disclosure rules",
+            "disclosure.body" => "If you promote EpochalQuant, you must clearly disclose that you may receive commissions from referrals. Do not make misleading earnings, performance, or guaranteed-results claims in posts, videos, messages, or reviews.",
+            "card.copy" => "Copy link",
+            "card.copied" => "Copied!",
+            "leaderboard.title" => "Top affiliates",
+            "leaderboard.body" => "Live ranking by referrals and total commissions paid.",
+            "leaderboard.rank" => "Rank",
+            "leaderboard.affiliate" => "Affiliate",
+            "leaderboard.referrals" => "Referrals",
+            "leaderboard.earned" => "Earned",
+            "leaderboard.empty" => "No affiliates on the leaderboard yet. Be the first!",
+            _ => key,
+        },
+        Language::PtBr => match key {
+            "error.sign_in" => "Entre para ativar seu link de afiliado.",
+            "error.code_required" => "Adicione um codigo de afiliado para continuar.",
+            "error.web_only" => "A ativacao de afiliado so e suportada na versao web.",
+            "status.activated" => "Afiliado ativado. Seu link esta pronto.",
+            "hero.eyebrow" => "Programa de Afiliados",
+            "hero.title" => "Ganhe indicando traders",
+            "hero.subtitle" => "Compartilhe seu link e receba comissoes recorrentes sempre que seus indicados assinarem.",
+            "hero.highlight1" => "Receita recorrente vitalicia",
+            "hero.highlight2" => "Pagamentos em 3 niveis",
+            "hero.highlight3" => "Ativacao instantanea",
+            "card.title" => "Ativacao de afiliado em um clique",
+            "card.body" => "Use seu nome de usuario como codigo de indicacao ou edite antes de ativar.",
+            "card.code" => "Codigo de afiliado",
+            "card.hint" => "Entre para ativar seu link.",
+            "card.sign_in" => "Entrar",
+            "card.activating" => "Ativando...",
+            "card.activate" => "Ativar agora",
+            "card.link" => "Seu link de indicacao",
+            "commission.title" => "Comissao %",
+            "commission.body" => "Tres niveis, pagos sobre o valor com desconto a cada renovacao.",
+            "commission.tier1.body" => "Indicacoes diretas",
+            "commission.tier2.body" => "Indicacoes dos seus afiliados",
+            "commission.tier3.body" => "Indicacoes de terceiro nivel",
+            "earnings.title" => "Exemplos de ganhos",
+            "earnings.body" => "Veja como os pagamentos recorrentes podem ficar a cada mes.",
+            "disclosure.title" => "Regras de divulgacao para afiliados",
+            "disclosure.body" => "Se voce promover a EpochalQuant, deve deixar claro que pode receber comissoes por indicacoes. Nao faca promessas enganosas de ganhos, performance ou resultados garantidos em posts, videos, mensagens ou reviews.",
+            "card.copy" => "Copiar link",
+            "card.copied" => "Copiado!",
+            "leaderboard.title" => "Top afiliados",
+            "leaderboard.body" => "Ranking ao vivo por indicacoes e comissoes pagas.",
+            "leaderboard.rank" => "Posicao",
+            "leaderboard.affiliate" => "Afiliado",
+            "leaderboard.referrals" => "Indicacoes",
+            "leaderboard.earned" => "Ganhou",
+            "leaderboard.empty" => "Ainda nao ha afiliados no ranking. Seja o primeiro!",
+            _ => affiliate_text(Language::EnUs, key),
+        },
+        Language::Es => match key {
+            "error.sign_in" => "Inicia sesion para activar tu enlace de afiliado.",
+            "error.code_required" => "Agrega un codigo de afiliado para continuar.",
+            "error.web_only" => "La activacion de afiliados solo esta disponible en la version web.",
+            "status.activated" => "Afiliado activado. Tu enlace ya esta listo.",
+            "hero.eyebrow" => "Programa de Afiliados",
+            "hero.title" => "Gana recomendando traders",
+            "hero.subtitle" => "Comparte tu enlace y cobra comisiones recurrentes cada vez que tus referidos se suscriban.",
+            "hero.highlight1" => "Ingresos recurrentes de por vida",
+            "hero.highlight2" => "Pagos en 3 niveles",
+            "hero.highlight3" => "Activacion instantanea",
+            "card.title" => "Activacion de afiliado en un clic",
+            "card.body" => "Usa tu nombre de usuario como codigo de referido o editalo antes de activarlo.",
+            "card.code" => "Codigo de afiliado",
+            "card.hint" => "Inicia sesion para activar tu enlace.",
+            "card.sign_in" => "Ingresar",
+            "card.activating" => "Activando...",
+            "card.activate" => "Activar ahora",
+            "card.link" => "Tu enlace de referido",
+            "commission.title" => "Comision %",
+            "commission.body" => "Tres niveles, pagados sobre el importe con descuento en cada renovacion.",
+            "commission.tier1.body" => "Referidos directos",
+            "commission.tier2.body" => "Referidos de tus afiliados",
+            "commission.tier3.body" => "Referidos de tercer nivel",
+            "earnings.title" => "Ejemplos de ganancias",
+            "earnings.body" => "Mira como pueden verse los pagos recurrentes cada mes.",
+            "disclosure.title" => "Reglas de divulgacion para afiliados",
+            "disclosure.body" => "Si promocionas EpochalQuant, debes dejar claro que puedes recibir comisiones por referidos. No hagas afirmaciones enganosas sobre ganancias, rendimiento o resultados garantizados en publicaciones, videos, mensajes o resenas.",
+            "card.copy" => "Copiar enlace",
+            "card.copied" => "Copiado!",
+            "leaderboard.title" => "Top afiliados",
+            "leaderboard.body" => "Ranking en vivo por referidos y comisiones pagadas.",
+            "leaderboard.rank" => "Posicion",
+            "leaderboard.affiliate" => "Afiliado",
+            "leaderboard.referrals" => "Referidos",
+            "leaderboard.earned" => "Ganado",
+            "leaderboard.empty" => "Aun no hay afiliados en el ranking. Se el primero!",
+            _ => affiliate_text(Language::EnUs, key),
+        },
+    }
+}
+
+fn affiliate_examples(lang: Language) -> Vec<ExampleEarning> {
+    match lang {
+        Language::PtBr => vec![
+            ExampleEarning {
+                title: "10 traders Pro",
+                detail: "Plano de US$77,70/mes x 10 indicacoes",
+                payout: "US$466,20/mes a 60%",
+            },
+            ExampleEarning {
+                title: "5 traders Advanced",
+                detail: "Plano de US$147,70/mes x 5 indicacoes",
+                payout: "US$443,10/mes a 60%",
+            },
+            ExampleEarning {
+                title: "Ganhos de nivel 2",
+                detail: "Seu afiliado indica 8 traders Pro",
+                payout: "US$63/mes a 10%",
+            },
+        ],
+        Language::Es => vec![
+            ExampleEarning {
+                title: "10 traders Pro",
+                detail: "Plan de US$77,70/mes x 10 referidos",
+                payout: "US$466,20/mes al 60%",
+            },
+            ExampleEarning {
+                title: "5 traders Advanced",
+                detail: "Plan de US$147,70/mes x 5 referidos",
+                payout: "US$443,10/mes al 60%",
+            },
+            ExampleEarning {
+                title: "Ganancias de nivel 2",
+                detail: "Tu afiliado refiere a 8 traders Pro",
+                payout: "US$63/mes al 10%",
+            },
+        ],
+        Language::EnUs => vec![
+            ExampleEarning {
+                title: "10 Pro traders",
+                detail: "$77.70/mo plan x 10 referrals",
+                payout: "$466.20/mo at 60%",
+            },
+            ExampleEarning {
+                title: "5 Advanced traders",
+                detail: "$147.70/mo plan x 5 referrals",
+                payout: "$443.10/mo at 60%",
+            },
+            ExampleEarning {
+                title: "Tier 2 earnings",
+                detail: "Your affiliate refers 8 Pro traders",
+                payout: "$63/mo at 10%",
+            },
+        ],
+    }
+}
+
 #[component]
 pub fn AffiliatePage(lang: Language) -> Element {
     let language = lang;
@@ -34,6 +232,8 @@ pub fn AffiliatePage(lang: Language) -> Element {
     let status_message = use_signal(|| Option::<String>::None);
     let error_message = use_signal(|| Option::<String>::None);
     let is_activating = use_signal(|| false);
+    let leaderboard = use_signal(Vec::<LeaderboardEntry>::new);
+    let link_copied = use_signal(|| false);
 
     #[cfg(target_arch = "wasm32")]
     {
@@ -47,6 +247,17 @@ pub fn AffiliatePage(lang: Language) -> Element {
                         if affiliate_code.read().trim().is_empty() {
                             affiliate_code.set(current.username);
                         }
+                    }
+                });
+            }
+        });
+
+        use_effect({
+            to_owned![leaderboard];
+            move || {
+                spawn_local(async move {
+                    if let Ok(rows) = fetch_leaderboard().await {
+                        leaderboard.set(rows);
                     }
                 });
             }
@@ -73,23 +284,23 @@ pub fn AffiliatePage(lang: Language) -> Element {
                 let code = affiliate_code.read().trim().to_string();
 
                 if user_name.is_none() || user_email.is_none() {
-                    error_message.set(Some("Sign in to activate your affiliate link.".to_string()));
+                    error_message.set(Some(affiliate_text(language, "error.sign_in").to_string()));
                     return;
                 }
                 if code.is_empty() {
-                    error_message.set(Some("Add an affiliate code to continue.".to_string()));
+                    error_message.set(Some(affiliate_text(language, "error.code_required").to_string()));
                     return;
                 }
 
                 let (Some(user_name), Some(user_email)) = (user_name, user_email) else {
-                    error_message.set(Some("Sign in to activate your affiliate link.".to_string()));
+                    error_message.set(Some(affiliate_text(language, "error.sign_in").to_string()));
                     return;
                 };
                 is_activating.set(true);
                 spawn_local(async move {
                     match register_affiliate(&code, &user_name, &user_email).await {
                         Ok(_) => {
-                            status_message.set(Some("Affiliate activated. Your link is ready.".to_string()));
+                            status_message.set(Some(affiliate_text(language, "status.activated").to_string()));
                         }
                         Err(err) => {
                             error_message.set(Some(err));
@@ -100,68 +311,81 @@ pub fn AffiliatePage(lang: Language) -> Element {
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
-                error_message.set(Some("Affiliate activation is only supported in the web build.".to_string()));
+                error_message.set(Some(affiliate_text(language, "error.web_only").to_string()));
             }
         }
     };
 
-    let examples = vec![
-        ExampleEarning {
-            title: "10 Pro traders",
-            detail: "$77.70/mo plan x 10 referrals",
-            payout: "$466.20/mo at 60%",
-        },
-        ExampleEarning {
-            title: "5 Advanced traders",
-            detail: "$147.70/mo plan x 5 referrals",
-            payout: "$443.10/mo at 60%",
-        },
-        ExampleEarning {
-            title: "Tier 2 earnings",
-            detail: "Your affiliate refers 8 Pro traders",
-            payout: "$63/mo at 10%",
-        },
-    ];
+    let examples = affiliate_examples(language);
 
     let lang_path = language.as_path().to_string();
     let link_value = affiliate_code.read().trim().to_string();
+    let origin = page_origin();
     let share_link = if link_value.is_empty() {
-        format!("/{}/register?ref=YOURCODE", lang_path)
+        format!("{}/{}/register?ref=YOURCODE", origin, lang_path)
     } else {
-        format!("/{}/register?ref={}", lang_path, link_value)
+        format!("{}/{}/register?ref={}", origin, lang_path, link_value)
     };
     let mut affiliate_code_input = affiliate_code.clone();
+    let copy_link = {
+        to_owned![link_copied];
+        let share_link = share_link.clone();
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let _ = copy_to_clipboard(&share_link);
+                link_copied.set(true);
+                let mut copied = link_copied.clone();
+                spawn_local(async move {
+                    use gloo_timers::future::TimeoutFuture;
+                    TimeoutFuture::new(1500).await;
+                    copied.set(false);
+                });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let _ = &share_link;
+                let _ = link_copied;
+            }
+        }
+    };
+    let copy_label = if *link_copied.read() {
+        affiliate_text(language, "card.copied")
+    } else {
+        affiliate_text(language, "card.copy")
+    };
+    let leaderboard_rows = leaderboard.read().clone();
 
     rsx! {
         div { class: "affiliate-page gradient-bg",
             section { class: "affiliate-hero reveal-on-scroll",
                 div { class: "container affiliate-hero-grid",
                     div { class: "affiliate-hero-copy fade-in-up reveal-item",
-                        p { class: "affiliate-eyebrow", "Affiliate Program" }
-                        h1 { class: "affiliate-title", "Earn by referring traders" }
+                        p { class: "affiliate-eyebrow", { affiliate_text(language, "hero.eyebrow") } }
+                        h1 { class: "affiliate-title", { affiliate_text(language, "hero.title") } }
                         p { class: "affiliate-subtitle",
-                            "Share your link and collect recurring commissions whenever your referrals subscribe."
+                            { affiliate_text(language, "hero.subtitle") }
                         }
                         div { class: "affiliate-highlights",
                             div { class: "affiliate-pill",
                                 i { class: "fas fa-chart-line" }
-                                span { "Recurring revenue lifetime" }
+                                span { { affiliate_text(language, "hero.highlight1") } }
                             }
                             div { class: "affiliate-pill",
                                 i { class: "fas fa-layer-group" }
-                                span { "3-tier payouts" }
+                                span { { affiliate_text(language, "hero.highlight2") } }
                             }
                             div { class: "affiliate-pill",
                                 i { class: "fas fa-bolt" }
-                                span { "Instant activation" }
+                                span { { affiliate_text(language, "hero.highlight3") } }
                             }
                         }
                     }
                     div { class: "affiliate-hero-card glass-card reveal-item lift-hover",
-                        h3 { "One-click affiliate activation" }
-                        p { "Use your username as your referral code or edit it before activating." }
+                        h3 { { affiliate_text(language, "card.title") } }
+                        p { { affiliate_text(language, "card.body") } }
                         div { class: "form-group",
-                            label { class: "form-label", "Affiliate code" }
+                            label { class: "form-label", { affiliate_text(language, "card.code") } }
                             input {
                                 class: "form-input",
                                 r#type: "text",
@@ -171,19 +395,26 @@ pub fn AffiliatePage(lang: Language) -> Element {
                             }
                         }
                         if username.read().is_none() {
-                            p { class: "form-hint", "Sign in to activate your link." }
-                            Link { class: "btn btn-primary-custom", to: Route::LoginRoute { lang: language }, "Sign in" }
+                            p { class: "form-hint", { affiliate_text(language, "card.hint") } }
+                            Link { class: "btn btn-primary-custom", to: Route::LoginRoute { lang: language }, { affiliate_text(language, "card.sign_in") } }
                         } else {
                             button {
                                 class: "btn btn-primary-custom",
                                 onclick: activate,
                                 disabled: *is_activating.read(),
-                                { if *is_activating.read() { "Activating..." } else { "Activate now" } }
+                                { if *is_activating.read() { affiliate_text(language, "card.activating") } else { affiliate_text(language, "card.activate") } }
                             }
                         }
                         div { class: "affiliate-link-preview",
-                            span { "Your referral link" }
+                            span { { affiliate_text(language, "card.link") } }
                             code { "{share_link}" }
+                            button {
+                                class: "btn btn-outline-custom",
+                                style: "margin-top: 0.5rem;",
+                                r#type: "button",
+                                onclick: copy_link,
+                                "{copy_label}"
+                            }
                         }
                         if let Some(msg) = status_message.read().clone() {
                             div { class: "alert alert-success", style: "margin-top: 0.75rem;", "{msg}" }
@@ -198,23 +429,23 @@ pub fn AffiliatePage(lang: Language) -> Element {
             section { class: "affiliate-section reveal-on-scroll",
                 div { class: "container",
                     div { class: "affiliate-section-title",
-                        h2 { "Commission %" }
-                        p { "Three tiers, paid on the discounted amount every renewal." }
+                        h2 { { affiliate_text(language, "commission.title") } }
+                        p { { affiliate_text(language, "commission.body") } }
                     }
                     div { class: "affiliate-commission-grid",
                         div { class: "affiliate-commission-card glass-card reveal-item lift-hover",
                             h3 { "Tier 1" }
-                            p { "Direct referrals" }
+                            p { { affiliate_text(language, "commission.tier1.body") } }
                             span { "60%" }
                         }
                         div { class: "affiliate-commission-card glass-card reveal-item lift-hover",
                             h3 { "Tier 2" }
-                            p { "Referrals of your affiliates" }
+                            p { { affiliate_text(language, "commission.tier2.body") } }
                             span { "10%" }
                         }
                         div { class: "affiliate-commission-card glass-card reveal-item lift-hover",
                             h3 { "Tier 3" }
-                            p { "Third-level referrals" }
+                            p { { affiliate_text(language, "commission.tier3.body") } }
                             span { "5%" }
                         }
                     }
@@ -224,8 +455,8 @@ pub fn AffiliatePage(lang: Language) -> Element {
             section { class: "affiliate-section affiliate-section-alt reveal-on-scroll",
                 div { class: "container",
                     div { class: "affiliate-section-title",
-                        h2 { "Example earnings" }
-                        p { "See what recurring payouts can look like each month." }
+                        h2 { { affiliate_text(language, "earnings.title") } }
+                        p { { affiliate_text(language, "earnings.body") } }
                     }
                     div { class: "affiliate-earnings-grid",
                         for example in examples.iter() {
@@ -241,10 +472,49 @@ pub fn AffiliatePage(lang: Language) -> Element {
 
             section { class: "affiliate-section reveal-on-scroll",
                 div { class: "container",
+                    div { class: "affiliate-section-title",
+                        h2 { { affiliate_text(language, "leaderboard.title") } }
+                        p { { affiliate_text(language, "leaderboard.body") } }
+                    }
+                    if leaderboard_rows.is_empty() {
+                        div { class: "glass-card", style: "padding: 1.15rem 1.2rem; border-radius: 18px; text-align: center; color: var(--text-muted);",
+                            { affiliate_text(language, "leaderboard.empty") }
+                        }
+                    } else {
+                        div { class: "glass-card", style: "padding: 0.5rem 0.5rem; border-radius: 18px; overflow-x: auto;",
+                            table { class: "affiliate-leaderboard-table", style: "width: 100%; border-collapse: collapse; color: var(--text-light);",
+                                thead {
+                                    tr { style: "text-align: left; color: var(--text-muted);",
+                                        th { style: "padding: 0.6rem 0.8rem;", { affiliate_text(language, "leaderboard.rank") } }
+                                        th { style: "padding: 0.6rem 0.8rem;", { affiliate_text(language, "leaderboard.affiliate") } }
+                                        th { style: "padding: 0.6rem 0.8rem; text-align: right;", { affiliate_text(language, "leaderboard.referrals") } }
+                                        th { style: "padding: 0.6rem 0.8rem; text-align: right;", { affiliate_text(language, "leaderboard.earned") } }
+                                    }
+                                }
+                                tbody {
+                                    for entry in leaderboard_rows.iter() {
+                                        tr { style: "border-top: 1px solid rgba(255,255,255,0.08);",
+                                            td { style: "padding: 0.7rem 0.8rem; font-weight: 600;", "#{entry.rank}" }
+                                            td { style: "padding: 0.7rem 0.8rem;",
+                                                { display_affiliate_label(entry) }
+                                            }
+                                            td { style: "padding: 0.7rem 0.8rem; text-align: right;", "{entry.referral_count}" }
+                                            td { style: "padding: 0.7rem 0.8rem; text-align: right;", { format_cents(entry.total_payout_cents) } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            section { class: "affiliate-section reveal-on-scroll",
+                div { class: "container",
                     div { class: "glass-card", style: "padding: 1.15rem 1.2rem; border-radius: 18px;" ,
-                        h3 { style: "margin: 0 0 0.45rem; color: var(--text-light);", "Affiliate disclosure rules" }
+                        h3 { style: "margin: 0 0 0.45rem; color: var(--text-light);", { affiliate_text(language, "disclosure.title") } }
                         p { style: "margin: 0; color: var(--text-muted); line-height: 1.65;",
-                            "If you promote EpochalQuant, you must clearly disclose that you may receive commissions from referrals. Do not make misleading earnings, performance, or guaranteed-results claims in posts, videos, messages, or reviews."
+                            { affiliate_text(language, "disclosure.body") }
                         }
                     }
                 }
@@ -286,4 +556,56 @@ async fn register_affiliate(
     }
 }
 
- 
+#[cfg(target_arch = "wasm32")]
+async fn fetch_leaderboard() -> Result<Vec<LeaderboardEntry>, String> {
+    grpc_json("GET", "/api/affiliate/leaderboard?limit=20", None)
+        .await
+        .map_err(|_| "Failed to fetch leaderboard".to_string())
+}
+
+fn page_origin() -> String {
+    #[cfg(target_arch = "wasm32")]
+    {
+        if let Some(origin) = web_sys::window()
+            .and_then(|w| w.location().origin().ok())
+        {
+            return origin;
+        }
+    }
+    String::new()
+}
+
+fn display_affiliate_label(entry: &LeaderboardEntry) -> String {
+    if let Some(name) = entry.username.as_ref().filter(|s| !s.trim().is_empty()) {
+        return name.clone();
+    }
+    let address = entry.affiliate_address.trim();
+    if address.len() > 12 {
+        format!("{}...{}", &address[..6], &address[address.len() - 4..])
+    } else {
+        address.to_string()
+    }
+}
+
+fn format_cents(cents: i64) -> String {
+    let dollars = cents / 100;
+    let remainder = (cents % 100).abs();
+    format!("${}.{:02}", dollars, remainder)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn copy_to_clipboard(text: &str) -> Result<(), String> {
+    let window = web_sys::window().ok_or("No window")?;
+    let navigator = window.navigator();
+    let clipboard = navigator.clipboard();
+    let promise = clipboard.write_text(text);
+    spawn_local(async move {
+        let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+    });
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn copy_to_clipboard(_text: &str) -> Result<(), String> {
+    Err("Clipboard is only available in the browser.".to_string())
+}

@@ -34,7 +34,187 @@ const SUPPORTED_LIVE_DEMO_SYMBOLS: &[&str] = &[
     "DOGEUSDT",
     "XRPUSDT",
 ];
+const HOME_DEFAULT_BOT_SYMBOLS: &[&str] = &[
+    "BTCUSDT", "ETHUSDT", "SOLUSDT", "BNBUSDT", "ADAUSDT", "XRPUSDT",
+];
+const HOME_BOT_ROTATION_MS: u32 = 25_000;
 const HOME_MARKET_PULSE_COUNT: usize = 18;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum DisplayPricingRegion {
+    GlobalUsd,
+    BrazilBrl,
+    MexicoMxn,
+    ColombiaCop,
+    ChileClp,
+    ArgentinaUsd,
+}
+
+fn format_minor_units(
+    minor_units: i64,
+    thousands_sep: char,
+    decimal_sep: char,
+    fraction_digits: usize,
+) -> String {
+    let divisor = 10_i64.pow(fraction_digits as u32);
+    let abs_minor = minor_units.abs();
+    let major = if divisor > 0 { abs_minor / divisor } else { abs_minor };
+    let minor = if divisor > 0 { abs_minor % divisor } else { 0 };
+    let digits = major.to_string();
+    let mut grouped = String::new();
+    for (index, ch) in digits.chars().rev().enumerate() {
+        if index > 0 && index % 3 == 0 {
+            grouped.push(thousands_sep);
+        }
+        grouped.push(ch);
+    }
+    let grouped: String = grouped.chars().rev().collect();
+    let sign = if minor_units < 0 { "-" } else { "" };
+    if fraction_digits == 0 {
+        format!("{sign}{grouped}")
+    } else {
+        format!(
+            "{sign}{grouped}{decimal_sep}{minor:0width$}",
+            width = fraction_digits
+        )
+    }
+}
+
+fn format_region_amount(amount: f64, region: DisplayPricingRegion) -> String {
+    match region {
+        DisplayPricingRegion::GlobalUsd => {
+            let cents = (amount * 100.0).round() as i64;
+            format!("${}", format_minor_units(cents, ',', '.', 2))
+        }
+        DisplayPricingRegion::BrazilBrl => {
+            let cents = (amount * 100.0).round() as i64;
+            format!("R$ {}", format_minor_units(cents, '.', ',', 2))
+        }
+        DisplayPricingRegion::MexicoMxn => {
+            let cents = (amount * 100.0).round() as i64;
+            format!("MX$ {}", format_minor_units(cents, ',', '.', 2))
+        }
+        DisplayPricingRegion::ColombiaCop => {
+            let pesos = amount.round() as i64;
+            format!("COP$ {}", format_minor_units(pesos, '.', ',', 0))
+        }
+        DisplayPricingRegion::ChileClp => {
+            let pesos = amount.round() as i64;
+            format!("CLP$ {}", format_minor_units(pesos, '.', ',', 0))
+        }
+        DisplayPricingRegion::ArgentinaUsd => {
+            let cents = (amount * 100.0).round() as i64;
+            format!("US$ {}", format_minor_units(cents, ',', '.', 2))
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn browser_pricing_hints() -> (Option<String>, Option<String>) {
+    let locale = web_sys::window()
+        .map(|window| window.navigator())
+        .and_then(|navigator| navigator.language())
+        .filter(|value| !value.is_empty());
+    let timezone = js_sys::Reflect::get(
+        &js_sys::Intl::DateTimeFormat::new(&js_sys::Array::new(), &js_sys::Object::new())
+            .resolved_options(),
+        &wasm_bindgen::JsValue::from_str("timeZone"),
+    )
+    .ok()
+    .and_then(|value| value.as_string())
+    .filter(|value| !value.is_empty());
+    (locale, timezone)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn detect_display_pricing_region() -> DisplayPricingRegion {
+    let (locale, timezone) = browser_pricing_hints();
+    let locale = locale.unwrap_or_default().to_ascii_lowercase();
+    let timezone = timezone.unwrap_or_default();
+    if locale.contains("pt-br")
+        || locale.ends_with("-br")
+        || locale.ends_with("_br")
+        || matches!(
+            timezone.as_str(),
+            "America/Sao_Paulo"
+                | "America/Rio_Branco"
+                | "America/Manaus"
+                | "America/Cuiaba"
+                | "America/Boa_Vista"
+                | "America/Porto_Velho"
+                | "America/Eirunepe"
+                | "America/Belem"
+                | "America/Fortaleza"
+                | "America/Recife"
+                | "America/Maceio"
+                | "America/Bahia"
+                | "America/Noronha"
+                | "America/Araguaina"
+        )
+    {
+        DisplayPricingRegion::BrazilBrl
+    } else if locale.contains("es-mx")
+        || locale.ends_with("-mx")
+        || locale.ends_with("_mx")
+        || matches!(
+            timezone.as_str(),
+            "America/Mexico_City"
+                | "America/Cancun"
+                | "America/Merida"
+                | "America/Monterrey"
+                | "America/Matamoros"
+                | "America/Chihuahua"
+                | "America/Ciudad_Juarez"
+                | "America/Hermosillo"
+                | "America/Tijuana"
+                | "America/Bahia_Banderas"
+                | "America/Mazatlan"
+                | "America/Ojinaga"
+        )
+    {
+        DisplayPricingRegion::MexicoMxn
+    } else if locale.contains("es-co")
+        || locale.ends_with("-co")
+        || locale.ends_with("_co")
+        || timezone == "America/Bogota"
+    {
+        DisplayPricingRegion::ColombiaCop
+    } else if locale.contains("es-cl")
+        || locale.ends_with("-cl")
+        || locale.ends_with("_cl")
+        || matches!(timezone.as_str(), "America/Santiago" | "Pacific/Easter")
+    {
+        DisplayPricingRegion::ChileClp
+    } else if locale.contains("es-py")
+        || locale.ends_with("-py")
+        || locale.ends_with("_py")
+        || timezone == "America/Asuncion"
+    {
+        DisplayPricingRegion::ArgentinaUsd
+    } else if locale.contains("es-ar")
+        || locale.ends_with("-ar")
+        || locale.ends_with("_ar")
+        || matches!(
+            timezone.as_str(),
+            "America/Argentina/Buenos_Aires"
+                | "America/Argentina/Cordoba"
+                | "America/Argentina/Salta"
+                | "America/Argentina/Jujuy"
+                | "America/Argentina/Tucuman"
+                | "America/Argentina/Catamarca"
+                | "America/Argentina/La_Rioja"
+                | "America/Argentina/San_Juan"
+                | "America/Argentina/Mendoza"
+                | "America/Argentina/San_Luis"
+                | "America/Argentina/Rio_Gallegos"
+                | "America/Argentina/Ushuaia"
+        )
+    {
+        DisplayPricingRegion::ArgentinaUsd
+    } else {
+        DisplayPricingRegion::GlobalUsd
+    }
+}
 
 #[component]
 pub fn HomePage(lang: Language) -> Element {
@@ -54,25 +234,38 @@ pub fn HomePage(lang: Language) -> Element {
     let market_movers = use_signal(Vec::<MarketMover>::new);
     let landing_bot = use_signal(|| Option::<LandingBotContext>::None);
     let mut bot_snapshot = use_signal(BotRealtimeSnapshot::default);
+    let mut chart_stats = use_signal(crate::components::live_candle_graph::CandleStats::default);
+    let mut pricing_region = use_signal(|| {
+        if matches!(language, Language::PtBr) {
+            DisplayPricingRegion::BrazilBrl
+        } else {
+            DisplayPricingRegion::GlobalUsd
+        }
+    });
     #[cfg(target_arch = "wasm32")]
     let market_movers_loaded = use_signal(|| false);
 
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
+            to_owned![pricing_region];
+            move || {
+                pricing_region.set(detect_display_pricing_region());
+            }
+        });
+
+        use_effect({
             to_owned![landing_bot, live_symbol, live_pair_display, change_label, bot_snapshot];
             move || {
-                spawn_local(async move {
-                    if let Some(bot) = ensure_landing_bot_context().await {
-                        live_symbol.set(normalize_binance_symbol(&bot.symbol).to_ascii_lowercase());
-                        live_pair_display.set(format_market_symbol(&bot.symbol));
-                        change_label.set(bot.status_label.clone());
-                        bot_snapshot.set(BotRealtimeSnapshot::default());
-                        landing_bot.set(Some(bot));
-                    } else {
-                        change_label.set("No backend bot available".to_string());
-                        bot_snapshot.set(BotRealtimeSnapshot::default());
-                        landing_bot.set(None);
+                spawn_local({
+                    to_owned![landing_bot, live_symbol, live_pair_display, change_label, bot_snapshot];
+                    async move {
+                        rotate_landing_bot(&mut landing_bot, &mut live_symbol, &mut live_pair_display, &mut change_label, &mut bot_snapshot, None).await;
+                        loop {
+                            gloo_timers::future::TimeoutFuture::new(HOME_BOT_ROTATION_MS).await;
+                            let current_id = landing_bot.read().as_ref().map(|bot| bot.id.clone());
+                            rotate_landing_bot(&mut landing_bot, &mut live_symbol, &mut live_pair_display, &mut change_label, &mut bot_snapshot, current_id).await;
+                        }
                     }
                 });
             }
@@ -84,6 +277,9 @@ pub fn HomePage(lang: Language) -> Element {
                 let Some(bot) = landing_bot.read().clone() else {
                     return;
                 };
+                if bot.use_binance_stream {
+                    return;
+                }
                 spawn_local(async move {
                     if let Some(indicators) = fetch_landing_bot_indicators(&bot.id).await {
                         let current_snapshot = bot_snapshot.read().clone();
@@ -125,32 +321,80 @@ pub fn HomePage(lang: Language) -> Element {
         });
     }
 
-    let hero_chart_source = landing_bot
-        .read()
-        .clone()
-        .map(|bot| DataSource::TradingBot {
-            bot_id: bot.id.clone(),
-            ws_url: bot.ws_url.clone(),
-        });
+    let hero_chart_source = landing_bot.read().clone().map(|bot| {
+        if bot.use_binance_stream {
+            DataSource::Binance {
+                symbol: normalize_binance_symbol(&bot.symbol),
+                interval: if bot.binance_interval.is_empty() {
+                    "1m".to_string()
+                } else {
+                    bot.binance_interval.clone()
+                },
+            }
+        } else {
+            DataSource::TradingBot {
+                bot_id: bot.id.clone(),
+                ws_url: bot.ws_url.clone(),
+                symbol: Some(normalize_binance_symbol(&bot.symbol)),
+                interval: Some(if bot.binance_interval.is_empty() {
+                    "1m".to_string()
+                } else {
+                    bot.binance_interval.clone()
+                }),
+            }
+        }
+    });
     let bot_snapshot_value = bot_snapshot.read().clone();
     let signal_recommendation = bot_snapshot_value
         .signals
         .recommendation
         .clone()
         .unwrap_or_else(|| "Monitoring".to_string());
-    let price_detail = format_optional_price(bot_snapshot_value.price);
-    let volume_detail = format_optional_volume(bot_snapshot_value.volume);
-    let rsi_detail = format_optional_metric(bot_snapshot_value.rsi, 2);
-    let macd_detail = format_optional_signed_metric(bot_snapshot_value.macd, 4);
-    let ema_spread_detail = format_ema_spread(bot_snapshot_value.ema_short, bot_snapshot_value.ema_long);
-    let vwap_detail = format_optional_price(bot_snapshot_value.vwap);
-    let bollinger_detail =
-        format_bollinger_band(bot_snapshot_value.bollinger_lower, bot_snapshot_value.bollinger_upper);
-    let ichimoku_detail = format_ichimoku_bias(&bot_snapshot_value.ichimoku);
+    let chart_stats_value = chart_stats.read().clone();
+    let price_detail = format_optional_price(
+        bot_snapshot_value.price.or(chart_stats_value.last_price),
+    );
+    let volume_detail = format_optional_volume(
+        bot_snapshot_value.volume.or(chart_stats_value.last_volume),
+    );
+    let rsi_detail =
+        format_optional_metric(bot_snapshot_value.rsi.or(chart_stats_value.rsi), 2);
+    let macd_detail = format_optional_signed_metric(
+        bot_snapshot_value.macd.or(chart_stats_value.macd),
+        4,
+    );
+    let ema_spread_detail = format_ema_spread(
+        bot_snapshot_value.ema_short.or(chart_stats_value.ema_short),
+        bot_snapshot_value.ema_long.or(chart_stats_value.ema_long),
+    );
+    let vwap_detail =
+        format_optional_price(bot_snapshot_value.vwap.or(chart_stats_value.vwap));
+    let bollinger_detail = format_bollinger_band(
+        bot_snapshot_value
+            .bollinger_lower
+            .or(chart_stats_value.bollinger_lower),
+        bot_snapshot_value
+            .bollinger_upper
+            .or(chart_stats_value.bollinger_upper),
+    );
+    let ichimoku_detail = {
+        let bot_bias = format_ichimoku_bias(&bot_snapshot_value.ichimoku);
+        if bot_bias == "Waiting" {
+            format_ma_bias(chart_stats_value.ma_fast, chart_stats_value.ma_slow)
+        } else {
+            bot_bias
+        }
+    };
     let last_trade_detail =
         format_last_trade(bot_snapshot_value.trade_type.clone(), bot_snapshot_value.trade_quantity, bot_snapshot_value.trade_price);
-    let buy_strength_detail = format_signal_strength(bot_snapshot_value.signals.buy_strength);
-    let sell_strength_detail = format_signal_strength(bot_snapshot_value.signals.sell_strength);
+    let buy_strength_detail = match bot_snapshot_value.signals.buy_strength {
+        Some(value) => format_signal_strength(Some(value)),
+        None => format_rsi_buy_strength(chart_stats_value.rsi),
+    };
+    let sell_strength_detail = match bot_snapshot_value.signals.sell_strength {
+        Some(value) => format_signal_strength(Some(value)),
+        None => format_rsi_sell_strength(chart_stats_value.rsi),
+    };
 
     let features = vec![
         ("fas fa-brain", t(language, "home.feature.ai_title"), t(language, "home.feature.ai_desc")),
@@ -162,7 +406,7 @@ pub fn HomePage(lang: Language) -> Element {
     ];
 
     let mut billing_period = use_signal(|| BillingCycle::Monthly);
-    let mut selected_payment = use_signal(|| "card".to_string());
+    let mut selected_payment = use_signal(|| "stripe".to_string());
     let selected_plan = use_signal(|| None::<SelectedPlan>);
     let mut coupon_code = use_signal(String::new);
     let reseller_token = use_signal(reseller_token_from_query);
@@ -170,24 +414,9 @@ pub fn HomePage(lang: Language) -> Element {
     let reseller_error = use_signal(|| Option::<String>::None);
     let payment_methods = vec![
         PaymentMethod {
-            id: "card",
-            label: "Card / Apple Pay / Google Pay",
-            detail: "Secure checkout with cards and wallets",
-        },
-        PaymentMethod {
-            id: "link",
-            label: "Link",
-            detail: "Use saved details with Stripe Link",
-        },
-        PaymentMethod {
-            id: "wallet",
-            label: "Digital wallets",
-            detail: "Supports Link and network wallets when available",
-        },
-        PaymentMethod {
-            id: "paypal",
-            label: "PayPal",
-            detail: "Checkout with your PayPal balance or linked bank",
+            id: "stripe",
+            label: "Stripe checkout",
+            detail: "Cards, wallets, Link, and eligible regional methods shown by Stripe",
         },
         PaymentMethod {
             id: "crypto",
@@ -201,7 +430,8 @@ pub fn HomePage(lang: Language) -> Element {
         },
     ];
 
-    let plans: Vec<PricingPlan> = vec![
+    let current_pricing_region = *pricing_region.read();
+    let mut plans: Vec<PricingPlan> = vec![
         PricingPlan {
             id: "free",
             tier: "Free",
@@ -344,6 +574,157 @@ pub fn HomePage(lang: Language) -> Element {
             && !plan.tier.to_ascii_lowercase().contains("api license")
     })
     .collect();
+    if matches!(current_pricing_region, DisplayPricingRegion::BrazilBrl) {
+        for plan in plans.iter_mut() {
+            match plan.id {
+                "basic" => {
+                    plan.monthly_amount = "R$ 97,70";
+                    plan.monthly_value = Some(97.7);
+                    plan.annual_amount = "R$ 996,54";
+                    plan.yearly_hint = Some("R$ 83,05/mês cobrado anualmente");
+                }
+                "pro" => {
+                    plan.monthly_amount = "R$ 247,70";
+                    plan.monthly_value = Some(247.7);
+                    plan.annual_amount = "R$ 2.526,54";
+                    plan.yearly_hint = Some("R$ 210,55/mês cobrado anualmente");
+                }
+                "advanced" => {
+                    plan.monthly_amount = "R$ 497,70";
+                    plan.monthly_value = Some(497.7);
+                    plan.annual_amount = "R$ 5.076,54";
+                    plan.yearly_hint = Some("R$ 423,05/mês cobrado anualmente");
+                }
+                "vip" => {
+                    plan.monthly_amount = "R$ 847,70";
+                    plan.monthly_value = Some(847.7);
+                    plan.annual_amount = "R$ 8.646,54";
+                    plan.yearly_hint = Some("R$ 720,55/mês cobrado anualmente");
+                }
+                _ => {}
+            }
+        }
+    } else if matches!(current_pricing_region, DisplayPricingRegion::MexicoMxn) {
+        for plan in plans.iter_mut() {
+            match plan.id {
+                "basic" => {
+                    plan.monthly_amount = "MX$ 397.00";
+                    plan.monthly_value = Some(397.0);
+                    plan.annual_amount = "MX$ 4,049.40";
+                    plan.yearly_hint = Some("MX$ 337.45/mo billed annually");
+                }
+                "pro" => {
+                    plan.monthly_amount = "MX$ 997.00";
+                    plan.monthly_value = Some(997.0);
+                    plan.annual_amount = "MX$ 10,169.40";
+                    plan.yearly_hint = Some("MX$ 847.45/mo billed annually");
+                }
+                "advanced" => {
+                    plan.monthly_amount = "MX$ 1,997.00";
+                    plan.monthly_value = Some(1997.0);
+                    plan.annual_amount = "MX$ 20,369.40";
+                    plan.yearly_hint = Some("MX$ 1,697.45/mo billed annually");
+                }
+                "vip" => {
+                    plan.monthly_amount = "MX$ 3,497.00";
+                    plan.monthly_value = Some(3497.0);
+                    plan.annual_amount = "MX$ 35,669.40";
+                    plan.yearly_hint = Some("MX$ 2,972.45/mo billed annually");
+                }
+                _ => {}
+            }
+        }
+    } else if matches!(current_pricing_region, DisplayPricingRegion::ColombiaCop) {
+        for plan in plans.iter_mut() {
+            match plan.id {
+                "basic" => {
+                    plan.monthly_amount = "COP$ 97.700";
+                    plan.monthly_value = Some(97_700.0);
+                    plan.annual_amount = "COP$ 996.540";
+                    plan.yearly_hint = Some("COP$ 83.045/mes cobrado anualmente");
+                }
+                "pro" => {
+                    plan.monthly_amount = "COP$ 247.700";
+                    plan.monthly_value = Some(247_700.0);
+                    plan.annual_amount = "COP$ 2.526.540";
+                    plan.yearly_hint = Some("COP$ 210.545/mes cobrado anualmente");
+                }
+                "advanced" => {
+                    plan.monthly_amount = "COP$ 497.700";
+                    plan.monthly_value = Some(497_700.0);
+                    plan.annual_amount = "COP$ 5.076.540";
+                    plan.yearly_hint = Some("COP$ 423.045/mes cobrado anualmente");
+                }
+                "vip" => {
+                    plan.monthly_amount = "COP$ 847.700";
+                    plan.monthly_value = Some(847_700.0);
+                    plan.annual_amount = "COP$ 8.646.540";
+                    plan.yearly_hint = Some("COP$ 720.545/mes cobrado anualmente");
+                }
+                _ => {}
+            }
+        }
+    } else if matches!(current_pricing_region, DisplayPricingRegion::ChileClp) {
+        for plan in plans.iter_mut() {
+            match plan.id {
+                "basic" => {
+                    plan.monthly_amount = "CLP$ 18.997";
+                    plan.monthly_value = Some(18_997.0);
+                    plan.annual_amount = "CLP$ 193.769";
+                    plan.yearly_hint = Some("CLP$ 16.147/mes cobrado anualmente");
+                }
+                "pro" => {
+                    plan.monthly_amount = "CLP$ 47.997";
+                    plan.monthly_value = Some(47_997.0);
+                    plan.annual_amount = "CLP$ 489.569";
+                    plan.yearly_hint = Some("CLP$ 40.797/mes cobrado anualmente");
+                }
+                "advanced" => {
+                    plan.monthly_amount = "CLP$ 96.997";
+                    plan.monthly_value = Some(96_997.0);
+                    plan.annual_amount = "CLP$ 989.369";
+                    plan.yearly_hint = Some("CLP$ 82.447/mes cobrado anualmente");
+                }
+                "vip" => {
+                    plan.monthly_amount = "CLP$ 164.997";
+                    plan.monthly_value = Some(164_997.0);
+                    plan.annual_amount = "CLP$ 1.682.969";
+                    plan.yearly_hint = Some("CLP$ 140.247/mes cobrado anualmente");
+                }
+                _ => {}
+            }
+        }
+    } else if matches!(current_pricing_region, DisplayPricingRegion::ArgentinaUsd) {
+        for plan in plans.iter_mut() {
+            match plan.id {
+                "basic" => {
+                    plan.monthly_amount = "US$ 17.70";
+                    plan.monthly_value = Some(17.7);
+                    plan.annual_amount = "US$ 180.54";
+                    plan.yearly_hint = Some("US$ 15.05/mo billed annually");
+                }
+                "pro" => {
+                    plan.monthly_amount = "US$ 47.70";
+                    plan.monthly_value = Some(47.7);
+                    plan.annual_amount = "US$ 486.54";
+                    plan.yearly_hint = Some("US$ 40.55/mo billed annually");
+                }
+                "advanced" => {
+                    plan.monthly_amount = "US$ 97.70";
+                    plan.monthly_value = Some(97.7);
+                    plan.annual_amount = "US$ 996.54";
+                    plan.yearly_hint = Some("US$ 83.05/mo billed annually");
+                }
+                "vip" => {
+                    plan.monthly_amount = "US$ 167.70";
+                    plan.monthly_value = Some(167.7);
+                    plan.annual_amount = "US$ 1,710.54";
+                    plan.yearly_hint = Some("US$ 142.55/mo billed annually");
+                }
+                _ => {}
+            }
+        }
+    }
 
     let platform_selling_points = vec![
         ProductCapability {
@@ -393,9 +774,10 @@ pub fn HomePage(lang: Language) -> Element {
     let chosen_plan = selected_plan.read().clone();
     let selected_summary = chosen_plan.as_ref().and_then(|selection| {
         plans.iter().find(|p| p.id == selection.id).map(|plan| {
-            let (amount, suffix) = display_amount(plan, current_billing);
+            let (amount, suffix) = display_amount(plan, current_billing, current_pricing_region);
             let detail_text = match current_billing {
-                BillingCycle::Annual => plan.yearly_hint.unwrap_or(plan.period),
+                BillingCycle::AnnualUpfront => plan.yearly_hint.unwrap_or(plan.period),
+                BillingCycle::AnnualInstallments => "12 monthly installments, auto-cancels after the contract term.",
                 BillingCycle::Monthly => plan.period,
             };
             (
@@ -419,7 +801,7 @@ pub fn HomePage(lang: Language) -> Element {
                         match fetch_reseller_offer(&token).await {
                             Ok(offer) => {
                                 if offer.billing_period == "annual" {
-                                    billing_period.set(BillingCycle::Annual);
+                                    billing_period.set(BillingCycle::AnnualUpfront);
                                 } else {
                                     billing_period.set(BillingCycle::Monthly);
                                 }
@@ -449,8 +831,8 @@ pub fn HomePage(lang: Language) -> Element {
             // Hero
             section { class: "hero-section gradient-bg reveal-on-scroll",
                 div { class: "container",
-                    div { class: "row align-items-center",
-                        div { class: "col-lg-6 fade-in-up reveal-item",
+                    div { class: "row align-items-start",
+                        div { class: "col-lg-6 reveal-item",
                             p { class: "hero-subtitle", { t(language, "home.hero.eyebrow") } }
                             h1 { class: "hero-title",
                                 { t(language, "home.hero.title") }
@@ -506,38 +888,54 @@ pub fn HomePage(lang: Language) -> Element {
                                     { hero_stat_card("Buy Strength", buy_strength_detail, "Signal engine") }
                                     { hero_stat_card("Sell Strength", sell_strength_detail, "Signal engine") }
                                 }
-                                div { class: "hero-signal-chart", style: "margin-bottom: 0.55rem;",
-                                    if landing_bot.read().is_some() {
-                                        LiveCandleGraph {
-                                            source: hero_chart_source.clone().unwrap_or_default(),
-                                            height: 292,
-                                            on_bot_snapshot: move |snapshot: BotRealtimeSnapshot| {
-                                                if let Some(symbol) = snapshot.symbol.clone() {
-                                                    live_pair_display.set(format_market_symbol(&symbol));
-                                                }
-                                                if let Some(change) = snapshot.change_24h {
-                                                    change_label.set(format!("{change:+.2}% 24h • {signal_recommendation}", signal_recommendation = snapshot.signals.recommendation.clone().unwrap_or_else(|| "Monitoring".to_string())));
-                                                } else if let Some(bot) = landing_bot.read().clone() {
-                                                    change_label.set(bot.status_label.clone());
-                                                }
-                                                let current_snapshot = bot_snapshot.read().clone();
-                                                bot_snapshot.set(merge_bot_snapshots(current_snapshot, snapshot));
-                                            },
-                                        }
-                                    } else {
-                                        div { class: "hero-chart-empty", style: "padding: 3rem 1.5rem; border-radius: 20px; background: linear-gradient(180deg, rgba(255,255,255,0.03), rgba(255,255,255,0.01)); border: 1px dashed rgba(255,255,255,0.14); text-align: center;",
-                                            div { class: "hero-chart-empty-title", style: "font-size: 1.1rem; color: var(--text-light); font-weight: 700;", "No bot stream available" }
-                                            p { class: "hero-chart-empty-copy", style: "margin: 0.6rem auto 0 auto; max-width: 28rem; color: rgba(208,223,232,0.72);", "The landing chart now waits for a backend bot because candles, indicators, price, and volume are all sourced from the selected trading bot instead of a static exchange preview." }
-                                        }
+                                div { class: "hero-signal-chart", style: "margin-bottom: 0.55rem; min-height: 420px;",
+                                    LiveCandleGraph {
+                                        source: hero_chart_source.clone().unwrap_or_default(),
+                                        height: 292,
+                                        on_bot_snapshot: move |snapshot: BotRealtimeSnapshot| {
+                                            if let Some(symbol) = snapshot.symbol.clone() {
+                                                live_pair_display.set(format_market_symbol(&symbol));
+                                            }
+                                            if let Some(change) = snapshot.change_24h {
+                                                change_label.set(format!("{change:+.2}% 24h • {signal_recommendation}", signal_recommendation = snapshot.signals.recommendation.clone().unwrap_or_else(|| "Monitoring".to_string())));
+                                            } else if let Some(bot) = landing_bot.read().clone() {
+                                                change_label.set(bot.status_label.clone());
+                                            }
+                                            let current_snapshot = bot_snapshot.read().clone();
+                                            bot_snapshot.set(merge_bot_snapshots(current_snapshot, snapshot));
+                                        },
+                                        on_candle_stats: move |stats: crate::components::live_candle_graph::CandleStats| {
+                                            chart_stats.set(stats);
+                                        },
                                     }
                                 }
-                                div { style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem; margin-bottom: 0.55rem;",
-                                    { hero_indicator_card("RSI", rsi_detail, "Momentum strength") }
-                                    { hero_indicator_card("MACD", macd_detail, "Trend acceleration") }
-                                    { hero_indicator_card("EMA Spread", ema_spread_detail, "Short vs long bias") }
-                                    { hero_indicator_card("VWAP", vwap_detail, "Execution baseline") }
-                                    { hero_indicator_card("Bollinger", bollinger_detail, "Volatility envelope") }
-                                    { hero_indicator_card("Ichimoku", ichimoku_detail, "Cloud structure") }
+                                div {
+                                    class: "home-param-panel",
+                                    style: "display: grid; gap: 0.75rem; padding: 0.85rem; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.015); margin-bottom: 0.55rem;",
+                                    div {
+                                        style: "color: rgba(189,202,216,0.72); font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 700;",
+                                        "Chart"
+                                    }
+                                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.45rem;",
+                                        { hero_indicator_card("Window", format_window_label(chart_stats.read().count), "Candles") }
+                                        { hero_indicator_card("Range", format_range_label(chart_stats.read().lowest, chart_stats.read().highest), "Low → High") }
+                                        { hero_indicator_card("MA 7", format_optional_metric(chart_stats.read().ma_fast, 4), "Fast moving average") }
+                                        { hero_indicator_card("MA 21", format_optional_metric(chart_stats.read().ma_slow, 4), "Slow moving average") }
+                                        { hero_indicator_card("Volume", format_optional_metric(chart_stats.read().last_volume, 2), "Latest candle") }
+                                        { hero_indicator_card("Span", format_span_label(chart_stats.read().time_start.as_deref(), chart_stats.read().time_end.as_deref()), "Time range") }
+                                    }
+                                    div {
+                                        style: "color: rgba(189,202,216,0.72); font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 700;",
+                                        "Indicators"
+                                    }
+                                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.45rem;",
+                                        { hero_indicator_card("RSI", rsi_detail, "Momentum strength") }
+                                        { hero_indicator_card("MACD", macd_detail, "Trend acceleration") }
+                                        { hero_indicator_card("EMA Spread", ema_spread_detail, "Short vs long bias") }
+                                        { hero_indicator_card("VWAP", vwap_detail, "Execution baseline") }
+                                        { hero_indicator_card("Bollinger", bollinger_detail, "Volatility envelope") }
+                                        { hero_indicator_card("Ichimoku", ichimoku_detail, "Cloud structure") }
+                                    }
                                 }
                                 div { class: "hero-signal-stats", style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem;",
                                     if let Some(bot) = landing_bot.read().clone() {
@@ -583,26 +981,28 @@ pub fn HomePage(lang: Language) -> Element {
             }
 
             // Market pulse /// TODO: Re implement fetching from other places, and add to the copywriting that this is just a small part that the user can trade on
-            section { class: "features-section reveal-on-scroll",
-                div { class: "container market-pulse-section", style: "padding-top: 2.5rem; padding-bottom: 0.5rem;",
-                    p { class: "market-pulse-kicker",
-                        { t(language, "home.marketpulse.badge") }
+            section { class: "eq-section eq-section--tight reveal-on-scroll",
+                div { class: "container market-pulse-section",
+                    div { class: "eq-divider-label reveal-item",
+                        span { { t(language, "home.marketpulse.badge") } }
                     }
-                    h2 { class: "section-title market-pulse-title", { t(language, "home.marketpulse.title") } }
-                    p { class: "section-subtitle market-pulse-subtitle", { t(language, "home.marketpulse.subtitle") } }
+                    div { class: "eq-section__header reveal-item",
+                        h2 { class: "eq-display eq-display--lg", { t(language, "home.marketpulse.title") } }
+                        p { class: "eq-lede", { t(language, "home.marketpulse.subtitle") } }
+                    }
                     div {
-                        class: "market-pulse-intro-card glass-card reveal-item lift-hover",
-                        div { class: "market-pulse-intro-row",
-                            p { class: "market-pulse-caption", { t(language, "home.marketpulse.caption") } }
-                            span { class: "market-pulse-live-pill",
-                                { t(language, "home.marketpulse.live") }
-                            }
+                        class: "eq-panel eq-panel--tight eq-panel--no-crosshair reveal-item",
+                        style: "display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem;",
+                        p { style: "margin: 0; color: var(--eq-body-ink); font-size: 0.92rem;", { t(language, "home.marketpulse.caption") } }
+                        span { class: "eq-pill eq-pill--accent eq-live",
+                            { t(language, "home.marketpulse.live") }
                         }
                     }
                     if market_movers.read().is_empty() {
-                        div { class: "glass-card market-pulse-empty",
-                            p { class: "market-pulse-empty-title", "Connecting to live market feed" }
-                            p { class: "market-pulse-empty-copy", "The panel requests the backend price feed first, then retries through Binance public 24h tickers while the bot stream initializes." }
+                        div { class: "eq-panel eq-panel--flat eq-panel--no-crosshair",
+                            style: "text-align: center; padding: 2rem 1.25rem;",
+                            p { class: "eq-kicker eq-kicker--center", "Connecting to live market feed" }
+                            p { class: "eq-lede", style: "margin-top: 0.25rem;", "The panel requests the backend price feed first, then retries through Binance public 24h tickers while the bot stream initializes." }
                         }
                     } else {
                         div { class: "market-pulse-grid",
@@ -640,34 +1040,32 @@ pub fn HomePage(lang: Language) -> Element {
                 }
             }
 
-            // Features /// TODO: make it look better, improve the design
-            section { class: "features-section reveal-on-scroll", id: "features",
-                div { class: "container", style: "padding-top: 1.5rem;",
-                    // h2 { class: "section-title", { t(language, "home.features.title") } }
-                    // p { class: "section-subtitle", style: "margin-bottom: 2rem;", { t(language, "home.features.subtitle") } }
-                    // div { class: "row", style: "row-gap: 1.25rem;",
-                    //     for (idx, (icon, title, desc)) in features.into_iter().enumerate() {
-                    //         div { class: "col-lg-4 col-md-6",
-                    //             div { class: "glass-card feature-card reveal-item lift-hover", style: format!("height: 100%; display: flex; flex-direction: column; padding: 1.5rem; --reveal-delay: {}ms;", idx * 70),
-                    //                 div { class: "feature-icon", i { class: icon } }
-                    //                 h3 { class: "feature-title", "{title}" }
-                    //                 p { class: "feature-description", style: "margin-bottom: 0;", "{desc}" }
-                    //             }
-                    //         }
-                    //     }
-                    // }
-                    div { class: "platform-capability-callout",
-                        h2 { class: "section-title", style: "font-size: clamp(1.7rem, 3vw, 2.35rem); margin-top: 3.5rem;", "What The SaaS Already Covers" }
-                        p { class: "section-subtitle", style: "margin-bottom: 2rem;", "Concrete product coverage belongs here, under why teams choose EpochalQuant. These are platform workflows already exposed in the product." }
-                        div { class: "platform-capability-grid",
-                            for capability in platform_selling_points {
-                                div { class: "glass-card feature-card reveal-item lift-hover platform-capability-card",
-                                    div { class: "feature-icon", i { class: capability.icon } }
-                                    h3 { class: "feature-title", "{capability.title}" }
-                                    p { class: "feature-description", "{capability.body}" }
-                                    ul { class: "platform-capability-list",
-                                        for point in capability.points {
-                                            li { "{point}" }
+            // Features
+            section { class: "eq-section reveal-on-scroll", id: "features",
+                div { class: "container",
+                    div { class: "eq-divider-label reveal-item",
+                        span { "Platform coverage" }
+                    }
+                    div { class: "eq-section__header reveal-item",
+                        h2 { class: "eq-display eq-display--xl", "What the platform already ships" }
+                        p { class: "eq-lede",
+                            "Concrete workflows exposed in the product today — not a roadmap, not a promise."
+                        }
+                    }
+                    div { class: "eq-grid",
+                        for capability in platform_selling_points {
+                            div { class: "eq-feature reveal-item",
+                                div { class: "eq-feature__icon",
+                                    i { class: capability.icon }
+                                }
+                                div {
+                                    h3 { class: "eq-feature__title", "{capability.title}" }
+                                    p { class: "eq-feature__body", "{capability.body}" }
+                                    if !capability.points.is_empty() {
+                                        ul { class: "eq-feature__list",
+                                            for point in capability.points {
+                                                li { "{point}" }
+                                            }
                                         }
                                     }
                                 }
@@ -695,21 +1093,26 @@ pub fn HomePage(lang: Language) -> Element {
             // }
 
             // Pricing
-            section { class: "pricing-section reveal-on-scroll", id: "pricing",
+            section { class: "pricing-section eq-section reveal-on-scroll", id: "pricing",
                 div { class: "container",
-                    h2 { class: "section-title", { t(language, "home.pricing.title") } }
-                    p { class: "section-subtitle", { t(language, "home.pricing.subtitle") } }
+                    div { class: "eq-divider-label reveal-item",
+                        span { "Pricing" }
+                    }
+                    div { class: "eq-section__header reveal-item",
+                        h2 { class: "eq-display eq-display--xl", { t(language, "home.pricing.title") } }
+                        p { class: "eq-lede", { t(language, "home.pricing.subtitle") } }
+                    }
                     if let Some(offer) = reseller_offer.read().clone() {
-                        div { class: "glass-card reveal-item lift-hover",
-                            style: "padding: 1rem 1.25rem; border-radius: 14px; margin-top: 1rem; border: 1px solid rgba(0, 182, 133, 0.35); background: rgba(0, 182, 133, 0.08);",
-                            h4 { style: "margin: 0 0 0.35rem; color: var(--text-light);", "Reseller offer detected" }
-                            p { style: "margin: 0; color: rgba(255,255,255,0.7);",
-                                "Tier: "
-                                strong { "{offer.tier.to_uppercase()}" }
-                                " • Billing: "
-                                strong { "{offer.billing_period}" }
-                                " • Price: "
-                                strong { {format!("${:.2}", offer.price_cents as f64 / 100.0)} }
+                        div { class: "eq-panel eq-panel--accent eq-panel--tight reveal-item",
+                            style: "margin-top: 1rem;",
+                            p { class: "eq-kicker", "Reseller offer detected" }
+                            p { style: "margin: 0; color: var(--eq-body-ink);",
+                                "Tier "
+                                strong { style: "color: var(--text-light);", "{offer.tier.to_uppercase()}" }
+                                "  •  Billing "
+                                strong { style: "color: var(--text-light);", "{offer.billing_period}" }
+                                "  •  Price "
+                                strong { style: "color: var(--accent-green-light);", {format!("${:.2}", offer.price_cents as f64 / 100.0)} }
                             }
                         }
                     }
@@ -720,45 +1123,47 @@ pub fn HomePage(lang: Language) -> Element {
                         class: "d-flex justify-content-center",
                         style: "margin-top: 1.5rem;",
                         div {
-                            class: "glass-card reveal-item lift-hover pricing-cycle-shell",
-                            style: "padding: 1rem 1.25rem; width: 100%; max-width: 520px;",
+                            class: "eq-panel eq-panel--tight eq-panel--no-crosshair reveal-item pricing-cycle-shell",
+                            style: "width: 100%; max-width: 520px;",
                             BillingCycleSelector {
                                 selected: current_billing,
                                 on_change: move |value| billing_period.set(value),
                                 title: "Billing cycle",
                                 monthly_label: "Monthly",
-                                annual_label: "Annual",
-                                helper_text: Some("Annual billing charges 10 months for 12 months of service (about 16.7% savings)."),
+                                annual_upfront_label: "Yearly upfront",
+                                annual_installments_label: "Yearly monthly",
+                                helper_text: Some("Choose monthly, pay yearly upfront, or split the yearly total across 12 monthly installments."),
                             }
                         }
                     }
                     div { class: "mt-5 pricing-grid",
                         style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 1.25rem;",
                         for plan in plans.iter().cloned() {
-                            { pricing_card(plan, lang_path.clone(), current_billing, selected_plan) }
+                            { pricing_card(plan, lang_path.clone(), current_billing, current_pricing_region, selected_plan) }
                         }
                     }
                     if let Some((selection, selected_amount, selected_suffix, detail_text)) = selected_summary {
                         div {
-                            class: "glass-card mt-4 reveal-item lift-hover pricing-selection-shell",
-                            style: "padding: 1.25rem; border-radius: 16px;",
-                            p { class: "mb-1 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Selected plan" }
+                            class: "eq-panel eq-panel--accent mt-4 reveal-item pricing-selection-shell",
+                            p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", "Selected plan" }
                             div { class: "d-flex flex-wrap align-items-baseline justify-content-between pricing-selection-header",
-                                h3 { class: "mb-1", style: "color: var(--text-light);", "{selection.tier}" }
-                                h3 { class: "mb-1", style: "color: var(--text-light);",
+                                style: "gap: 1rem; margin-bottom: 0.6rem;",
+                                h3 { class: "eq-display eq-display--md", "{selection.tier}" }
+                                h3 { class: "eq-display eq-display--md",
                                     "{selected_amount}"
-                                    span { style: "font-size: 1rem; color: rgba(255,255,255,0.7); margin-left: 0.25rem;", "{selected_suffix}" }
+                                    span { style: "font-size: 1rem; color: var(--text-muted); margin-left: 0.3rem; font-weight: 500;", "{selected_suffix}" }
                                 }
                             }
-                            p { class: "mb-3", style: "color: rgba(255,255,255,0.7);", "{detail_text}" }
+                            p { style: "color: var(--eq-body-ink); margin: 0 0 1rem;", "{detail_text}" }
                             if let Some(offer) = reseller_offer.read().clone() {
-                                p { class: "mb-2", style: "color: rgba(0,182,133,0.9); font-weight: 600;",
-                                    "Reseller price: "
-                                    {format!("${:.2}", offer.price_cents as f64 / 100.0)}
+                                div { class: "eq-pill eq-pill--accent", style: "margin-bottom: 1rem;",
+                                    "Reseller price "
+                                    strong { {format!("${:.2}", offer.price_cents as f64 / 100.0)} }
                                 }
                             }
-                            p { class: "mb-2 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Coupon code" }
-                            div { class: "d-flex pricing-coupon-row", style: "gap: 0.5rem; align-items: center;",
+                            hr { class: "eq-hairline", style: "margin: 1rem 0;" }
+                            p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", "Coupon code" }
+                            div { class: "d-flex pricing-coupon-row", style: "gap: 0.5rem; align-items: center; margin-bottom: 1rem;",
                                 input {
                                     class: "form-control pricing-coupon-input",
                                     r#type: "text",
@@ -767,9 +1172,9 @@ pub fn HomePage(lang: Language) -> Element {
                                     oninput: move |evt| coupon_code.set(evt.value()),
                                     style: "max-width: 260px;",
                                 }
-                                span { style: "color: rgba(255,255,255,0.6); font-size: 0.9rem;", "Optional" }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Optional" }
                             }
-                            p { class: "mb-2 text-uppercase", style: "letter-spacing: 1px; font-size: 0.85rem; color: rgba(255,255,255,0.7);", "Payment method" }
+                            p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", "Payment method" }
                             div { class: "payment-method-grid", style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.65rem;",
                                 for method in payment_methods.clone() {
                                     button {
@@ -782,16 +1187,17 @@ pub fn HomePage(lang: Language) -> Element {
                                     }
                                 }
                             }
-                            p { class: "mt-2", style: "color: rgba(255,255,255,0.65); font-size: 0.9rem;", "Cards, Link, wallets, PayPal, and crypto are supported after you pick a plan." }
+                            p { style: "margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.85rem;", "Stripe will show cards, wallets, Link, and eligible regional methods for your country. Crypto remains available separately." }
                             button {
                                 r#type: "button",
                                 class: "btn btn-primary-custom mt-3",
-                                style: "width: 100%; padding: 0.75rem; border-radius: 12px;",
+                                style: "width: 100%; padding: 0.85rem; border-radius: 12px;",
                                 onclick: move |_| {
                                     #[cfg(target_arch = "wasm32")]
                                     {
                                         let billing_value = match current_billing {
-                                            BillingCycle::Annual => "annual",
+                                            BillingCycle::AnnualUpfront => "annual",
+                                            BillingCycle::AnnualInstallments => "annual_installments",
                                             BillingCycle::Monthly => "monthly",
                                         };
                                         let payment_pref = current_payment.clone();
@@ -827,16 +1233,17 @@ pub fn HomePage(lang: Language) -> Element {
             }
 
             // CTA
-            section { class: "cta-section reveal-on-scroll",
+            section { class: "eq-section cta-section reveal-on-scroll",
                 div { class: "container",
-                    div { class: "glass-card cta-card reveal-item lift-hover",
-                        h2 { class: "section-title", style: "margin-bottom: 1.5rem;", { t(language, "home.cta.title") } }
-                        p { class: "section-subtitle", style: "margin-bottom: 2.5rem;", { t(language, "home.cta.subtitle") } }
+                    div { class: "eq-cta reveal-item",
+                        p { class: "eq-kicker eq-kicker--center", "Ready when you are" }
+                        h2 { class: "eq-display eq-display--xl", style: "margin-bottom: 1rem;", { t(language, "home.cta.title") } }
+                        p { class: "eq-lede", style: "margin: 0 auto 2rem;", { t(language, "home.cta.subtitle") } }
                         div { class: "d-flex justify-content-center flex-wrap cta-actions",
                             a { class: "btn btn-primary-custom btn-lg mr-3 mb-2", href: "{register_href}", { t(language, "home.cta.trial") } }
                             a { class: "btn btn-outline-custom btn-lg mb-2", href: "#pricing", { t(language, "home.cta.view_pricing") } }
                         }
-                        p { class: "mt-4", style: "color: rgba(255,255,255,0.5); font-size: 0.9rem;", { t(language, "home.cta.note") } }
+                        p { style: "margin: 1.5rem 0 0; color: var(--text-muted); font-size: 0.85rem;", { t(language, "home.cta.note") } }
                     }
                 }
             }
@@ -962,14 +1369,19 @@ struct SelectedPlan {
 
 const ANNUAL_MONTHS_CHARGED: f64 = 10.0;
 
-fn display_amount(plan: &PricingPlan, billing_period: BillingCycle) -> (String, &'static str) {
+fn display_amount(
+    plan: &PricingPlan,
+    billing_period: BillingCycle,
+    pricing_region: DisplayPricingRegion,
+) -> (String, &'static str) {
     match billing_period {
         BillingCycle::Monthly => (plan.monthly_amount.to_string(), "/mo"),
-        BillingCycle::Annual => {
+        BillingCycle::AnnualUpfront => (plan.annual_amount.to_string(), "/yr"),
+        BillingCycle::AnnualInstallments => {
             if let Some(base) = plan.monthly_value {
                 let annual_total = base * ANNUAL_MONTHS_CHARGED;
                 let effective_monthly = annual_total / 12.0;
-                (format!("${:.2}", effective_monthly), "/mo")
+                (format_region_amount(effective_monthly, pricing_region), "/mo")
             } else {
                 (plan.monthly_amount.to_string(), "/mo")
             }
@@ -991,20 +1403,27 @@ fn annual_savings(plan: &PricingPlan) -> Option<(f64, f64, f64)> {
     })
 }
 
-fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingCycle, mut selected_plan: Signal<Option<SelectedPlan>>) -> Element {
+fn pricing_card(
+    plan: PricingPlan,
+    lang_path: String,
+    billing_period: BillingCycle,
+    pricing_region: DisplayPricingRegion,
+    mut selected_plan: Signal<Option<SelectedPlan>>,
+) -> Element {
     let bg_class = if plan.featured { "glass-card pricing-card featured" } else { "glass-card pricing-card" };
     let button_class = if plan.primary { "btn btn-primary-custom w-100" } else { "btn btn-outline-custom w-100" };
     let plan_id = plan.id;
     let is_contact = plan.contact;
     let register_href = format!("/{}/register", lang_path);
     let login_href = format!("/{}/login", lang_path);
-    let (display_amount, display_suffix) = display_amount(&plan, billing_period);
+    let (display_amount, display_suffix) = display_amount(&plan, billing_period, pricing_region);
     let detail_text = match billing_period {
-        BillingCycle::Annual => {
+        BillingCycle::AnnualUpfront => {
             plan.yearly_hint
-                .or(Some("Billed annually (effective monthly price)"))
+                .or(Some("Billed once for the full discounted yearly total."))
                 .unwrap_or(plan.period)
         }
+        BillingCycle::AnnualInstallments => "12 monthly installments with the same yearly discount. Auto-cancels after the term.",
         BillingCycle::Monthly => plan.period,
     };
     let is_selected = selected_plan
@@ -1022,19 +1441,23 @@ fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingCyc
                 p { class: "pricing-tier", "{plan.tier}" }
                 h3 { class: "pricing-amount", "{display_amount}", span { style: "font-size: 1.5rem;", "{display_suffix}" } }
                 p { class: "pricing-period", "{detail_text}" }
-                if matches!(billing_period, BillingCycle::Annual) {
+                if matches!(billing_period, BillingCycle::AnnualUpfront | BillingCycle::AnnualInstallments) {
                     if let Some((regular_total, savings, savings_pct)) = annual_savings(&plan) {
                         p { style: "margin-top: -0.3rem; margin-bottom: 0.7rem; color: rgba(0,182,133,0.95); font-size: 0.88rem; font-weight: 600;",
                             "Save "
-                            {format!("${savings:.2}")}
+                            {format_region_amount(savings, pricing_region)}
                             " ("
                             {format!("{savings_pct:.1}%")}
                             ") vs "
-                            span { style: "text-decoration: line-through; opacity: 0.85;", {format!("${regular_total:.2}/yr")} }
+                            span { style: "text-decoration: line-through; opacity: 0.85;", {format!("{}/yr", format_region_amount(regular_total, pricing_region))} }
                         }
                     }
                     p { style: "margin-top: 0.2rem; margin-bottom: 0.7rem; color: rgba(148,163,184,0.9); font-size: 0.88rem;",
-                        "Annual billing: 12 months for the price of 10."
+                        if matches!(billing_period, BillingCycle::AnnualUpfront) {
+                            "Yearly upfront: 12 months for the price of 10."
+                        } else {
+                            "Yearly monthly: same discounted yearly total, split across 12 monthly installments."
+                        }
                     }
                 }
                 ul { class: "pricing-features",
@@ -1069,7 +1492,7 @@ fn pricing_card(plan: PricingPlan, lang_path: String, billing_period: BillingCyc
 fn footer_col(title: &'static str, links: Vec<(String, &'static str)>) -> Element {
     rsx! {
         div { class: "col-lg-2 col-md-6 mb-4",
-            h3 { class: "mb-3", style: "font-weight: 600;", "{title}" }
+            p { class: "eq-kicker", style: "margin-bottom: 0.9rem;", "{title}" }
             ul { class: "footer-links",
                 for (href, label) in links {
                     li { a { href: "{href}", "{label}" } }
@@ -1112,6 +1535,8 @@ struct LandingBotContext {
     profit_label: String,
     auto_started: bool,
     status_label: String,
+    use_binance_stream: bool,
+    binance_interval: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -1325,7 +1750,100 @@ fn build_public_copy_source_context(source: &PublicCopySource) -> LandingBotCont
         profit_label: format_profit_label(source.profit),
         auto_started: false,
         status_label: format!("Public copy source • {broker_label} • {mode_label}"),
+        use_binance_stream: false,
+        binance_interval: String::new(),
     }
+}
+
+fn build_binance_fallback_context(symbol: &str) -> LandingBotContext {
+    LandingBotContext {
+        id: format!("binance:{}", symbol.to_ascii_uppercase()),
+        ws_url: String::new(),
+        bot_name: format!("{} Demo Feed", format_market_symbol(symbol)),
+        broker_label: "Binance".to_string(),
+        symbol: symbol.to_string(),
+        mode_label: "Live market".to_string(),
+        total_trades: 0,
+        profit_label: "--".to_string(),
+        auto_started: false,
+        status_label: format!("{} • Binance market feed", format_market_symbol(symbol)),
+        use_binance_stream: true,
+        binance_interval: "1m".to_string(),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn pick_fallback_symbol(avoid_id: Option<&str>) -> &'static str {
+    let current_symbol = avoid_id.and_then(|id| id.strip_prefix("binance:"));
+    let filtered: Vec<&'static str> = HOME_DEFAULT_BOT_SYMBOLS
+        .iter()
+        .copied()
+        .filter(|s| {
+            current_symbol
+                .map(|cur| !cur.eq_ignore_ascii_case(s))
+                .unwrap_or(true)
+        })
+        .collect();
+    let pool: Vec<&'static str> = if filtered.is_empty() {
+        HOME_DEFAULT_BOT_SYMBOLS.iter().copied().collect()
+    } else {
+        filtered
+    };
+    let index = (Math::random() * pool.len() as f64).floor() as usize;
+    pool.get(index.min(pool.len().saturating_sub(1)))
+        .copied()
+        .unwrap_or("BTCUSDT")
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn rotate_landing_bot(
+    landing_bot: &mut Signal<Option<LandingBotContext>>,
+    live_symbol: &mut Signal<String>,
+    live_pair_display: &mut Signal<String>,
+    change_label: &mut Signal<String>,
+    bot_snapshot: &mut Signal<BotRealtimeSnapshot>,
+    avoid_id: Option<String>,
+) {
+    let next = pick_next_landing_bot(avoid_id.as_deref()).await;
+    live_symbol.set(normalize_binance_symbol(&next.symbol).to_ascii_lowercase());
+    live_pair_display.set(format_market_symbol(&next.symbol));
+    change_label.set(next.status_label.clone());
+    bot_snapshot.set(BotRealtimeSnapshot::default());
+    landing_bot.set(Some(next));
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn pick_next_landing_bot(avoid_id: Option<&str>) -> LandingBotContext {
+    if let Some(bot) = pick_different_public_copy_bot(avoid_id).await {
+        return bot;
+    }
+    let symbol = pick_fallback_symbol(avoid_id);
+    build_binance_fallback_context(symbol)
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn pick_different_public_copy_bot(avoid_id: Option<&str>) -> Option<LandingBotContext> {
+    let sources = fetch_public_copy_sources().await?;
+    let active: Vec<PublicCopySource> = sources
+        .into_iter()
+        .filter(|source| source.is_active && !source.bot_id.trim().is_empty())
+        .collect();
+    if active.is_empty() {
+        return None;
+    }
+    let filtered: Vec<PublicCopySource> = active
+        .iter()
+        .filter(|source| {
+            avoid_id
+                .map(|id| !source.bot_id.eq_ignore_ascii_case(id))
+                .unwrap_or(true)
+        })
+        .cloned()
+        .collect();
+    let pool = if filtered.is_empty() { active } else { filtered };
+    let index = (Math::random() * pool.len() as f64).floor() as usize;
+    pool.get(index.min(pool.len() - 1))
+        .map(build_public_copy_source_context)
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1364,6 +1882,8 @@ fn build_landing_bot_context(
         profit_label: format_profit_label(bot.profit),
         auto_started,
         status_label,
+        use_binance_stream: false,
+        binance_interval: String::new(),
     }
 }
 
@@ -1514,6 +2034,28 @@ fn format_ema_spread(short: Option<f64>, long: Option<f64>) -> String {
     }
 }
 
+fn format_window_label(count: usize) -> String {
+    if count == 0 {
+        "Waiting".to_string()
+    } else {
+        format!("{count} candles")
+    }
+}
+
+fn format_range_label(lowest: Option<f64>, highest: Option<f64>) -> String {
+    match (lowest, highest) {
+        (Some(lo), Some(hi)) => format!("{lo:.4} → {hi:.4}"),
+        _ => "Waiting".to_string(),
+    }
+}
+
+fn format_span_label(start: Option<&str>, end: Option<&str>) -> String {
+    match (start, end) {
+        (Some(s), Some(e)) if !s.is_empty() && !e.is_empty() => format!("{s} → {e}"),
+        _ => "Waiting".to_string(),
+    }
+}
+
 fn format_bollinger_band(lower: Option<f64>, upper: Option<f64>) -> String {
     match (lower, upper) {
         (Some(lower), Some(upper)) => format!("{} - {}", format_optional_price(Some(lower)), format_optional_price(Some(upper))),
@@ -1536,6 +2078,35 @@ fn format_signal_strength(value: Option<f64>) -> String {
     value
         .map(|value| format!("{:.0}%", (value * 100.0).clamp(0.0, 999.0)))
         .unwrap_or_else(|| "Waiting".to_string())
+}
+
+fn format_rsi_buy_strength(rsi: Option<f64>) -> String {
+    match rsi {
+        Some(rsi) => {
+            let value = ((50.0 - rsi) / 50.0).clamp(0.0, 1.0);
+            format!("{:.0}%", value * 100.0)
+        }
+        None => "Waiting".to_string(),
+    }
+}
+
+fn format_rsi_sell_strength(rsi: Option<f64>) -> String {
+    match rsi {
+        Some(rsi) => {
+            let value = ((rsi - 50.0) / 50.0).clamp(0.0, 1.0);
+            format!("{:.0}%", value * 100.0)
+        }
+        None => "Waiting".to_string(),
+    }
+}
+
+fn format_ma_bias(fast: Option<f64>, slow: Option<f64>) -> String {
+    match (fast, slow) {
+        (Some(f), Some(s)) if f > s => "Bullish (MA7 > MA21)".to_string(),
+        (Some(f), Some(s)) if f < s => "Bearish (MA7 < MA21)".to_string(),
+        (Some(_), Some(_)) => "Neutral".to_string(),
+        _ => "Waiting".to_string(),
+    }
 }
 
 fn format_last_trade(kind: Option<String>, quantity: Option<f64>, price: Option<f64>) -> String {
@@ -1581,6 +2152,7 @@ async fn start_checkout(
     reseller_token: Option<String>,
     lang_path: &str,
 ) -> Result<(), String> {
+    let (pricing_locale_hint, pricing_timezone_hint) = browser_pricing_hints();
     let body = if let Some(code) = coupon_code.clone() {
         serde_json::json!({
             "tier": tier,
@@ -1589,6 +2161,8 @@ async fn start_checkout(
             "coupon_code": code,
             "reseller_token": reseller_token,
             "user_username": "",
+            "pricing_locale_hint": pricing_locale_hint,
+            "pricing_timezone_hint": pricing_timezone_hint,
         })
     } else {
         serde_json::json!({
@@ -1597,6 +2171,8 @@ async fn start_checkout(
             "payment_method": payment_method,
             "reseller_token": reseller_token,
             "user_username": "",
+            "pricing_locale_hint": pricing_locale_hint,
+            "pricing_timezone_hint": pricing_timezone_hint,
         })
     };
     let value: serde_json::Value = match grpc_json("POST", "/api/payment/create", Some(body.to_string())).await {

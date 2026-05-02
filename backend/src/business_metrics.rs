@@ -1,9 +1,9 @@
-use std::{collections::HashMap, env, sync::Arc};
+use std::{collections::HashMap, sync::Arc};
 
-use axum::{Extension, Json, extract::Path};
+use axum::{extract::Path, Extension, Json};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::{PgPool, Row, types::Json as SqlxJson};
+use sqlx::{types::Json as SqlxJson, PgPool, Row};
 use thiserror::Error;
 
 use crate::shared::postgres;
@@ -94,9 +94,9 @@ pub struct MetricsDelta {
 impl BusinessMetricsService {
     pub async fn new_from_env() -> Result<Self, BusinessMetricsError> {
         dotenvy::dotenv().ok();
-        let database_url = env::var("POSTGRES_DATABASE_URL")
-            .or_else(|_| env::var("DATABASE_URL"))
-            .map_err(|_| BusinessMetricsError::Database("POSTGRES_DATABASE_URL is required".into()))?;
+        let database_url = postgres::database_url_from_env().map_err(|_| {
+            BusinessMetricsError::Database("POSTGRES_DATABASE_URL is required".into())
+        })?;
         let pool = postgres::connect(&database_url, 1, 5)
             .await
             .map_err(|e| BusinessMetricsError::Database(e.to_string()))?;
@@ -132,28 +132,31 @@ impl BusinessMetricsService {
             return Ok(false);
         }
 
-        let current = self.get_month_tx(&mut tx, month).await?.unwrap_or_else(|| BusinessMetricsMonth {
-            month: month.to_string(),
-            revenue_gross: 0.0,
-            revenue_net: 0.0,
-            refunds: 0.0,
-            chargebacks: 0.0,
-            mrr: 0.0,
-            arr: 0.0,
-            churn_rate: 0.0,
-            active_subscriptions: 0,
-            new_subscriptions: 0,
-            canceled_subscriptions: 0,
-            reactivated_subscriptions: 0,
-            trials_started: 0,
-            trials_converted: 0,
-            tier_purchases: HashMap::new(),
-            arpu: None,
-            ltv: None,
-            gross_margin: None,
-            notes: None,
-            updated_at: None,
-        });
+        let current =
+            self.get_month_tx(&mut tx, month)
+                .await?
+                .unwrap_or_else(|| BusinessMetricsMonth {
+                    month: month.to_string(),
+                    revenue_gross: 0.0,
+                    revenue_net: 0.0,
+                    refunds: 0.0,
+                    chargebacks: 0.0,
+                    mrr: 0.0,
+                    arr: 0.0,
+                    churn_rate: 0.0,
+                    active_subscriptions: 0,
+                    new_subscriptions: 0,
+                    canceled_subscriptions: 0,
+                    reactivated_subscriptions: 0,
+                    trials_started: 0,
+                    trials_converted: 0,
+                    tier_purchases: HashMap::new(),
+                    arpu: None,
+                    ltv: None,
+                    gross_margin: None,
+                    notes: None,
+                    updated_at: None,
+                });
 
         let mut tier_purchases = current.tier_purchases.clone();
         for (tier, count) in delta.tier_purchases {
@@ -172,7 +175,8 @@ impl BusinessMetricsService {
             active_subscriptions: current.active_subscriptions + delta.active_subscriptions,
             new_subscriptions: current.new_subscriptions + delta.new_subscriptions,
             canceled_subscriptions: current.canceled_subscriptions + delta.canceled_subscriptions,
-            reactivated_subscriptions: current.reactivated_subscriptions + delta.reactivated_subscriptions,
+            reactivated_subscriptions: current.reactivated_subscriptions
+                + delta.reactivated_subscriptions,
             trials_started: current.trials_started + delta.trials_started,
             trials_converted: current.trials_converted + delta.trials_converted,
             tier_purchases,
@@ -208,10 +212,7 @@ impl BusinessMetricsService {
         Ok(rows > 0)
     }
 
-    pub async fn release_webhook_event(
-        &self,
-        event_id: &str,
-    ) -> Result<(), BusinessMetricsError> {
+    pub async fn release_webhook_event(&self, event_id: &str) -> Result<(), BusinessMetricsError> {
         sqlx::query("DELETE FROM stripe_webhook_events WHERE event_id = $1")
             .bind(event_id.trim())
             .execute(&self.pool)
@@ -274,24 +275,74 @@ impl BusinessMetricsService {
         let existing = self.get_month(&payload.month).await?;
         let resolved = BusinessMetricsMonth {
             month: payload.month.clone(),
-            revenue_gross: payload.revenue_gross.or_else(|| existing.as_ref().map(|m| m.revenue_gross)).unwrap_or(0.0),
-            revenue_net: payload.revenue_net.or_else(|| existing.as_ref().map(|m| m.revenue_net)).unwrap_or(0.0),
-            refunds: payload.refunds.or_else(|| existing.as_ref().map(|m| m.refunds)).unwrap_or(0.0),
-            chargebacks: payload.chargebacks.or_else(|| existing.as_ref().map(|m| m.chargebacks)).unwrap_or(0.0),
-            mrr: payload.mrr.or_else(|| existing.as_ref().map(|m| m.mrr)).unwrap_or(0.0),
-            arr: payload.arr.or_else(|| existing.as_ref().map(|m| m.arr)).unwrap_or(0.0),
-            churn_rate: payload.churn_rate.or_else(|| existing.as_ref().map(|m| m.churn_rate)).unwrap_or(0.0),
-            active_subscriptions: payload.active_subscriptions.or_else(|| existing.as_ref().map(|m| m.active_subscriptions)).unwrap_or(0),
-            new_subscriptions: payload.new_subscriptions.or_else(|| existing.as_ref().map(|m| m.new_subscriptions)).unwrap_or(0),
-            canceled_subscriptions: payload.canceled_subscriptions.or_else(|| existing.as_ref().map(|m| m.canceled_subscriptions)).unwrap_or(0),
-            reactivated_subscriptions: payload.reactivated_subscriptions.or_else(|| existing.as_ref().map(|m| m.reactivated_subscriptions)).unwrap_or(0),
-            trials_started: payload.trials_started.or_else(|| existing.as_ref().map(|m| m.trials_started)).unwrap_or(0),
-            trials_converted: payload.trials_converted.or_else(|| existing.as_ref().map(|m| m.trials_converted)).unwrap_or(0),
-            tier_purchases: payload.tier_purchases.or_else(|| existing.as_ref().map(|m| m.tier_purchases.clone())).unwrap_or_default(),
-            arpu: payload.arpu.or_else(|| existing.as_ref().and_then(|m| m.arpu)),
-            ltv: payload.ltv.or_else(|| existing.as_ref().and_then(|m| m.ltv)),
-            gross_margin: payload.gross_margin.or_else(|| existing.as_ref().and_then(|m| m.gross_margin)),
-            notes: payload.notes.or_else(|| existing.as_ref().and_then(|m| m.notes.clone())),
+            revenue_gross: payload
+                .revenue_gross
+                .or_else(|| existing.as_ref().map(|m| m.revenue_gross))
+                .unwrap_or(0.0),
+            revenue_net: payload
+                .revenue_net
+                .or_else(|| existing.as_ref().map(|m| m.revenue_net))
+                .unwrap_or(0.0),
+            refunds: payload
+                .refunds
+                .or_else(|| existing.as_ref().map(|m| m.refunds))
+                .unwrap_or(0.0),
+            chargebacks: payload
+                .chargebacks
+                .or_else(|| existing.as_ref().map(|m| m.chargebacks))
+                .unwrap_or(0.0),
+            mrr: payload
+                .mrr
+                .or_else(|| existing.as_ref().map(|m| m.mrr))
+                .unwrap_or(0.0),
+            arr: payload
+                .arr
+                .or_else(|| existing.as_ref().map(|m| m.arr))
+                .unwrap_or(0.0),
+            churn_rate: payload
+                .churn_rate
+                .or_else(|| existing.as_ref().map(|m| m.churn_rate))
+                .unwrap_or(0.0),
+            active_subscriptions: payload
+                .active_subscriptions
+                .or_else(|| existing.as_ref().map(|m| m.active_subscriptions))
+                .unwrap_or(0),
+            new_subscriptions: payload
+                .new_subscriptions
+                .or_else(|| existing.as_ref().map(|m| m.new_subscriptions))
+                .unwrap_or(0),
+            canceled_subscriptions: payload
+                .canceled_subscriptions
+                .or_else(|| existing.as_ref().map(|m| m.canceled_subscriptions))
+                .unwrap_or(0),
+            reactivated_subscriptions: payload
+                .reactivated_subscriptions
+                .or_else(|| existing.as_ref().map(|m| m.reactivated_subscriptions))
+                .unwrap_or(0),
+            trials_started: payload
+                .trials_started
+                .or_else(|| existing.as_ref().map(|m| m.trials_started))
+                .unwrap_or(0),
+            trials_converted: payload
+                .trials_converted
+                .or_else(|| existing.as_ref().map(|m| m.trials_converted))
+                .unwrap_or(0),
+            tier_purchases: payload
+                .tier_purchases
+                .or_else(|| existing.as_ref().map(|m| m.tier_purchases.clone()))
+                .unwrap_or_default(),
+            arpu: payload
+                .arpu
+                .or_else(|| existing.as_ref().and_then(|m| m.arpu)),
+            ltv: payload
+                .ltv
+                .or_else(|| existing.as_ref().and_then(|m| m.ltv)),
+            gross_margin: payload
+                .gross_margin
+                .or_else(|| existing.as_ref().and_then(|m| m.gross_margin)),
+            notes: payload
+                .notes
+                .or_else(|| existing.as_ref().and_then(|m| m.notes.clone())),
             updated_at: Some(Utc::now()),
         };
 
@@ -308,7 +359,10 @@ impl BusinessMetricsService {
         Ok(())
     }
 
-    async fn upsert_resolved(&self, resolved: &BusinessMetricsMonth) -> Result<(), BusinessMetricsError> {
+    async fn upsert_resolved(
+        &self,
+        resolved: &BusinessMetricsMonth,
+    ) -> Result<(), BusinessMetricsError> {
         let mut tx = self
             .pool
             .begin()
@@ -433,7 +487,11 @@ pub async fn upsert_business_metric(
     Extension(service): Extension<Arc<BusinessMetricsService>>,
     Json(payload): Json<BusinessMetricsUpsertRequest>,
 ) -> Result<Json<BusinessMetricsMonth>, (axum::http::StatusCode, String)> {
-    service.upsert_month(payload).await.map(Json).map_err(map_err)
+    service
+        .upsert_month(payload)
+        .await
+        .map(Json)
+        .map_err(map_err)
 }
 
 pub async fn delete_business_metric(
@@ -481,7 +539,9 @@ fn validate_month(month: &str) -> Result<(), BusinessMetricsError> {
     Ok(())
 }
 
-fn row_to_metrics(row: sqlx::postgres::PgRow) -> Result<BusinessMetricsMonth, BusinessMetricsError> {
+fn row_to_metrics(
+    row: sqlx::postgres::PgRow,
+) -> Result<BusinessMetricsMonth, BusinessMetricsError> {
     let tier_purchases = row
         .try_get::<Option<SqlxJson<HashMap<String, i32>>>, _>("tier_purchases")
         .map_err(|e| BusinessMetricsError::Database(e.to_string()))?
@@ -489,26 +549,64 @@ fn row_to_metrics(row: sqlx::postgres::PgRow) -> Result<BusinessMetricsMonth, Bu
         .unwrap_or_default();
 
     Ok(BusinessMetricsMonth {
-        month: row.try_get("month").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        revenue_gross: row.try_get("revenue_gross").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        revenue_net: row.try_get("revenue_net").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        refunds: row.try_get("refunds").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        chargebacks: row.try_get("chargebacks").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        mrr: row.try_get("mrr").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        arr: row.try_get("arr").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        churn_rate: row.try_get("churn_rate").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        active_subscriptions: row.try_get("active_subscriptions").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        new_subscriptions: row.try_get("new_subscriptions").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        canceled_subscriptions: row.try_get("canceled_subscriptions").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        reactivated_subscriptions: row.try_get("reactivated_subscriptions").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        trials_started: row.try_get("trials_started").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        trials_converted: row.try_get("trials_converted").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        month: row
+            .try_get("month")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        revenue_gross: row
+            .try_get("revenue_gross")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        revenue_net: row
+            .try_get("revenue_net")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        refunds: row
+            .try_get("refunds")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        chargebacks: row
+            .try_get("chargebacks")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        mrr: row
+            .try_get("mrr")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        arr: row
+            .try_get("arr")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        churn_rate: row
+            .try_get("churn_rate")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        active_subscriptions: row
+            .try_get("active_subscriptions")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        new_subscriptions: row
+            .try_get("new_subscriptions")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        canceled_subscriptions: row
+            .try_get("canceled_subscriptions")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        reactivated_subscriptions: row
+            .try_get("reactivated_subscriptions")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        trials_started: row
+            .try_get("trials_started")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        trials_converted: row
+            .try_get("trials_converted")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
         tier_purchases,
-        arpu: row.try_get("arpu").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        ltv: row.try_get("ltv").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        gross_margin: row.try_get("gross_margin").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        notes: row.try_get("notes").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
-        updated_at: row.try_get("updated_at").map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        arpu: row
+            .try_get("arpu")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        ltv: row
+            .try_get("ltv")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        gross_margin: row
+            .try_get("gross_margin")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        notes: row
+            .try_get("notes")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
+        updated_at: row
+            .try_get("updated_at")
+            .map_err(|e| BusinessMetricsError::Database(e.to_string()))?,
     })
 }
 

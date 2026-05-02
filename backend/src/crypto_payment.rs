@@ -232,6 +232,10 @@ struct PaymentIntent {
     tier_name: Option<String>,
     #[serde(default)]
     billing_period: Option<String>,
+    #[serde(default)]
+    coupon_code: Option<String>,
+    #[serde(default)]
+    coupon_redeemed: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
@@ -304,6 +308,7 @@ impl CryptoPaymentService {
         reseller_price_cents: Option<i64>,
         tier_name: Option<String>,
         billing_period: Option<String>,
+        coupon_code: Option<String>,
     ) -> Result<CryptoInvoiceResponse, CryptoGatewayError> {
         if amount_cents <= 0 {
             return Err(CryptoGatewayError::bad_request("Invalid amount"));
@@ -391,6 +396,8 @@ impl CryptoPaymentService {
             reseller_price_cents,
             tier_name,
             billing_period,
+            coupon_code,
+            coupon_redeemed: false,
         };
 
         let invoice_id = intent.id.to_string();
@@ -621,11 +628,12 @@ impl CryptoPaymentService {
                         .billing_period
                         .clone()
                         .unwrap_or_else(|| "monthly".to_string());
-                    let monthly_amount = if billing_period == "annual" {
-                        amount_dollars / 12.0
-                    } else {
-                        amount_dollars
-                    };
+                    let monthly_amount =
+                        if billing_period == "annual" || billing_period == "annual_installments" {
+                            amount_dollars / 12.0
+                        } else {
+                            amount_dollars
+                        };
                     delta.mrr = monthly_amount;
                     delta.arr = monthly_amount * 12.0;
                     let _ = metrics_service.apply_delta(&event_id, &month, delta).await;
@@ -988,6 +996,36 @@ impl CryptoPaymentService {
             billing_period: intent.billing_period.clone(),
         })
     }
+
+    /// If a confirmed crypto invoice carried a coupon and it has not yet been
+    /// counted, atomically flip `coupon_redeemed=true` and return the code so
+    /// the caller can bump the central redemption counter exactly once. The
+    /// flag is persisted before returning so a process restart between this
+    /// call and the counter bump cannot double-count.
+    pub async fn take_unredeemed_coupon(&self, invoice_id: &str) -> Option<String> {
+        let intent_id = parse_uuid(invoice_id).ok()?;
+        let snapshot = {
+            let mut intents = self.intents.write().await;
+            let intent = intents.get_mut(&intent_id)?;
+            if !matches!(intent.status, PaymentStatus::Confirmed) {
+                return None;
+            }
+            if intent.coupon_redeemed {
+                return None;
+            }
+            let code = intent.coupon_code.clone()?;
+            intent.coupon_redeemed = true;
+            (intent.clone(), code)
+        };
+        let (intent, code) = snapshot;
+        if let Err(err) = self.persist_state().await {
+            tracing::warn!("failed to persist coupon_redeemed flag: {err}");
+        }
+        if let Err(err) = self.store.upsert_payment(&intent).await {
+            tracing::warn!("failed to store coupon_redeemed flag: {err}");
+        }
+        Some(code)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1123,8 +1161,7 @@ struct CryptoPaymentStore {
 impl CryptoPaymentStore {
     async fn new_from_env() -> Result<Self, sqlx::Error> {
         dotenvy::dotenv().ok();
-        let database_url = std::env::var("POSTGRES_DATABASE_URL")
-            .or_else(|_| std::env::var("DATABASE_URL"))
+        let database_url = crate::shared::postgres::database_url_from_env()
             .map_err(|err| sqlx::Error::Configuration(Box::new(err)))?;
         let pool = crate::shared::postgres::connect(&database_url, 1, 5).await?;
         let _ = crate::shared::postgres::try_enable_pg_stat_statements(&pool).await;
@@ -1174,6 +1211,14 @@ impl CryptoPaymentStore {
         .execute(&pool)
         .await?;
 
+        // Forward-compatible additions for older deployments.
+        for stmt in [
+            "ALTER TABLE crypto_payments ADD COLUMN IF NOT EXISTS coupon_code TEXT",
+            "ALTER TABLE crypto_payments ADD COLUMN IF NOT EXISTS coupon_redeemed BOOLEAN NOT NULL DEFAULT FALSE",
+        ] {
+            sqlx::query(stmt).execute(&pool).await?;
+        }
+
         Ok(Self { pool })
     }
 
@@ -1185,12 +1230,14 @@ impl CryptoPaymentStore {
                 invoice_id, chain, chain_id, token_symbol, token_address, recipient,
                 amount_cents, amount_expected, amount_minimum, tx_hash, status,
                 created_at, confirmed_at, user_id, user_email, user_username,
-                reseller_id, reseller_link_id, reseller_price_cents, tier_name, billing_period
+                reseller_id, reseller_link_id, reseller_price_cents, tier_name, billing_period,
+                coupon_code, coupon_redeemed
             ) VALUES (
                 $1, $2, $3, $4, $5, $6,
                 $7, $8, $9, $10, $11,
                 $12, $13, $14, $15, $16,
-                $17, $18, $19, $20, $21
+                $17, $18, $19, $20, $21,
+                $22, $23
             )
             ON CONFLICT (invoice_id) DO UPDATE
             SET chain = EXCLUDED.chain,
@@ -1212,7 +1259,9 @@ impl CryptoPaymentStore {
                 reseller_link_id = EXCLUDED.reseller_link_id,
                 reseller_price_cents = EXCLUDED.reseller_price_cents,
                 tier_name = EXCLUDED.tier_name,
-                billing_period = EXCLUDED.billing_period
+                billing_period = EXCLUDED.billing_period,
+                coupon_code = EXCLUDED.coupon_code,
+                coupon_redeemed = EXCLUDED.coupon_redeemed
             "#,
         )
         .bind(intent.id)
@@ -1236,11 +1285,13 @@ impl CryptoPaymentStore {
         .bind(intent.reseller_price_cents)
         .bind(intent.tier_name.clone())
         .bind(intent.billing_period.clone())
+        .bind(intent.coupon_code.clone())
+        .bind(intent.coupon_redeemed)
         .execute(&self.pool)
-            .await
-            .map_err(|e| {
-                CryptoGatewayError::internal(format!("Failed to write payment record: {e}"))
-            })?;
+        .await
+        .map_err(|e| {
+            CryptoGatewayError::internal(format!("Failed to write payment record: {e}"))
+        })?;
         Ok(())
     }
 }
@@ -1308,6 +1359,7 @@ pub async fn crypto_status(
     Extension(reseller_service): Extension<Arc<ResellerService>>,
     Extension(auth_service): Extension<Arc<AuthService>>,
     Extension(business_metrics): Extension<Arc<crate::business_metrics::BusinessMetricsService>>,
+    Extension(coupon_service): Extension<Arc<crate::coupons::CouponService>>,
     Path(invoice_id): Path<String>,
     headers: HeaderMap,
     Query(query): Query<CryptoStatusQuery>,
@@ -1325,6 +1377,19 @@ pub async fn crypto_status(
     let response = crypto_service.get_status(&invoice_id, None).await?;
 
     if response.status == "confirmed" {
+        // Bump the central coupon counter exactly once per confirmed crypto
+        // invoice that carried a coupon. Stripe enforces its own count for the
+        // Stripe path, so we only do this here.
+        if let Some(code) = crypto_service.take_unredeemed_coupon(&invoice_id).await {
+            if let Err(err) = coupon_service.record_redemption(&code).await {
+                tracing::warn!(
+                    "failed to record coupon redemption for {} on invoice {}: {}",
+                    code,
+                    invoice_id,
+                    err
+                );
+            }
+        }
         if let Some(meta) = crypto_service.get_reseller_metadata(&invoice_id).await {
             if let Some(price_cents) = meta.reseller_price_cents {
                 let link_id = meta
@@ -1364,11 +1429,12 @@ pub async fn crypto_status(
                 .billing_period
                 .clone()
                 .unwrap_or_else(|| "monthly".to_string());
-            let monthly_amount = if billing_period == "annual" {
-                amount_dollars / 12.0
-            } else {
-                amount_dollars
-            };
+            let monthly_amount =
+                if billing_period == "annual" || billing_period == "annual_installments" {
+                    amount_dollars / 12.0
+                } else {
+                    amount_dollars
+                };
             delta.mrr = monthly_amount;
             delta.arr = monthly_amount * 12.0;
             let _ = business_metrics.apply_delta(&event_id, &month, delta).await;
