@@ -122,6 +122,12 @@ contract SwapNoFee is ReferralSystem {
     * @param receiver The recipient address for the output tokens.
     */
     function _SwapTokens(address tokenIn, address tokenOut, uint256 amountIn, address receiver, PayTypes.DEX dex, bytes calldata extraData) internal returns(bool success, uint256 result) {
+        // Aggregator routes carry their own (router, minAmountOut, calldata)
+        // and bypass the simple minAmountOut decode below.
+        if (dex == PayTypes.DEX.Aggregator) {
+            return SwapTokens.Aggregator(tokenIn, tokenOut, amountIn, receiver, extraData);
+        }
+
         uint256 minAmountOut = 1;
         if (extraData.length >= 32 && dex != PayTypes.DEX.Curve) {
             minAmountOut = abi.decode(extraData, (uint256));

@@ -1,0 +1,15 @@
+{
+  "_comment": "Base mainnet has no native USDT yet; usdt is set to address(0) and the contract falls back to USDC for referral payouts.",
+  "usdt": "0x0000000000000000000000000000000000000000",
+  "usdc": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+  "tokens": [
+    "0x4200000000000000000000000000000000000006"
+  ],
+  "aggregators": [
+    "0x71041dddad3595F9CEd3DcCFBe3D1F4b0a16Bb70"
+  ],
+  "heartbeats": [1200],
+  "labels": [
+    "WETH/USD"
+  ]
+}

@@ -1,0 +1,17 @@
+{
+  "usdt": "0xdAC17F958D2ee523a2206206994597C13D831ec7",
+  "usdc": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+  "tokens": [
+    "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+    "0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599"
+  ],
+  "aggregators": [
+    "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419",
+    "0xF4030086522a5bEEa4988F8cA5B36dbC97BeE88c"
+  ],
+  "heartbeats": [3600, 3600],
+  "labels": [
+    "WETH/USD",
+    "WBTC/USD"
+  ]
+}

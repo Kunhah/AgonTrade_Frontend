@@ -44,6 +44,9 @@ library SwapTokens {
 
     uint256 private constant MAX_CURVE_COINS = 32; // safe upper bound; adjust if you know pools bigger
 
+    error AggregatorCallFailed(address router, bytes returnData);
+    error AggregatorOutputBelowMinimum(uint256 actual, uint256 minimum);
+
     /**
      * @dev Internal helper to safely set allowance for `spender` to `amount`.
      *      For maximum compatibility with non-standard ERC20s, we first set to 0 then to amount.
@@ -278,6 +281,53 @@ library SwapTokens {
         address outTokenAddr = ICurveFi(curvePool).coins(uint256(uint128(j)));
         if (receiver != address(this)) {
             IERC20(outTokenAddr).safeTransfer(receiver, amountOut);
+        }
+
+        return (true, amountOut);
+    }
+
+    /**
+     * @dev Generic external-aggregator swap (1inch / 0x / Paraswap / ...).
+     *      The off-chain client packs `(address router, uint256 minAmountOut, bytes calldata)`
+     *      into `extraData`. We approve the router for `amountIn` of `tokenIn`,
+     *      record the receiver's `tokenOut` balance, low-level-call the router
+     *      with the supplied calldata, then verify the realized output
+     *      against `minAmountOut`.
+     *
+     *      The router itself enforces internal slippage; the explicit
+     *      `minAmountOut` check is defense-in-depth in case the router is
+     *      misconfigured or returns a tx that swaps to a different recipient.
+     */
+    function Aggregator(
+        address tokenIn,
+        address tokenOut,
+        uint256 amountIn,
+        address receiver,
+        bytes calldata extraData
+    ) internal returns (bool, uint256) {
+        (address router, uint256 minAmountOut, bytes memory routerCalldata) =
+            abi.decode(extraData, (address, uint256, bytes));
+
+        ensureApprove(tokenIn, router, amountIn);
+
+        uint256 balanceBefore = IERC20(tokenOut).balanceOf(address(this));
+
+        (bool ok, bytes memory ret) = router.call(routerCalldata);
+        if (!ok) {
+            revert AggregatorCallFailed(router, ret);
+        }
+
+        uint256 balanceAfter = IERC20(tokenOut).balanceOf(address(this));
+        // Routers vary on whether they send output to msg.sender or to the
+        // recipient encoded in calldata; we only trust the realized balance
+        // delta on this contract.
+        uint256 amountOut = balanceAfter - balanceBefore;
+        if (amountOut < minAmountOut) {
+            revert AggregatorOutputBelowMinimum(amountOut, minAmountOut);
+        }
+
+        if (receiver != address(this) && amountOut > 0) {
+            IERC20(tokenOut).safeTransfer(receiver, amountOut);
         }
 
         return (true, amountOut);

@@ -57,7 +57,11 @@ library PayTypes {
         mStable,
         GMX,
         BinanceDex,
-        HuobiDex
+        HuobiDex,
+        // Generic external aggregator (1inch, 0x, Paraswap, ...). The off-chain
+        // aggregator client packages router + raw calldata + minAmountOut into
+        // SwapStep.data and the contract just forwards the call.
+        Aggregator
     }
 
     //event Batch(bytes32 hash, uint256 nonce);

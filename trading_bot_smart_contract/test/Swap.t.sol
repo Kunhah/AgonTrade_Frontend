@@ -7,10 +7,19 @@ import { Swap } from "../src/Swap.sol";
 import { ReferralSystem } from "../src/Referral.sol";
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import { MockERC20 } from "./mocks/MockERC20.sol";
+import { MockPriceFeed } from "./mocks/MockPriceFeed.sol";
+import { IPriceFeed } from "../src/interfaces/IPriceFeed.sol";
 import { PayTypes } from "../src/libs/PayTypes.sol";
+
+/// @dev Shared helper: build a single-element feeBps array of zeros so legacy
+///      tests that don't exercise fees can call the new BatchSwap signature.
+function _zeroFeeBps(uint256 n) pure returns (uint16[] memory arr) {
+    arr = new uint16[](n);
+}
 
 contract SwapTest is Test {
     Swap swap;
+    MockPriceFeed priceFeed;
     MockERC20 tokenA;
     MockERC20 tokenB;
 
@@ -18,7 +27,8 @@ contract SwapTest is Test {
     address referrer = address(0x456);
 
     function setUp() public {
-        swap = new Swap();
+        priceFeed = new MockPriceFeed(address(0), address(0));
+        swap = new Swap(IPriceFeed(address(priceFeed)));
         tokenA = new MockERC20("tokenA", "tokenA", 18);
         tokenB = new MockERC20("tokenB", "tokenB", 18);
 
@@ -48,7 +58,7 @@ contract SwapTest is Test {
         batch[0] = s;
 
         vm.prank(user);
-        swap.BatchSwap(batch);
+        swap.BatchSwap(batch, _zeroFeeBps(batch.length));
 
         assertEq(tokenA.balanceOf(user), 900 ether);
     }
@@ -56,6 +66,7 @@ contract SwapTest is Test {
 
 contract ReferralTest is Test {
     Swap ref;
+    MockPriceFeed priceFeed;
     address owner = address(this);
     address seller = address(0xAAA);
     address user1 = address(0x111);
@@ -64,7 +75,8 @@ contract ReferralTest is Test {
 
     function setUp() public {
         token = new MockERC20("token", "token", 18);
-        ref = new Swap();
+        priceFeed = new MockPriceFeed(address(0), address(token));
+        ref = new Swap(IPriceFeed(address(priceFeed)));
         token.mint(user1, 1_000 ether);
     }
 
@@ -84,13 +96,15 @@ contract ReferralTest is Test {
 // Additional comprehensive tests
 contract SwapExtendedTest is Test {
     Swap swap;
+    MockPriceFeed priceFeed;
     MockERC20 tokenA;
     MockERC20 tokenB;
     address user = address(0x1234);
     address ref = address(0x9999);
 
     function setUp() public {
-        swap = new Swap();
+        priceFeed = new MockPriceFeed(address(0), address(0));
+        swap = new Swap(IPriceFeed(address(priceFeed)));
         tokenA = new MockERC20("tokenA", "tokenA", 18);
         tokenB = new MockERC20("tokenB", "tokenB", 18);
 
@@ -126,7 +140,7 @@ contract SwapExtendedTest is Test {
         batch[0] = S;
 
         vm.prank(user);
-        swap.BatchSwap(batch);
+        swap.BatchSwap(batch, _zeroFeeBps(batch.length));
 
         assertEq(tokenA.balanceOf(user), 9700 ether);
     }
@@ -151,12 +165,13 @@ contract SwapExtendedTest is Test {
 
         vm.prank(user);
         vm.expectRevert();
-        swap.BatchSwap(batch);
+        swap.BatchSwap(batch, _zeroFeeBps(batch.length));
     }
 }
 
 contract ReferralAdvancedTest is Test {
     Swap ref;
+    MockPriceFeed priceFeed;
     MockERC20 token;
     address owner = address(this);
     address L1 = address(0x111);
@@ -167,8 +182,9 @@ contract ReferralAdvancedTest is Test {
     address user = address(0x999);
 
     function setUp() public {
-        ref = new Swap();
         token = new MockERC20("token", "token", 18);
+        priceFeed = new MockPriceFeed(address(0), address(token));
+        ref = new Swap(IPriceFeed(address(priceFeed)));
         token.mint(user, 10_000 ether);
 
         ref.modifySeller(L1, true);
@@ -223,12 +239,14 @@ contract ReferralAdvancedTest is Test {
 // ----------------------------
 contract SwapFuzzTest is Test {
     Swap swap;
+    MockPriceFeed priceFeed;
     MockERC20 tokenA;
     MockERC20 tokenB;
     address user = address(0xCAFE);
 
     function setUp() public {
-        swap = new Swap();
+        priceFeed = new MockPriceFeed(address(0), address(0));
+        swap = new Swap(IPriceFeed(address(priceFeed)));
         tokenA = new MockERC20("tokenA", "tokenA", 18);
         tokenB = new MockERC20("tokenB", "tokenB", 18);
 
@@ -260,7 +278,7 @@ contract SwapFuzzTest is Test {
         vm.prank(user);
         // Expect the call to either succeed or gracefully return false inside BatchSwap
         // We just ensure it does not revert under reasonable amounts
-        try swap.BatchSwap(toArray(S)) {
+        try swap.BatchSwap(toArray(S), _zeroFeeBps(1)) {
         } catch {
             // ok if it reverts for weird internal states; fuzz should not cause panic
         }
@@ -278,6 +296,7 @@ contract SwapFuzzTest is Test {
 
 contract ReferralFuzzTest is Test {
     Swap ref;
+    MockPriceFeed priceFeed;
     MockERC20 token;
 
     address root = address(this);
@@ -289,8 +308,9 @@ contract ReferralFuzzTest is Test {
     address user = address(0xF6);
 
     function setUp() public {
-        ref = new Swap();
         token = new MockERC20("token", "token", 18);
+        priceFeed = new MockPriceFeed(address(0), address(token));
+        ref = new Swap(IPriceFeed(address(priceFeed)));
         token.mint(user, 100_000 ether);
 
         // approve sellers
