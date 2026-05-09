@@ -59,6 +59,7 @@ mod shared;
 mod statistics;
 mod stripe_payment;
 mod wallet_service;
+mod featured_leaders_service;
 mod websocket_proxy;
 
 use affiliate::{
@@ -85,6 +86,7 @@ use notification_service::NotificationService;
 use reseller::ResellerService;
 use stripe_payment::StripeService;
 use wallet_service::{WalletError, WalletService};
+use featured_leaders_service::{FeaturedLeadersError, FeaturedLeadersService};
 use websocket_proxy::{public_copy_source_websocket_handler, websocket_handler};
 
 const ADMIN_API_PREFIX: &str = "/api/vault-9f3c7b";
@@ -620,6 +622,7 @@ async fn main() {
             .expect("Failed to init notification service"),
     );
     let wallet_service = Arc::new(WalletService::new_from_env().await);
+    let featured_leaders_service = Arc::new(FeaturedLeadersService::new_from_env().await);
     tokio::spawn(
         notification_service
             .clone()
@@ -1256,6 +1259,7 @@ async fn main() {
         .route("/api/config/referral", get(referral_config_handler))
         .route("/api/wallet/link", post(wallet_link_handler))
         .route("/api/wallet/me", get(wallet_get_handler))
+        .route("/api/marketplace/featured-leaders", get(featured_leaders_handler))
         // WebSocket proxy
         .route("/ws/{bot_id}", get(websocket_handler))
         .route(
@@ -1285,6 +1289,7 @@ async fn main() {
         .layer(Extension(marketplace_service))
         .layer(Extension(notification_service))
         .layer(Extension(wallet_service))
+        .layer(Extension(featured_leaders_service))
         .layer(Extension(business_metrics_service))
         .layer(Extension(admin_trap_guard))
         .layer(cors)
@@ -1918,6 +1923,24 @@ async fn wallet_get_handler(
         }),
         None => serde_json::json!({ "linked": false, "chain": chain }),
     }))
+}
+
+async fn featured_leaders_handler(
+    Extension(service): Extension<Arc<FeaturedLeadersService>>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let response = service.list().await.map_err(map_featured_leaders_error)?;
+    Ok(Json(serde_json::to_value(response).unwrap_or_default()))
+}
+
+fn map_featured_leaders_error(err: FeaturedLeadersError) -> (StatusCode, String) {
+    match err {
+        FeaturedLeadersError::Unavailable => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            "featured leaders service unavailable".to_string(),
+        ),
+        FeaturedLeadersError::Database(msg) => (StatusCode::BAD_GATEWAY, msg),
+        FeaturedLeadersError::Serialization(msg) => (StatusCode::INTERNAL_SERVER_ERROR, msg),
+    }
 }
 
 fn map_wallet_error(err: WalletError) -> (StatusCode, String) {
