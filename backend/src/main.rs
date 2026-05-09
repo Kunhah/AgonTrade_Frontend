@@ -3550,11 +3550,33 @@ async fn proxy_create_credential(
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client
+    let broker = payload.get("broker").and_then(|v| v.as_str()).unwrap_or("");
+    let label = payload.get("label").and_then(|v| v.as_str()).unwrap_or("");
+    let has_org = payload.get("org_id").and_then(|v| v.as_str()).is_some();
+    tracing::info!(
+        broker = %broker,
+        label = %label,
+        has_org = has_org,
+        "proxy_create_credential: forwarding to backend"
+    );
+    match api_client
         .post_json(&token, "/api/credentials", &payload)
         .await
-        .map(Json)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    {
+        Ok(value) => {
+            tracing::info!(broker = %broker, "proxy_create_credential: backend OK");
+            Ok(Json(value))
+        }
+        Err(e) => {
+            tracing::error!(
+                broker = %broker,
+                label = %label,
+                error = %e,
+                "proxy_create_credential: backend call failed -> 500"
+            );
+            Err(StatusCode::INTERNAL_SERVER_ERROR)
+        }
+    }
 }
 
 async fn proxy_rotate_credential(

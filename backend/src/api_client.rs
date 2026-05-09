@@ -404,10 +404,42 @@ impl ApiClient {
         body: Option<Vec<u8>>,
         headers: HashMap<String, String>,
     ) -> Result<Value, String> {
-        let (_, bytes, _) = self
+        let (status, bytes, content_type) = self
             .grpc_proxy(method, path, body.unwrap_or_default(), headers)
             .await?;
-        serde_json::from_slice::<Value>(&bytes).map_err(|e| e.to_string())
+        // Excerpt the body so we don't drown the log with megabytes if the
+        // upstream returns HTML / a giant payload.
+        let body_excerpt: String = String::from_utf8_lossy(&bytes)
+            .chars()
+            .take(512)
+            .collect();
+        if !(200..300).contains(&status) {
+            tracing::warn!(
+                method = %method,
+                path = %path,
+                upstream_status = status,
+                content_type = %content_type,
+                body_len = bytes.len(),
+                body_excerpt = %body_excerpt,
+                "grpc_json: upstream returned non-success status"
+            );
+            return Err(format!(
+                "upstream HTTP {} {} {}: {}",
+                status, method, path, body_excerpt
+            ));
+        }
+        serde_json::from_slice::<Value>(&bytes).map_err(|e| {
+            tracing::warn!(
+                method = %method,
+                path = %path,
+                upstream_status = status,
+                body_len = bytes.len(),
+                body_excerpt = %body_excerpt,
+                error = %e,
+                "grpc_json: failed to parse upstream JSON body"
+            );
+            format!("parse {} {}: {}", method, path, e)
+        })
     }
 
     async fn http_json(
