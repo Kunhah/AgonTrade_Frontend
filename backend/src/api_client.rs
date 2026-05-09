@@ -443,8 +443,17 @@ impl ApiClient {
         method: &str,
         path: &str,
         body: Option<Vec<u8>>,
-        headers: HashMap<String, String>,
+        mut headers: HashMap<String, String>,
     ) -> Result<Value, String> {
+        // Tell the bot's axum Json extractor that the body is JSON. Without
+        // this header, axum returns 415 Unsupported Media Type and the
+        // handler never runs. Only set when a body is actually present and
+        // no caller-supplied content-type is already in the map.
+        if body.as_ref().map(|b| !b.is_empty()).unwrap_or(false) {
+            headers
+                .entry("content-type".to_string())
+                .or_insert_with(|| "application/json".to_string());
+        }
         let (status, bytes, content_type) = self
             .grpc_proxy(method, path, body.unwrap_or_default(), headers)
             .await?;
