@@ -15,8 +15,14 @@ pub mod epochalquant_frontend {
     tonic::include_proto!("epochalquant.frontend");
 }
 
-use epochalquant_frontend::frontend_service_client::FrontendServiceClient;
-use epochalquant_frontend::ProxyRequest as FrontendProxyRequest;
+// The bot serves epochalquant.bot.BotService — that's the service whose
+// Proxy RPC we want here. epochalquant.frontend.FrontendService is the
+// service the frontend backend itself exposes (for inbound RPCs from
+// other services). Calling FrontendServiceClient::proxy on the bot's
+// gRPC port returns gRPC code Unimplemented because the bot doesn't
+// serve that service descriptor.
+use epochalquant_bot::bot_service_client::BotServiceClient;
+use epochalquant_bot::ProxyRequest as FrontendProxyRequest;
 
 // Data structures matching the backend
 #[derive(Debug, Serialize, Deserialize)]
@@ -390,7 +396,7 @@ impl ApiClient {
         body: Vec<u8>,
         headers: HashMap<String, String>,
     ) -> Result<(u16, Vec<u8>, String), String> {
-        let mut grpc_client = FrontendServiceClient::connect(self.grpc_base_url.clone())
+        let mut grpc_client = BotServiceClient::connect(self.grpc_base_url.clone())
             .await
             .map_err(|e| e.to_string())?;
 
