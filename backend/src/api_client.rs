@@ -346,9 +346,9 @@ impl ApiClient {
         let grpc_base_url = std::env::var("EPOCHALQUANT_BACKEND_GRPC_URL")
             .unwrap_or_else(|_| {
                 // Inside Docker (any compose layout), 127.0.0.1:5001 has no
-                // listener — every gRPC call fails with "transport error" and
-                // surfaces as a 500. Log loudly so the misconfig is obvious
-                // in startup output.
+                // listener — every gRPC call would fail with "transport
+                // error" and surface as a 500. Log loudly so the misconfig
+                // is obvious in startup output.
                 tracing::warn!(
                     "EPOCHALQUANT_BACKEND_GRPC_URL not set — defaulting to \
                      http://localhost:5001. In Docker this WILL fail; set it \
@@ -404,11 +404,33 @@ impl ApiClient {
             method: method.to_string(),
             path: path.to_string(),
             body,
-            headers,
+            headers: headers.clone(),
         };
 
+        // The bot's JwtAuthInterceptor reads "authorization" and "cookie"
+        // from the gRPC METADATA, not from the protobuf body's headers map.
+        // Without this, the interceptor rejects every call with
+        // Unauthenticated ("authorization token missing") before the
+        // handler runs. The handler also re-uses these metadata entries
+        // to forward auth onto the bot's internal HTTP request, so this
+        // is the single source of truth for caller identity.
+        let mut grpc_request = GrpcRequest::new(request);
+        let metadata = grpc_request.metadata_mut();
+        for key in ["authorization", "cookie", "x-internal-admin-secret", "x-api-key"] {
+            if let Some(value) = headers.get(key) {
+                if let Ok(parsed) = value.parse() {
+                    metadata.insert(key, parsed);
+                } else {
+                    tracing::warn!(
+                        header = %key,
+                        "grpc_proxy: failed to parse header into gRPC metadata; skipping"
+                    );
+                }
+            }
+        }
+
         let response = grpc_client
-            .proxy(GrpcRequest::new(request))
+            .proxy(grpc_request)
             .await
             .map_err(|e| e.to_string())?
             .into_inner();
