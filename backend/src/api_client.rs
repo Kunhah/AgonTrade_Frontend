@@ -338,7 +338,20 @@ pub struct ApiClient {
 impl ApiClient {
     pub fn new(base_url: String) -> Self {
         let grpc_base_url = std::env::var("EPOCHALQUANT_BACKEND_GRPC_URL")
-            .unwrap_or_else(|_| "http://127.0.0.1:5001".to_string());
+            .unwrap_or_else(|_| {
+                // Inside Docker (any compose layout), 127.0.0.1:5001 has no
+                // listener — every gRPC call fails with "transport error" and
+                // surfaces as a 500. Log loudly so the misconfig is obvious
+                // in startup output.
+                tracing::warn!(
+                    "EPOCHALQUANT_BACKEND_GRPC_URL not set — defaulting to \
+                     http://localhost:5001. In Docker this WILL fail; set it \
+                     to http://backend:5001 (legacy) or \
+                     http://backend-${{STACK_COLOR}}:5001 (blue/green)."
+                );
+                "http://localhost:5001".to_string()
+            });
+        tracing::info!(grpc_base_url = %grpc_base_url, "ApiClient initialized");
         let internal_admin_secret = std::env::var("BOT_INTERNAL_ADMIN_SECRET")
             .ok()
             .or_else(|| std::env::var("INTERNAL_SYNC_SECRET").ok())

@@ -521,9 +521,12 @@ async fn main() {
     tracing_subscriber::fmt::init();
     println!("🚀 Starting EpochalQuant Backend Server on 0.0.0.0:5000");
 
-    // Backend API base URL
+    // Backend API base URL.
+    // The bot HTTP API binds 0.0.0.0:5000 (PORT). 8080 was a stale default
+    // that pointed at nothing; without an explicit env var the previous
+    // fallback would silently fail with connection refused.
     let backend_url = std::env::var("EPOCHALQUANT_BACKEND_URL")
-        .unwrap_or_else(|_| "http://localhost:8080".to_string());
+        .unwrap_or_else(|_| "http://localhost:5000".to_string());
     let agent_url = Arc::new(
         std::env::var("EPOCHALQUANT_AGENT_URL")
             .or_else(|_| std::env::var("AGENT_URL"))
