@@ -292,6 +292,36 @@ async fn build_session(
     }
     let session = builder.build().await?;
     let _ = session.use_keyspace(keyspace, true).await;
+    // Create the table here in addition to the bot side: the dashboard
+    // endpoint needs to work even if the bot worker hasn't started yet
+    // (it'll just return an empty leaders array until the worker writes
+    // the first snapshot). Schema mirrors the canonical definition in
+    // EpochalQuant_Bot::database::cassandra. CREATE IF NOT EXISTS so
+    // the bot's identical statement is a no-op when both run.
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS featured_leader_metrics (\
+                snapshot text, \
+                leader_id text, \
+                name text, \
+                symbol_label text, \
+                style text, \
+                risk_tier text, \
+                monthly_return_pct double, \
+                max_drawdown_pct double, \
+                win_rate_pct double, \
+                sharpe_ratio double, \
+                total_trades int, \
+                backtest_window_start timestamp, \
+                backtest_window_end timestamp, \
+                status text, \
+                error_message text, \
+                computed_at timestamp, \
+                PRIMARY KEY (snapshot, leader_id)\
+            ) WITH CLUSTERING ORDER BY (leader_id ASC)",
+            &[],
+        )
+        .await;
     Ok(session)
 }
 
