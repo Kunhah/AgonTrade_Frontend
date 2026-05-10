@@ -2180,12 +2180,36 @@ pub fn DashboardPage(lang: Language) -> Element {
     #[cfg(target_arch = "wasm32")]
     let navigator = use_navigator();
 
-    let username = use_signal(String::new);
-    let user_email = use_signal(String::new);
-    let user_tier = use_signal(|| 0);
-    let is_admin_user = use_signal(|| false);
-    let user_email_verified = use_signal(|| false);
-    let user_two_factor_enabled = use_signal(|| false);
+    // Seed identity signals from the synchronous bootstrap hint so the
+    // "Session checking…" gate doesn't flash whenever we already have
+    // enough info to render the shell. The async fetch in the auth-check
+    // effect still runs and corrects any stale fields.
+    let bootstrap_hint = bootstrap_user_hint();
+    let bootstrap_username = bootstrap_hint
+        .as_ref()
+        .map(|u| u.username.clone())
+        .unwrap_or_default();
+    let bootstrap_email = bootstrap_hint
+        .as_ref()
+        .map(|u| u.email.clone())
+        .unwrap_or_default();
+    let bootstrap_tier = bootstrap_hint.as_ref().map(|u| u.tier).unwrap_or(0);
+    let bootstrap_is_admin = bootstrap_hint.as_ref().map(|u| u.is_admin).unwrap_or(false);
+    let bootstrap_email_verified = bootstrap_hint
+        .as_ref()
+        .map(|u| u.email_verified)
+        .unwrap_or(false);
+    let bootstrap_two_factor_enabled = bootstrap_hint
+        .as_ref()
+        .map(|u| u.two_factor_enabled)
+        .unwrap_or(false);
+
+    let username = use_signal(move || bootstrap_username);
+    let user_email = use_signal(move || bootstrap_email);
+    let user_tier = use_signal(move || bootstrap_tier);
+    let is_admin_user = use_signal(move || bootstrap_is_admin);
+    let user_email_verified = use_signal(move || bootstrap_email_verified);
+    let user_two_factor_enabled = use_signal(move || bootstrap_two_factor_enabled);
     let auth_checked = use_signal(|| cfg!(not(target_arch = "wasm32")));
     #[cfg(not(target_arch = "wasm32"))]
     let _ = &auth_checked;
@@ -2740,9 +2764,15 @@ pub fn DashboardPage(lang: Language) -> Element {
     };
 
     let copy_featured_bot = {
-        to_owned![copytrade_status, credentials];
-        move |bot_name: String| {
+        to_owned![copytrade_status, credentials, bots];
+        move |args: CopyFeaturedArgs| {
             let mut status = copytrade_status.clone();
+            let bot_name = args.leader_name.clone();
+
+            // Cheap pre-check: no credentials at all → tell the user before
+            // round-tripping. The real broker-class match happens server-side
+            // (we don't classify credentials on the client beyond their broker
+            // string, and the bot is the source of truth for that mapping).
             if credentials.read().is_empty() {
                 status.set(Some(format!(
                     "{} {bot_name}",
@@ -2751,28 +2781,70 @@ pub fn DashboardPage(lang: Language) -> Element {
                 return;
             }
 
-            // Featured leaders are curated demo data, not live bot ids — clicking
-            // Copy should drop the user on the full ranking page where the real
-            // (followable) leaders live, with the chosen leader name carried over
-            // so they can confirm allocation in one place. Previously this just
-            // set a vague status string and stranded the user on the dashboard.
             status.set(Some(format!(
-                "{} {bot_name}. {}",
-                t(language, "dashboard.copy.opening_ranking_for"),
-                t(language, "dashboard.copy.opening_ranking_suffix"),
+                "{} {bot_name}…",
+                t(language, "dashboard.copy.creating_copy_bot"),
             )));
 
             #[cfg(target_arch = "wasm32")]
             {
-                let target = format!(
-                    "/{}/copy-trading?leader={}",
-                    language.as_path(),
-                    js_sys::encode_uri_component(&bot_name)
-                );
-                if let Some(window) = web_sys::window() {
-                    let _ = window.location().set_href(&target);
-                }
+                let leader_id = args.leader_id.clone();
+                let mut bots = bots.clone();
+                let mut status = status.clone();
+                spawn_local(async move {
+                    match follow_featured_leader(&leader_id, None).await {
+                        Ok(resp) => {
+                            // Refresh the bot list so the user can see the new
+                            // copy bot show up immediately in the sidebar.
+                            if let Ok(updated) = fetch_bots().await {
+                                bots.set(updated);
+                            }
+                            let symbol = resp
+                                .get("symbol")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("");
+                            let broker = resp
+                                .get("broker")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("");
+                            let credential_label = resp
+                                .get("credential_label")
+                                .and_then(|v| v.as_str())
+                                .unwrap_or("");
+                            status.set(Some(format!(
+                                "{} {bot_name} → {credential_label} ({broker} · {symbol}). {}",
+                                t(language, "dashboard.copy.created_prefix"),
+                                t(language, "dashboard.copy.created_suffix"),
+                            )));
+                        }
+                        Err(FollowFeaturedError::NoCompatibleBroker { hint, .. }) => {
+                            // Bot returned a structured 422 — surface the hint
+                            // (e.g. "Connect a futures API key…") prefixed with
+                            // ⚠ so the dashboard's status panel renders it as a
+                            // warning row with the broker-api-guide CTA.
+                            status.set(Some(format!("⚠ {hint}")));
+                        }
+                        Err(FollowFeaturedError::CredentialMismatch { hint, .. }) => {
+                            status.set(Some(format!("⚠ {hint}")));
+                        }
+                        Err(FollowFeaturedError::NotFound) => {
+                            status.set(Some(format!(
+                                "⚠ {} \"{bot_name}\" {}",
+                                t(language, "dashboard.copy.leader_not_found_prefix"),
+                                t(language, "dashboard.copy.leader_not_found_suffix"),
+                            )));
+                        }
+                        Err(FollowFeaturedError::Other(err)) => {
+                            status.set(Some(format!(
+                                "⚠ {} {err}",
+                                t(language, "dashboard.copy.create_failed_prefix"),
+                            )));
+                        }
+                    }
+                });
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            { let _ = args; let _ = bots; }
         }
     };
 
@@ -3463,11 +3535,9 @@ pub fn DashboardPage(lang: Language) -> Element {
             bot_performance.set(None);
             #[cfg(target_arch = "wasm32")]
             {
-                let navigator = navigator.clone();
+                let _ = navigator;
                 spawn_local(async move {
-                    crate::components::auth_panel::logout_current_session().await;
-                    let _ = navigator;
-                    crate::components::auth_panel::redirect_to_home(language);
+                    crate::components::auth_panel::logout_and_redirect_home(language).await;
                 });
             }
         }
@@ -3602,11 +3672,11 @@ pub fn DashboardPage(lang: Language) -> Element {
                 }
                 {
                     match strategy_key.as_str() {
-                        "limit" => LimitOrderFormCard(),
-                        "dca" => DCAFormCard(),
-                        "copy" => CopyTradingFormCard(),
-                        "sniper" => SniperFormCard(),
-                        _ => PortfolioFormCard(),
+                        "limit" => rsx! { LimitOrderFormCard {} },
+                        "dca" => rsx! { DCAFormCard {} },
+                        "copy" => rsx! { CopyTradingFormCard {} },
+                        "sniper" => rsx! { SniperFormCard {} },
+                        _ => rsx! { PortfolioFormCard {} },
                     }
                 }
             }
@@ -4599,13 +4669,19 @@ pub fn DashboardPage(lang: Language) -> Element {
                                     span { style: "padding: 0.15rem 0.55rem; background: rgba(0,182,133,0.18); color: #9ef8c7; border-radius: 999px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;",
                                         {
                                             // Count comes from the API once
-                                            // loaded; show a neutral placeholder
-                                            // during loading/error so the chip
-                                            // doesn't flash a misleading "0".
+                                            // loaded. Empty API result falls
+                                            // back to the showcase grid (12
+                                            // cards) so reflect that here too.
                                             let count_text = featured_leaders_data
                                                 .read()
                                                 .as_ref()
-                                                .map(|d| d.leaders.len().to_string())
+                                                .map(|d| {
+                                                    if d.leaders.is_empty() {
+                                                        fallback_leader_entries().len().to_string()
+                                                    } else {
+                                                        d.leaders.len().to_string()
+                                                    }
+                                                })
                                                 .unwrap_or_else(|| "—".to_string());
                                             format!("{} {}", count_text, t(language, "dashboard.copy.active_suffix"))
                                         }
@@ -4692,11 +4768,22 @@ pub fn DashboardPage(lang: Language) -> Element {
                                         }
                                     },
                                     FeaturedLeadersLoadStatus::Loaded => {
-                                        let entries: Vec<FeaturedLeaderEntry> = featured_leaders_data
+                                        let api_entries: Vec<FeaturedLeaderEntry> = featured_leaders_data
                                             .read()
                                             .as_ref()
                                             .map(|d| d.leaders.clone())
                                             .unwrap_or_default();
+                                        // Cold-start fallback: before the bot
+                                        // worker has written the first snapshot
+                                        // the table is empty; render the 12
+                                        // showcase tiles as "Coming soon" so
+                                        // users see what's available instead
+                                        // of an empty grid.
+                                        let entries = if api_entries.is_empty() {
+                                            fallback_leader_entries()
+                                        } else {
+                                            api_entries
+                                        };
                                         rsx! {
                                             for leader in entries.into_iter() {
                                                 {
@@ -4734,6 +4821,11 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                         card_opacity
                                                     );
                                                     let bot_name_for_click = leader.name.clone();
+                                                    // leader.id is the registry key (e.g. "btc_trend_follower")
+                                                    // — the bot endpoint matches against this exact string,
+                                                    // so we send both id (for matching) and name (for the
+                                                    // status toast) into the click handler.
+                                                    let leader_id_for_click = leader.id.clone();
                                                     rsx! {
                                                         div { style: "{card_style}",
                                                             // Header row: name + symbol + risk badge
@@ -4815,7 +4907,10 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                                 ),
                                                                 onclick: {
                                                                     let copy_featured_bot = copy_featured_bot.clone();
-                                                                    move |_| copy_featured_bot(bot_name_for_click.clone())
+                                                                    move |_| copy_featured_bot(CopyFeaturedArgs {
+                                                                        leader_id: leader_id_for_click.clone(),
+                                                                        leader_name: bot_name_for_click.clone(),
+                                                                    })
                                                                 },
                                                                 if is_pending {
                                                                     "Coming soon"
@@ -5799,7 +5894,11 @@ pub fn DashboardPage(lang: Language) -> Element {
 
     #[cfg(target_arch = "wasm32")]
     {
-        if !*auth_checked.read() {
+        // Show the "Session checking…" placeholder only when we have nothing
+        // else to render. If bootstrap_user_hint() seeded a username, the
+        // shell renders immediately and the canonical fetch refreshes
+        // bots/brokers/etc. in place — no flash.
+        if !*auth_checked.read() && username.read().trim().is_empty() {
             return rsx! {
                 div { class: "dashboard-page",
                     main { class: "main-content", style: "min-height: 100vh; padding-top: 7rem; display: grid; place-items: center;",
@@ -5812,7 +5911,7 @@ pub fn DashboardPage(lang: Language) -> Element {
             };
         }
 
-        if username.read().trim().is_empty() {
+        if *auth_checked.read() && username.read().trim().is_empty() {
             return rsx! {
                 div { class: "dashboard-page",
                     main { class: "main-content", style: "min-height: 100vh; padding-top: 7rem; display: grid; place-items: center;",
@@ -6122,6 +6221,48 @@ enum FeaturedLeadersLoadStatus {
     Loading,
     Loaded,
     Error(String),
+}
+
+/// 12 placeholder entries that mirror the registry's leaders by name and
+/// risk tier, all marked `not_yet_implemented` so the dashboard renders
+/// "Coming soon" for metrics. Used when the API returns an empty leaders
+/// array (e.g. on first cold-start before the bot worker has written its
+/// first snapshot) so users still see the full showcase grid instead of
+/// an empty section.
+fn fallback_leader_entries() -> Vec<FeaturedLeaderEntry> {
+    fn entry(
+        id: &str,
+        name: &str,
+        symbol_label: &str,
+        style: &str,
+        risk_tier: &str,
+    ) -> FeaturedLeaderEntry {
+        FeaturedLeaderEntry {
+            id: id.to_string(),
+            name: name.to_string(),
+            symbol_label: symbol_label.to_string(),
+            style: style.to_string(),
+            risk_tier: risk_tier.to_string(),
+            status: "not_yet_implemented".to_string(),
+            error_message: None,
+            metrics: None,
+            computed_at: None,
+        }
+    }
+    vec![
+        entry("btc_funding_arb", "BTC Funding Arbitrage", "BTCUSDT perp", "Delta-neutral funding capture", "low"),
+        entry("btc_trend_follower", "BTC Trend Follower", "BTCUSDT spot", "1h EMA crossover with ATR stop", "medium"),
+        entry("eth_multi_pair_swing", "ETH Multi-pair Swing", "ETH + majors", "Mid-term swing on ETH and top alts", "medium"),
+        entry("sol_scalper", "SOL Scalper", "SOLUSDT", "5m breakout scalp with tight exits", "high"),
+        entry("conservative_dca", "Conservative DCA", "BTC + ETH", "Weekly DCA with trend filter", "low"),
+        entry("altcoin_momentum", "Altcoin Momentum", "Top 20 alts", "Weekly rotation into top performers", "high"),
+        entry("btc_mean_reversion", "BTC Mean Reversion", "BTCUSDT", "RSI-2 mean reversion with size scaling", "medium"),
+        entry("eth_grid", "ETH Grid Bot", "ETHUSDT", "Range-bound grid with adaptive bands", "low"),
+        entry("perp_funding_hunter", "Perp Funding Hunter", "Multi-perp", "Cross-exchange funding spread arbitrage", "low"),
+        entry("leverage_trend_pro", "Leverage Trend Pro", "BTC/ETH perp 3x", "3x leveraged trend with circuit breakers", "high"),
+        entry("news_driven_swing", "News-Driven Swing", "BTC + sentiment", "Sentiment + price action swing trades", "medium"),
+        entry("stablecoin_yield", "Stablecoin Yield", "USDC/USDT", "On-chain liquidity provision + funding", "low"),
+    ]
 }
 
 fn risk_color_for(tier: &str) -> &'static str {
@@ -6979,6 +7120,53 @@ async fn fetch_current_user() -> Result<CurrentUserResponse, String> {
     Ok(CurrentUserResponse::default())
 }
 
+// Synchronous, network-free hint about who the current user is. Used to
+// pre-fill the dashboard signals on mount so the "Session checking…"
+// placeholder doesn't flash before /api/users/me responds.
+//
+// Two sources, in order:
+//   1. `__eqBootstrapUser` — a JS object set after a successful login. Has
+//      tier and is_admin, so the dashboard renders correctly. Lost on hard
+//      reload (it lives in window memory).
+//   2. `access_token_public` cookie JWT — gives only the username, but
+//      survives reloads. Tier/admin default to 0/false and get corrected
+//      once the canonical fetch lands.
+#[cfg(target_arch = "wasm32")]
+fn bootstrap_user_hint() -> Option<CurrentUserResponse> {
+    let window = web_sys::window()?;
+    if let Ok(value) =
+        js_sys::Reflect::get(&window, &wasm_bindgen::JsValue::from_str("__eqBootstrapUser"))
+    {
+        if !value.is_null() && !value.is_undefined() {
+            if let Some(json) = js_sys::JSON::stringify(&value)
+                .ok()
+                .and_then(|s| s.as_string())
+            {
+                if let Ok(user) = serde_json::from_str::<CurrentUserResponse>(&json) {
+                    if !user.username.trim().is_empty() {
+                        return Some(user);
+                    }
+                }
+            }
+        }
+    }
+
+    let token = crate::utils::http::get_cookie("access_token_public")?;
+    let username = crate::utils::public_jwt::decode_public_jwt_username(&token)?;
+    if username.trim().is_empty() {
+        return None;
+    }
+    Some(CurrentUserResponse {
+        username,
+        ..CurrentUserResponse::default()
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn bootstrap_user_hint() -> Option<CurrentUserResponse> {
+    None
+}
+
 async fn refresh_session() -> Result<(), String> {
     crate::utils::auth_refresh::refresh_session().await
 }
@@ -7056,6 +7244,109 @@ async fn follow_copy_source(source_bot_id: &str) -> Result<String, String> {
 #[cfg(not(target_arch = "wasm32"))]
 async fn follow_copy_source(_source_bot_id: &str) -> Result<String, String> {
     Ok("Copy-trading source connected.".to_string())
+}
+
+/// Args for `copy_featured_bot`. Carries both the leader_id (what the bot
+/// endpoint matches against the registry) and the human-readable name
+/// (what the success/error toasts display back to the user).
+#[derive(Clone, Debug)]
+struct CopyFeaturedArgs {
+    leader_id: String,
+    leader_name: String,
+}
+
+/// Structured failure modes returned by POST /api/copy-trading/featured/:id/follow.
+/// Each variant carries the data the dashboard needs to render the right
+/// status line (with a setup-guide CTA for the broker-class cases).
+#[derive(Debug, Clone)]
+enum FollowFeaturedError {
+    NotFound,
+    NoCompatibleBroker {
+        #[allow(dead_code)]
+        required_broker_class: String,
+        hint: String,
+    },
+    CredentialMismatch {
+        #[allow(dead_code)]
+        required_broker_class: String,
+        hint: String,
+    },
+    Other(String),
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn follow_featured_leader(
+    leader_id: &str,
+    credential_id: Option<&str>,
+) -> Result<serde_json::Value, FollowFeaturedError> {
+    let body = if let Some(cid) = credential_id {
+        serde_json::json!({"credential_id": cid}).to_string()
+    } else {
+        // Empty body so the bot's serde defaults populate the request.
+        "{}".to_string()
+    };
+    match grpc_text(
+        "POST",
+        &format!("/api/copy-trading/featured/{leader_id}/follow"),
+        Some(body),
+    )
+    .await
+    {
+        Ok(text) => serde_json::from_str::<serde_json::Value>(&text)
+            .map_err(|e| FollowFeaturedError::Other(e.to_string())),
+        Err(err) => {
+            // grpc_text returns "upstream HTTP {status} ... : {body}" on
+            // non-2xx. Try to recover the structured error body so we can
+            // route to the right variant — see the proxy in
+            // EpochalQuant_Frontend/backend/src/main.rs which forwards 404
+            // / 422 verbatim from the bot.
+            if err.contains("HTTP 404") {
+                return Err(FollowFeaturedError::NotFound);
+            }
+            if let Some(idx) = err.find(": ") {
+                if let Ok(parsed) =
+                    serde_json::from_str::<serde_json::Value>(&err[idx + 2..])
+                {
+                    let error_code = parsed
+                        .get("error")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("");
+                    let hint = parsed
+                        .get("hint")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("Connect a compatible exchange API key, then try again.")
+                        .to_string();
+                    let broker_class = parsed
+                        .get("required_broker_class")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    return Err(match error_code {
+                        "no_compatible_broker_connected" => FollowFeaturedError::NoCompatibleBroker {
+                            required_broker_class: broker_class,
+                            hint,
+                        },
+                        "credential_broker_class_mismatch" => FollowFeaturedError::CredentialMismatch {
+                            required_broker_class: broker_class,
+                            hint,
+                        },
+                        _ => FollowFeaturedError::Other(hint),
+                    });
+                }
+            }
+            Err(FollowFeaturedError::Other(err))
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn follow_featured_leader(
+    _leader_id: &str,
+    _credential_id: Option<&str>,
+) -> Result<serde_json::Value, FollowFeaturedError> {
+    Err(FollowFeaturedError::Other(
+        "Featured-leader copy is only supported in the web build.".to_string(),
+    ))
 }
 
 #[cfg(target_arch = "wasm32")]
