@@ -19,7 +19,11 @@ use scylla::statement::{Consistency, Statement};
 use serde::{Deserialize, Serialize};
 
 const SNAPSHOT_KEY: &str = "v1";
-const CACHE_KEY: &str = "featured_leaders:v1";
+// Independent of SNAPSHOT_KEY (which is the Cassandra partition).
+// Bump this when shipping a fix that needs to invalidate any stale
+// cache entries written by older Frontend code — e.g. the empty-response
+// caching bug fixed alongside this bump (v1 → v2).
+const CACHE_KEY: &str = "featured_leaders:v2";
 const DEFAULT_CACHE_TTL_SECS: u64 = 3600;
 const READ_CONSISTENCY: Consistency = Consistency::One;
 
@@ -122,7 +126,15 @@ impl FeaturedLeadersService {
         }
         let session = self.session.as_ref().ok_or(FeaturedLeadersError::Unavailable)?;
         let response = read_from_cassandra(session).await?;
-        self.set_cached(&response).await;
+        // Skip caching when there are no rows — otherwise the first
+        // dashboard hit before the bot worker has populated Cassandra
+        // would lock in an empty response for the full 1h TTL window
+        // and the dashboard would keep showing "Coming soon" even after
+        // the worker fills the table. Cache only when we actually have
+        // something worth serving.
+        if !response.leaders.is_empty() {
+            self.set_cached(&response).await;
+        }
         Ok(response)
     }
 
@@ -387,9 +399,10 @@ mod tests {
     }
 
     #[test]
-    fn cache_key_is_namespaced_by_snapshot() {
-        // Bumping SNAPSHOT_KEY should naturally invalidate the cache —
-        // verify the cache key embeds the snapshot version.
-        assert!(CACHE_KEY.ends_with(SNAPSHOT_KEY));
+    fn cache_key_starts_with_featured_leaders_prefix() {
+        // Cache key carries its own version (CACHE_KEY) independent of
+        // SNAPSHOT_KEY so we can invalidate Frontend-side cache without
+        // forcing the bot to write to a new Cassandra partition.
+        assert!(CACHE_KEY.starts_with("featured_leaders:"));
     }
 }
