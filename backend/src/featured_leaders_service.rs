@@ -121,18 +121,37 @@ impl FeaturedLeadersService {
     }
 
     pub async fn list(&self) -> Result<FeaturedLeadersResponse, FeaturedLeadersError> {
-        if let Some(cached) = self.get_cached().await {
-            return Ok(cached);
+        self.list_inner(false).await
+    }
+
+    /// `nocache=true` bypasses the Valkey read AND skips writing back, so
+    /// diagnostics can see what's actually in Cassandra without the cache
+    /// in the way. Used by the `?nocache=1` query param on the endpoint.
+    pub async fn list_nocache(&self) -> Result<FeaturedLeadersResponse, FeaturedLeadersError> {
+        self.list_inner(true).await
+    }
+
+    async fn list_inner(
+        &self,
+        bypass_cache: bool,
+    ) -> Result<FeaturedLeadersResponse, FeaturedLeadersError> {
+        if !bypass_cache {
+            if let Some(cached) = self.get_cached().await {
+                tracing::debug!("featured_leaders: cache hit ({} rows)", cached.leaders.len());
+                return Ok(cached);
+            }
         }
         let session = self.session.as_ref().ok_or(FeaturedLeadersError::Unavailable)?;
         let response = read_from_cassandra(session).await?;
-        // Skip caching when there are no rows — otherwise the first
-        // dashboard hit before the bot worker has populated Cassandra
-        // would lock in an empty response for the full 1h TTL window
-        // and the dashboard would keep showing "Coming soon" even after
-        // the worker fills the table. Cache only when we actually have
-        // something worth serving.
-        if !response.leaders.is_empty() {
+        tracing::info!(
+            "featured_leaders: read {} rows from Cassandra (bypass_cache={})",
+            response.leaders.len(),
+            bypass_cache,
+        );
+        // Skip caching empty responses — otherwise the first hit before
+        // the bot worker has populated Cassandra would lock in an empty
+        // response for the full 1h TTL.
+        if !bypass_cache && !response.leaders.is_empty() {
             self.set_cached(&response).await;
         }
         Ok(response)

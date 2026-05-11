@@ -43,6 +43,7 @@ mod api_client;
 mod auth;
 mod blog;
 mod bot_user_sync;
+mod business_leads;
 mod business_metrics;
 mod contexts;
 mod coupons;
@@ -50,10 +51,12 @@ mod crypto_payment;
 mod email_service;
 mod event_bus;
 mod grpc;
+mod lang_redirect;
 mod marketplace;
 mod notification_service;
 mod oauth;
 mod passwords;
+mod payouts;
 mod reseller;
 mod shared;
 mod statistics;
@@ -73,6 +76,7 @@ use api_client::{
 use auth::{AdminUserSyncPatch, AuthError, AuthService};
 use blog::BlogService;
 use bot_user_sync::BotUserSyncService;
+use business_leads::BusinessLeadsService;
 use business_metrics::BusinessMetricsService;
 use contexts::billing::presentation as billing_routes;
 use contexts::identity::domain::map_auth_error_public;
@@ -83,6 +87,7 @@ use crypto_payment::CryptoPaymentService;
 use email_service::EmailService;
 use marketplace::MarketplaceService;
 use notification_service::NotificationService;
+use payouts::{PayoutStatus, PayoutsService, PrincipalType, WithdrawRequestPayload};
 use reseller::ResellerService;
 use stripe_payment::StripeService;
 use wallet_service::{WalletError, WalletService};
@@ -574,6 +579,11 @@ async fn main() {
             .await
             .expect("Failed to init email service"),
     );
+    let business_leads_service = Arc::new(
+        BusinessLeadsService::new_from_env(email_service.clone())
+            .await
+            .expect("Failed to init business leads service"),
+    );
     let coupon_service = Arc::new(
         CouponService::new_from_env()
             .await
@@ -610,6 +620,12 @@ async fn main() {
             .expect("Failed to init Cassandra reseller service"),
     );
     println!("📦 ResellerService initialized with Postgres database");
+    let payouts_service = Arc::new(
+        PayoutsService::new_from_env()
+            .await
+            .expect("Failed to init payouts service"),
+    );
+    println!("📦 PayoutsService initialized with Postgres database");
     let marketplace_service = Arc::new(
         MarketplaceService::new_from_env()
             .await
@@ -713,7 +729,14 @@ async fn main() {
     let frontend_dir = ServeDir::new(&web_dist_dir).fallback(ServeFile::new(&web_dist_index));
     // Assets currently use stable filenames; disable storage caching to avoid stale JS/WASM
     // mismatches after deploys (common cause of "header only" hydration failures).
-    let static_cache = SetResponseHeaderLayer::if_not_present(
+    // Frontend bundle URLs are cache-busted via ?v=BOOTSTRAP_VERSION (see static/bootstrap.js),
+    // so the file bodies are safe to cache aggressively. A fresh deploy bumps the version,
+    // producing a new URL and forcing a re-fetch.
+    let frontend_bundle_cache = SetResponseHeaderLayer::if_not_present(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
+    );
+    let snippets_cache = SetResponseHeaderLayer::if_not_present(
         header::CACHE_CONTROL,
         HeaderValue::from_static("no-store, max-age=0"),
     );
@@ -723,8 +746,12 @@ async fn main() {
             "/epochalquant_frontend_bg.wasm",
             ServeFile::new(&web_dist_wasm),
         )
-        .nest_service("/snippets", ServeDir::new(&web_dist_snippets))
-        .layer(static_cache);
+        .layer(frontend_bundle_cache)
+        .merge(
+            Router::new()
+                .nest_service("/snippets", ServeDir::new(&web_dist_snippets))
+                .layer(snippets_cache),
+        );
     let static_asset_cache = SetResponseHeaderLayer::if_not_present(
         header::CACHE_CONTROL,
         HeaderValue::from_static("no-store, max-age=0"),
@@ -734,18 +761,39 @@ async fn main() {
         .layer(static_asset_cache);
     let cors = build_cors_layer();
 
-    // Rate limiting for auth endpoints (1 request per second, burst of 5 to prevent brute force)
+    // NOTE on tower_governor 0.8 API: `per_second(N)` is misleadingly named — it sets the
+    // *period* between cell replenishments to N seconds, i.e. 1 cell every N s, not N cells/s.
+    // Use `per_millisecond(P)` to express sub-second replenishment intervals
+    // (effective rate = 1000/P requests/sec).
+
+    // Auth endpoints (login/logout/password-reset). Effective ~2 req/s with burst=15 — enough
+    // headroom for retries on flaky networks and shared-NAT IPs without easing brute-force
+    // protection (LOGIN_ATTEMPT_LIMIT also gates by account at the auth layer).
     let auth_rate_limit = Arc::new(
         GovernorConfigBuilder::default()
-            .per_second(1)
-            .burst_size(5)
+            .per_millisecond(500)
+            .burst_size(15)
             .key_extractor(SmartIpKeyExtractor)
             .use_headers()
             .finish()
             .expect("Failed to create auth rate limit config"),
     );
 
-    // Extra guardrail for account creation to reduce signup abuse.
+    // /refresh is called by the SPA on mount, route changes, and 401 recovery — it must not
+    // share the brute-force-sized auth bucket with /login. Effective ~5 req/s with burst=60
+    // sized for normal browsing, including dashboards that fan out multiple authenticated
+    // fetches per route change.
+    let refresh_rate_limit = Arc::new(
+        GovernorConfigBuilder::default()
+            .per_millisecond(200)
+            .burst_size(60)
+            .key_extractor(SmartIpKeyExtractor)
+            .use_headers()
+            .finish()
+            .expect("Failed to create refresh rate limit config"),
+    );
+
+    // Extra guardrail for account creation to reduce signup abuse. ~1 req/s, burst=2.
     let register_rate_limit = Arc::new(
         GovernorConfigBuilder::default()
             .per_second(1)
@@ -756,7 +804,7 @@ async fn main() {
             .expect("Failed to create register rate limit config"),
     );
 
-    // Rate limiting for affiliate endpoints (1 request per second, burst of 3 to prevent abuse)
+    // Affiliate endpoints — ~1 req/s, burst=3.
     let affiliate_rate_limit = Arc::new(
         GovernorConfigBuilder::default()
             .per_second(1)
@@ -767,16 +815,18 @@ async fn main() {
             .expect("Failed to create affiliate rate limit config"),
     );
     // Broad user API rate limiting for authenticated and payment operations.
+    // Effective ~10 req/s with burst=60 — covers normal SPA fan-out (dashboard mounts ~10
+    // fetches in parallel; routine navigation drives sustained low-double-digit RPS).
     let user_api_rate_limit = Arc::new(
         GovernorConfigBuilder::default()
-            .per_second(10)
+            .per_millisecond(100)
             .burst_size(60)
             .key_extractor(SmartIpKeyExtractor)
             .use_headers()
             .finish()
             .expect("Failed to create user API rate limit config"),
     );
-    // Rate limiting for reseller endpoints
+    // Reseller endpoints — ~1 req/s, burst=3.
     let reseller_rate_limit = Arc::new(
         GovernorConfigBuilder::default()
             .per_second(1)
@@ -787,18 +837,22 @@ async fn main() {
             .expect("Failed to create reseller rate limit config"),
     );
 
-    // Rate limiting for admin endpoints (reduce brute force and abuse)
+    // Admin endpoints. admin_auth_middleware (applied alongside this layer) already rejects
+    // non-admin callers, so the bucket only ever sees authenticated admins. The vault page
+    // mounts ~10 independent fetches on entry; the burst has to absorb that page-load fan-out
+    // plus bulk admin operations (bulk user updates, multi-tab use, marketplace moderation)
+    // without 429ing legitimate work. Effective ~50 req/s with burst=200.
     let admin_rate_limit = Arc::new(
         GovernorConfigBuilder::default()
-            .per_second(2)
-            .burst_size(10)
+            .per_millisecond(20)
+            .burst_size(200)
             .key_extractor(SmartIpKeyExtractor)
             .use_headers()
             .finish()
             .expect("Failed to create admin rate limit config"),
     );
 
-    // Rate limiting for public email/newsletter endpoints
+    // Public email/newsletter endpoints — ~1 req/s, burst=5.
     let public_rate_limit = Arc::new(
         GovernorConfigBuilder::default()
             .per_second(1)
@@ -809,10 +863,10 @@ async fn main() {
             .expect("Failed to create public rate limit config"),
     );
 
-    // Sensitive auth routes with rate limiting
-    let auth_routes = Router::new()
+    // Sensitive auth routes with rate limiting. /refresh is split out into its own bucket
+    // (refresh_rate_limit) so background SPA refresh calls can't drain the /login bucket.
+    let auth_routes_shared = Router::new()
         .route("/login", post(identity_routes::login_handler))
-        .route("/refresh", post(identity_routes::refresh_handler))
         .route("/logout", post(identity_routes::logout_handler))
         .route(
             "/password-reset/request",
@@ -830,6 +884,12 @@ async fn main() {
         .merge(identity_routes::oauth_routes())
         .layer(GovernorLayer::new(auth_rate_limit));
 
+    let refresh_routes = Router::new()
+        .route("/refresh", post(identity_routes::refresh_handler))
+        .layer(GovernorLayer::new(refresh_rate_limit));
+
+    let auth_routes = auth_routes_shared.merge(refresh_routes);
+
     // Affiliate routes with rate limiting
     let affiliate_routes = Router::new()
         .route("/register", post(affiliate_register_handler))
@@ -838,11 +898,22 @@ async fn main() {
             post(affiliate_register_onchain_handler),
         )
         .route("/leaderboard", get(affiliate_leaderboard_handler))
+        .route("/me/tree", get(affiliate_me_tree_handler))
+        .route("/payouts/balance", get(affiliate_payouts_balance_handler))
+        .route("/payouts/history", get(affiliate_payouts_history_handler))
+        .route("/payouts/withdraw", post(affiliate_payouts_withdraw_handler))
         .layer(GovernorLayer::new(affiliate_rate_limit));
 
+    // Reseller payout routes (auth-gated, merged with reseller public routes)
+    let reseller_payouts_routes = Router::new()
+        .route("/payouts/balance", get(reseller_payouts_balance_handler))
+        .route("/payouts/history", get(reseller_payouts_history_handler))
+        .route("/payouts/withdraw", post(reseller_payouts_withdraw_handler));
+
     // Reseller routes with rate limiting
-    let reseller_public_routes =
-        reseller_routes::public_routes().layer(GovernorLayer::new(reseller_rate_limit));
+    let reseller_public_routes = reseller_routes::public_routes()
+        .merge(reseller_payouts_routes)
+        .layer(GovernorLayer::new(reseller_rate_limit));
 
     let newsletter_routes = Router::new()
         .route("/subscribe", post(email_service::subscribe_newsletter))
@@ -851,6 +922,10 @@ async fn main() {
 
     let freebies_routes = Router::new()
         .route("/send", post(email_service::send_freebies_email))
+        .layer(GovernorLayer::new(public_rate_limit.clone()));
+
+    let business_routes = Router::new()
+        .route("/request", post(business_leads::submit_business_request))
         .layer(GovernorLayer::new(public_rate_limit));
 
     let admin_trap_guard = Arc::new(AdminTrapGuard::new(
@@ -891,6 +966,10 @@ async fn main() {
         .route(
             "/business-metrics/{month}",
             delete(business_metrics::delete_business_metric),
+        )
+        .route(
+            "/business-leads",
+            get(business_leads::list_business_leads_admin),
         )
         .route("/users", get(admin_list_users_handler))
         .route("/users/{id}", get(admin_get_user_handler))
@@ -969,6 +1048,14 @@ async fn main() {
             "/affiliates/whitelist/delete",
             post(admin_delete_affiliate_whitelist_handler),
         )
+        .route("/payouts", get(admin_list_payouts_handler))
+        .route("/payouts/{id}/approve", post(admin_approve_payout_handler))
+        .route(
+            "/payouts/{id}/processing",
+            post(admin_processing_payout_handler),
+        )
+        .route("/payouts/{id}/mark-paid", post(admin_mark_paid_payout_handler))
+        .route("/payouts/{id}/reject", post(admin_reject_payout_handler))
         .merge(reseller_routes::admin_routes())
         .layer(GovernorLayer::new(admin_rate_limit))
         .layer(middleware::from_fn(admin_auth_middleware));
@@ -1070,14 +1157,33 @@ async fn main() {
         // Portfolio
         .route("/api/portfolio", get(proxy_portfolio_summary))
         .route("/api/portfolio/sync", post(proxy_portfolio_sync))
-        .route("/api/portfolio/sources", post(proxy_portfolio_add_source))
+        .route(
+            "/api/portfolio/sources",
+            get(proxy_portfolio_list_sources).post(proxy_portfolio_add_source),
+        )
+        .route(
+            "/api/portfolio/sources/{source_id}",
+            delete(proxy_portfolio_delete_source),
+        )
+        .route(
+            "/api/portfolio/sources/{source_id}/sync",
+            post(proxy_portfolio_sync_one_source),
+        )
         .route("/api/portfolio/holdings", get(proxy_portfolio_holdings))
+        .route(
+            "/api/portfolio/onchain/investments",
+            get(proxy_portfolio_list_onchain).post(proxy_portfolio_add_onchain),
+        )
         // Credentials
         .route("/api/credentials", get(proxy_list_credentials))
         .route("/api/credentials", post(proxy_create_credential))
         .route(
             "/api/credentials/{id}/rotate",
             post(proxy_rotate_credential),
+        )
+        .route(
+            "/api/credentials/{id}/reveal",
+            get(proxy_reveal_credential),
         )
         .route("/api/credentials/{id}", delete(proxy_revoke_credential))
         // Risk
@@ -1112,6 +1218,10 @@ async fn main() {
         .route(
             "/api/copy-trading/sources/{source_bot_id}/follow",
             post(proxy_copy_trading_follow_source),
+        )
+        .route(
+            "/api/copy-trading/featured/{leader_id}/follow",
+            post(proxy_copy_trading_follow_featured_leader),
         )
         .route("/api/copy-trading/{id}", get(proxy_copy_trading_get))
         .route("/api/copy-trading/{id}", put(proxy_copy_trading_update))
@@ -1221,6 +1331,7 @@ async fn main() {
         .nest(ADMIN_API_PREFIX, admin_routes)
         .nest("/api/newsletter", newsletter_routes)
         .nest("/api/freebies", freebies_routes)
+        .nest("/api/business", business_routes)
         .nest("/api/affiliate", affiliate_routes)
         .nest("/api/reseller", reseller_public_routes)
         .route("/api/marketplace/strategies", get(marketplace_list_handler))
@@ -1286,15 +1397,22 @@ async fn main() {
         .layer(Extension(email_service))
         .layer(Extension(affiliate_service))
         .layer(Extension(reseller_service))
+        .layer(Extension(payouts_service))
         .layer(Extension(marketplace_service))
         .layer(Extension(notification_service))
         .layer(Extension(wallet_service))
         .layer(Extension(featured_leaders_service))
         .layer(Extension(business_metrics_service))
+        .layer(Extension(business_leads_service))
         .layer(Extension(admin_trap_guard))
         .layer(cors)
         .layer(middleware::from_fn(csrf_middleware))
-        .layer(CompressionLayer::new());
+        .layer(CompressionLayer::new())
+        // Language redirect runs as the outermost layer so an un-prefixed
+        // SPA path (e.g. `/`, `/dashboard`) gets a 302 to `/{lang}/...` before
+        // the static fallback ever sends an HTML document. Eliminates the
+        // pre-WASM client-side `window.location.replace` round trip.
+        .layer(middleware::from_fn(lang_redirect::middleware));
 
     let grpc_addr =
         std::env::var("FRONTEND_GRPC_ADDR").unwrap_or_else(|_| "0.0.0.0:5002".to_string());
@@ -1734,6 +1852,8 @@ async fn affiliate_register_onchain_handler(
 #[derive(Deserialize)]
 struct AffiliateLeaderboardQuery {
     limit: Option<i64>,
+    sort_by: Option<String>,
+    since_days: Option<i64>,
 }
 
 async fn affiliate_leaderboard_handler(
@@ -1741,7 +1861,16 @@ async fn affiliate_leaderboard_handler(
     Query(query): Query<AffiliateLeaderboardQuery>,
 ) -> Json<Vec<affiliate::AffiliateLeaderboardEntry>> {
     let limit = query.limit.unwrap_or(20);
-    Json(affiliate_service.get_leaderboard(limit).await)
+    let sort_by = query
+        .sort_by
+        .as_deref()
+        .map(affiliate::AffiliateLeaderboardSort::parse)
+        .unwrap_or(affiliate::AffiliateLeaderboardSort::Referrals);
+    Json(
+        affiliate_service
+            .get_leaderboard(limit, sort_by, query.since_days)
+            .await,
+    )
 }
 
 async fn affiliate_link_handler(
@@ -1812,6 +1941,292 @@ async fn admin_delete_affiliate_whitelist_handler(
         .await
         .map(|_| StatusCode::NO_CONTENT)
         .map_err(|e| (StatusCode::BAD_REQUEST, e))
+}
+
+// --------------------------------
+// Payouts handlers (Phase 1)
+// --------------------------------
+
+async fn affiliate_me_tree_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+    headers: HeaderMap,
+) -> Result<Json<affiliate::AffiliateDownlineResponse>, (StatusCode, String)> {
+    let identity = authed_user(&auth_service, &headers).await?;
+    let attribution = affiliate_service
+        .find_affiliate_for_email(&identity.email)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Affiliate not found".to_string()))?;
+    Ok(Json(
+        affiliate_service
+            .get_downline(&attribution.affiliate_address)
+            .await,
+    ))
+}
+
+async fn affiliate_payouts_balance_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    headers: HeaderMap,
+) -> Result<Json<payouts::BalanceSummary>, (StatusCode, String)> {
+    let identity = authed_user(&auth_service, &headers).await?;
+    let attribution = affiliate_service
+        .find_affiliate_for_email(&identity.email)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Affiliate not found".to_string()))?;
+    payouts_service
+        .compute_balance(PrincipalType::Affiliate, &attribution.affiliate_address)
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+async fn affiliate_payouts_history_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<payouts::PayoutRequestRecord>>, (StatusCode, String)> {
+    let identity = authed_user(&auth_service, &headers).await?;
+    let attribution = affiliate_service
+        .find_affiliate_for_email(&identity.email)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Affiliate not found".to_string()))?;
+    Ok(Json(
+        payouts_service
+            .list_for_principal(PrincipalType::Affiliate, &attribution.affiliate_address)
+            .await,
+    ))
+}
+
+async fn affiliate_payouts_withdraw_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    headers: HeaderMap,
+    Json(payload): Json<WithdrawRequestPayload>,
+) -> Result<Json<payouts::PayoutRequestRecord>, (StatusCode, String)> {
+    let identity = authed_user(&auth_service, &headers).await?;
+    let attribution = affiliate_service
+        .find_affiliate_for_email(&identity.email)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Affiliate not found".to_string()))?;
+    payouts_service
+        .request_withdrawal(
+            PrincipalType::Affiliate,
+            &attribution.affiliate_address,
+            payload,
+        )
+        .await
+        .map(Json)
+        .map_err(|e| (map_withdraw_error_status(&e), e))
+}
+
+async fn reseller_payouts_balance_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    headers: HeaderMap,
+) -> Result<Json<payouts::BalanceSummary>, (StatusCode, String)> {
+    let identity = authed_user(&auth_service, &headers).await?;
+    let account = reseller_service
+        .get_reseller_by_email(&identity.email)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))?;
+    payouts_service
+        .compute_balance(PrincipalType::Reseller, &account.reseller_id)
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+async fn reseller_payouts_history_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<payouts::PayoutRequestRecord>>, (StatusCode, String)> {
+    let identity = authed_user(&auth_service, &headers).await?;
+    let account = reseller_service
+        .get_reseller_by_email(&identity.email)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))?;
+    Ok(Json(
+        payouts_service
+            .list_for_principal(PrincipalType::Reseller, &account.reseller_id)
+            .await,
+    ))
+}
+
+async fn reseller_payouts_withdraw_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    headers: HeaderMap,
+    Json(payload): Json<WithdrawRequestPayload>,
+) -> Result<Json<payouts::PayoutRequestRecord>, (StatusCode, String)> {
+    let identity = authed_user(&auth_service, &headers).await?;
+    let account = reseller_service
+        .get_reseller_by_email(&identity.email)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))?;
+    payouts_service
+        .request_withdrawal(PrincipalType::Reseller, &account.reseller_id, payload)
+        .await
+        .map(Json)
+        .map_err(|e| (map_withdraw_error_status(&e), e))
+}
+
+#[derive(Deserialize)]
+struct AdminPayoutsQuery {
+    principal_type: Option<String>,
+    status: Option<String>,
+    limit: Option<i64>,
+}
+
+async fn admin_list_payouts_handler(
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    Query(query): Query<AdminPayoutsQuery>,
+) -> Json<Vec<payouts::PayoutRequestRecord>> {
+    let principal_type = query
+        .principal_type
+        .as_deref()
+        .and_then(PrincipalType::parse);
+    let status = query.status.as_deref().and_then(PayoutStatus::parse);
+    Json(
+        payouts_service
+            .list_admin(principal_type, status, query.limit.unwrap_or(100))
+            .await,
+    )
+}
+
+#[derive(Deserialize)]
+struct AdminPayoutDecisionRequest {
+    notes: Option<String>,
+    tx_ref: Option<String>,
+}
+
+async fn admin_approve_payout_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(payload): Json<AdminPayoutDecisionRequest>,
+) -> Result<Json<payouts::PayoutRequestRecord>, (StatusCode, String)> {
+    let admin = authed_user(&auth_service, &headers).await?;
+    payouts_service
+        .transition_status(
+            id,
+            &[PayoutStatus::Pending],
+            PayoutStatus::Approved,
+            &admin.email,
+            payload.tx_ref,
+            payload.notes,
+        )
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))
+}
+
+async fn admin_processing_payout_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(payload): Json<AdminPayoutDecisionRequest>,
+) -> Result<Json<payouts::PayoutRequestRecord>, (StatusCode, String)> {
+    let admin = authed_user(&auth_service, &headers).await?;
+    payouts_service
+        .transition_status(
+            id,
+            &[PayoutStatus::Pending, PayoutStatus::Approved],
+            PayoutStatus::Processing,
+            &admin.email,
+            payload.tx_ref,
+            payload.notes,
+        )
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))
+}
+
+async fn admin_mark_paid_payout_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(payload): Json<AdminPayoutDecisionRequest>,
+) -> Result<Json<payouts::PayoutRequestRecord>, (StatusCode, String)> {
+    let admin = authed_user(&auth_service, &headers).await?;
+    payouts_service
+        .transition_status(
+            id,
+            &[
+                PayoutStatus::Pending,
+                PayoutStatus::Approved,
+                PayoutStatus::Processing,
+            ],
+            PayoutStatus::Paid,
+            &admin.email,
+            payload.tx_ref,
+            payload.notes,
+        )
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))
+}
+
+async fn admin_reject_payout_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+    Json(payload): Json<AdminPayoutDecisionRequest>,
+) -> Result<Json<payouts::PayoutRequestRecord>, (StatusCode, String)> {
+    let admin = authed_user(&auth_service, &headers).await?;
+    payouts_service
+        .transition_status(
+            id,
+            &[
+                PayoutStatus::Pending,
+                PayoutStatus::Approved,
+                PayoutStatus::Processing,
+            ],
+            PayoutStatus::Rejected,
+            &admin.email,
+            payload.tx_ref,
+            payload.notes,
+        )
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))
+}
+
+async fn authed_user(
+    auth_service: &AuthService,
+    headers: &HeaderMap,
+) -> Result<auth::UserIdentity, (StatusCode, String)> {
+    let token = extract_auth_token(headers).map_err(|c| (c, "Unauthorized".to_string()))?;
+    auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))
+}
+
+fn map_withdraw_error_status(message: &str) -> StatusCode {
+    let lower = message.to_lowercase();
+    if lower.contains("exceeds") || lower.contains("minimum") || lower.contains("required")
+        || lower.contains("invalid")
+        || lower.contains("must look")
+        || lower.contains("too long")
+    {
+        StatusCode::BAD_REQUEST
+    } else if lower.contains("pending withdrawal already") {
+        StatusCode::CONFLICT
+    } else {
+        StatusCode::INTERNAL_SERVER_ERROR
+    }
 }
 
 #[derive(Deserialize)]
@@ -1925,10 +2340,29 @@ async fn wallet_get_handler(
     }))
 }
 
+#[derive(serde::Deserialize, Default)]
+struct FeaturedLeadersQuery {
+    nocache: Option<String>,
+}
+
 async fn featured_leaders_handler(
     Extension(service): Extension<Arc<FeaturedLeadersService>>,
+    Query(query): Query<FeaturedLeadersQuery>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
-    let response = service.list().await.map_err(map_featured_leaders_error)?;
+    // ?nocache=1 (or any truthy value) bypasses Valkey on the way in
+    // AND skips writing back. Useful for operators verifying whether
+    // the bot worker is actually writing rows. Public endpoint, no
+    // auth — the data is unauthenticated showcase metrics either way.
+    let bypass = matches!(
+        query.nocache.as_deref(),
+        Some("1") | Some("true") | Some("yes")
+    );
+    let response = if bypass {
+        service.list_nocache().await
+    } else {
+        service.list().await
+    };
+    let response = response.map_err(map_featured_leaders_error)?;
     Ok(Json(serde_json::to_value(response).unwrap_or_default()))
 }
 
@@ -2670,13 +3104,26 @@ async fn admin_update_user_handler(
     let token = extract_auth_token(&headers)?;
     let current = fetch_admin_mirror_user(api_client.as_ref(), &token, id).await?;
     let sanitized = sanitize_admin_user_update_payload(payload)?;
-    let response = api_client
-        .put_admin_json(&token, &format!("/api/admin/users/{}", id), &sanitized)
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    // Write to AuthService FIRST. /api/users/me (dashboard tier display) reads
+    // from there, and a stale AuthService is what makes a saved tier appear
+    // not to apply. If this fails (validation / not found / db error), we
+    // return before touching the api_client mirror so the two stores never
+    // diverge.
     sync_admin_auth_user(auth_service.as_ref(), &current, &sanitized)
         .await
         .map_err(map_admin_sync_error)?;
+    let response = api_client
+        .put_admin_json(&token, &format!("/api/admin/users/{}", id), &sanitized)
+        .await
+        .map_err(|err| {
+            // AuthService already accepted the change. The mirror in
+            // admin_list_users_handler resynchronizes from AuthService → mirror
+            // on every list fetch, so this drift is self-healing on next read.
+            eprintln!(
+                "[admin][update] api_client mirror update failed for {id}: {err:?}"
+            );
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
     Ok(Json(response))
 }
 
@@ -2807,12 +3254,18 @@ async fn sync_admin_auth_user(
 }
 
 fn parse_user_tier_label(value: &str) -> i32 {
+    // Must match the frontend's tier_label_from_value in vault.rs:
+    // 0=free, 1=basic, 2=pro, 3=advanced, 4=vip, 5=fund, 6=enterprise.
+    // Previously this was missing "fund" entirely and mapped "enterprise" to
+    // 5, so saving "enterprise" silently wrote "fund" and saving "fund"
+    // silently wrote "free".
     match value.trim().to_lowercase().as_str() {
         "basic" => 1,
         "pro" => 2,
         "advanced" => 3,
         "vip" => 4,
-        "enterprise" => 5,
+        "fund" => 5,
+        "enterprise" => 6,
         _ => 0,
     }
 }
@@ -3033,11 +3486,26 @@ async fn proxy_create_bot(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
     Json(bot_data): Json<api_client::CreateTradingBot>,
-) -> Result<Json<Value>, StatusCode> {
-    let token = extract_auth_token(&headers)?;
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    tracing::info!(
+        broker = %bot_data.broker,
+        symbol = %bot_data.symbol,
+        name = %bot_data.name,
+        chain = ?bot_data.chain,
+        has_api_key = bot_data.api_key.is_some(),
+        has_credential_id = bot_data.credential_id.is_some(),
+        "proxy_create_bot: forwarding to bot service"
+    );
     match api_client.create_bot(&token, bot_data).await {
-        Ok(bot) => Ok(Json(bot)),
-        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+        Ok(bot) => {
+            tracing::info!("proxy_create_bot: bot service returned OK");
+            Json(bot).into_response()
+        }
+        Err(e) => passthrough_upstream_error("proxy_create_bot", &e),
     }
 }
 
@@ -3335,13 +3803,26 @@ async fn proxy_monte_carlo_create(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
     Json(payload): Json<Value>,
-) -> Result<Json<Value>, StatusCode> {
-    let token = extract_auth_token(&headers)?;
-    api_client
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    tracing::info!(
+        bot_id = ?payload.get("bot_id"),
+        iterations = ?payload.get("iterations"),
+        "proxy_monte_carlo_create: forwarding to bot service"
+    );
+    match api_client
         .post_json(&token, "/api/monte-carlo", &payload)
         .await
-        .map(Json)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    {
+        Ok(v) => {
+            tracing::info!("proxy_monte_carlo_create: bot service returned OK");
+            Json(v).into_response()
+        }
+        Err(e) => passthrough_upstream_error("proxy_monte_carlo_create", &e),
+    }
 }
 
 async fn proxy_monte_carlo_get(
@@ -3375,13 +3856,28 @@ async fn proxy_backtest_create(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
     Json(payload): Json<Value>,
-) -> Result<Json<Value>, StatusCode> {
-    let token = extract_auth_token(&headers)?;
-    api_client
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    tracing::info!(
+        bot_id = ?payload.get("bot_id"),
+        backtest_name = ?payload.get("backtest_name"),
+        start = ?payload.get("start_date"),
+        end = ?payload.get("end_date"),
+        "proxy_backtest_create: forwarding to bot service"
+    );
+    match api_client
         .post_json(&token, "/api/backtests", &payload)
         .await
-        .map(Json)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    {
+        Ok(v) => {
+            tracing::info!("proxy_backtest_create: bot service returned OK");
+            Json(v).into_response()
+        }
+        Err(e) => passthrough_upstream_error("proxy_backtest_create", &e),
+    }
 }
 
 async fn proxy_backtest_get(
@@ -3550,6 +4046,77 @@ async fn proxy_portfolio_holdings(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
+async fn proxy_portfolio_list_sources(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, "/api/portfolio/sources")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_portfolio_delete_source(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(source_id): Path<String>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .delete_json(
+            &token,
+            &format!("/api/portfolio/sources/{}", source_id),
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_portfolio_sync_one_source(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(source_id): Path<String>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(
+            &token,
+            &format!("/api/portfolio/sources/{}/sync", source_id),
+            &payload,
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_portfolio_list_onchain(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, "/api/portfolio/onchain/investments")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_portfolio_add_onchain(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(&token, "/api/portfolio/onchain/investments", &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
 // Credentials
 async fn proxy_list_credentials(
     Extension(api_client): Extension<Arc<ApiClient>>,
@@ -3614,6 +4181,26 @@ async fn proxy_rotate_credential(
     let token = extract_auth_token(&headers)?;
     api_client
         .post_json(&token, &format!("/api/credentials/{}/rotate", id), &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_reveal_credential(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Query(query): Query<OrgQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let path = if let Some(org_id) = query.org_id {
+        let qs = build_query(&[("org_id", org_id)]);
+        format!("/api/credentials/{}/reveal?{}", id, qs)
+    } else {
+        format!("/api/credentials/{}/reveal", id)
+    };
+    api_client
+        .get_json(&token, &path)
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -3900,6 +4487,58 @@ async fn proxy_copy_trading_follow_source(
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+/// Proxy for the featured-leader copy endpoint. The bot returns 404 for
+/// unknown leader_ids and 422 with structured error bodies for "no
+/// compatible broker connected" / "credential class mismatch" — the
+/// dashboard renders those into a helpful CTA. The shared `post_json`
+/// helper folds non-2xx into a single Err string, so we sniff for the
+/// known error tokens in that string and re-emit a 422 with the matching
+/// hint. Anything else stays a generic 500.
+async fn proxy_copy_trading_follow_featured_leader(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(leader_id): Path<String>,
+    body: Option<Json<Value>>,
+) -> Result<Json<Value>, (StatusCode, Json<Value>)> {
+    let token = extract_auth_token(&headers).map_err(|status| {
+        (
+            status,
+            Json(serde_json::json!({"error": "missing_auth_token"})),
+        )
+    })?;
+    let payload = body.map(|Json(v)| v).unwrap_or(Value::Null);
+    let path = format!("/api/copy-trading/featured/{}/follow", leader_id);
+    match api_client.post_json(&token, &path, &payload).await {
+        Ok(value) => Ok(Json(value)),
+        Err(err) => {
+            tracing::warn!(
+                leader_id = %leader_id,
+                error = %err,
+                "proxy_copy_trading_follow_featured_leader: upstream error"
+            );
+            // post_json's error string is "upstream HTTP {status} ... : {body}".
+            // Try to recover the structured body the bot emitted so the
+            // dashboard can render the hint instead of a generic message.
+            if let Some(idx) = err.find(": ") {
+                if let Ok(parsed) = serde_json::from_str::<Value>(&err[idx + 2..]) {
+                    let status = if err.contains("HTTP 404") {
+                        StatusCode::NOT_FOUND
+                    } else if err.contains("HTTP 422") {
+                        StatusCode::UNPROCESSABLE_ENTITY
+                    } else {
+                        StatusCode::BAD_GATEWAY
+                    };
+                    return Err((status, Json(parsed)));
+                }
+            }
+            Err((
+                StatusCode::INTERNAL_SERVER_ERROR,
+                Json(serde_json::json!({"error": "backend_unavailable", "detail": err})),
+            ))
+        }
+    }
 }
 
 async fn proxy_copy_trading_get(
@@ -4288,7 +4927,7 @@ async fn proxy_products_dex_evm_quote(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
     Json(payload): Json<Value>,
-) -> Result<Json<Value>, StatusCode> {
+) -> Response {
     proxy_product_post_dual_auth(api_client, headers, "/api/products/dex/evm/quote", payload).await
 }
 
@@ -4296,7 +4935,7 @@ async fn proxy_products_dex_solana_quote(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
     Json(payload): Json<Value>,
-) -> Result<Json<Value>, StatusCode> {
+) -> Response {
     proxy_product_post_dual_auth(
         api_client,
         headers,
@@ -4317,7 +4956,7 @@ async fn proxy_products_portfolio_sync(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
     Json(payload): Json<Value>,
-) -> Result<Json<Value>, StatusCode> {
+) -> Response {
     proxy_product_post_dual_auth(api_client, headers, "/api/products/portfolio/sync", payload).await
 }
 
@@ -4325,7 +4964,7 @@ async fn proxy_products_research_monte_carlo(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
     Json(payload): Json<Value>,
-) -> Result<Json<Value>, StatusCode> {
+) -> Response {
     proxy_product_post_dual_auth(
         api_client,
         headers,
@@ -4365,7 +5004,7 @@ async fn proxy_products_research_backtests(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
     Json(payload): Json<Value>,
-) -> Result<Json<Value>, StatusCode> {
+) -> Response {
     proxy_product_post_dual_auth(
         api_client,
         headers,
@@ -4411,14 +5050,20 @@ async fn proxy_product_get_dual_auth(
             .get_json_with_api_key(&api_key, path)
             .await
             .map(Json)
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);
+            .map_err(|e| {
+                tracing::error!(path = %path, auth = "api_key", error = %e, "proxy_product_get_dual_auth: bot service GET failed");
+                StatusCode::INTERNAL_SERVER_ERROR
+            });
     }
     let token = extract_auth_token(&headers)?;
     api_client
         .get_json(&token, path)
         .await
         .map(Json)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+        .map_err(|e| {
+            tracing::error!(path = %path, auth = "bearer", error = %e, "proxy_product_get_dual_auth: bot service GET failed");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })
 }
 
 async fn proxy_product_post_dual_auth(
@@ -4426,25 +5071,71 @@ async fn proxy_product_post_dual_auth(
     headers: HeaderMap,
     path: &str,
     payload: Value,
-) -> Result<Json<Value>, StatusCode> {
+) -> Response {
+    tracing::info!(path = %path, "proxy_product_post_dual_auth: forwarding to bot service");
     if let Some(api_key) = extract_api_key(&headers) {
-        return api_client
+        return match api_client
             .post_json_with_api_key(&api_key, path, &payload)
             .await
-            .map(Json)
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR);
+        {
+            Ok(v) => Json(v).into_response(),
+            Err(e) => passthrough_upstream_error(
+                &format!("proxy_product_post_dual_auth[api_key,{}]", path),
+                &e,
+            ),
+        };
     }
-    let token = extract_auth_token(&headers)?;
-    api_client
-        .post_json(&token, path, &payload)
-        .await
-        .map(Json)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client.post_json(&token, path, &payload).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error(
+            &format!("proxy_product_post_dual_auth[bearer,{}]", path),
+            &e,
+        ),
+    }
 }
 
 // ------------------------------
 // Helpers
 // ------------------------------
+
+/// Convert an api_client error string into a Response that preserves the
+/// upstream status code and surfaces the upstream message to the browser.
+/// Recognizes both "HTTP {n}: {detail}" (http_json) and
+/// "upstream HTTP {n} {method} {path}: {detail}" (grpc_json).
+fn passthrough_upstream_error(label: &str, error_string: &str) -> Response {
+    tracing::error!(error = %error_string, "{}: upstream returned error", label);
+
+    let (status, detail) = parse_upstream_error(error_string);
+    let status =
+        StatusCode::from_u16(status).unwrap_or(StatusCode::BAD_GATEWAY);
+    (status, detail).into_response()
+}
+
+fn parse_upstream_error(s: &str) -> (u16, String) {
+    if let Some(rest) = s.strip_prefix("HTTP ") {
+        if let Some((code_str, detail)) = rest.split_once(':') {
+            if let Ok(code) = code_str.trim().parse::<u16>() {
+                return (code, detail.trim_start().to_string());
+            }
+        }
+    }
+    if let Some(rest) = s.strip_prefix("upstream HTTP ") {
+        let mut parts = rest.splitn(2, ':');
+        if let Some(prefix) = parts.next() {
+            if let Some(code_str) = prefix.split_whitespace().next() {
+                if let Ok(code) = code_str.parse::<u16>() {
+                    let detail = parts.next().unwrap_or("").trim_start().to_string();
+                    return (code, detail);
+                }
+            }
+        }
+    }
+    (502, s.to_string())
+}
 
 fn extract_auth_token(headers: &HeaderMap) -> Result<String, StatusCode> {
     if let Some(auth_header) = headers
