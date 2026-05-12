@@ -505,6 +505,12 @@ pub fn ResellerPage(lang: Language) -> Element {
                                 p { style: "margin: 0; color: #ffb3ba;", "{err}" }
                             }
                         }
+                        Link {
+                            class: "btn btn-outline-custom",
+                            style: "margin-top: 0.75rem;",
+                            to: Route::ResellerEarningsRoute { lang: language },
+                            "View earnings & withdrawals"
+                        }
                     }
                 }
             }
@@ -519,8 +525,22 @@ pub fn ResellerPage(lang: Language) -> Element {
                         div { class: "affiliate-commission-card glass-card",
                             h3 { { reseller_text(language, "status.card") } }
                             if let Some(account) = account.clone() {
-                                span { { if account.approved { reseller_text(language, "status.approved") } else { reseller_text(language, "status.pending") } } }
+                                {
+                                    let label = if account.approved {
+                                        reseller_text(language, "status.approved")
+                                    } else if account.rejection_reason.is_some() {
+                                        "Rejected"
+                                    } else {
+                                        reseller_text(language, "status.pending")
+                                    };
+                                    rsx! { span { "{label}" } }
+                                }
                                 p { { reseller_text(language, "status.id") } " " strong { "{account.reseller_id}" } }
+                                if let Some(reason) = account.rejection_reason.clone().filter(|_| !account.approved) {
+                                    p { class: "form-hint", style: "color: #f87171; margin-top: 0.4rem;",
+                                        "Reason: {reason}"
+                                    }
+                                }
                             } else {
                                 span { { reseller_text(language, "status.not_registered") } }
                             }
@@ -559,6 +579,14 @@ pub fn ResellerPage(lang: Language) -> Element {
                             if let Some(stats) = stats.clone() {
                                 span { { reseller_text(language, "performance.conversions") } " " strong { "{stats.total_conversions}" } }
                                 p { { reseller_text(language, "performance.sold") } " " strong { {format!("${:.2}", stats.total_sold_cents as f64 / 100.0)} } }
+                                p { style: "margin: 0.4rem 0 0; color: var(--text-muted); font-size: 0.85rem;",
+                                    "Conversion score: "
+                                    strong { style: "color: var(--text-light);", "{stats.conversion_score}" }
+                                }
+                                p { style: "margin: 0.2rem 0 0; color: var(--text-muted); font-size: 0.85rem;",
+                                    "Initial: " strong { style: "color: var(--text-light);", "{stats.initial_sales_count}" }
+                                    " · Renewals: " strong { style: "color: var(--text-light);", "{stats.renewal_sales_count}" }
+                                }
                             } else {
                                 span { { reseller_text(language, "performance.none") } }
                             }
@@ -746,6 +774,8 @@ struct ResellerAccount {
     username: String,
     email: String,
     approved: bool,
+    #[cfg_attr(target_arch = "wasm32", serde(default))]
+    rejection_reason: Option<String>,
 }
 
 #[cfg_attr(target_arch = "wasm32", derive(Deserialize))]
@@ -797,6 +827,8 @@ struct ResellerMeResponse {
 #[cfg_attr(target_arch = "wasm32", derive(Deserialize))]
 #[derive(Debug, Clone)]
 struct ResellerStats {
+    #[cfg_attr(target_arch = "wasm32", serde(default))]
+    conversion_score: i32,
     total_sales_count: i64,
     initial_sales_count: i64,
     renewal_sales_count: i64,

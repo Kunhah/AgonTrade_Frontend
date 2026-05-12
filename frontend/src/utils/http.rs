@@ -78,9 +78,27 @@ pub async fn rest_request_bytes(
         if detail.is_empty() {
             return Err(format!("HTTP {}", status));
         }
-        return Err(detail);
+        return Err(friendly_error_message(&detail));
     }
     Ok(bytes)
+}
+
+/// When the backend returns a JSON body like `{"success": false, "error": "..."}`
+/// (or the legacy `message` field), surface only the readable message instead of
+/// the escaped JSON. Falls back to the raw text if the body is not JSON or has
+/// no recognized error field.
+#[cfg(target_arch = "wasm32")]
+pub fn friendly_error_message(raw: &str) -> String {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) {
+        if let Some(msg) = value
+            .get("error")
+            .and_then(|v| v.as_str())
+            .or_else(|| value.get("message").and_then(|v| v.as_str()))
+        {
+            return msg.to_string();
+        }
+    }
+    raw.to_string()
 }
 
 #[cfg(target_arch = "wasm32")]

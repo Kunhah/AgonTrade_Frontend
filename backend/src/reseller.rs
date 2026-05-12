@@ -19,6 +19,20 @@ pub struct ResellerAccount {
     pub created_at: DateTime<Utc>,
     pub approved_at: Option<DateTime<Utc>>,
     pub notes: Option<String>,
+    #[serde(default)]
+    pub rejection_reason: Option<String>,
+}
+
+impl ResellerAccount {
+    pub fn status(&self) -> &'static str {
+        if self.approved {
+            "approved"
+        } else if self.rejection_reason.is_some() {
+            "rejected"
+        } else {
+            "pending"
+        }
+    }
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -341,6 +355,7 @@ impl ResellerService {
                     entry.email_verified, entry.wallet_verified
                 )
             }),
+            rejection_reason: None,
         })
     }
 
@@ -470,7 +485,7 @@ impl ResellerService {
 
     pub async fn get_reseller_by_id(&self, reseller_id: &str) -> Option<ResellerAccount> {
         let row = sqlx::query(
-            "SELECT reseller_id, username, email, approved, created_at, approved_at, notes FROM reseller_accounts WHERE reseller_id = $1",
+            "SELECT reseller_id, username, email, approved, created_at, approved_at, notes, rejection_reason FROM reseller_accounts WHERE reseller_id = $1",
         )
         .bind(reseller_id)
         .fetch_optional(&self.pool)
@@ -481,7 +496,7 @@ impl ResellerService {
 
     pub async fn get_reseller_by_email(&self, email: &str) -> Option<ResellerAccount> {
         let row = sqlx::query(
-            "SELECT reseller_id, username, email, approved, created_at, approved_at, notes FROM reseller_accounts WHERE email = $1",
+            "SELECT reseller_id, username, email, approved, created_at, approved_at, notes, rejection_reason FROM reseller_accounts WHERE email = $1",
         )
         .bind(email.trim().to_lowercase())
         .fetch_optional(&self.pool)
@@ -525,12 +540,20 @@ impl ResellerService {
         approved: bool,
         notes: Option<String>,
     ) -> Result<(), String> {
+        // When the admin un-approves with a notes payload, treat the notes as the rejection reason
+        // so the public dashboard can surface "rejected" + the reason. When approved, clear it.
+        let rejection_reason: Option<String> = if approved {
+            None
+        } else {
+            notes.clone()
+        };
         let updated = sqlx::query(
-            "UPDATE reseller_accounts SET approved = $1, approved_at = $2, notes = $3 WHERE reseller_id = $4",
+            "UPDATE reseller_accounts SET approved = $1, approved_at = $2, notes = $3, rejection_reason = $4 WHERE reseller_id = $5",
         )
         .bind(approved)
-        .bind(Some(Utc::now()))
+        .bind(if approved { Some(Utc::now()) } else { None::<DateTime<Utc>> })
         .bind(notes)
+        .bind(rejection_reason)
         .bind(reseller_id)
         .execute(&self.pool)
         .await
@@ -1532,7 +1555,8 @@ fn account_from_row(row: &sqlx::postgres::PgRow) -> ResellerAccount {
         approved: row.try_get("approved").unwrap_or(false),
         created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),
         approved_at: row.try_get("approved_at").ok(),
-        notes: row.try_get("notes").ok(),
+        notes: row.try_get("notes").ok().flatten(),
+        rejection_reason: row.try_get("rejection_reason").ok().flatten(),
     }
 }
 
@@ -1915,6 +1939,12 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), String> {
     .execute(pool)
     .await
     .map_err(db_err)?;
+    // Backfill: rejection_reason column for the lifecycle (pending/approved/rejected).
+    // Idempotent on existing deployments.
+    sqlx::query("ALTER TABLE reseller_accounts ADD COLUMN IF NOT EXISTS rejection_reason TEXT")
+        .execute(pool)
+        .await
+        .map_err(db_err)?;
     sqlx::query(
         r#"
         CREATE TABLE IF NOT EXISTS reseller_credits (

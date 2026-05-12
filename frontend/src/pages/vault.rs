@@ -282,6 +282,17 @@ fn tier_label_from_value(tier: Option<i32>) -> String {
     }
 }
 
+// Admin status lives in the roles array, not the tier enum, so a naive
+// `tier_label_from_value(user.tier)` hides admins entirely. Use this helper
+// wherever a user's tier is rendered so admins are flagged in the list,
+// snapshot, and editor chips.
+fn user_has_admin_role(user: &VaultManagedUser) -> bool {
+    user.roles
+        .as_ref()
+        .map(|roles| roles.iter().any(|r| r.eq_ignore_ascii_case("admin")))
+        .unwrap_or(false)
+}
+
 fn json_value_to_plain_string(value: &serde_json::Value) -> String {
     match value {
         serde_json::Value::Null => String::new(),
@@ -736,6 +747,12 @@ pub fn VaultPage(lang: Language) -> Element {
     let managed_users = use_signal(|| Vec::<VaultManagedUser>::new());
     let managed_users_status = use_signal(|| Option::<String>::None);
     let managed_security_status = use_signal(|| Option::<String>::None);
+    // Tracks whether the editor has unsaved field changes. Reset on user
+    // selection, on successful save, and when the populate effect refills
+    // fields from the server. Toggled to true by every input handler so
+    // the admin sees an explicit "Unsaved changes" badge and a pulsing
+    // Save button instead of guessing at form state.
+    let mut managed_user_dirty = use_signal(|| false);
     let mut managed_selected_user_id = use_signal(String::new);
     let managed_user_bots = use_signal(|| Vec::<VaultManagedBot>::new());
     let managed_user_bots_status = use_signal(|| Option::<String>::None);
@@ -787,6 +804,8 @@ pub fn VaultPage(lang: Language) -> Element {
         emails: Vec::new(),
     });
     let hot_leads_status = use_signal(|| Option::<String>::None);
+    let admin_login_approvals = use_signal(Vec::<AdminLoginApprovalRow>::new);
+    let admin_login_approvals_status = use_signal(|| Option::<String>::None);
     let vault_access_error = use_signal(|| Option::<String>::None);
 
     #[cfg(target_arch = "wasm32")]
@@ -874,7 +893,8 @@ pub fn VaultPage(lang: Language) -> Element {
                 managed_privacy_version_edit,
                 managed_consent_language_edit,
                 managed_consent_ip_edit,
-                managed_consent_user_agent_edit
+                managed_consent_user_agent_edit,
+                managed_user_dirty
             ];
             move || {
                 let selected_id = managed_selected_user_id.read().clone();
@@ -933,6 +953,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     managed_consent_ip_edit.set(user.consent_ip.clone().unwrap_or_default());
                     managed_consent_user_agent_edit
                         .set(user.consent_user_agent.clone().unwrap_or_default());
+                    managed_user_dirty.set(false);
                 }
             }
         });
@@ -945,8 +966,8 @@ pub fn VaultPage(lang: Language) -> Element {
 
     if !*auth_checked.read() {
         return rsx! {
-            div { class: "gradient-bg",
-                div { class: "container", style: "padding: 6rem 0; text-align: center; color: var(--text-muted);",
+            div { class: "gradient-bg", style: "min-height: 100vh; padding-top: 7rem;",
+                div { class: "container", style: "padding: 2rem 0; text-align: center; color: var(--text-muted);",
                     "Checking access..."
                 }
             }
@@ -955,23 +976,25 @@ pub fn VaultPage(lang: Language) -> Element {
 
     if let Some(access_err) = vault_access_error.read().clone() {
         return rsx! {
-            div { class: "container", style: "padding: 2rem 0 3rem;",
-                div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid rgba(220,53,69,0.45);",
-                    h2 { style: "color: #ffb3bd; margin: 0 0 0.5rem;", "Vault unavailable" }
-                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem;",
-                        "The admin vault route loaded, but access verification failed."
-                    }
-                    p { style: "color: #ffb3bd; margin: 0 0 1rem;", "{access_err}" }
-                    div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
-                        button {
-                            class: "btn btn-primary-custom",
-                            onclick: move |_| auth_checked.set(false),
-                            "Retry"
+            div { class: "gradient-bg", style: "min-height: 100vh; padding-top: 7rem;",
+                div { class: "container", style: "padding: 2rem 0 3rem;",
+                    div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid rgba(220,53,69,0.45);",
+                        h2 { style: "color: #ffb3bd; margin: 0 0 0.5rem;", "Vault unavailable" }
+                        p { style: "color: var(--text-muted); margin: 0 0 0.75rem;",
+                            "The admin vault route loaded, but access verification failed."
                         }
-                        a {
-                            class: "btn btn-outline-custom",
-                            href: format!("/{}/dashboard", language.as_path()),
-                            "Go to dashboard"
+                        p { style: "color: #ffb3bd; margin: 0 0 1rem;", "{access_err}" }
+                        div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
+                            button {
+                                class: "btn btn-primary-custom",
+                                onclick: move |_| auth_checked.set(false),
+                                "Retry"
+                            }
+                            a {
+                                class: "btn btn-outline-custom",
+                                href: format!("/{}/dashboard", language.as_path()),
+                                "Go to dashboard"
+                            }
                         }
                     }
                 }
@@ -1103,12 +1126,13 @@ pub fn VaultPage(lang: Language) -> Element {
             vault_access_error.set(None);
             #[cfg(target_arch = "wasm32")]
             {
-                let navigator = navigator.clone();
-                spawn_local(async move {
-                    logout_current_session().await;
-                    let _ = navigator;
-                    redirect_to_home(language);
-                });
+                let _ = navigator.clone();
+                let _ = redirect_to_home;
+                logout_current_session();
+                if let Some(window) = web_sys::window() {
+                    let target = format!("/{}/login?logout=1", language.as_path());
+                    let _ = window.location().set_href(&target);
+                }
             }
         }
     };
@@ -2173,6 +2197,29 @@ pub fn VaultPage(lang: Language) -> Element {
         });
     }
 
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
+            to_owned![admin_login_approvals, admin_login_approvals_status];
+            move || {
+                spawn_local(async move {
+                    match fetch_admin_login_approvals().await {
+                        Ok(list) => {
+                            let count = list.len();
+                            admin_login_approvals.set(list);
+                            admin_login_approvals_status.set(Some(if count == 0 {
+                                "No pending admin login approvals.".to_string()
+                            } else {
+                                format!("{count} pending admin login approval(s).")
+                            }));
+                        }
+                        Err(err) => admin_login_approvals_status.set(Some(err)),
+                    }
+                });
+            }
+        });
+    }
+
     let refresh_reseller_performance = {
         to_owned![
             reseller_performance,
@@ -2772,6 +2819,7 @@ pub fn VaultPage(lang: Language) -> Element {
             managed_consent_language_edit,
             managed_consent_ip_edit,
             managed_consent_user_agent_edit,
+            managed_user_dirty,
             user_workspace_tab
         ];
         Rc::new(move |user: VaultManagedUser, next_tab: Option<&'static str>| {
@@ -2797,6 +2845,7 @@ pub fn VaultPage(lang: Language) -> Element {
             let mut managed_consent_language_edit = managed_consent_language_edit.clone();
             let mut managed_consent_ip_edit = managed_consent_ip_edit.clone();
             let mut managed_consent_user_agent_edit = managed_consent_user_agent_edit.clone();
+            let mut managed_user_dirty = managed_user_dirty.clone();
             let mut user_workspace_tab = user_workspace_tab.clone();
 
             managed_selected_user_id.set(user.user_id.clone());
@@ -2847,6 +2896,7 @@ pub fn VaultPage(lang: Language) -> Element {
             managed_consent_language_edit.set(user.consent_language.clone().unwrap_or_default());
             managed_consent_ip_edit.set(user.consent_ip.clone().unwrap_or_default());
             managed_consent_user_agent_edit.set(user.consent_user_agent.clone().unwrap_or_default());
+            managed_user_dirty.set(false);
             if let Some(tab) = next_tab {
                 user_workspace_tab.set(tab.to_string());
             }
@@ -2975,6 +3025,7 @@ pub fn VaultPage(lang: Language) -> Element {
             managed_consent_language_edit,
             managed_consent_ip_edit,
             managed_consent_user_agent_edit,
+            managed_user_dirty,
             managed_users_status
         ];
         move |_| {
@@ -3056,14 +3107,22 @@ pub fn VaultPage(lang: Language) -> Element {
                 };
                 managed_users_status.set(Some("Saving user changes...".to_string()));
                 spawn_local(async move {
-                    match update_managed_user(&user_id, payload).await {
+                    let save_result = update_managed_user(&user_id, payload).await;
+                    // Always refetch the list, success or failure. The
+                    // populate effect re-fills the editor from the
+                    // canonical server state so the admin sees what's
+                    // actually persisted (and notices immediately if the
+                    // backend silently rejected fields or partially
+                    // applied a write).
+                    if let Ok(list) = fetch_managed_users().await {
+                        managed_users.set(list);
+                    }
+                    match save_result {
                         Ok(_) => {
-                            if let Ok(list) = fetch_managed_users().await {
-                                managed_users.set(list);
-                            }
-                            managed_users_status.set(Some("User updated.".to_string()));
+                            managed_user_dirty.set(false);
+                            managed_users_status.set(Some("✓ User updated.".to_string()));
                         }
-                        Err(err) => managed_users_status.set(Some(err)),
+                        Err(err) => managed_users_status.set(Some(format!("✗ {err}"))),
                     }
                 });
             }
@@ -3253,6 +3312,67 @@ pub fn VaultPage(lang: Language) -> Element {
                         Err(err) => hot_leads_status.set(Some(err)),
                     }
                 });
+            }
+        }
+    };
+
+    let refresh_admin_login_approvals_action = {
+        to_owned![admin_login_approvals, admin_login_approvals_status];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                admin_login_approvals_status
+                    .set(Some("Loading admin login approvals...".to_string()));
+                spawn_local(async move {
+                    match fetch_admin_login_approvals().await {
+                        Ok(list) => {
+                            let count = list.len();
+                            admin_login_approvals.set(list);
+                            admin_login_approvals_status.set(Some(if count == 0 {
+                                "No pending admin login approvals.".to_string()
+                            } else {
+                                format!("{count} pending admin login approval(s).")
+                            }));
+                        }
+                        Err(err) => admin_login_approvals_status.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let approve_admin_login_action = {
+        to_owned![admin_login_approvals, admin_login_approvals_status];
+        move |request_id: String| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                if request_id.trim().is_empty() {
+                    return;
+                }
+                admin_login_approvals_status
+                    .set(Some(format!("Approving login request {request_id}...")));
+                spawn_local(async move {
+                    match approve_admin_login_request(&request_id).await {
+                        Ok(()) => match fetch_admin_login_approvals().await {
+                            Ok(list) => {
+                                let count = list.len();
+                                admin_login_approvals.set(list);
+                                admin_login_approvals_status.set(Some(if count == 0 {
+                                    "✓ Approved. No more pending requests.".to_string()
+                                } else {
+                                    format!("✓ Approved. {count} pending request(s) remaining.")
+                                }));
+                            }
+                            Err(err) => admin_login_approvals_status
+                                .set(Some(format!("Approved, but reload failed: {err}"))),
+                        },
+                        Err(err) => admin_login_approvals_status.set(Some(format!("✗ {err}"))),
+                    }
+                });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let _ = request_id;
             }
         }
     };
@@ -3528,6 +3648,11 @@ pub fn VaultPage(lang: Language) -> Element {
                     letter-spacing: 0.01em;
                 }
 
+                @keyframes vault-pulse {
+                    0%, 100% { box-shadow: 0 0 0 0 rgba(251, 191, 36, 0.45); }
+                    50% { box-shadow: 0 0 0 6px rgba(251, 191, 36, 0); }
+                }
+
                 .vault-console .form-control,
                 .vault-console select,
                 .vault-console textarea {
@@ -3632,17 +3757,6 @@ pub fn VaultPage(lang: Language) -> Element {
                 a { href: "#newsletter", "Newsletter" }
             }
 
-            div { class: "card vault-section-card", style: "background: linear-gradient(145deg, rgba(5,18,20,0.98), rgba(15,20,34,0.95)); padding: 1.2rem; border: 1px solid rgba(0,255,157,0.12); margin-top: 1rem;",
-                div { style: "display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap;",
-                    div {
-                        div { style: "color: var(--accent-green); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;", "Admin scope" }
-                        h3 { style: "color: var(--text-light); margin: 0.2rem 0 0.35rem;", "Platform operations only" }
-                        p { style: "color: var(--text-muted); margin: 0; max-width: 56rem;", "The admin vault now focuses on platform oversight: users, bots, pricing, reseller config, content, and business metrics. Trading controls, exchange credentials, report export, and order-level tooling were moved out of admin and belong in the user dashboard, with enterprise access gated by tier." }
-                    }
-                    a { class: "btn btn-outline-custom", href: format!("/{}/dashboard", language.as_path()), "Review user workspace" }
-                }
-            }
-
             div { class: "row", id: "overview",
                 div { class: "col-md-4 col-sm-6 mb-3",
                     div { class: "card vault-stat-card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
@@ -3667,6 +3781,80 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
             }
 
+            // Admin login approvals: pinned at the top of the vault page right
+            // after the stats overview. Security-critical and time-sensitive
+            // (requests expire), so it lives above the fold. Glows amber when
+            // anything is pending; stays compact when empty.
+            div {
+                class: "card vault-section-card",
+                id: "vault-admin-login-approvals",
+                style: if admin_login_approvals.read().is_empty() {
+                    "background: linear-gradient(160deg, rgba(6,20,24,0.98), rgba(20,20,34,0.96)); padding: 1rem; border: 1px solid rgba(45,212,191,0.16); margin-top: 1rem;"
+                } else {
+                    "background: linear-gradient(160deg, rgba(30,22,8,0.98), rgba(34,24,10,0.96)); padding: 1rem; border: 1px solid rgba(251,191,36,0.5); margin-top: 1rem; box-shadow: 0 0 0 2px rgba(251,191,36,0.16), 0 18px 38px rgba(0,0,0,0.22);"
+                },
+                div { style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; gap: 0.75rem; flex-wrap: wrap;",
+                    div { style: "display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;",
+                        h4 { style: "color: var(--text-light); margin: 0;", "Admin login approvals" }
+                        if !admin_login_approvals.read().is_empty() {
+                            span { style: "display: inline-flex; align-items: center; padding: 0.18rem 0.55rem; border-radius: 999px; background: rgba(251,191,36,0.2); border: 1px solid rgba(251,191,36,0.5); color: #fde68a; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;",
+                                "{admin_login_approvals.read().len()} pending"
+                            }
+                        }
+                    }
+                    button { class: "btn btn-outline-custom btn-sm", onclick: refresh_admin_login_approvals_action, "Refresh approvals" }
+                }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem; font-size: 0.86rem;", "When another admin signs in from a new device or IP, their session is held until a different admin approves it here. Approvals expire automatically." }
+                if let Some(status) = admin_login_approvals_status.read().clone() {
+                    div { style: if status.starts_with('✓') {
+                        "padding: 0.5rem 0.7rem; border-radius: 10px; background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.32); color: #bbf7d0; font-size: 0.84rem; margin-bottom: 0.75rem;"
+                    } else if status.starts_with('✗') {
+                        "padding: 0.5rem 0.7rem; border-radius: 10px; background: rgba(239,68,68,0.12); border: 1px solid rgba(239,68,68,0.36); color: #fecaca; font-size: 0.84rem; margin-bottom: 0.75rem;"
+                    } else {
+                        "padding: 0.5rem 0.7rem; border-radius: 10px; background: rgba(148,163,184,0.10); border: 1px solid rgba(148,163,184,0.22); color: var(--text-muted); font-size: 0.84rem; margin-bottom: 0.75rem;"
+                    }, "{status}" }
+                }
+                if admin_login_approvals.read().is_empty() {
+                    p { style: "color: var(--text-muted); margin: 0; font-size: 0.86rem;", "No pending requests." }
+                } else {
+                    div { style: "display: grid; gap: 0.55rem;",
+                        for request in admin_login_approvals.read().iter().cloned() {
+                            {
+                                let mut on_approve = approve_admin_login_action.clone();
+                                let request_id = request.request_id.clone();
+                                rsx! {
+                                    div { style: "display: grid; gap: 0.4rem; border: 1px solid rgba(251,191,36,0.32); border-radius: 12px; padding: 0.75rem; background: rgba(0,0,0,0.22);",
+                                        div { style: "display: flex; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;",
+                                            div {
+                                                div { style: "color: var(--text-light); font-size: 0.95rem; font-weight: 700;", "{request.target_username}" }
+                                                div { style: "color: var(--text-muted); font-size: 0.82rem;", "{request.target_email}" }
+                                            }
+                                            div { style: "color: var(--text-muted); font-size: 0.78rem; text-align: right;",
+                                                div { "Requested: {request.created_at}" }
+                                                div { "Expires: {request.expires_at}" }
+                                            }
+                                        }
+                                        div { style: "color: var(--text-muted); font-size: 0.8rem;",
+                                            "IP: " { request.ip.clone().unwrap_or_else(|| "unknown".to_string()) }
+                                            " • Device: " { request.machine_fingerprint.clone().unwrap_or_else(|| "unknown".to_string()) }
+                                        }
+                                        div { style: "display: flex; gap: 0.5rem; justify-content: flex-end;",
+                                            button {
+                                                r#type: "button",
+                                                class: "btn btn-primary-custom btn-sm",
+                                                style: "padding: 0.4rem 0.95rem; font-weight: 700;",
+                                                onclick: move |_| on_approve(request_id.clone()),
+                                                "Approve login"
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             div { class: "card vault-section-card", style: "background: linear-gradient(160deg, rgba(6,20,24,0.98), rgba(20,20,34,0.96)); padding: 1rem; border: 1px solid rgba(45,212,191,0.16); margin-top: 1rem;",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Selected User Snapshot" }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "A quick operator summary of the currently selected account, so admins can confirm status before opening bots, audit history, or account edits." }
@@ -3680,7 +3868,12 @@ pub fn VaultPage(lang: Language) -> Element {
                             }
                             div {
                                 div { style: "color: var(--text-muted); font-size: 0.8rem;", "Tier" }
-                                div { style: "color: var(--text-light); font-weight: 600;", "{tier_label_from_value(user.tier)}" }
+                                div { style: "color: var(--text-light); font-weight: 600; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;",
+                                    if user_has_admin_role(&user) {
+                                        span { style: "display: inline-flex; align-items: center; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid rgba(251,191,36,0.55); background: rgba(251,191,36,0.16); color: #fde68a; font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;", "Admin" }
+                                    }
+                                    span { "{tier_label_from_value(user.tier)}" }
+                                }
                             }
                             div {
                                 div { style: "color: var(--text-muted); font-size: 0.8rem;", "Account" }
@@ -3789,6 +3982,9 @@ pub fn VaultPage(lang: Language) -> Element {
                                                 div { style: "display: grid; gap: 0.18rem; min-width: 0;",
                                                     div { style: "display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;",
                                                         div { style: "color: #f3d7ac; font-weight: 760; font-size: 1rem; line-height: 1.1;", "{user.username.clone().unwrap_or_else(|| \"(no username)\".to_string())}" }
+                                                        if user_has_admin_role(user) {
+                                                            span { style: "display: inline-flex; align-items: center; padding: 0.16rem 0.5rem; border-radius: 999px; border: 1px solid rgba(251,191,36,0.55); background: rgba(251,191,36,0.16); color: #fde68a; font-size: 0.66rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;", "Admin" }
+                                                        }
                                                         span { style: "display: inline-flex; align-items: center; padding: 0.16rem 0.44rem; border-radius: 999px; border: 1px solid rgba(203,213,225,0.16); background: rgba(148,163,184,0.08); color: #e2e8f0; font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;", "{tier_label_from_value(user.tier)}" }
                                                     }
                                                     div { style: "color: rgba(226,232,240,0.7); font-size: 0.83rem; word-break: break-word;", "{user.email.clone().unwrap_or_else(|| user.user_id.clone())}" }
@@ -3857,148 +4053,33 @@ pub fn VaultPage(lang: Language) -> Element {
                             }
                         }
 
-                        if let Some(user) = selected_managed_user.clone() {
-                            div { style: "margin-top: 0.95rem; padding: 1rem; border-radius: 18px; border: 1px solid rgba(45,212,191,0.14); background: linear-gradient(160deg, rgba(255,255,255,0.04), rgba(255,255,255,0.02));",
-                                div { style: "display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.8rem;",
-                                    div {
-                                        h5 { style: "color: var(--text-light); margin: 0;", "Selected User Workspace" }
-                                        p { style: "color: var(--text-muted); margin: 0.25rem 0 0;",
-                                            { user.username.clone().unwrap_or_else(|| user.user_id.clone()) }
-                                            " • "
-                                            { user.email.clone().unwrap_or_else(|| user.user_id.clone()) }
-                                        }
-                                    }
-                                    div { style: "display: flex; gap: 0.45rem; flex-wrap: wrap;",
-                                        button {
-                                            class: if user_workspace_tab.read().as_str() == "audit" { "btn btn-outline-custom btn-sm" } else { "btn btn-outline-custom btn-sm" },
-                                            style: if user_workspace_tab.read().as_str() == "audit" { "min-width: 84px; padding: 0.32rem 0.65rem; background: rgba(255,255,255,0.08);" } else { "min-width: 84px; padding: 0.32rem 0.65rem;" },
-                                            onclick: move |_| user_workspace_tab.set("audit".to_string()),
-                                            "Audit"
-                                        }
-                                        button {
-                                            class: if user_workspace_tab.read().as_str() == "edit" { "btn btn-primary-custom btn-sm" } else { "btn btn-primary-custom btn-sm" },
-                                            style: "min-width: 84px; padding: 0.32rem 0.65rem;",
-                                            onclick: move |_| user_workspace_tab.set("edit".to_string()),
-                                            "Edit"
-                                        }
-                                    }
-                                }
-
-                                if user_workspace_tab.read().as_str() == "edit" {
-                                    div { style: "display: grid; gap: 0.85rem;",
-                                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.7rem;",
-                                            div { style: "padding: 0.75rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.07); background: rgba(255,255,255,0.03);" ,
-                                                div { style: "color: var(--text-muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em;", "Tier" }
-                                                div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.25rem;", "{tier_label_from_value(user.tier)}" }
-                                            }
-                                            div { style: "padding: 0.75rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.07); background: rgba(255,255,255,0.03);" ,
-                                                div { style: "color: var(--text-muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em;", "Status" }
-                                                div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.25rem;", if user.is_active.unwrap_or(true) { "Active" } else { "Disabled" } }
-                                            }
-                                            div { style: "padding: 0.75rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.07); background: rgba(255,255,255,0.03);" ,
-                                                div { style: "color: var(--text-muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em;", "Email" }
-                                                div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.25rem;", if user.email_verified.unwrap_or(false) { "Verified" } else { "Unverified" } }
-                                            }
-                                            div { style: "padding: 0.75rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.07); background: rgba(255,255,255,0.03);" ,
-                                                div { style: "color: var(--text-muted); font-size: 0.76rem; text-transform: uppercase; letter-spacing: 0.04em;", "2FA" }
-                                                div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.25rem;", if user.two_factor_enabled.unwrap_or(false) { "Enabled" } else { "Disabled" } }
-                                            }
-                                        }
-                                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.7rem;",
-                                            div {
-                                                label { style: "color: var(--text-muted); font-size: 0.78rem; display: block; margin-bottom: 0.3rem;", "Username" }
-                                                input { class: "form-control", value: "{managed_username_edit.read()}", oninput: move |evt| managed_username_edit.set(evt.value()) }
-                                            }
-                                            div {
-                                                label { style: "color: var(--text-muted); font-size: 0.78rem; display: block; margin-bottom: 0.3rem;", "Email" }
-                                                input { class: "form-control", value: "{managed_email_edit.read()}", oninput: move |evt| managed_email_edit.set(evt.value()) }
-                                            }
-                                            div {
-                                                label { style: "color: var(--text-muted); font-size: 0.78rem; display: block; margin-bottom: 0.3rem;", "Tier" }
-                                                select { class: "form-control", value: "{managed_tier_edit.read()}", onchange: move |evt| managed_tier_edit.set(evt.value()),
-                                                    option { value: "free", "free" }
-                                                    option { value: "basic", "basic" }
-                                                    option { value: "pro", "pro" }
-                                                    option { value: "advanced", "advanced" }
-                                                    option { value: "vip", "vip" }
-                                                    option { value: "fund", "fund" }
-                                                    option { value: "enterprise", "enterprise" }
-                                                }
-                                            }
-                                            div {
-                                                label { style: "color: var(--text-muted); font-size: 0.78rem; display: block; margin-bottom: 0.3rem;", "Billing model" }
-                                                input { class: "form-control", value: "{managed_billing_model_edit.read()}", oninput: move |evt| managed_billing_model_edit.set(evt.value()) }
-                                            }
-                                            div {
-                                                label { style: "color: var(--text-muted); font-size: 0.78rem; display: block; margin-bottom: 0.3rem;", "Payment mode" }
-                                                input { class: "form-control", value: "{managed_payment_mode_edit.read()}", oninput: move |evt| managed_payment_mode_edit.set(evt.value()) }
-                                            }
-                                        }
-                                        div { style: "display: flex; gap: 0.9rem; flex-wrap: wrap; align-items: center;",
-                                            label { style: "display: inline-flex; align-items: center; gap: 0.45rem; color: var(--text-muted);" ,
-                                                input { r#type: "checkbox", checked: *managed_active_edit.read(), onclick: move |_| {
-                                                    let next_value = !*managed_active_edit.read();
-                                                    managed_active_edit.set(next_value);
-                                                } }
-                                                "Active"
-                                            }
-                                            label { style: "display: inline-flex; align-items: center; gap: 0.45rem; color: var(--text-muted);" ,
-                                                input { r#type: "checkbox", checked: *managed_email_verified_edit.read(), onclick: move |_| {
-                                                    let next_value = !*managed_email_verified_edit.read();
-                                                    managed_email_verified_edit.set(next_value);
-                                                } }
-                                                "Email verified"
-                                            }
-                                            label { style: "display: inline-flex; align-items: center; gap: 0.45rem; color: var(--text-muted);" ,
-                                                input { r#type: "checkbox", checked: *managed_two_factor_edit.read(), onclick: move |_| {
-                                                    let next_value = !*managed_two_factor_edit.read();
-                                                    managed_two_factor_edit.set(next_value);
-                                                } }
-                                                "2FA enabled"
-                                            }
-                                        }
-                                        div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
-                                            button { class: "btn btn-primary-custom btn-sm", style: "padding: 0.42rem 0.85rem;", onclick: save_managed_user_action, "Save user" }
-                                            button { class: "btn btn-outline-custom btn-sm", style: "padding: 0.42rem 0.85rem;", onclick: load_managed_user_bots_action, "Load user bots" }
-                                        }
-                                    }
-                                } else {
-                                    div { style: "display: grid; gap: 0.6rem;",
-                                        div { style: "display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap;",
-                                            p { style: "color: var(--text-muted); margin: 0;", "Recent audit events for the selected user." }
-                                            button { class: "btn btn-outline-custom btn-sm", style: "padding: 0.32rem 0.65rem;", onclick: move |_| refresh_audit_action(()), "Refresh audit" }
-                                        }
-                                        if filtered_audit_events.is_empty() {
-                                            div { style: "color: var(--text-muted); padding: 0.85rem; border-radius: 14px; border: 1px dashed rgba(255,255,255,0.14);", "No audit events loaded for this user yet." }
-                                        } else {
-                                            for event in filtered_audit_events.iter().take(5) {
-                                                div { style: "padding: 0.8rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.03);" ,
-                                                    div { style: "display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap;" ,
-                                                        div {
-                                                            div { style: "color: var(--text-light); font-weight: 700;", "{event.action}" }
-                                                            div { style: "color: var(--text-muted); font-size: 0.82rem; margin-top: 0.18rem;", "{event.resource}" }
-                                                        }
-                                                        div { style: "color: var(--text-muted); font-size: 0.82rem;", "{event.created_at}" }
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
                     }
 
                 div { style: "margin-top: 1rem; padding-top: 1rem; border-top: 1px solid rgba(255,255,255,0.08);" ,
-                    div { style: "padding: 1rem; border-radius: 22px; background: linear-gradient(165deg, rgba(7,19,29,0.96), rgba(16,23,33,0.92)); border: 1px solid rgba(255,255,255,0.08); margin-bottom: 0.9rem; box-shadow: inset 0 1px 0 rgba(255,255,255,0.04);" ,
+                    div { style: if *managed_user_dirty.read() {
+                        "padding: 1rem; border-radius: 22px; background: linear-gradient(165deg, rgba(7,19,29,0.96), rgba(16,23,33,0.92)); border: 1px solid rgba(251,191,36,0.5); margin-bottom: 0.9rem; box-shadow: 0 0 0 2px rgba(251,191,36,0.18), inset 0 1px 0 rgba(255,255,255,0.04); transition: border-color 0.18s ease, box-shadow 0.18s ease;"
+                    } else {
+                        "padding: 1rem; border-radius: 22px; background: linear-gradient(165deg, rgba(7,19,29,0.96), rgba(16,23,33,0.92)); border: 1px solid rgba(255,255,255,0.08); margin-bottom: 0.9rem; box-shadow: inset 0 1px 0 rgba(255,255,255,0.04); transition: border-color 0.18s ease, box-shadow 0.18s ease;"
+                    },
                         div { style: "display: flex; justify-content: space-between; align-items: flex-start; gap: 0.8rem; flex-wrap: wrap;" ,
                             div {
-                                h4 { style: "color: var(--text-light); margin: 0 0 0.3rem;", "User Account Editor" }
+                                div { style: "display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;",
+                                    h4 { style: "color: var(--text-light); margin: 0 0 0.3rem;", "User Account Editor" }
+                                    if *managed_user_dirty.read() {
+                                        span { style: "display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.18rem 0.55rem; border-radius: 999px; background: rgba(251,191,36,0.14); border: 1px solid rgba(251,191,36,0.4); color: #fde68a; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;",
+                                            span { style: "width: 6px; height: 6px; border-radius: 50%; background: #fbbf24; animation: vault-pulse 1.4s ease-in-out infinite;" }
+                                            "Unsaved"
+                                        }
+                                    }
+                                }
                                 p { style: "color: var(--text-muted); margin: 0;", "Edit account details here. Bot creation and bot editing are in the separate Bot Workspace below." }
                             }
                             if let Some(user) = selected_managed_user.clone() {
                                 div { style: "display: flex; gap: 0.42rem; flex-wrap: wrap; justify-content: flex-end;" ,
                                     span { style: "padding: 0.32rem 0.56rem; border-radius: 999px; background: rgba(45,212,191,0.12); border: 1px solid rgba(45,212,191,0.18); color: #d9fff5; font-size: 0.78rem;", "{user.username.clone().unwrap_or_else(|| user.user_id.clone())}" }
+                                    if user_has_admin_role(&user) {
+                                        span { style: "padding: 0.32rem 0.56rem; border-radius: 999px; background: rgba(251,191,36,0.16); border: 1px solid rgba(251,191,36,0.55); color: #fde68a; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;", "Admin" }
+                                    }
                                     span { style: "padding: 0.32rem 0.56rem; border-radius: 999px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); color: var(--text-muted); font-size: 0.78rem;", "{tier_label_from_value(user.tier)}" }
                                 }
                             }
@@ -4006,7 +4087,13 @@ pub fn VaultPage(lang: Language) -> Element {
                     }
                     p { id: "vault-selected-user-label", style: "color: var(--text-muted); margin: 0 0 0.75rem;", "{selected_managed_user.as_ref().and_then(|user| user.email.clone()).unwrap_or_else(|| \"Select a user to edit their account.\".to_string())}" }
                 if let Some(status) = managed_users_status.read().clone() {
-                    div { class: "alert alert-secondary", style: "margin-bottom: 0.75rem;", "{status}" }
+                    div { style: if status.starts_with("✓") {
+                        "padding: 0.55rem 0.75rem; border-radius: 12px; background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.32); color: #bbf7d0; font-size: 0.86rem; margin-bottom: 0.75rem;"
+                    } else if status.starts_with("✗") {
+                        "padding: 0.55rem 0.75rem; border-radius: 12px; background: rgba(239,68,68,0.12); border: 1px solid rgba(239,68,68,0.36); color: #fecaca; font-size: 0.86rem; margin-bottom: 0.75rem;"
+                    } else {
+                        "padding: 0.55rem 0.75rem; border-radius: 12px; background: rgba(148,163,184,0.10); border: 1px solid rgba(148,163,184,0.22); color: var(--text-muted); font-size: 0.86rem; margin-bottom: 0.75rem;"
+                    }, "{status}" }
                 }
                 if let Some(status) = managed_security_status.read().clone() {
                     div { class: "alert alert-secondary", style: "margin-bottom: 0.75rem;", "{status}" }
@@ -4021,7 +4108,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             id: "vault-managed-username",
                             class: "form-control",
                             value: "{managed_username_edit.read()}",
-                            oninput: move |evt| managed_username_edit.set(evt.value()),
+                            oninput: move |evt| { managed_username_edit.set(evt.value()); managed_user_dirty.set(true); },
                         }
                     }
                     div {
@@ -4030,7 +4117,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             id: "vault-managed-email",
                             class: "form-control",
                             value: "{managed_email_edit.read()}",
-                            oninput: move |evt| managed_email_edit.set(evt.value()),
+                            oninput: move |evt| { managed_email_edit.set(evt.value()); managed_user_dirty.set(true); },
                         }
                     }
                     div {
@@ -4039,7 +4126,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             id: "vault-managed-tier",
                             class: "form-control",
                             value: "{managed_tier_edit.read()}",
-                            onchange: move |evt| managed_tier_edit.set(evt.value()),
+                            onchange: move |evt| { managed_tier_edit.set(evt.value()); managed_user_dirty.set(true); },
                             option { value: "free", "free" }
                             option { value: "basic", "basic" }
                             option { value: "pro", "pro" }
@@ -4055,7 +4142,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             id: "vault-managed-billing-model",
                             class: "form-control",
                             value: "{managed_billing_model_edit.read()}",
-                            oninput: move |evt| managed_billing_model_edit.set(evt.value()),
+                            oninput: move |evt| { managed_billing_model_edit.set(evt.value()); managed_user_dirty.set(true); },
                         }
                     }
                     div {
@@ -4064,7 +4151,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             id: "vault-managed-payment-mode",
                             class: "form-control",
                             value: "{managed_payment_mode_edit.read()}",
-                            oninput: move |evt| managed_payment_mode_edit.set(evt.value()),
+                            oninput: move |evt| { managed_payment_mode_edit.set(evt.value()); managed_user_dirty.set(true); },
                         }
                     }
                     div {
@@ -4073,7 +4160,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             id: "vault-managed-default-payment-method",
                             class: "form-control",
                             value: "{managed_default_payment_method_edit.read()}",
-                            oninput: move |evt| managed_default_payment_method_edit.set(evt.value()),
+                            oninput: move |evt| { managed_default_payment_method_edit.set(evt.value()); managed_user_dirty.set(true); },
                         }
                     }
                     div {
@@ -4082,7 +4169,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             id: "vault-managed-performance-fee-bps",
                             class: "form-control",
                             value: "{managed_performance_fee_bps_edit.read()}",
-                            oninput: move |evt| managed_performance_fee_bps_edit.set(evt.value()),
+                            oninput: move |evt| { managed_performance_fee_bps_edit.set(evt.value()); managed_user_dirty.set(true); },
                         }
                     }
                     div { style: "display: flex; align-items: center; gap: 0.5rem; padding-top: 1.5rem;",
@@ -4093,6 +4180,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             onclick: move |_| {
                                 let current = *managed_active_edit.read();
                                 managed_active_edit.set(!current);
+                                managed_user_dirty.set(true);
                             },
                         }
                         span { style: "color: var(--text-muted);", "Active" }
@@ -4105,6 +4193,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             onclick: move |_| {
                                 let current = *managed_email_verified_edit.read();
                                 managed_email_verified_edit.set(!current);
+                                managed_user_dirty.set(true);
                             },
                         }
                         span { style: "color: var(--text-muted);", "Email verified" }
@@ -4117,6 +4206,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             onclick: move |_| {
                                 let current = *managed_two_factor_edit.read();
                                 managed_two_factor_edit.set(!current);
+                                managed_user_dirty.set(true);
                             },
                         }
                         span { style: "color: var(--text-muted);", "2FA enabled" }
@@ -4130,7 +4220,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             class: "form-control",
                             rows: "2",
                             value: "{managed_roles_edit.read()}",
-                            oninput: move |evt| managed_roles_edit.set(evt.value()),
+                            oninput: move |evt| { managed_roles_edit.set(evt.value()); managed_user_dirty.set(true); },
                         }
                     }
                     div {
@@ -4140,7 +4230,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             class: "form-control",
                             rows: "3",
                             value: "{managed_allowed_payment_methods_edit.read()}",
-                            oninput: move |evt| managed_allowed_payment_methods_edit.set(evt.value()),
+                            oninput: move |evt| { managed_allowed_payment_methods_edit.set(evt.value()); managed_user_dirty.set(true); },
                         }
                     }
                     div {
@@ -4150,7 +4240,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             class: "form-control",
                             rows: "4",
                             value: "{managed_enterprise_config_edit.read()}",
-                            oninput: move |evt| managed_enterprise_config_edit.set(evt.value()),
+                            oninput: move |evt| { managed_enterprise_config_edit.set(evt.value()); managed_user_dirty.set(true); },
                         }
                     }
                     div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem;" ,
@@ -4162,6 +4252,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 onclick: move |_| {
                                     let next_value = !*managed_terms_accepted_edit.read();
                                     managed_terms_accepted_edit.set(next_value);
+                                    managed_user_dirty.set(true);
                                 },
                             }
                             span { style: "color: var(--text-muted);", "Terms accepted" }
@@ -4174,6 +4265,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 onclick: move |_| {
                                     let next_value = !*managed_privacy_accepted_edit.read();
                                     managed_privacy_accepted_edit.set(next_value);
+                                    managed_user_dirty.set(true);
                                 },
                             }
                             span { style: "color: var(--text-muted);", "Privacy accepted" }
@@ -4186,6 +4278,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 onclick: move |_| {
                                     let next_value = !*managed_risk_acknowledged_edit.read();
                                     managed_risk_acknowledged_edit.set(next_value);
+                                    managed_user_dirty.set(true);
                                 },
                             }
                             span { style: "color: var(--text-muted);", "Risk acknowledged" }
@@ -4222,7 +4315,17 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
                 div { style: "display: flex; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap;",
                     button { class: "btn btn-outline-custom", onclick: refresh_managed_users_action, "Refresh users" }
-                    button { id: "vault-managed-save-user", class: "btn btn-primary-custom", onclick: save_managed_user_action, "Save user" }
+                    button {
+                        id: "vault-managed-save-user",
+                        class: "btn btn-primary-custom",
+                        style: if *managed_user_dirty.read() {
+                            "font-weight: 700; box-shadow: 0 0 0 2px rgba(251,191,36,0.4); animation: vault-pulse 1.6s ease-in-out infinite;"
+                        } else {
+                            "font-weight: 600;"
+                        },
+                        onclick: save_managed_user_action,
+                        if *managed_user_dirty.read() { "Save changes" } else { "Save user" }
+                    }
                     button { id: "vault-managed-delete-user", class: "btn btn-outline-danger", onclick: delete_managed_user_action, "Delete user" }
                     button {
                         class: "btn btn-outline-custom",
@@ -6214,6 +6317,75 @@ async fn reset_own_admin_device_records() -> Result<(), String> {
 #[cfg(not(target_arch = "wasm32"))]
 async fn reset_own_admin_device_records() -> Result<(), String> {
     Err("Security reset only supported in web build.".into())
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct AdminLoginApprovalRow {
+    #[serde(default)]
+    request_id: String,
+    #[serde(default)]
+    target_admin_id: String,
+    #[serde(default)]
+    target_username: String,
+    #[serde(default)]
+    target_email: String,
+    #[serde(default)]
+    ip: Option<String>,
+    #[serde(default)]
+    machine_fingerprint: Option<String>,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    created_at: String,
+    #[serde(default)]
+    expires_at: String,
+}
+
+#[derive(Deserialize)]
+struct AdminLoginApprovalsResponse {
+    #[serde(default)]
+    requests: Vec<AdminLoginApprovalRow>,
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_admin_login_approvals() -> Result<Vec<AdminLoginApprovalRow>, String> {
+    let url = vault_api("security/admin-login-approvals");
+    let response: AdminLoginApprovalsResponse = match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("GET", &url, None).await?,
+        ApiTransport::Rest => rest_json("GET", &url, None).await?,
+        ApiTransport::Graphql => {
+            return Err("Admin login approvals not available via GraphQL.".into());
+        }
+    };
+    Ok(response.requests)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_admin_login_approvals() -> Result<Vec<AdminLoginApprovalRow>, String> {
+    Err("Admin login approvals only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn approve_admin_login_request(request_id: &str) -> Result<(), String> {
+    let url = vault_api(&format!("security/admin-login-approvals/{request_id}/approve"));
+    match preferred_transport() {
+        ApiTransport::Grpc => {
+            let _ = grpc_text("POST", &url, Some("{}".to_string())).await?;
+            Ok(())
+        }
+        ApiTransport::Rest => {
+            let _ = rest_text("POST", &url, Some("{}".to_string())).await?;
+            Ok(())
+        }
+        ApiTransport::Graphql => {
+            Err("Admin login approval not available via GraphQL.".into())
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn approve_admin_login_request(_request_id: &str) -> Result<(), String> {
+    Err("Admin login approval only supported in web build.".into())
 }
 
 #[cfg(target_arch = "wasm32")]

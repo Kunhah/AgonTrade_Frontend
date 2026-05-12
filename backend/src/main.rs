@@ -726,7 +726,18 @@ async fn main() {
         }
     }
 
-    let frontend_dir = ServeDir::new(&web_dist_dir).fallback(ServeFile::new(&web_dist_index));
+    // `precompressed_br()` + `precompressed_gzip()` make tower-http serve `<path>.br` /
+    // `<path>.gz` siblings whenever the client's `accept-encoding` allows. The Dockerfile
+    // emits those siblings at build time with Brotli-11 / gzip-9, so the per-request cost
+    // is just a stat() — Brotli quality 11 on a 1.9 MB wasm at request time is unviable.
+    let frontend_dir = ServeDir::new(&web_dist_dir)
+        .precompressed_br()
+        .precompressed_gzip()
+        .fallback(
+            ServeFile::new(&web_dist_index)
+                .precompressed_br()
+                .precompressed_gzip(),
+        );
     // Assets currently use stable filenames; disable storage caching to avoid stale JS/WASM
     // mismatches after deploys (common cause of "header only" hydration failures).
     // Frontend bundle URLs are cache-busted via ?v=BOOTSTRAP_VERSION (see static/bootstrap.js),
@@ -741,24 +752,63 @@ async fn main() {
         HeaderValue::from_static("no-store, max-age=0"),
     );
     let frontend_assets = Router::new()
-        .route_service("/epochalquant_frontend.js", ServeFile::new(&web_dist_js))
+        .route_service(
+            "/epochalquant_frontend.js",
+            ServeFile::new(&web_dist_js)
+                .precompressed_br()
+                .precompressed_gzip(),
+        )
         .route_service(
             "/epochalquant_frontend_bg.wasm",
-            ServeFile::new(&web_dist_wasm),
+            ServeFile::new(&web_dist_wasm)
+                .precompressed_br()
+                .precompressed_gzip(),
         )
         .layer(frontend_bundle_cache)
         .merge(
             Router::new()
-                .nest_service("/snippets", ServeDir::new(&web_dist_snippets))
+                .nest_service(
+                    "/snippets",
+                    ServeDir::new(&web_dist_snippets)
+                        .precompressed_br()
+                        .precompressed_gzip(),
+                )
                 .layer(snippets_cache),
         );
+    // The SSG emits `/static/bootstrap*.js?v=<FRONTEND_ASSET_VERSION>` URLs, so the body
+    // is safe to cache aggressively — a deploy bumps the version, the URL changes, and
+    // the browser refetches. `no-store` here previously forced a 19 KB+ re-download of
+    // bootstrap.js on every page navigation, which sat on the critical path before WASM.
     let static_asset_cache = SetResponseHeaderLayer::if_not_present(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("no-store, max-age=0"),
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
     );
     let static_assets = Router::new()
-        .nest_service("/static", ServeDir::new(&static_dir))
+        .nest_service(
+            "/static",
+            ServeDir::new(&static_dir)
+                .precompressed_br()
+                .precompressed_gzip(),
+        )
         .layer(static_asset_cache);
+
+    // `/css/*` serves the stylesheets that were extracted out of the WASM bundle and out
+    // of the SSG-generated inline `<style>` blocks. URLs are cache-busted by the SSG
+    // (`/css/bootstrap.css?v=<FRONTEND_ASSET_VERSION>`), so the file bodies are
+    // immutable-cacheable. Brotli-pre-compressed siblings are emitted by the Dockerfile.
+    let css_assets_cache = SetResponseHeaderLayer::if_not_present(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
+    );
+    let css_dir = format!("{}/css", web_dist_dir);
+    let css_assets = Router::new()
+        .nest_service(
+            "/css",
+            ServeDir::new(&css_dir)
+                .precompressed_br()
+                .precompressed_gzip(),
+        )
+        .layer(css_assets_cache);
     let cors = build_cors_layer();
 
     // NOTE on tower_governor 0.8 API: `per_second(N)` is misleadingly named — it sets the
@@ -1381,6 +1431,7 @@ async fn main() {
         // Static assets
         .merge(frontend_assets)
         .merge(static_assets)
+        .merge(css_assets)
         .nest_service("/images", ServeDir::new(&images_dir))
         // Serve the Dioxus frontend (index.html and assets) as the router fallback
         .fallback_service(frontend_dir)
@@ -3474,11 +3525,18 @@ async fn admin_reset_own_login_device_handler(
 async fn proxy_get_bots(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
-) -> Result<Json<Value>, StatusCode> {
-    let token = extract_auth_token(&headers)?;
-    match api_client.get_bots(&token).await {
-        Ok(bots) => Ok(Json(serde_json::to_value(bots).unwrap())),
-        Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    // Pass through the raw JSON from the bot service so we don't drop fields
+    // (broker, user_id, etc.) that the local TradingBotSummary struct doesn't
+    // declare. Avoids the "field XYZ missing" 500 the typed get_bots was
+    // throwing before.
+    match api_client.get_json(&token, "/api/bots").await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_get_bots", &e),
     }
 }
 

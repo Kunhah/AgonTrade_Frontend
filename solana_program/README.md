@@ -1,12 +1,15 @@
 # EpochalQuant Solana Program (`epochal_swap`)
 
-Solana counterpart to the EVM `SwapPerformance` contract. The bot operator
-deposits a user's tokens into program-owned vault accounts and then issues
-`swap_via_jupiter` instructions that CPI into Jupiter v6 to perform the
-actual swap. Realized output stays in the user's vault; a per-user
-`fee_bps` is skimmed from the realized profit and forwarded to the
-protocol's fee receiver, matching the inverted-ladder fee model on EVM
-(Starter 19.9% → Fund 2.9%).
+Asset-agnostic trading + treasury infrastructure on Solana. The bot
+operator deposits a user's tokens into program-owned vault accounts and
+issues swap instructions that CPI Jupiter v6. Performance fees are
+realised only on settlement (closing into the deployment's configured
+settlement asset), so intermediate hops are fee-free.
+
+The settlement asset is configured at `initialize_protocol` time. AUDD
+is the first production target — see [AUDD_GRANT.md](../../AUDD_GRANT.md)
+for the grant pitch. The plain-language technical reference is in
+[SOLANA.md](../../SOLANA.md).
 
 ## Layout
 
@@ -16,11 +19,11 @@ solana_program/
 ├── Cargo.toml                                # workspace
 └── programs/
     └── epochal_swap/
-        ├── Cargo.toml
+        ├── Cargo.toml                        # anchor-* + pyth-solana-receiver-sdk
         └── src/
             ├── lib.rs                        # #[program] entry, dispatches
-            ├── instructions.rs               # per-instruction handlers
-            ├── state.rs                      # ProtocolConfig + UserVault PDAs
+            ├── instructions.rs               # per-instruction handlers + events
+            ├── state.rs                      # ProtocolConfig, UserVault, RiskConfig, presets
             └── error.rs                      # error codes
 ```
 
@@ -29,54 +32,86 @@ solana_program/
 Requires the Solana CLI (≥ 1.18) and Anchor (≥ 0.30):
 
 ```bash
-# install once:
 sh -c "$(curl -sSfL https://release.anza.xyz/stable/install)"
 cargo install --git https://github.com/coral-xyz/anchor avm --force
 avm install 0.30.1 && avm use 0.30.1
 
 cd EpochalQuant_Frontend/solana_program
-anchor build                                  # produces target/deploy/epochal_swap.so + idl
-anchor deploy --provider.cluster mainnet      # writes the on-chain program id
-
-# After deploy, replace the placeholder program id in Anchor.toml + lib.rs
-# `declare_id!` with the actual deployed address.
+anchor build
+anchor deploy --provider.cluster devnet
+anchor deploy --provider.cluster mainnet
 ```
 
-Then run, once per environment, the `initialize_protocol` instruction to
-set the fee receiver and Jupiter v6 program id (`JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4`
-on mainnet).
+After deploy, replace the placeholder program id in `Anchor.toml` and
+`lib.rs` `declare_id!` with the deployed address, and run
+`initialize_protocol` once per environment.
+
+`initialize_protocol` arguments:
+
+| Arg | Value (AUDD deployment example) |
+|---|---|
+| `fee_receiver` | wallet pubkey; settlement ATA derived |
+| `jupiter_program` | `JUP6LkbZbjS1jKKwapdHNy74zcZ3tLUZoi5QNyVTaV4` |
+| `settlement_mint` | `AUDDttiEpCydTm7joUMbYddm72jAWXZnCpPZtDoxqBSw` (AUDD) |
+| `settlement_decimals` | `6` |
+| `settlement_pyth_feed_id` | Pyth FX.AUD/USD: `0x67a6f93030420c1c…2854a80` |
+| `settlement_pyth_max_staleness_secs` | `60` |
+
+For a USD-pegged stablecoin deployment (USDC, USDT, EURC), pass
+`[0u8; 32]` as `settlement_pyth_feed_id` to skip the oracle entirely.
 
 ## Instructions
 
-| Name                     | Caller   | Purpose                                                       |
-| ------------------------ | -------- | ------------------------------------------------------------- |
-| `initialize_protocol`    | deployer | Bootstrap singleton config (authority + fee receiver + Jupiter id). |
-| `initialize_user_vault`  | user     | Create the user's `UserVault` PDA.                            |
-| `deposit`                | user     | Move tokens from user ATA into program-owned vault account.    |
-| `withdraw`               | user     | Move tokens back from vault to user ATA.                       |
-| `swap_via_jupiter`       | bot      | CPI Jupiter; verify min-out; skim `fee_bps` to fee receiver.   |
-| `update_jupiter_program` | bot      | Re-point Jupiter program id after a Jupiter upgrade.           |
+| Name | Caller | Purpose |
+| --- | --- | --- |
+| `initialize_protocol` | deployer | Bootstrap singleton config: authority, fee receiver, Jupiter id, settlement asset (mint + decimals + optional Pyth feed). |
+| `initialize_user_vault` | user | Create the `UserVault` and `RiskConfig` PDAs in one transaction with permissive defaults. |
+| `deposit` | user | Move tokens from user ATA into program-owned vault account. |
+| `withdraw` | user | Move tokens back from vault to user ATA. |
+| `swap_via_jupiter` | bot | CPI Jupiter; verify `min_amount_out`. **No fee.** Allowlist-gated. Emits `SwapExecuted`. |
+| `settle` | bot | CPI Jupiter routing into the settlement mint; compute profit-above-HWM in settlement-asset units; skim `fee_bps × profit / 10_000` to fee receiver's settlement ATA; advance HWM. Emits `Settled` with realised settlement/USD price. |
+| `update_jupiter_program` | bot | Re-point Jupiter program id after a Jupiter upgrade. |
+| `update_risk_config` | user | Tighten/loosen max position, daily loss, mint allowlist. |
 
 ## Fee model
 
-`swap_via_jupiter` takes `fee_bps` per call, capped at 2000 bps (20%) — the
-same `MAX_FEE_BPS` enforced by the EVM contract. The bot resolves
-`fee_bps` off-chain via `api::billing_tiers::performance_fee_bps_for_tier`
-and passes the user's tier rate in. Fee is computed as
-`fee_amount = (amount_out * fee_bps) / 10_000` and transferred to the
-configured `fee_receiver_token_account` in the same transaction.
+Performance fees realise **only** on `settle`. The handler takes
+`fee_bps` per call (capped at 2000 bps / 20% on-chain) and charges
+only on the settlement-asset delta above the prior high-water-mark:
 
-The fee comes out of the realized output, not the user's wallet — the
-user's vault credits the post-fee amount only. This mirrors the EVM
-`SwapPerformance._Swap` flow after the PR2-A fix.
+```
+profit       = max(0, balance_after − vault.high_water_mark)
+fee          = profit × fee_bps / 10_000
+new_hwm      = max(prior_hwm, balance_after − fee)
+```
+
+The bot resolves `fee_bps` off-chain via
+`api::billing_tiers::performance_fee_bps_for_tier` (Starter 19.9% →
+Fund 2.9%) and passes the user's tier rate in. Users under HWM pay
+nothing and don't have to "earn back" past peaks twice.
+
+## Events
+
+`SwapExecuted` and `Settled` are Anchor events emitted on every swap
+and settle. The `Settled` event carries the realised Pyth price (or
+zeros when the oracle is disabled) and lifetime counters needed by the
+public treasury dashboard at
+[`GET /api/v1/solana/treasury`](../../EpochalQuant_Bot/src/api/solana_treasury.rs).
+
+## Adding a new stablecoin
+
+1. (Optional) drop a new preset module in
+   [state.rs::presets](programs/epochal_swap/src/state.rs).
+2. Deploy a fresh instance of the program (one settlement mint per
+   deployment).
+3. Run `initialize_protocol` with the new mint, decimals, and either a
+   real Pyth `<X>/USD` feed id or `[0u8; 32]` to skip the oracle.
 
 ## Future work
 
-* Replace the placeholder `EpochSWaP111…` program id in `lib.rs` and
-  `Anchor.toml` with the deployed mainnet address once `anchor deploy`
-  completes.
-* Wire a Pyth (or Switchboard) price feed so `swap_via_jupiter` can
-  compute USD-denominated profit and apply `fee_bps` only to the gain
-  above the high-water-mark, matching the EVM `_settlePerformanceFee`.
-* Add an admin instruction to migrate the protocol authority for key
-  rotation.
+* Persistent indexer for the treasury dashboard.
+* `read_user_vault` / `update_risk_config` HTTP endpoints on the bot
+  side so the agent's tools become operational.
+* Direct Phoenix / Drift / Kamino integrations alongside Jupiter
+  aggregation.
+* Admin instruction to migrate the protocol authority for key rotation.

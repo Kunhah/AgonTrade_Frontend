@@ -5,6 +5,22 @@ resolver = "2"
 # Top-level workspace-only Cargo.toml. Per-crate dependencies live in each member's
 # `Cargo.toml` (see `frontend/Cargo.toml` and `backend/Cargo.toml`).
 
+# Workspace-scoped release profile applied to both the WASM (wasm-pack --release) and
+# backend builds.
+#
+# - `opt-level = "s"` optimizes for size. `"z"` shaves another ~3% but in practice the
+#   runtime cost on the post-download instantiate phase outweighs the bandwidth saved.
+# - `lto = "fat"` + `codegen-units = 1`: tightest output the compiler can produce.
+#
+# `panic` is left at the default ("unwind"). Cargo does not allow per-package overrides
+# of the panic strategy, so we cannot set `abort` for the WASM build alone — and setting
+# it workspace-wide would break tokio's per-task panic recovery in the backend.
+[profile.release]
+opt-level = "s"
+lto = "fat"
+codegen-units = 1
+strip = "symbols"
+
 [patch.crates-io]
 # Use a local copy of tray-icon with libxdo disabled to avoid needing the system library.
 tray-icon = { path = "vendor/tray-icon" }

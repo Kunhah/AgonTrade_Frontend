@@ -33,11 +33,14 @@ use crate::{
         vault::VaultPage,
         analytics::AnalyticsPage,
         affiliate::AffiliatePage,
+        affiliate_earnings::AffiliateEarningsPage,
         reseller::ResellerPage,
+        reseller_earnings::ResellerEarningsPage,
         blog::{BlogPage, BlogPostPage},
         business::BusinessPage,
         business_request::BusinessRequestPage,
         dashboard::DashboardPage,
+        solana_dashboard::SolanaDashboardPage,
         freebies::FreebiesPage,
         home::HomePage,
         profile::ProfilePage,
@@ -52,14 +55,15 @@ use crate::{
         copy_trading::CopyTradingPage,
         beginner_guide::BeginnerGuidePage,
         broker_api_guide::BrokerApiGuidePage,
+        bot_json_guide::BotJsonGuidePage,
     },
     pages::login::LoginPage,
 };
 #[cfg(target_arch = "wasm32")]
 use crate::{
-    components::auth_panel::logout_current_session,
+    components::auth_panel::logout_and_redirect_home,
     utils::{
-        http::{get_cookie, rest_json, rest_text},
+        http::{get_cookie, rest_json},
         public_jwt::decode_public_jwt_username,
     },
 };
@@ -97,11 +101,16 @@ body {
   transition: none !important;
 }
 "#;
-pub const BOOTSTRAP_CSS: &str = include_str!("../../css/bootstrap.css");
-pub const STYLE_CSS: &str = include_str!("../../css/style.css");
-pub const RESPONSIVE_CSS: &str = include_str!("../../css/responsive.css");
-pub const FONT_AWESOME_CSS: &str = include_str!("../../css/font-awesome.min.css");
-pub const LANDING_CSS: &str = include_str!("../../css/landing.css");
+// The large stylesheets (bootstrap, style, responsive, font-awesome, landing) used to be
+// embedded here via `include_str!` and inlined into every page through `GlobalStyles`.
+// That:
+//   - duplicated ~340 KB into every SSG-rendered HTML page,
+//   - bloated the WASM bundle by the same ~340 KB,
+//   - and forced every client to re-download the bytes on every navigation.
+// They're now shipped as plain `.css` files (the source-of-truth in `../css/`) and linked
+// from each HTML page via `<link rel="stylesheet" href="/css/X.css?v=…">` in `ssg.rs` and
+// `frontend/index.html`. The backend serves them pre-compressed with `Cache-Control:
+// immutable` so they're a one-time download per origin per deploy.
 pub const MOBILE_FIXES_CSS: &str = r#"
 :root {
   --mobile-safe-top: env(safe-area-inset-top, 0px);
@@ -432,6 +441,9 @@ pub enum Route {
     #[route("/dashboard")]
     DashboardAuto {},
 
+    #[route("/solana")]
+    SolanaDashboardAuto {},
+
     #[route("/analytics")]
     AnalyticsAuto {},
 
@@ -459,8 +471,14 @@ pub enum Route {
     #[route("/affiliate")]
     AffiliateAuto {},
 
+    #[route("/affiliate/earnings")]
+    AffiliateEarningsAuto {},
+
     #[route("/reseller")]
     ResellerAuto {},
+
+    #[route("/reseller/earnings")]
+    ResellerEarningsAuto {},
 
     #[route("/profile")]
     ProfileAuto {},
@@ -492,6 +510,9 @@ pub enum Route {
     #[route("/broker-api-guide")]
     BrokerApiGuideAuto {},
 
+    #[route("/bot-json-guide")]
+    BotJsonGuideAuto {},
+
     #[route("/:lang/analytics")]
     AnalyticsRoute { lang: Language },
 
@@ -500,6 +521,9 @@ pub enum Route {
 
     #[route("/:lang/dashboard")]
     DashboardRoute { lang: Language },
+
+    #[route("/:lang/solana")]
+    SolanaDashboardRoute { lang: Language },
 
     #[route("/:lang/vault-9f3c7b")]
     VaultRoute { lang: Language },
@@ -522,8 +546,14 @@ pub enum Route {
     #[route("/:lang/affiliate")]
     AffiliateRoute { lang: Language },
 
+    #[route("/:lang/affiliate/earnings")]
+    AffiliateEarningsRoute { lang: Language },
+
     #[route("/:lang/reseller")]
     ResellerRoute { lang: Language },
+
+    #[route("/:lang/reseller/earnings")]
+    ResellerEarningsRoute { lang: Language },
 
     #[route("/:lang/profile")]
     ProfileRoute { lang: Language },
@@ -563,6 +593,9 @@ pub enum Route {
 
     #[route("/:lang/broker-api-guide")]
     BrokerApiGuideRoute { lang: Language },
+
+    #[route("/:lang/bot-json-guide")]
+    BotJsonGuideRoute { lang: Language },
 
     #[route("/:lang")]
     HomeRoute { lang: Language },
@@ -616,6 +649,11 @@ fn DashboardRoute(lang: Language) -> Element {
 }
 
 #[component]
+fn SolanaDashboardRoute(lang: Language) -> Element {
+    rsx!( SolanaDashboardPage { lang } )
+}
+
+#[component]
 fn VaultRoute(lang: Language) -> Element {
     rsx!( VaultPage { lang } )
 }
@@ -651,8 +689,18 @@ fn AffiliateRoute(lang: Language) -> Element {
 }
 
 #[component]
+fn AffiliateEarningsRoute(lang: Language) -> Element {
+    rsx!( AffiliateEarningsPage { lang } )
+}
+
+#[component]
 fn ResellerRoute(lang: Language) -> Element {
     rsx!( ResellerPage { lang } )
+}
+
+#[component]
+fn ResellerEarningsRoute(lang: Language) -> Element {
+    rsx!( ResellerEarningsPage { lang } )
 }
 
 #[component]
@@ -711,6 +759,11 @@ fn BrokerApiGuideRoute(lang: Language) -> Element {
 }
 
 #[component]
+fn BotJsonGuideRoute(lang: Language) -> Element {
+    rsx!( BotJsonGuidePage { lang } )
+}
+
+#[component]
 fn BlogRoute(lang: Language) -> Element {
     rsx!( BlogPage { lang } )
 }
@@ -744,7 +797,8 @@ fn AppShell() -> Element {
     let lang_path = language.as_path().to_string();
     let on_home = matches!(route, Route::HomeRoute { .. });
     let mut nav_open = use_signal(|| false);
-    let header_user = use_signal(bootstrap_header_user);
+    #[cfg_attr(not(target_arch = "wasm32"), allow(unused_mut))]
+    let mut header_user = use_signal(bootstrap_header_user);
     #[cfg_attr(not(target_arch = "wasm32"), allow(unused_mut))]
     let mut logout_pending = use_signal(|| false);
     let navigator = use_navigator();
@@ -819,15 +873,9 @@ fn AppShell() -> Element {
                     return;
                 }
                 logout_pending.set(true);
-                spawn_local({
-                    to_owned![header_user, logout_pending];
-                    let navigator = navigator.clone();
-                    async move {
-                        logout_current_session().await;
-                        header_user.set(None);
-                        logout_pending.set(false);
-                        navigator.replace(Route::HomeRoute { lang: language });
-                    }
+                header_user.set(None);
+                spawn_local(async move {
+                    logout_and_redirect_home(language).await;
                 });
             }
         }
@@ -886,6 +934,11 @@ fn AppShell() -> Element {
                                 }
                             }
                             li { class: "nav-item", Link { class: "nav-link", to: Route::AgentRoute { lang: language }, { t(language, "nav.agent") } } }
+                            li { class: "nav-item",
+                                if header_user.read().is_some() {
+                                    Link { class: "nav-link", to: Route::SolanaDashboardRoute { lang: language }, "Solana" }
+                                }
+                            }
                         }
                         ul { class: "navbar-nav nav-secondary",
                             li { class: "nav-item nav-more",
@@ -896,6 +949,7 @@ fn AppShell() -> Element {
                                         Link { class: "nav-link", to: Route::CopyTradingRoute { lang: language }, "Copy trading" }
                                         Link { class: "nav-link", to: Route::BacktestRoute { lang: language }, "Backtest" }
                                         Link { class: "nav-link", to: Route::BrokerApiGuideRoute { lang: language }, "Broker setup" }
+                                        Link { class: "nav-link", to: Route::BotJsonGuideRoute { lang: language }, "Bot JSON guide" }
                                         Link { class: "nav-link", to: Route::RegisterRoute { lang: language }, { t(language, "nav.register") } }
                                         Link { class: "nav-link", to: Route::FreebiesRoute { lang: language }, { t(language, "nav.freebies") } }
                                         Link { class: "nav-link", to: Route::AffiliateRoute { lang: language }, { t(language, "nav.affiliate") } }
@@ -1045,6 +1099,10 @@ fn HeaderAccountMenu(props: HeaderAccountMenuProps) -> Element {
                     i { class: "fa fa-line-chart", style: "margin-right: 0.45rem;" }
                     { t(language, "dashboard.title") }
                 }
+                Link { class: "btn btn-outline-custom", style: "justify-content: flex-start; width: 100%;", to: Route::SolanaDashboardRoute { lang: language },
+                    i { class: "fa fa-cube", style: "margin-right: 0.45rem;" }
+                    "Solana"
+                }
                 Link { class: "btn btn-outline-custom", style: "justify-content: flex-start; width: 100%;", to: Route::ProfileRoute { lang: language },
                     i { class: "fa fa-cog", style: "margin-right: 0.45rem;" }
                     "{settings_label}"
@@ -1114,7 +1172,7 @@ async fn fetch_header_user_with_refresh() -> Result<HeaderUser, String> {
     match rest_json::<CurrentUserResponse>("GET", "/api/users/me", None).await {
         Ok(user) => return Ok(user.into()),
         Err(first_err) => {
-            if rest_text("POST", "/api/auth/refresh", None).await.is_err() {
+            if crate::utils::auth_refresh::refresh_session().await.is_err() {
                 return Err(first_err);
             }
         }
@@ -1212,6 +1270,18 @@ fn DashboardAuto() -> Element {
 
     use_effect(move || {
         navigator.replace(Route::DashboardRoute { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
+fn SolanaDashboardAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::SolanaDashboardRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -1491,12 +1561,36 @@ fn AffiliateAuto() -> Element {
 }
 
 #[component]
+fn AffiliateEarningsAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::AffiliateEarningsRoute { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
 fn ResellerAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
     let navigator = use_navigator();
 
     use_effect(move || {
         navigator.replace(Route::ResellerRoute { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
+fn ResellerEarningsAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::ResellerEarningsRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -1614,6 +1708,16 @@ fn BrokerApiGuideAuto() -> Element {
     rsx!( div {} )
 }
 
+#[component]
+fn BotJsonGuideAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::BotJsonGuideRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
 #[cfg(test)]
 mod tests {
     use super::Route;
@@ -1645,6 +1749,7 @@ mod tests {
         assert!(matches!(Route::from_str("/copy-trading"), Ok(Route::CopyTradingAuto {})));
         assert!(matches!(Route::from_str("/beginner-guide"), Ok(Route::BeginnerGuideAuto {})));
         assert!(matches!(Route::from_str("/broker-api-guide"), Ok(Route::BrokerApiGuideAuto {})));
+        assert!(matches!(Route::from_str("/bot-json-guide"), Ok(Route::BotJsonGuideAuto {})));
     }
 
     #[test]
@@ -1730,13 +1835,16 @@ mod tests {
 
 #[component]
 fn GlobalStyles() -> Element {
+    // Only the boot-critical and mobile-fix overrides ship inline; the five large
+    // stylesheets (bootstrap, font-awesome, style, responsive, landing — ~340 KB combined)
+    // are now served externally via `<link rel="stylesheet">` tags in the HTML <head>,
+    // emitted by `ssg.rs` and by `frontend/index.html`. Inlining them here would have:
+    //   - duplicated ~340 KB into every page's SSR HTML body, and
+    //   - bloated the WASM bundle by the same amount (these were `include_str!` consts).
+    // Browsers cache the external files across the entire SPA and serve them
+    // pre-compressed (Brotli-11) once per origin.
     rsx! {
         style { "{CRITICAL_BOOT_CSS}" }
-        style { "{BOOTSTRAP_CSS}" }
-        style { "{FONT_AWESOME_CSS}" }
-        style { "{STYLE_CSS}" }
-        style { "{RESPONSIVE_CSS}" }
-        style { "{LANDING_CSS}" }
         style { "{MOBILE_FIXES_CSS}" }
     }
 }
@@ -1747,6 +1855,7 @@ fn current_language(route: &Route) -> Language {
         | Route::AnalyticsRoute { lang }
         | Route::AgentRoute { lang }
         | Route::DashboardRoute { lang }
+        | Route::SolanaDashboardRoute { lang }
         | Route::BlogRoute { lang }
         | Route::BlogPostRoute { lang, .. }
         | Route::VaultRoute { lang }
@@ -1756,7 +1865,9 @@ fn current_language(route: &Route) -> Language {
         | Route::ResetPasswordRoute { lang }
         | Route::FreebiesRoute { lang }
         | Route::AffiliateRoute { lang }
+        | Route::AffiliateEarningsRoute { lang }
         | Route::ResellerRoute { lang }
+        | Route::ResellerEarningsRoute { lang }
         | Route::ProfileRoute { lang }
         | Route::BusinessRoute { lang }
         | Route::BusinessRequestRoute { lang }
@@ -1767,10 +1878,12 @@ fn current_language(route: &Route) -> Language {
         | Route::BacktestRoute { lang }
         | Route::CopyTradingRoute { lang }
         | Route::BeginnerGuideRoute { lang }
-        | Route::BrokerApiGuideRoute { lang } => *lang,
+        | Route::BrokerApiGuideRoute { lang }
+        | Route::BotJsonGuideRoute { lang } => *lang,
         Route::BlogAuto {}
         | Route::BlogPostAuto { .. }
         | Route::DashboardAuto {}
+        | Route::SolanaDashboardAuto {}
         | Route::AnalyticsAuto {}
         | Route::AgentAuto {}
         | Route::VaultAuto {}
@@ -1780,7 +1893,9 @@ fn current_language(route: &Route) -> Language {
         | Route::ResetPasswordAuto {}
         | Route::FreebiesAuto {}
         | Route::AffiliateAuto {}
+        | Route::AffiliateEarningsAuto {}
         | Route::ResellerAuto {}
+        | Route::ResellerEarningsAuto {}
         | Route::ProfileAuto {}
         | Route::BusinessAuto {}
         | Route::BusinessRequestAuto {}
@@ -1790,7 +1905,8 @@ fn current_language(route: &Route) -> Language {
         | Route::BacktestAuto {}
         | Route::CopyTradingAuto {}
         | Route::BeginnerGuideAuto {}
-        | Route::BrokerApiGuideAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
+        | Route::BrokerApiGuideAuto {}
+        | Route::BotJsonGuideAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
         Route::NotFoundPage { _rest } => {
             if let Some(first) = _rest.first() {
                 language_from_path(first)
@@ -1810,6 +1926,7 @@ fn route_for_language(route: &Route, language: Language) -> Route {
             Route::BlogPostRoute { lang: language, slug: slug.clone() }
         }
         Route::DashboardAuto {} | Route::DashboardRoute { .. } => Route::DashboardRoute { lang: language },
+        Route::SolanaDashboardAuto {} | Route::SolanaDashboardRoute { .. } => Route::SolanaDashboardRoute { lang: language },
         Route::AnalyticsAuto {} | Route::AnalyticsRoute { .. } => Route::AnalyticsRoute { lang: language },
         Route::AgentAuto {} | Route::AgentRoute { .. } => Route::AgentRoute { lang: language },
         Route::VaultAuto {} | Route::VaultRoute { .. } => Route::VaultRoute { lang: language },
@@ -1823,7 +1940,9 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         }
         Route::FreebiesAuto {} | Route::FreebiesRoute { .. } => Route::FreebiesRoute { lang: language },
         Route::AffiliateAuto {} | Route::AffiliateRoute { .. } => Route::AffiliateRoute { lang: language },
+        Route::AffiliateEarningsAuto {} | Route::AffiliateEarningsRoute { .. } => Route::AffiliateEarningsRoute { lang: language },
         Route::ResellerAuto {} | Route::ResellerRoute { .. } => Route::ResellerRoute { lang: language },
+        Route::ResellerEarningsAuto {} | Route::ResellerEarningsRoute { .. } => Route::ResellerEarningsRoute { lang: language },
         Route::ProfileAuto {} | Route::ProfileRoute { .. } => Route::ProfileRoute { lang: language },
         Route::BusinessAuto {} | Route::BusinessRoute { .. } => Route::BusinessRoute { lang: language },
         Route::BusinessRequestAuto {} | Route::BusinessRequestRoute { .. } => Route::BusinessRequestRoute { lang: language },
@@ -1835,6 +1954,7 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::CopyTradingAuto {} | Route::CopyTradingRoute { .. } => Route::CopyTradingRoute { lang: language },
         Route::BeginnerGuideAuto {} | Route::BeginnerGuideRoute { .. } => Route::BeginnerGuideRoute { lang: language },
         Route::BrokerApiGuideAuto {} | Route::BrokerApiGuideRoute { .. } => Route::BrokerApiGuideRoute { lang: language },
+        Route::BotJsonGuideAuto {} | Route::BotJsonGuideRoute { .. } => Route::BotJsonGuideRoute { lang: language },
         Route::NotFoundPage { .. } => Route::HomeRoute { lang: language },
     }
 }

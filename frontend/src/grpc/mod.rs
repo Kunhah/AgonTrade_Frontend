@@ -15,20 +15,49 @@ use wasm_bindgen_futures::JsFuture;
 
 #[cfg(target_arch = "wasm32")]
 fn grpc_base_url() -> Result<String, String> {
+    // Same-origin gRPC: Traefik routes /epochalquant.bot.* on the frontend
+    // apex to the backend container's port 5001 (see dokploy/backend.compose.yml).
+    // No port suffix → no separate listener required, no CORS preflight, and
+    // cookies are sent automatically. In dev (port 8080) the browser call
+    // goes to localhost:8080 which proxies to the bot via the same scheme.
+    //
+    // Local dev override: set window.EPOCHALQUANT_GRPC_BASE on the page to
+    // point at e.g. "http://localhost:5001" if you want to bypass the proxy.
     let window = web_sys::window().ok_or("No window")?;
+    if let Ok(value) =
+        js_sys::Reflect::get(&window, &JsValue::from_str("EPOCHALQUANT_GRPC_BASE"))
+    {
+        if let Some(base) = value.as_string() {
+            if !base.is_empty() {
+                return Ok(base.trim_end_matches('/').to_string());
+            }
+        }
+    }
     let location = window.location();
     let protocol = location.protocol().map_err(|_| "Missing protocol")?;
-    let host = location.hostname().map_err(|_| "Missing hostname")?;
-    Ok(format!("{protocol}//{host}:5001"))
+    let host = location.host().map_err(|_| "Missing host")?;
+    Ok(format!("{protocol}//{host}"))
 }
 
 #[cfg(target_arch = "wasm32")]
 fn frontend_grpc_base_url() -> Result<String, String> {
+    // Same convention as grpc_base_url. The frontend's own gRPC port (5002)
+    // would need its own Traefik PathPrefix router if/when it's actually used
+    // (currently `frontend_grpc_client` is dead code).
     let window = web_sys::window().ok_or("No window")?;
+    if let Ok(value) =
+        js_sys::Reflect::get(&window, &JsValue::from_str("EPOCHALQUANT_FRONTEND_GRPC_BASE"))
+    {
+        if let Some(base) = value.as_string() {
+            if !base.is_empty() {
+                return Ok(base.trim_end_matches('/').to_string());
+            }
+        }
+    }
     let location = window.location();
     let protocol = location.protocol().map_err(|_| "Missing protocol")?;
-    let host = location.hostname().map_err(|_| "Missing hostname")?;
-    Ok(format!("{protocol}//{host}:5002"))
+    let host = location.host().map_err(|_| "Missing host")?;
+    Ok(format!("{protocol}//{host}"))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -88,38 +117,90 @@ pub async fn list_brokers() -> Result<Vec<epochalquant_bot::BrokerInfo>, String>
 
 #[cfg(target_arch = "wasm32")]
 pub async fn start_bot(bot_id: &str) -> Result<(), String> {
-    let mut client = grpc_client().await?;
-    let mut request = tonic::Request::new(epochalquant_bot::BotActionRequest {
-        bot_id: bot_id.to_string(),
-    });
-    let response = client
-        .start_bot(request)
-        .await
-        .map_err(|e| format!("gRPC start_bot failed: {e}"))?
-        .into_inner();
-    if response.ok {
-        Ok(())
-    } else {
-        Err(response.message)
-    }
+    // gRPC first; fall back to REST when the gRPC port is firewalled off
+    // (production behind Traefik returns 403 on /epochalquant.bot.BotService/*).
+    let grpc_err = match grpc_client().await {
+        Ok(mut client) => {
+            let request = tonic::Request::new(epochalquant_bot::BotActionRequest {
+                bot_id: bot_id.to_string(),
+            });
+            match client.start_bot(request).await {
+                Ok(resp) => {
+                    let inner = resp.into_inner();
+                    if inner.ok {
+                        return Ok(());
+                    }
+                    return Err(inner.message);
+                }
+                Err(e) => format!("gRPC start_bot failed: {e}"),
+            }
+        }
+        Err(e) => e,
+    };
+    web_sys::console::warn_1(
+        &format!("start_bot: gRPC failed ({grpc_err}); falling back to REST").into(),
+    );
+    start_bot_rest(bot_id).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn start_bot_rest(bot_id: &str) -> Result<(), String> {
+    let _ = crate::utils::http::rest_text(
+        "POST",
+        &format!("/api/bots/{bot_id}/start"),
+        None,
+    )
+    .await?;
+    Ok(())
 }
 
 #[cfg(target_arch = "wasm32")]
 pub async fn stop_bot(bot_id: &str) -> Result<(), String> {
-    let mut client = grpc_client().await?;
-    let mut request = tonic::Request::new(epochalquant_bot::BotActionRequest {
-        bot_id: bot_id.to_string(),
-    });
-    let response = client
-        .stop_bot(request)
-        .await
-        .map_err(|e| format!("gRPC stop_bot failed: {e}"))?
-        .into_inner();
-    if response.ok {
-        Ok(())
-    } else {
-        Err(response.message)
-    }
+    let grpc_err = match grpc_client().await {
+        Ok(mut client) => {
+            let request = tonic::Request::new(epochalquant_bot::BotActionRequest {
+                bot_id: bot_id.to_string(),
+            });
+            match client.stop_bot(request).await {
+                Ok(resp) => {
+                    let inner = resp.into_inner();
+                    if inner.ok {
+                        return Ok(());
+                    }
+                    return Err(inner.message);
+                }
+                Err(e) => format!("gRPC stop_bot failed: {e}"),
+            }
+        }
+        Err(e) => e,
+    };
+    web_sys::console::warn_1(
+        &format!("stop_bot: gRPC failed ({grpc_err}); falling back to REST").into(),
+    );
+    stop_bot_rest(bot_id).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn stop_bot_rest(bot_id: &str) -> Result<(), String> {
+    let _ = crate::utils::http::rest_text(
+        "POST",
+        &format!("/api/bots/{bot_id}/stop"),
+        None,
+    )
+    .await?;
+    Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn delete_bot(bot_id: &str) -> Result<(), String> {
+    // No gRPC method for delete — go straight to REST.
+    let _ = crate::utils::http::rest_text(
+        "DELETE",
+        &format!("/api/bots/{bot_id}"),
+        None,
+    )
+    .await?;
+    Ok(())
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -6,10 +6,7 @@ pub mod pages;
 pub mod seo;
 pub mod utils;
 
-pub use app::{
-    App, BOOTSTRAP_CSS, CRITICAL_BOOT_CSS, FONT_AWESOME_CSS, LANDING_CSS, MOBILE_FIXES_CSS,
-    RESPONSIVE_CSS, STYLE_CSS,
-};
+pub use app::{App, CRITICAL_BOOT_CSS, MOBILE_FIXES_CSS};
 
 // wasm-pack builds the cdylib from this crate; the binary `main` in `main.rs` is
 // not included in that output. Without an exported start function the browser

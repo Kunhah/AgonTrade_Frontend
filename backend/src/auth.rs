@@ -1527,10 +1527,23 @@ impl AuthService {
             .fetch_user_for_admin(current_email, current_username)
             .await?
             .ok_or(AuthError::NotFound)?;
+        // Admins are allowed to edit other admins (and themselves). The only
+        // hard guard: never let an admin lose the admin role, so a stray
+        // roles-array edit can't lock the platform out. Tier, email,
+        // verification flags, etc. are all fair game.
         if is_admin_user(&user) {
-            return Err(AuthError::Validation(
-                "Admin users cannot be modified here".into(),
-            ));
+            if let Some(new_roles) = patch.roles.as_ref() {
+                let admin_code = admin_role_code();
+                let aliases = admin_role_aliases();
+                let would_remove_admin = !new_roles
+                    .iter()
+                    .any(|role| role == &admin_code || aliases.contains(role));
+                if would_remove_admin {
+                    return Err(AuthError::Validation(
+                        "Cannot remove admin role from an admin user".into(),
+                    ));
+                }
+            }
         }
 
         let next_username = patch

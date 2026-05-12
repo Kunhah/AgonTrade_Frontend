@@ -78,6 +78,27 @@ pub fn BusinessPage(lang: Language) -> Element {
                 }
             }
 
+            section { class: "biz-stats reveal-on-scroll",
+                div { class: "container biz-stats-grid",
+                    div { class: "biz-stat biz-reveal",
+                        span { class: "biz-stat-value", { t(language, "business.stats.exchanges.value") } }
+                        span { class: "biz-stat-label", { t(language, "business.stats.exchanges.label") } }
+                    }
+                    div { class: "biz-stat biz-reveal", style: "animation-delay: 60ms;",
+                        span { class: "biz-stat-value", { t(language, "business.stats.uptime.value") } }
+                        span { class: "biz-stat-label", { t(language, "business.stats.uptime.label") } }
+                    }
+                    div { class: "biz-stat biz-reveal", style: "animation-delay: 120ms;",
+                        span { class: "biz-stat-value", { t(language, "business.stats.latency.value") } }
+                        span { class: "biz-stat-label", { t(language, "business.stats.latency.label") } }
+                    }
+                    div { class: "biz-stat biz-reveal", style: "animation-delay: 180ms;",
+                        span { class: "biz-stat-value", { t(language, "business.stats.audit.value") } }
+                        span { class: "biz-stat-label", { t(language, "business.stats.audit.label") } }
+                    }
+                }
+            }
+
             section { class: "biz-section biz-signal reveal-on-scroll",
                 div { class: "container",
                     h2 { class: "biz-section-title", { t(language, "business.signal.title") } }
@@ -96,6 +117,36 @@ pub fn BusinessPage(lang: Language) -> Element {
                         div { class: "biz-card biz-reveal", style: "animation-delay: 180ms;",
                             h3 { { t(language, "business.signal.card3.title") } }
                             p { { t(language, "business.signal.card3.body") } }
+                        }
+                    }
+                }
+            }
+
+            section { class: "biz-section biz-gain reveal-on-scroll",
+                div { class: "container",
+                    span { class: "biz-eyebrow", { t(language, "business.gain.eyebrow") } }
+                    h2 { class: "biz-section-title", { t(language, "business.gain.title") } }
+                    p { class: "biz-section-lede", { t(language, "business.gain.lede") } }
+                    div { class: "biz-grid biz-grid-4",
+                        div { class: "biz-card biz-gain-card biz-reveal",
+                            span { class: "biz-gain-metric", { t(language, "business.gain.card1.metric") } }
+                            h3 { { t(language, "business.gain.card1.title") } }
+                            p { { t(language, "business.gain.card1.body") } }
+                        }
+                        div { class: "biz-card biz-gain-card biz-reveal", style: "animation-delay: 60ms;",
+                            span { class: "biz-gain-metric", { t(language, "business.gain.card2.metric") } }
+                            h3 { { t(language, "business.gain.card2.title") } }
+                            p { { t(language, "business.gain.card2.body") } }
+                        }
+                        div { class: "biz-card biz-gain-card biz-reveal", style: "animation-delay: 120ms;",
+                            span { class: "biz-gain-metric", { t(language, "business.gain.card3.metric") } }
+                            h3 { { t(language, "business.gain.card3.title") } }
+                            p { { t(language, "business.gain.card3.body") } }
+                        }
+                        div { class: "biz-card biz-gain-card biz-reveal", style: "animation-delay: 180ms;",
+                            span { class: "biz-gain-metric", { t(language, "business.gain.card4.metric") } }
+                            h3 { { t(language, "business.gain.card4.title") } }
+                            p { { t(language, "business.gain.card4.body") } }
                         }
                     }
                 }
@@ -159,6 +210,46 @@ pub fn BusinessPage(lang: Language) -> Element {
                 }
             }
 
+            section { class: "biz-section biz-compare reveal-on-scroll",
+                div { class: "container",
+                    span { class: "biz-eyebrow", { t(language, "business.compare.eyebrow") } }
+                    h2 { class: "biz-section-title", { t(language, "business.compare.title") } }
+                    p { class: "biz-section-lede", { t(language, "business.compare.lede") } }
+                    div { class: "biz-compare-table biz-reveal",
+                        div { class: "biz-compare-row biz-compare-head",
+                            div { class: "biz-compare-cell biz-compare-dimension", { t(language, "business.compare.col.dimension") } }
+                            div { class: "biz-compare-cell biz-compare-build", { t(language, "business.compare.col.build") } }
+                            div { class: "biz-compare-cell biz-compare-buy", { t(language, "business.compare.col.buy") } }
+                        }
+                        div { class: "biz-compare-row",
+                            div { class: "biz-compare-cell biz-compare-dimension", { t(language, "business.compare.row1.dimension") } }
+                            div { class: "biz-compare-cell biz-compare-build", { t(language, "business.compare.row1.build") } }
+                            div { class: "biz-compare-cell biz-compare-buy", { t(language, "business.compare.row1.buy") } }
+                        }
+                        div { class: "biz-compare-row",
+                            div { class: "biz-compare-cell biz-compare-dimension", { t(language, "business.compare.row2.dimension") } }
+                            div { class: "biz-compare-cell biz-compare-build", { t(language, "business.compare.row2.build") } }
+                            div { class: "biz-compare-cell biz-compare-buy", { t(language, "business.compare.row2.buy") } }
+                        }
+                        div { class: "biz-compare-row",
+                            div { class: "biz-compare-cell biz-compare-dimension", { t(language, "business.compare.row3.dimension") } }
+                            div { class: "biz-compare-cell biz-compare-build", { t(language, "business.compare.row3.build") } }
+                            div { class: "biz-compare-cell biz-compare-buy", { t(language, "business.compare.row3.buy") } }
+                        }
+                        div { class: "biz-compare-row",
+                            div { class: "biz-compare-cell biz-compare-dimension", { t(language, "business.compare.row4.dimension") } }
+                            div { class: "biz-compare-cell biz-compare-build", { t(language, "business.compare.row4.build") } }
+                            div { class: "biz-compare-cell biz-compare-buy", { t(language, "business.compare.row4.buy") } }
+                        }
+                        div { class: "biz-compare-row",
+                            div { class: "biz-compare-cell biz-compare-dimension", { t(language, "business.compare.row5.dimension") } }
+                            div { class: "biz-compare-cell biz-compare-build", { t(language, "business.compare.row5.build") } }
+                            div { class: "biz-compare-cell biz-compare-buy", { t(language, "business.compare.row5.buy") } }
+                        }
+                    }
+                }
+            }
+
             section { class: "biz-section biz-integrations reveal-on-scroll",
                 div { class: "container biz-integrations-grid",
                     div { class: "biz-integrations-copy biz-reveal",
@@ -195,7 +286,30 @@ pub fn BusinessPage(lang: Language) -> Element {
                         { t(language, "business.pricing.lede") }
                     }
                     div { class: "biz-grid biz-grid-4",
-                        div { class: "biz-card biz-price-card biz-highlight biz-reveal",
+                        div { class: "biz-card biz-price-card biz-reveal",
+                            span { class: "biz-price-label", { t(language, "business.pricing.card1.label") } }
+                            h3 { { t(language, "business.pricing.card1.title") } }
+                            p { { t(language, "business.pricing.card1.body") } }
+                            ul { class: "biz-list",
+                                li { { t(language, "business.pricing.card1.list1") } }
+                                li { { t(language, "business.pricing.card1.list2") } }
+                                li { { t(language, "business.pricing.card1.list3") } }
+                            }
+                            a { class: "btn btn-outline-custom", href: format!("/{}/business/request", language.as_path()), { t(language, "business.pricing.cta_talk") } }
+                        }
+                        div { class: "biz-card biz-price-card biz-reveal", style: "animation-delay: 60ms;",
+                            span { class: "biz-price-label", { t(language, "business.pricing.card2.label") } }
+                            h3 { { t(language, "business.pricing.card2.title") } }
+                            p { { t(language, "business.pricing.card2.body") } }
+                            ul { class: "biz-list",
+                                li { { t(language, "business.pricing.card2.list1") } }
+                                li { { t(language, "business.pricing.card2.list2") } }
+                                li { { t(language, "business.pricing.card2.list3") } }
+                            }
+                            a { class: "btn btn-outline-custom", href: format!("/{}/business/request", language.as_path()), { t(language, "business.pricing.cta_talk") } }
+                        }
+                        div { class: "biz-card biz-price-card biz-highlight biz-reveal", style: "animation-delay: 120ms;",
+                            span { class: "biz-price-badge", { t(language, "business.pricing.most_popular") } }
                             span { class: "biz-price-label", { t(language, "business.pricing.card3.label") } }
                             h3 { { t(language, "business.pricing.card3.title") } }
                             p { { t(language, "business.pricing.card3.body") } }
@@ -206,6 +320,17 @@ pub fn BusinessPage(lang: Language) -> Element {
                                 li { { t(language, "business.pricing.card3.list4") } }
                             }
                             a { class: "btn btn-primary-custom", href: format!("/{}/business/request", language.as_path()), { t(language, "business.pricing.card3.cta") } }
+                        }
+                        div { class: "biz-card biz-price-card biz-reveal", style: "animation-delay: 180ms;",
+                            span { class: "biz-price-label", { t(language, "business.pricing.card4.label") } }
+                            h3 { { t(language, "business.pricing.card4.title") } }
+                            p { { t(language, "business.pricing.card4.body") } }
+                            ul { class: "biz-list",
+                                li { { t(language, "business.pricing.card4.list1") } }
+                                li { { t(language, "business.pricing.card4.list2") } }
+                                li { { t(language, "business.pricing.card4.list3") } }
+                            }
+                            a { class: "btn btn-outline-custom", href: format!("/{}/business/request", language.as_path()), { t(language, "business.pricing.cta_talk") } }
                         }
                     }
                 }
@@ -224,6 +349,69 @@ pub fn BusinessPage(lang: Language) -> Element {
                     div { class: "biz-deploy-card biz-reveal", style: "animation-delay: 180ms;",
                         h3 { { t(language, "business.deploy.card3.title") } }
                         p { { t(language, "business.deploy.card3.body") } }
+                    }
+                }
+            }
+
+            section { class: "biz-section biz-timeline reveal-on-scroll",
+                div { class: "container",
+                    span { class: "biz-eyebrow", { t(language, "business.timeline.eyebrow") } }
+                    h2 { class: "biz-section-title", { t(language, "business.timeline.title") } }
+                    p { class: "biz-section-lede", { t(language, "business.timeline.lede") } }
+                    div { class: "biz-timeline-grid",
+                        div { class: "biz-timeline-step biz-reveal",
+                            span { class: "biz-timeline-week", { t(language, "business.timeline.step1.week") } }
+                            h4 { { t(language, "business.timeline.step1.title") } }
+                            p { { t(language, "business.timeline.step1.body") } }
+                        }
+                        div { class: "biz-timeline-step biz-reveal", style: "animation-delay: 80ms;",
+                            span { class: "biz-timeline-week", { t(language, "business.timeline.step2.week") } }
+                            h4 { { t(language, "business.timeline.step2.title") } }
+                            p { { t(language, "business.timeline.step2.body") } }
+                        }
+                        div { class: "biz-timeline-step biz-reveal", style: "animation-delay: 160ms;",
+                            span { class: "biz-timeline-week", { t(language, "business.timeline.step3.week") } }
+                            h4 { { t(language, "business.timeline.step3.title") } }
+                            p { { t(language, "business.timeline.step3.body") } }
+                        }
+                        div { class: "biz-timeline-step biz-reveal", style: "animation-delay: 240ms;",
+                            span { class: "biz-timeline-week", { t(language, "business.timeline.step4.week") } }
+                            h4 { { t(language, "business.timeline.step4.title") } }
+                            p { { t(language, "business.timeline.step4.body") } }
+                        }
+                    }
+                }
+            }
+
+            section { class: "biz-section biz-faq reveal-on-scroll",
+                div { class: "container",
+                    span { class: "biz-eyebrow", { t(language, "business.faq.eyebrow") } }
+                    h2 { class: "biz-section-title", { t(language, "business.faq.title") } }
+                    div { class: "biz-faq-grid",
+                        details { class: "biz-faq-item biz-reveal",
+                            summary { { t(language, "business.faq.q1.q") } }
+                            p { { t(language, "business.faq.q1.a") } }
+                        }
+                        details { class: "biz-faq-item biz-reveal", style: "animation-delay: 60ms;",
+                            summary { { t(language, "business.faq.q2.q") } }
+                            p { { t(language, "business.faq.q2.a") } }
+                        }
+                        details { class: "biz-faq-item biz-reveal", style: "animation-delay: 120ms;",
+                            summary { { t(language, "business.faq.q3.q") } }
+                            p { { t(language, "business.faq.q3.a") } }
+                        }
+                        details { class: "biz-faq-item biz-reveal", style: "animation-delay: 180ms;",
+                            summary { { t(language, "business.faq.q4.q") } }
+                            p { { t(language, "business.faq.q4.a") } }
+                        }
+                        details { class: "biz-faq-item biz-reveal", style: "animation-delay: 240ms;",
+                            summary { { t(language, "business.faq.q5.q") } }
+                            p { { t(language, "business.faq.q5.a") } }
+                        }
+                        details { class: "biz-faq-item biz-reveal", style: "animation-delay: 300ms;",
+                            summary { { t(language, "business.faq.q6.q") } }
+                            p { { t(language, "business.faq.q6.a") } }
+                        }
                     }
                 }
             }

@@ -67,11 +67,35 @@ const showClientRootWhenReady = () => {
     setTimeout(() => finish(reveal()), 1800);
   });
 };
-const BOOTSTRAP_VERSION = "2026-04-22-router-hydration-buttons-v2";
+const BOOTSTRAP_VERSION = "2026-05-12-wasm-mismatch-fix-v1";
+// SSG injects `<meta name="eq-asset-version">` with the canonical asset version. Reading it
+// here means the dynamic `import()` URL matches the `<link rel="modulepreload">` and
+// `<link rel="preload">` URLs the SSG emitted — otherwise the browser fetches each asset
+// twice (once for the preload, once for the import, with different query strings).
+const ASSET_VERSION =
+  document.querySelector('meta[name="eq-asset-version"]')?.getAttribute("content") ||
+  BOOTSTRAP_VERSION;
 const cacheBust = (path) => {
   const sep = path.includes("?") ? "&" : "?";
-  return `${path}${sep}v=${encodeURIComponent(BOOTSTRAP_VERSION)}`;
+  return `${path}${sep}v=${encodeURIComponent(ASSET_VERSION)}`;
 };
+
+// Start downloading the WASM bundle immediately. The browser already has it in-flight from
+// the SSG preload hints, but kicking off the dynamic `import()` here lets us await the
+// resolved module in parallel with the auth route guard (`/api/users/me`, `/api/auth/refresh`)
+// instead of after it — those two network round-trips used to sit on the critical path and
+// delayed hydration by ~600ms. Errors are captured and re-thrown from the awaiter below.
+const frontendModulePromise = (() => {
+  try {
+    return import(cacheBust("/epochalquant_frontend.js")).catch((err) => {
+      window.__eqFrontendImportError = err;
+      throw err;
+    });
+  } catch (err) {
+    window.__eqFrontendImportError = err;
+    return Promise.reject(err);
+  }
+})();
 const LOGOUT_IN_PROGRESS_STORAGE_KEY = "eq_logout_in_progress";
 
 const currentLangFromPath = () => {
@@ -600,21 +624,77 @@ const machineFingerprintLight = () => {
   }
 };
 
+// Client-side throttle. /api/log shares a per-IP token bucket with other authenticated
+// API calls, so bursts during boot can return 429. We cap outbound posts at ~4/s and
+// drop excess "info" entries (errors are preserved). Console output is unthrottled.
+//
+// The queue is held closed until hydration completes (or an error fires) so that
+// info-level breadcrumbs don't sit on the critical request path before LCP — Lighthouse
+// previously showed 6–8 `/api/log` POSTs delaying the WASM download by ~600ms. Errors
+// and warnings bypass the gate so failed boots are still reported in real time.
+const postLogQueue = [];
+const postLogMaxQueue = 30;
+const postLogIntervalMs = 250;
+let postLogTimer = null;
+let postLogFlushAllowed = false;
+const flushPostLog = () => {
+  if (!postLogFlushAllowed) {
+    if (postLogTimer) {
+      clearInterval(postLogTimer);
+      postLogTimer = null;
+    }
+    return;
+  }
+  const next = postLogQueue.shift();
+  if (!next) {
+    if (postLogTimer) {
+      clearInterval(postLogTimer);
+      postLogTimer = null;
+    }
+    return;
+  }
+  fetch("/api/log", {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(next),
+    credentials: "include",
+    keepalive: true,
+  }).catch(() => {});
+};
+const startPostLogTimer = () => {
+  if (!postLogFlushAllowed) return;
+  if (postLogTimer) return;
+  postLogTimer = setInterval(flushPostLog, postLogIntervalMs);
+};
+const releasePostLogGate = () => {
+  if (postLogFlushAllowed) return;
+  postLogFlushAllowed = true;
+  if (postLogQueue.length > 0) startPostLogTimer();
+};
 const postLog = (level, kind, message) => {
   const text = `[bootstrap:${kind}] ${message}`;
   const line = `[frontend/${level}] ${text}`;
   if (level === "error") console.error(line);
   else console.log(line);
-  fetch("/api/log", {
-    method: "POST",
-    headers: { "content-type": "application/json" },
-    body: JSON.stringify({
-      source: "bootstrap",
-      level,
-      message: `${text} | path=${window.location.pathname} | ua=${navigator.userAgent}`,
-    }),
-    credentials: "include",
-  }).catch(() => {});
+  const payload = {
+    source: "bootstrap",
+    level,
+    message: `${text} | path=${window.location.pathname} | ua=${navigator.userAgent}`,
+  };
+  if (postLogQueue.length >= postLogMaxQueue) {
+    if (level === "error" || level === "warn") {
+      const dropIdx = postLogQueue.findIndex((p) => p.level === "info");
+      if (dropIdx >= 0) postLogQueue.splice(dropIdx, 1);
+      else return;
+    } else {
+      return;
+    }
+  }
+  postLogQueue.push(payload);
+  // Errors and warnings escape the pre-hydration gate immediately so a boot failure
+  // is still reported in real time.
+  if (level === "error" || level === "warn") releasePostLogGate();
+  if (postLogFlushAllowed) startPostLogTimer();
 };
 
 document.addEventListener(
@@ -1021,27 +1101,25 @@ const syncCookieConsentFallback = () => {
   removeCookieReopenFallback();
 };
 
-const probeFrontendAssets = () => {
-  const logProbe = async (url, label) => {
-    try {
-      const resp = await fetch(url, { cache: "no-store" });
+// probeFrontendAssets was removed: it re-fetched the JS+WASM bundles with `cache: "no-store"`
+// after the dynamic import had already downloaded them, producing a second 1.9MB WASM
+// transfer that showed up in Lighthouse's critical chain. The performance entry for the
+// real import is available via `performance.getEntriesByName(...)` if we need to log it.
+const logFrontendAssetTiming = () => {
+  if (typeof performance === "undefined" || !performance.getEntriesByType) return;
+  const wasmUrl = cacheBust("/epochalquant_frontend_bg.wasm");
+  const jsUrl = cacheBust("/epochalquant_frontend.js");
+  const entries = performance.getEntriesByType("resource");
+  for (const url of [jsUrl, wasmUrl]) {
+    const entry = entries.find((e) => e.name && e.name.endsWith(url));
+    if (entry) {
       postLog(
-        resp.ok ? "info" : "error",
-        label,
-        `status=${resp.status} ct=${resp.headers.get("content-type") || ""} bytes=${resp.headers.get("content-length") || "n/a"}`
+        "info",
+        url.includes("wasm") ? "asset-wasm-timing" : "asset-js-timing",
+        `duration_ms=${Math.round(entry.duration)} bytes=${entry.encodedBodySize || "n/a"} decoded=${entry.decodedBodySize || "n/a"}`
       );
-    } catch (err) {
-      postLog("error", label, err && err.stack ? err.stack : String(err));
     }
-  };
-
-  window.requestIdleCallback?.(() => {
-    logProbe(cacheBust("/epochalquant_frontend.js"), "asset-js");
-    logProbe(cacheBust("/epochalquant_frontend_bg.wasm"), "asset-wasm");
-  }) || setTimeout(() => {
-    logProbe(cacheBust("/epochalquant_frontend.js"), "asset-js");
-    logProbe(cacheBust("/epochalquant_frontend_bg.wasm"), "asset-wasm");
-  }, 0);
+  }
 };
 
 const clearAuthStorageFallback = async () => {
@@ -1980,7 +2058,15 @@ window.addEventListener("unhandledrejection", (evt) => {
   });
   removeCookieReopenFallback();
   postLog("info", "version", BOOTSTRAP_VERSION);
-  const hydrationWatchdogMs = 8000;
+  const hydrationSlowMs = 8000;
+  const hydrationWatchdogMs = 30000;
+  setTimeout(() => {
+    if (!window.__eqHydrated) {
+      window.__eqBootStage = "hydration_slow";
+      showBootNotice("Still loading… large assets may take a moment on slow connections.");
+      postLog("warn", "init-slow", `hydration still pending after ${hydrationSlowMs}ms`);
+    }
+  }, hydrationSlowMs);
   setTimeout(() => {
     if (!window.__eqHydrated) {
       window.__eqBootStage = "watchdog_timeout";
@@ -1990,7 +2076,12 @@ window.addEventListener("unhandledrejection", (evt) => {
   }, hydrationWatchdogMs);
   let ssrHtml = "";
   try {
-    await bootstrapAuthRouteGuard();
+    // Kick the auth route guard off in parallel with the WASM module load (already in flight
+    // from `frontendModulePromise` at the top of this file). The auth guard was previously
+    // serialized *before* the dynamic import, which put `/api/users/me` and `/api/auth/refresh`
+    // on the critical path before the 1.9MB WASM blob even started downloading. Running them
+    // concurrently shaves the longer of the two off LCP.
+    const authGuardPromise = bootstrapAuthRouteGuard();
     initRegisterStepFallback();
     const main = document.getElementById("main");
     ssrHtml = main ? main.innerHTML : "";
@@ -1998,8 +2089,7 @@ window.addEventListener("unhandledrejection", (evt) => {
     clientRoot.setAttribute("aria-busy", "true");
     const startedAt = performance.now();
     window.__eqBootStage = "importing_module";
-    const mod = await import(cacheBust("/epochalquant_frontend.js"));
-    probeFrontendAssets();
+    const [mod] = await Promise.all([frontendModulePromise, authGuardPromise]);
     const init = mod && (mod.default || mod.init);
     if (typeof init !== "function") {
       throw new Error("frontend module loaded but did not expose init()");
@@ -2013,6 +2103,14 @@ window.addEventListener("unhandledrejection", (evt) => {
     await initVaultFallback();
     const elapsed = Math.round(performance.now() - startedAt);
     postLog("info", "init-ok", `elapsed_ms=${elapsed} ssr_chars=${ssrHtml.length}`);
+    // Hydration is done; allow buffered info-level breadcrumbs to drain. Errors/warnings
+    // already flushed in real time via the gate-bypass in postLog().
+    releasePostLogGate();
+    if (typeof window.requestIdleCallback === "function") {
+      window.requestIdleCallback(logFrontendAssetTiming, { timeout: 5000 });
+    } else {
+      setTimeout(logFrontendAssetTiming, 1500);
+    }
   } catch (err) {
     window.__eqHydrated = false;
     const main = document.getElementById("main");

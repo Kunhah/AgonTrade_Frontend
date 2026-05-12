@@ -300,6 +300,10 @@ pub fn LiveCandleGraph(
     #[props(default = false)] pro: bool,
     /// Called when the user clicks an interval button (only fires when pro=true).
     #[props(default)] on_interval_change: Option<EventHandler<String>>,
+    /// Maximum number of candles to fetch and keep in the rolling buffer.
+    /// Binance allows up to 1000. The default 72 is right for the homepage's
+    /// tiny inline chart; the dashboard pro chart should request more (e.g. 500).
+    #[props(default = MAX_CANDLES)] max_candles: usize,
 ) -> Element {
     let mut candles = use_signal(Vec::<Candle>::new);
     let mut connection_status = use_signal(|| live_graph_text(lang, "connecting"));
@@ -362,7 +366,7 @@ pub fn LiveCandleGraph(
                         let mut candles = candles.clone();
                         let mut status = connection_status.clone();
                         async move {
-                            match fetch_binance_klines(&symbol, &interval).await {
+                            match fetch_binance_klines(&symbol, &interval, max_candles).await {
                                 Ok(list) => {
                                     candles.set(list);
                                     if *status.read() != "Connected" {
@@ -431,6 +435,7 @@ pub fn LiveCandleGraph(
                                     candles.clone(),
                                     status.clone(),
                                     fallback_next.clone(),
+                                    max_candles,
                                 ),
                                 1 => create_coinbase_ws(
                                     coinbase_product.clone(),
@@ -438,6 +443,7 @@ pub fn LiveCandleGraph(
                                     candles.clone(),
                                     status.clone(),
                                     fallback_next.clone(),
+                                    max_candles,
                                 ),
                                 2 => create_bitstamp_ws(
                                     bitstamp_channel.clone(),
@@ -445,6 +451,7 @@ pub fn LiveCandleGraph(
                                     candles.clone(),
                                     status.clone(),
                                     fallback_next.clone(),
+                                    max_candles,
                                 ),
                                 _ => {
                                     log_ws("fallback", "all websocket providers failed; using offline preview");
@@ -482,6 +489,7 @@ pub fn LiveCandleGraph(
                         connection_status,
                         Some(fallback.clone()),
                         on_bot_snapshot.clone(),
+                        max_candles,
                     ) {
                         ws_handle.set(Some(Rc::new(RefCell::new(Some(handle)))));
                     } else {
@@ -511,8 +519,15 @@ pub fn LiveCandleGraph(
                         spawn_local({
                             let mut candles = candles.clone();
                             async move {
-                                if let Ok(list) = fetch_binance_klines(&sym, &iv).await {
-                                    if candles.read().is_empty() && !list.is_empty() {
+                                if let Ok(list) = fetch_binance_klines(&sym, &iv, max_candles).await {
+                                    // Adopt Binance history if it's longer than
+                                    // whatever the bot WS may have already
+                                    // populated — this is the user's "longer
+                                    // history" expectation for the dashboard.
+                                    let take = !list.is_empty()
+                                        && (candles.read().is_empty()
+                                            || list.len() > candles.read().len());
+                                    if take {
                                         candles.set(list);
                                     }
                                 }
@@ -538,6 +553,7 @@ pub fn LiveCandleGraph(
                         candles,
                         connection_status,
                         on_bot_snapshot.clone(),
+                        max_candles,
                     ) {
                         ws_handle.set(Some(Rc::new(RefCell::new(Some(handle)))));
                     } else {
@@ -766,12 +782,16 @@ fn binance_to_bitstamp_channel(symbol: &str) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_binance_klines(symbol: &str, interval: &str) -> Result<Vec<Candle>, String> {
+async fn fetch_binance_klines(
+    symbol: &str,
+    interval: &str,
+    limit: usize,
+) -> Result<Vec<Candle>, String> {
     let url = format!(
         "{BINANCE_REST_BASE}?symbol={}&interval={}&limit={}",
         symbol.to_uppercase(),
         interval,
-        MAX_CANDLES
+        limit.clamp(1, 1000)
     );
     let window = web_sys::window().ok_or("No window")?;
     let resp_value = JsFuture::from(window.fetch_with_str(&url))
@@ -1011,6 +1031,7 @@ fn create_binance_ws(
     mut status: Signal<&'static str>,
     fallback: Option<Rc<RefCell<dyn FnMut()>>>,
     on_bot_snapshot: Option<EventHandler<BotRealtimeSnapshot>>,
+    max_candles: usize,
 ) -> Option<WsHandle> {
     let stream = format!("{}@kline_{}", symbol.to_lowercase(), interval);
     let url = format!("{}/{}", BINANCE_WS_BASE, stream);
@@ -1059,7 +1080,7 @@ fn create_binance_ws(
 
                 if k.is_closed {
                     current.push(new_candle);
-                    if current.len() > MAX_CANDLES {
+                    if current.len() > max_candles {
                         current.remove(0);
                     }
                 } else if let Some(last) = current.last_mut() {
@@ -1137,6 +1158,7 @@ fn create_kraken_ws(
     mut candles: Signal<Vec<Candle>>,
     mut status: Signal<&'static str>,
     fallback: Option<Rc<RefCell<dyn FnMut()>>>,
+    max_candles: usize,
 ) -> Option<WsHandle> {
     log_ws(
         "kraken",
@@ -1210,8 +1232,8 @@ fn create_kraken_ws(
 
                 if msg.msg_type.as_deref() == Some("snapshot") {
                     let mut trimmed = parsed;
-                    if trimmed.len() > MAX_CANDLES {
-                        trimmed = trimmed.split_off(trimmed.len() - MAX_CANDLES);
+                    if trimmed.len() > max_candles {
+                        trimmed = trimmed.split_off(trimmed.len() - max_candles);
                     }
                     candles.set(trimmed);
                 } else {
@@ -1222,7 +1244,7 @@ fn create_kraken_ws(
                                 *last = new_candle;
                             } else {
                                 current.push(new_candle);
-                                if current.len() > MAX_CANDLES {
+                                if current.len() > max_candles {
                                     current.remove(0);
                                 }
                             }
@@ -1306,7 +1328,13 @@ struct BitstampTradeData {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn upsert_tick_candle(mut candles: Signal<Vec<Candle>>, price: f64, volume: f64, interval_secs: u64) {
+fn upsert_tick_candle(
+    mut candles: Signal<Vec<Candle>>,
+    price: f64,
+    volume: f64,
+    interval_secs: u64,
+    max_candles: usize,
+) {
     let now_ms = js_sys::Date::now() as i64;
     let bucket = (now_ms / (interval_secs as i64 * 1000)) * (interval_secs as i64 * 1000);
     let bucket_label = format_timestamp(bucket);
@@ -1339,7 +1367,7 @@ fn upsert_tick_candle(mut candles: Signal<Vec<Candle>>, price: f64, volume: f64,
         });
     }
 
-    if current.len() > MAX_CANDLES {
+    if current.len() > max_candles {
         current.remove(0);
     }
     candles.set(current);
@@ -1352,6 +1380,7 @@ fn create_coinbase_ws(
     mut candles: Signal<Vec<Candle>>,
     mut status: Signal<&'static str>,
     fallback: Option<Rc<RefCell<dyn FnMut()>>>,
+    max_candles: usize,
 ) -> Option<WsHandle> {
     log_ws(
         "coinbase",
@@ -1392,7 +1421,7 @@ fn create_coinbase_ws(
                 let price = msg.price.as_deref().unwrap_or("0").parse().unwrap_or(0.0);
                 let volume = msg.last_size.as_deref().unwrap_or("0").parse().unwrap_or(0.0);
                 if price > 0.0 {
-                    upsert_tick_candle(candles.clone(), price, volume, interval_secs);
+                    upsert_tick_candle(candles.clone(), price, volume, interval_secs, max_candles);
                 }
             }
         }
@@ -1451,6 +1480,7 @@ fn create_bitstamp_ws(
     mut candles: Signal<Vec<Candle>>,
     mut status: Signal<&'static str>,
     fallback: Option<Rc<RefCell<dyn FnMut()>>>,
+    max_candles: usize,
 ) -> Option<WsHandle> {
     log_ws(
         "bitstamp",
@@ -1491,7 +1521,7 @@ fn create_bitstamp_ws(
                     let price = data.price.as_deref().unwrap_or("0").parse().unwrap_or(0.0);
                     let volume = data.amount.as_deref().unwrap_or("0").parse().unwrap_or(0.0);
                     if price > 0.0 {
-                        upsert_tick_candle(candles.clone(), price, volume, interval_secs);
+                        upsert_tick_candle(candles.clone(), price, volume, interval_secs, max_candles);
                     }
                 }
             }
@@ -1550,6 +1580,7 @@ fn create_bot_ws(
     mut candles: Signal<Vec<Candle>>,
     mut status: Signal<&'static str>,
     on_bot_snapshot: Option<EventHandler<BotRealtimeSnapshot>>,
+    max_candles: usize,
 ) -> Option<WsHandle> {
     log_ws("bot", &format!("connecting url={}", ws_url));
     let ws = match WebSocket::new(&ws_url) {
@@ -1576,11 +1607,28 @@ fn create_bot_ws(
                 }
                 if let Some(bot_candles) = msg.candles {
                     let new_candles: Vec<Candle> = bot_candles.into_iter().map(Into::into).collect();
-                    candles.set(new_candles);
+                    // Only adopt the bot's bulk array if it's at least as long
+                    // as what we already have. Otherwise the (longer) Binance
+                    // historical seed we just fetched would be clobbered by a
+                    // small handful of candles the bot streams on connect,
+                    // making the chart appear zoomed in.
+                    let mut adopt = candles.read().is_empty()
+                        || new_candles.len() >= candles.read().len();
+                    if adopt && new_candles.len() > max_candles {
+                        adopt = true;
+                    }
+                    if adopt {
+                        let mut trimmed = new_candles;
+                        if trimmed.len() > max_candles {
+                            let drop = trimmed.len() - max_candles;
+                            trimmed.drain(0..drop);
+                        }
+                        candles.set(trimmed);
+                    }
                 } else if let Some(candle) = msg.candle {
                     let mut current = candles.read().clone();
                     current.push(candle.into());
-                    if current.len() > MAX_CANDLES {
+                    if current.len() > max_candles {
                         current.remove(0);
                     }
                     candles.set(current);
@@ -1601,7 +1649,7 @@ fn create_bot_ws(
                         .and_then(|value| Some(value_to_f64(Some(value))))
                         .unwrap_or_default();
                     if price > 0.0 {
-                        upsert_tick_candle(candles.clone(), price, volume, 60);
+                        upsert_tick_candle(candles.clone(), price, volume, 60, max_candles);
                     }
                 }
             }
@@ -1640,19 +1688,37 @@ fn create_bot_ws(
     })
 }
 
+// Timestamps are stored as "YYYY-MM-DD HH:MM" so the chart can show useful
+// labels for any interval (intraday → HH:MM is the differentiator, daily+ →
+// the date is). Renderers pick the appropriate substring.
+#[cfg(target_arch = "wasm32")]
+fn format_timestamp(ms: i64) -> String {
+    let date = js_sys::Date::new(&JsValue::from_f64(ms as f64));
+    let year = date.get_utc_full_year();
+    let month = date.get_utc_month() + 1; // JS months are 0-indexed
+    let day = date.get_utc_date();
+    let hours = date.get_utc_hours();
+    let mins = date.get_utc_minutes();
+    format!("{year:04}-{month:02}-{day:02} {hours:02}:{mins:02}")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn format_timestamp(ms: i64) -> String {
     let secs = ms / 1000;
     let mins = (secs / 60) % 60;
     let hours = (secs / 3600) % 24;
-    format!("{:02}:{:02}", hours, mins)
+    format!("0000-00-00 {:02}:{:02}", hours, mins)
 }
 
 #[cfg(target_arch = "wasm32")]
 fn format_rfc3339_time(ts: &str) -> String {
     let date = js_sys::Date::new(&JsValue::from_str(ts));
+    let year = date.get_utc_full_year();
+    let month = date.get_utc_month() + 1;
+    let day = date.get_utc_date();
     let hours = date.get_utc_hours();
     let mins = date.get_utc_minutes();
-    format!("{:02}:{:02}", hours, mins)
+    format!("{year:04}-{month:02}-{day:02} {hours:02}:{mins:02}")
 }
 
 #[cfg(target_arch = "wasm32")]

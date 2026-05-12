@@ -888,7 +888,7 @@ pub fn HomePage(lang: Language) -> Element {
                                     { hero_stat_card("Buy Strength", buy_strength_detail, "Signal engine") }
                                     { hero_stat_card("Sell Strength", sell_strength_detail, "Signal engine") }
                                 }
-                                div { class: "hero-signal-chart", style: "margin-bottom: 0.55rem; min-height: 420px;",
+                                div { class: "hero-signal-chart", style: "margin-bottom: 0.55rem; height: 420px; contain: layout paint;",
                                     LiveCandleGraph {
                                         source: hero_chart_source.clone().unwrap_or_default(),
                                         height: 292,
@@ -911,7 +911,11 @@ pub fn HomePage(lang: Language) -> Element {
                                 }
                                 div {
                                     class: "home-param-panel",
-                                    style: "display: grid; gap: 0.75rem; padding: 0.85rem; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.015); margin-bottom: 0.55rem;",
+                                    // `min-height` reserves the panel's final dimensions while it
+                                    // is still waiting for the first bot snapshot. Without it, the
+                                    // panel grew when indicator values populated and pushed the
+                                    // rest of the hero down — a small but Lighthouse-visible CLS.
+                                    style: "display: grid; gap: 0.75rem; padding: 0.85rem; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.015); margin-bottom: 0.55rem; min-height: 280px; contain: layout;",
                                     div {
                                         style: "color: rgba(189,202,216,0.72); font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 700;",
                                         "Chart"
@@ -1280,8 +1284,8 @@ pub fn HomePage(lang: Language) -> Element {
                             (format!("/{}/business-request", lang_path), t(language, "home.footer.contact")),
                         ]) }
                         { footer_col(t(language, "home.footer.resources"), vec![
-                            (format!("/{}/freebies", lang_path), t(language, "home.footer.help")),
-                            (format!("/{}/affiliate", lang_path), t(language, "home.footer.community")),
+                            (format!("/{}/bot-json-guide", lang_path), "Bot JSON guide"),
+                            (format!("/{}/affiliate", lang_path), t(language, "home.footer.refer")),
                             ("#pricing".to_string(), t(language, "home.footer.guide")),
                             (format!("/{}/privacy", lang_path), t(language, "home.footer.security")),
                         ]) }

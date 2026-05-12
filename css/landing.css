@@ -477,6 +477,19 @@ body {
   transform: translateY(0) scale(0.98);
 }
 
+.btn:focus-visible,
+.btn-primary-custom:focus,
+.btn-primary-custom:focus-visible,
+.btn-outline-custom:focus,
+.btn-outline-custom:focus-visible,
+.btn-outline-success:focus,
+.btn-outline-success:focus-visible,
+.btn-outline-danger:focus,
+.btn-outline-danger:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
+}
+
 /* ============================================
    HERO SECTION - Bold & impactful
    ============================================ */
@@ -3301,6 +3314,333 @@ body {
   }
 
   .biz-deploy-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* ============================================
+   B2B v2 — additional sections
+   ============================================ */
+
+.biz-eyebrow {
+  display: inline-block;
+  font-size: 0.78rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--biz-mint);
+  margin-bottom: 0.6rem;
+  background: rgba(41, 179, 132, 0.12);
+  border: 1px solid rgba(41, 179, 132, 0.3);
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+}
+
+.biz-stats {
+  padding: 2.5rem 0 1rem;
+  position: relative;
+  z-index: 1;
+}
+
+.biz-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+}
+
+.biz-stat {
+  padding: 1.25rem 1.4rem;
+  border-radius: 14px;
+  background: rgba(11, 16, 20, 0.7);
+  border: 1px solid var(--biz-line);
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.biz-stat-value {
+  font-size: 1.7rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--biz-mint);
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+}
+
+.biz-stat-label {
+  font-size: 0.82rem;
+  color: rgba(244, 241, 234, 0.65);
+  letter-spacing: 0.04em;
+}
+
+.biz-gain {
+  background: linear-gradient(180deg, rgba(11, 16, 20, 0.0), rgba(241, 193, 107, 0.06));
+}
+
+.biz-gain-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.biz-gain-metric {
+  display: inline-block;
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: var(--biz-gold);
+  letter-spacing: -0.02em;
+}
+
+.biz-compare {
+  background: linear-gradient(180deg, rgba(18, 26, 33, 0.9), rgba(11, 16, 20, 0.95));
+  border-top: 1px solid var(--biz-line);
+  border-bottom: 1px solid var(--biz-line);
+}
+
+.biz-compare-table {
+  margin-top: 1.75rem;
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid var(--biz-line);
+  background: rgba(11, 16, 20, 0.7);
+}
+
+.biz-compare-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.4fr) minmax(0, 1.4fr);
+  gap: 0;
+  border-bottom: 1px solid var(--biz-line);
+}
+
+.biz-compare-row:last-child {
+  border-bottom: none;
+}
+
+.biz-compare-head {
+  background: rgba(41, 179, 132, 0.08);
+  font-size: 0.78rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: rgba(244, 241, 234, 0.7);
+}
+
+.biz-compare-cell {
+  padding: 1rem 1.2rem;
+  border-right: 1px solid var(--biz-line);
+  color: rgba(244, 241, 234, 0.82);
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.biz-compare-cell:last-child {
+  border-right: none;
+}
+
+.biz-compare-dimension {
+  font-weight: 600;
+  color: var(--biz-sand);
+  background: rgba(11, 16, 20, 0.5);
+}
+
+.biz-compare-build {
+  color: rgba(244, 241, 234, 0.65);
+}
+
+.biz-compare-buy {
+  color: var(--biz-mint);
+  background: rgba(41, 179, 132, 0.05);
+}
+
+.biz-price-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.biz-price-badge {
+  position: absolute;
+  top: -0.7rem;
+  right: 1rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  font-size: 0.7rem;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  background: linear-gradient(135deg, var(--biz-mint), var(--biz-teal));
+  color: var(--biz-ink);
+  font-weight: 700;
+}
+
+.biz-timeline {
+  background: radial-gradient(700px 300px at 70% 0%, rgba(46, 168, 120, 0.12), transparent 60%);
+}
+
+.biz-timeline-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 2rem;
+  position: relative;
+}
+
+.biz-timeline-step {
+  padding: 1.4rem 1.2rem;
+  border-radius: 16px;
+  background: rgba(18, 26, 33, 0.85);
+  border: 1px solid var(--biz-line);
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.biz-timeline-step::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 1.2rem;
+  width: 32px;
+  height: 3px;
+  background: linear-gradient(90deg, var(--biz-teal), var(--biz-mint));
+  border-radius: 2px;
+}
+
+.biz-timeline-week {
+  font-size: 0.75rem;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--biz-gold);
+  font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+}
+
+.biz-timeline-step h4 {
+  margin: 0;
+  font-size: 1.05rem;
+}
+
+.biz-timeline-step p {
+  color: rgba(244, 241, 234, 0.7);
+  font-size: 0.9rem;
+  line-height: 1.5;
+  margin: 0;
+}
+
+.biz-faq {
+  background: linear-gradient(180deg, rgba(11, 16, 20, 0.0), rgba(18, 26, 33, 0.7));
+}
+
+.biz-faq-grid {
+  display: grid;
+  gap: 0.85rem;
+  margin-top: 2rem;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.biz-faq-item {
+  background: rgba(18, 26, 33, 0.7);
+  border: 1px solid var(--biz-line);
+  border-radius: 14px;
+  padding: 1rem 1.25rem;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.biz-faq-item[open] {
+  border-color: rgba(158, 248, 199, 0.4);
+  background: rgba(18, 26, 33, 0.92);
+}
+
+.biz-faq-item summary {
+  cursor: pointer;
+  font-weight: 600;
+  font-size: 1rem;
+  color: var(--biz-sand);
+  list-style: none;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+}
+
+.biz-faq-item summary::-webkit-details-marker {
+  display: none;
+}
+
+.biz-faq-item summary::after {
+  content: "+";
+  font-size: 1.4rem;
+  color: var(--biz-mint);
+  line-height: 1;
+  transition: transform 0.2s ease;
+}
+
+.biz-faq-item[open] summary::after {
+  transform: rotate(45deg);
+}
+
+.biz-faq-item p {
+  margin: 0.7rem 0 0;
+  color: rgba(244, 241, 234, 0.7);
+  font-size: 0.92rem;
+  line-height: 1.55;
+}
+
+.biz-form-helper {
+  color: rgba(244, 241, 234, 0.65);
+  font-size: 0.9rem;
+  margin: -0.4rem 0 1rem;
+}
+
+.biz-form-section-label {
+  font-size: 0.72rem;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: rgba(244, 241, 234, 0.55);
+  margin: 1rem 0 0.4rem;
+}
+
+.biz-form-privacy {
+  font-size: 0.8rem;
+  color: rgba(244, 241, 234, 0.5);
+  margin-top: 0.85rem;
+}
+
+@media (max-width: 1080px) {
+  .biz-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .biz-timeline-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .biz-faq-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .biz-compare-row {
+    grid-template-columns: 1fr;
+  }
+
+  .biz-compare-cell {
+    border-right: none;
+    border-bottom: 1px solid var(--biz-line);
+  }
+
+  .biz-compare-cell:last-child {
+    border-bottom: none;
+  }
+
+  .biz-compare-head {
+    display: none;
+  }
+}
+
+@media (max-width: 720px) {
+  .biz-stats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .biz-timeline-grid {
     grid-template-columns: 1fr;
   }
 }

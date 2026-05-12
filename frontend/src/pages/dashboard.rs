@@ -19,7 +19,8 @@ use crate::app::Route;
 use crate::components::allowance_approval::looks_like_allowance_error;
 use crate::components::allowance_approval::AllowanceApprovalCard;
 use crate::components::bot_form::{
-    BotForm, BotResearchKind, BotResearchRequest, StoredCredentialOption, SupportedBrokerOption,
+    BotForm, BotResearchKind, BotResearchRequest, StatusKind, StoredCredentialOption,
+    SupportedBrokerOption,
 };
 use crate::components::live_candle_graph::{BotRealtimeSnapshot, DataSource, LiveCandleGraph};
 use crate::components::market_data::MarketDataWidget;
@@ -383,8 +384,8 @@ const DASHBOARD_CSS: &str = r#"
                         flex-direction: column;
                         gap: 0.6rem;
                         position: sticky;
-                        top: 5.5rem;
-                        max-height: calc(100vh - 8rem);
+                        top: 1.5rem;
+                        max-height: calc(100vh - 2.5rem);
                         overflow-y: auto;
                         scrollbar-width: thin;
                         scrollbar-color: rgba(0,200,150,0.3) transparent;
@@ -557,8 +558,14 @@ const DASHBOARD_CSS: &str = r#"
                         font-family: "IBM Plex Mono", monospace;
                     }
 
+                    .dex-bot-actions {
+                        display: flex;
+                        align-items: stretch;
+                        gap: 0.4rem;
+                    }
+
                     .dex-bot-toggle {
-                        width: 100%;
+                        flex: 1 1 auto;
                         padding: 0.5rem 0.8rem;
                         border-radius: 16px;
                         border: none;
@@ -578,6 +585,29 @@ const DASHBOARD_CSS: &str = r#"
                         background: rgba(255, 80, 80, 0.12);
                         color: #ff7070;
                         border: 1px solid rgba(255, 80, 80, 0.25);
+                    }
+
+                    .dex-bot-delete {
+                        flex: 0 0 auto;
+                        width: 34px;
+                        padding: 0;
+                        border-radius: 16px;
+                        background: rgba(255, 80, 80, 0.06);
+                        color: rgba(255, 112, 112, 0.85);
+                        border: 1px solid rgba(255, 80, 80, 0.18);
+                        font-size: 0.85rem;
+                        font-weight: 700;
+                        line-height: 1;
+                        cursor: pointer;
+                        display: grid;
+                        place-items: center;
+                        transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+                    }
+
+                    .dex-bot-delete:hover {
+                        background: rgba(255, 80, 80, 0.18);
+                        color: #ff8a8a;
+                        border-color: rgba(255, 80, 80, 0.4);
                     }
 
                     .dex-main-panel {
@@ -2038,7 +2068,9 @@ struct MonteCarloRun {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 struct BacktestCreatePayload {
-    bot_id: String,
+    /// `None` triggers backend PREVIEW mode (no persistence, results returned inline).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bot_id: Option<String>,
     backtest_name: String,
     initial_balance: f64,
     start_date: String,
@@ -2048,11 +2080,19 @@ struct BacktestCreatePayload {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 struct MonteCarloCreatePayload {
-    bot_id: String,
+    /// `None` triggers backend PREVIEW mode (no persistence, results returned inline).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bot_id: Option<String>,
     simulation_name: String,
     iterations: u32,
     initial_balance: f64,
     parameters: serde_json::Value,
+    /// `"stochastic"` (legacy default — fast GBM market envelope, ignores
+    /// strategy parameters) or `"strategy_replay"` (runs the user's actual
+    /// strategy on N synthetic OHLC paths). Bot-form preview defaults to
+    /// `strategy_replay` so the user sees how their bot would behave.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    mode: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq)]
@@ -2923,7 +2963,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                 };
 
                 let payload = BacktestCreatePayload {
-                    bot_id: bot.id.clone(),
+                    bot_id: Some(bot.id.clone()),
                     backtest_name: name,
                     initial_balance,
                     start_date: research_start_date.read().trim().to_string(),
@@ -3024,11 +3064,12 @@ pub fn DashboardPage(lang: Language) -> Element {
                 };
 
                 let payload = MonteCarloCreatePayload {
-                    bot_id: bot.id.clone(),
+                    bot_id: Some(bot.id.clone()),
                     simulation_name: name,
                     iterations,
                     initial_balance,
                     parameters,
+                    mode: None, // dashboard research panel: keep legacy stochastic for back-compat
                 };
 
                 research_status.set(Some(t(language, "dashboard.research.running_monte_carlo").to_string()));
@@ -3053,89 +3094,143 @@ pub fn DashboardPage(lang: Language) -> Element {
                 let mut research_status = research_status.clone();
                 let mut backtests = backtests.clone();
                 let mut simulations = simulations.clone();
+                let set_form_status = req.set_form_status;
+                let set_form_result = req.set_form_result;
                 spawn_local(async move {
-                    let Some(bot) = selected_bot.as_ref() else {
-                        research_status.set(Some(
-                            t(language, "dashboard.research.select_bot_sidebar").to_string()
-                                .to_string(),
-                        ));
-                        return;
-                    };
-                    let parameters = if let Some(advanced) = req.advanced_payload.as_ref() {
-                        match serde_json::from_str::<serde_json::Value>(advanced) {
-                            Ok(value) => value,
-                            Err(err) => {
-                                research_status
-                                    .set(Some(format!("{} {err}", t(language, "dashboard.research.advanced_payload_invalid"))));
-                                return;
-                            }
-                        }
-                    } else {
-                        match crate::components::bot_form::bot_payload_from_form(&req.form) {
-                            Ok(value) => value,
-                            Err(err) => {
-                                research_status.set(Some(format!(
-                                    "{} {err}",
-                                    t(language, "dashboard.research.form_serialize_failed")
-                                )));
-                                return;
-                            }
+                    // bot_id is None when the user is dry-running from the create-bot
+                    // form (no saved bot yet). The backend treats that as PREVIEW mode.
+                    let target_bot_id: Option<String> = selected_bot.as_ref().map(|b| b.id.clone());
+                    let target_bot_name: String = selected_bot
+                        .as_ref()
+                        .map(|b| b.name.clone())
+                        .unwrap_or_else(|| "preview".to_string());
+                    let preview_mode = target_bot_id.is_none();
+                    // Build the runner-config envelope the backend's
+                    // `runner_config_from_parameters` expects. Logic:
+                    //   1. Always start from the form (lenient builder uses
+                    //      defaults so blank required fields don't crash).
+                    //   2. If the user typed advanced JSON, decide what it is:
+                    //        - A complete envelope (`bot` / `backtest` /
+                    //          `monte_carlo` / `symbol` keys present) → send
+                    //          as-is so power users keep full control.
+                    //        - A partial flat payload → merge it on top of
+                    //          the form-derived flat payload, then wrap.
+                    //   3. If advanced is missing / empty / "{}" → wrap the
+                    //      form payload directly. This is the "default config"
+                    //      path the user asked for: no advanced needed, the
+                    //      basic form is enough to get a usable backtest.
+                    let parameters = {
+                        let advanced_value: Option<serde_json::Value> = req
+                            .advanced_payload
+                            .as_deref()
+                            .and_then(|adv| serde_json::from_str(adv).ok());
+                        let advanced_is_envelope = advanced_value
+                            .as_ref()
+                            .map(|v| {
+                                v.get("bot").is_some()
+                                    || v.get("backtest").is_some()
+                                    || v.get("monte_carlo").is_some()
+                                    || v.get("symbol").is_some()
+                            })
+                            .unwrap_or(false);
+                        if advanced_is_envelope {
+                            // Power-user mode: forward verbatim.
+                            advanced_value.unwrap()
+                        } else {
+                            let flat = crate::components::bot_form::bot_payload_from_form_or_default(
+                                &req.form,
+                            );
+                            let merged = match req.advanced_payload.as_deref() {
+                                Some(adv) => {
+                                    crate::components::bot_form::merge_form_with_advanced(
+                                        flat, adv,
+                                    )
+                                }
+                                None => flat,
+                            };
+                            wrap_form_payload_as_runner_config(&req.form, merged)
                         }
                     };
                     let initial_balance = parameters
-                        .get("initial_balance")
+                        .get("backtest")
+                        .and_then(|v| v.get("initial_balance"))
                         .and_then(|v| v.as_f64())
+                        .or_else(|| parameters.get("initial_balance").and_then(|v| v.as_f64()))
                         .unwrap_or(10_000.0);
                     match req.kind {
                         BotResearchKind::Backtest => {
                             let start = chrono_today_offset_days(-90);
                             let end = chrono_today_offset_days(0);
                             let payload = BacktestCreatePayload {
-                                bot_id: bot.id.clone(),
-                                backtest_name: format!("{} backtest (form)", bot.name),
+                                bot_id: target_bot_id.clone(),
+                                backtest_name: format!("{} backtest (form)", target_bot_name),
                                 initial_balance,
                                 start_date: start,
                                 end_date: end,
                                 parameters,
                             };
-                            research_status
-                                .set(Some(t(language, "dashboard.research.running_backtest_form").to_string()));
-                            match create_backtest_run(payload).await {
-                                Ok(_) => {
-                                    backtests.set(
-                                        fetch_bot_backtests(&bot.id).await.unwrap_or_default(),
-                                    );
-                                    simulations.set(
-                                        fetch_bot_simulations(&bot.id).await.unwrap_or_default(),
-                                    );
-                                    research_status.set(Some(t(language, "dashboard.research.backtest_completed").to_string()));
+                            let running_msg = t(language, "dashboard.research.running_backtest_form").to_string();
+                            set_form_status.call((running_msg.clone(), StatusKind::Info));
+                            research_status.set(Some(running_msg));
+                            match run_backtest_with_result(payload).await {
+                                Ok(value) => {
+                                    let summary = format_backtest_summary(&value, preview_mode);
+                                    set_form_status.call((summary.clone(), StatusKind::Success));
+                                    set_form_result.call(value.clone());
+                                    if let Some(bot_id) = target_bot_id.as_ref() {
+                                        backtests.set(
+                                            fetch_bot_backtests(bot_id).await.unwrap_or_default(),
+                                        );
+                                        simulations.set(
+                                            fetch_bot_simulations(bot_id).await.unwrap_or_default(),
+                                        );
+                                    }
+                                    research_status.set(Some(summary));
                                 }
-                                Err(err) => research_status.set(Some(err)),
+                                Err(err) => {
+                                    set_form_status.call((err.clone(), StatusKind::Error));
+                                    research_status.set(Some(err));
+                                }
                             }
                         }
                         BotResearchKind::MonteCarlo => {
                             let payload = MonteCarloCreatePayload {
-                                bot_id: bot.id.clone(),
-                                simulation_name: format!("{} simulation (form)", bot.name),
-                                iterations: 100,
+                                bot_id: target_bot_id.clone(),
+                                simulation_name: format!("{} simulation (form)", target_bot_name),
+                                // Strategy-replay is per-iteration expensive (each
+                                // iteration is a full backtest on synthetic OHLC),
+                                // so we ask for fewer paths than the parametric
+                                // mode used. Tier limits will cap further if needed.
+                                iterations: 30,
                                 initial_balance,
                                 parameters,
+                                // Bot-form preview: actually exercise the strategy.
+                                // Without this the user gets a market-envelope
+                                // result that doesn't reflect their parameters.
+                                mode: Some("strategy_replay".to_string()),
                             };
-                            research_status.set(Some(
-                                t(language, "dashboard.research.running_monte_carlo_form").to_string(),
-                            ));
-                            match create_monte_carlo_run(payload).await {
-                                Ok(_) => {
-                                    backtests.set(
-                                        fetch_bot_backtests(&bot.id).await.unwrap_or_default(),
-                                    );
-                                    simulations.set(
-                                        fetch_bot_simulations(&bot.id).await.unwrap_or_default(),
-                                    );
-                                    research_status
-                                        .set(Some(t(language, "dashboard.research.monte_carlo_completed").to_string()));
+                            let running_msg = t(language, "dashboard.research.running_monte_carlo_form").to_string();
+                            set_form_status.call((running_msg.clone(), StatusKind::Info));
+                            research_status.set(Some(running_msg));
+                            match run_monte_carlo_with_result(payload).await {
+                                Ok(value) => {
+                                    let summary = format_monte_carlo_summary(&value, preview_mode);
+                                    set_form_status.call((summary.clone(), StatusKind::Success));
+                                    set_form_result.call(value.clone());
+                                    if let Some(bot_id) = target_bot_id.as_ref() {
+                                        backtests.set(
+                                            fetch_bot_backtests(bot_id).await.unwrap_or_default(),
+                                        );
+                                        simulations.set(
+                                            fetch_bot_simulations(bot_id).await.unwrap_or_default(),
+                                        );
+                                    }
+                                    research_status.set(Some(summary));
                                 }
-                                Err(err) => research_status.set(Some(err)),
+                                Err(err) => {
+                                    set_form_status.call((err.clone(), StatusKind::Error));
+                                    research_status.set(Some(err));
+                                }
                             }
                         }
                     }
@@ -3189,13 +3284,16 @@ pub fn DashboardPage(lang: Language) -> Element {
     };
 
     let on_toggle_bot = {
-        to_owned![bots, stats, selected_bot_id, show_allowance, loading];
+        to_owned![bots, stats, selected_bot_id, show_allowance];
         move |(bot_id, start): (String, bool)| {
             #[cfg(target_arch = "wasm32")]
             {
                 console::log_1(&format!("Toggle bot {} to {}", bot_id, start).into());
+                // Don't flip the page-wide `loading` flag — the sidebar hides
+                // the entire bot list (and every action button) while it's
+                // true, so the user feels like the page froze. Mutate the bot
+                // list in place when the request completes instead.
                 spawn_local(async move {
-                    loading.set(true);
                     let result = if start {
                         grpc::start_bot(&bot_id).await
                     } else {
@@ -3210,12 +3308,44 @@ pub fn DashboardPage(lang: Language) -> Element {
                     selected_bot_id.set(Some(bot_id));
                     stats.set(compute_stats(&bot_list));
                     bots.set(bot_list);
-                    loading.set(false);
                 });
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let _ = (&bot_id, start);
+            }
+        }
+    };
+
+    let on_delete_bot = {
+        to_owned![bots, stats, selected_bot_id];
+        move |bot_id: String| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let confirmed = web_sys::window()
+                    .and_then(|w| {
+                        w.confirm_with_message(t(language, "dashboard.bot.delete_confirm")).ok()
+                    })
+                    .unwrap_or(false);
+                if !confirmed {
+                    return;
+                }
+                console::log_1(&format!("Delete bot {}", bot_id).into());
+                // Same rationale as on_toggle_bot — keep the page interactive
+                // while the DELETE is in flight.
+                spawn_local(async move {
+                    let _ = grpc::delete_bot(&bot_id).await;
+                    let bot_list = fetch_bots().await.unwrap_or_default();
+                    if selected_bot_id.read().as_deref() == Some(bot_id.as_str()) {
+                        selected_bot_id.set(bot_list.last().map(|bot| bot.id.clone()));
+                    }
+                    stats.set(compute_stats(&bot_list));
+                    bots.set(bot_list);
+                });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let _ = &bot_id;
             }
         }
     };
@@ -4444,18 +4574,34 @@ pub fn DashboardPage(lang: Language) -> Element {
                                         span { class: "dex-param-val", "{bot.total_trades.unwrap_or(0)}" }
                                     }
                                 }
-                                button {
-                                    r#type: "button",
-                                    class: if bot.is_active { "dex-bot-toggle stop" } else { "dex-bot-toggle start" },
-                                    onclick: {
-                                        let bot_id_toggle = bot.id.clone();
-                                        let is_active = bot.is_active;
-                                        move |evt| {
-                                            evt.stop_propagation();
-                                            on_toggle_bot((bot_id_toggle.clone(), !is_active));
-                                        }
-                                    },
-                                    { if bot.is_active { t(language, "dashboard.bot.toggle.stop") } else { t(language, "dashboard.bot.toggle.start") } }
+                                div { class: "dex-bot-actions",
+                                    button {
+                                        r#type: "button",
+                                        class: if bot.is_active { "dex-bot-toggle stop" } else { "dex-bot-toggle start" },
+                                        onclick: {
+                                            let bot_id_toggle = bot.id.clone();
+                                            let is_active = bot.is_active;
+                                            move |evt| {
+                                                evt.stop_propagation();
+                                                on_toggle_bot((bot_id_toggle.clone(), !is_active));
+                                            }
+                                        },
+                                        { if bot.is_active { t(language, "dashboard.bot.toggle.stop") } else { t(language, "dashboard.bot.toggle.start") } }
+                                    }
+                                    button {
+                                        r#type: "button",
+                                        class: "dex-bot-delete",
+                                        title: t(language, "dashboard.bot.delete"),
+                                        "aria-label": t(language, "dashboard.bot.delete"),
+                                        onclick: {
+                                            let bot_id_delete = bot.id.clone();
+                                            move |evt: MouseEvent| {
+                                                evt.stop_propagation();
+                                                on_delete_bot(bot_id_delete.clone());
+                                            }
+                                        },
+                                        "✕"
+                                    }
                                 }
                             }
                         }
@@ -7173,23 +7319,63 @@ async fn refresh_session() -> Result<(), String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn fetch_bots() -> Result<Vec<Bot>, String> {
-    let list = grpc::list_bots().await?;
+    // Try gRPC first (binary, faster). If the gRPC port (5001) is unreachable
+    // — common in production where the reverse-proxy only exposes the main
+    // origin — fall back to the REST endpoint via the frontend backend proxy.
+    // This is the same data, just shipped over HTTP/JSON instead of HTTP/2.
+    match grpc::list_bots().await {
+        Ok(list) => Ok(list
+            .into_iter()
+            .map(|bot| Bot {
+                id: bot.id,
+                name: bot.name,
+                symbol: bot.symbol,
+                broker: if bot.broker.is_empty() {
+                    None
+                } else {
+                    Some(bot.broker)
+                },
+                is_active: bot.is_active,
+                simulation_mode: bot.simulation_mode,
+                profit: Some(bot.profit),
+                total_trades: Some(bot.total_trades),
+                winning_trades: Some(bot.winning_trades),
+            })
+            .collect()),
+        Err(grpc_err) => {
+            web_sys::console::warn_1(
+                &format!("fetch_bots: gRPC failed ({grpc_err}); falling back to REST /api/bots").into(),
+            );
+            fetch_bots_rest().await
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_bots_rest() -> Result<Vec<Bot>, String> {
+    let list: Vec<serde_json::Value> = rest_json("GET", "/api/bots", None).await?;
     Ok(list
         .into_iter()
-        .map(|bot| Bot {
-            id: bot.id,
-            name: bot.name,
-            symbol: bot.symbol,
-            broker: if bot.broker.is_empty() {
-                None
-            } else {
-                Some(bot.broker)
-            },
-            is_active: bot.is_active,
-            simulation_mode: bot.simulation_mode,
-            profit: Some(bot.profit),
-            total_trades: Some(bot.total_trades),
-            winning_trades: Some(bot.winning_trades),
+        .map(|v| Bot {
+            id: v.get("id").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+            name: v.get("name").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+            symbol: v.get("symbol").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+            broker: v
+                .get("broker")
+                .and_then(|x| x.as_str())
+                .filter(|s| !s.is_empty())
+                .map(str::to_string),
+            is_active: v.get("is_active").and_then(|x| x.as_bool()).unwrap_or(false),
+            simulation_mode: v
+                .get("simulation_mode")
+                .and_then(|x| x.as_bool())
+                .unwrap_or(false),
+            profit: v.get("profit").and_then(|x| x.as_f64()),
+            total_trades: v.get("total_trades").and_then(|x| x.as_i64()).map(|n| n as i32),
+            winning_trades: v
+                .get("winning_trades")
+                .and_then(|x| x.as_i64())
+                .map(|n| n as i32),
         })
         .collect())
 }
@@ -7201,12 +7387,37 @@ async fn fetch_bots() -> Result<Vec<Bot>, String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn fetch_brokers() -> Result<Vec<BrokerInfo>, String> {
-    let list = grpc::list_brokers().await?;
-    Ok(list
+    match grpc::list_brokers().await {
+        Ok(list) => Ok(list
+            .into_iter()
+            .map(|broker| BrokerInfo {
+                slug: broker.slug,
+                name: broker.name,
+            })
+            .collect()),
+        Err(grpc_err) => {
+            web_sys::console::warn_1(
+                &format!("fetch_brokers: gRPC failed ({grpc_err}); falling back to REST /api/brokers").into(),
+            );
+            fetch_brokers_rest().await
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_brokers_rest() -> Result<Vec<BrokerInfo>, String> {
+    // /api/brokers returns `{ "brokers": [...] }`.
+    let body: serde_json::Value = rest_json("GET", "/api/brokers", None).await?;
+    let arr = body
+        .get("brokers")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+    Ok(arr
         .into_iter()
-        .map(|broker| BrokerInfo {
-            slug: broker.slug,
-            name: broker.name,
+        .map(|b| BrokerInfo {
+            slug: b.get("slug").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
+            name: b.get("name").and_then(|x| x.as_str()).unwrap_or_default().to_string(),
         })
         .collect())
 }
@@ -7537,6 +7748,124 @@ async fn create_monte_carlo_run(payload: MonteCarloCreatePayload) -> Result<(), 
 #[cfg(not(target_arch = "wasm32"))]
 async fn create_monte_carlo_run(_payload: MonteCarloCreatePayload) -> Result<(), String> {
     Ok(())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn run_backtest_with_result(payload: BacktestCreatePayload) -> Result<serde_json::Value, String> {
+    let body = serde_json::to_string(&payload).map_err(|err| err.to_string())?;
+    rest_json::<serde_json::Value>("POST", "/api/backtests", Some(body)).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn run_backtest_with_result(_payload: BacktestCreatePayload) -> Result<serde_json::Value, String> {
+    Err("REST requests are only supported in web builds.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn run_monte_carlo_with_result(payload: MonteCarloCreatePayload) -> Result<serde_json::Value, String> {
+    let body = serde_json::to_string(&payload).map_err(|err| err.to_string())?;
+    rest_json::<serde_json::Value>("POST", "/api/monte-carlo", Some(body)).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn run_monte_carlo_with_result(_payload: MonteCarloCreatePayload) -> Result<serde_json::Value, String> {
+    Err("REST requests are only supported in web builds.".into())
+}
+
+/// Wrap the flat bot-creation payload produced by `bot_payload_from_form` into
+/// the runner-config envelope the research engine consumes. Without this, the
+/// backtest backend would treat the strategy as missing and fall through to a
+/// generic moving-average crossover with default windows.
+///
+/// The bot service has its own fallback for the same shape so direct API
+/// callers don't have to know about this — but doing the wrapping client-side
+/// also keeps the request explicit and avoids relying on the fallback.
+#[cfg(target_arch = "wasm32")]
+fn wrap_form_payload_as_runner_config(
+    form: &crate::components::bot_form::BotFormState,
+    bot_payload: serde_json::Value,
+) -> serde_json::Value {
+    let initial_balance = form
+        .quantity
+        .trim()
+        .parse::<f64>()
+        .ok()
+        .map(|q| (q * 10_000.0).max(10_000.0))
+        .unwrap_or(10_000.0);
+    // Pull symbol/timeframe from the wrapped bot payload first (it may have
+    // already been merged in from the advanced JSON via merge_form_with_advanced),
+    // then fall back to the form, then to a sensible default. Without a usable
+    // symbol the backend would fail to fetch klines and reject the request.
+    let symbol = {
+        let from_form = form.symbol.trim();
+        if !from_form.is_empty() {
+            from_form.to_string()
+        } else if let Some(s) = bot_payload
+            .get("symbol")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
+            s.trim().to_string()
+        } else {
+            "BTCUSDT".to_string()
+        }
+    };
+    let timeframe = {
+        let from_form = form.timeframe.trim();
+        if !from_form.is_empty() {
+            from_form.to_string()
+        } else if let Some(s) = bot_payload
+            .get("timeframe")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.trim().is_empty())
+        {
+            s.trim().to_string()
+        } else {
+            "1h".to_string()
+        }
+    };
+    serde_json::json!({
+        "symbol": symbol,
+        "timeframe": timeframe,
+        "bot": bot_payload,
+        "backtest": { "initial_balance": initial_balance },
+        "monte_carlo": { "initial_balance": initial_balance, "iterations": 100 },
+    })
+}
+
+/// Render a one-line readable summary of a `/api/backtests` response so the user
+/// sees the result inline in the bot form's status panel — required for preview
+/// runs (no saved bot) where there is nothing to refresh in the dashboard.
+fn format_backtest_summary(value: &serde_json::Value, preview: bool) -> String {
+    let pl = value.get("profit_loss").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let ret = value.get("return_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let trades = value.get("total_trades").and_then(|v| v.as_u64()).unwrap_or(0);
+    let win = value.get("win_rate").and_then(|v| v.as_f64()).unwrap_or(0.0) * 100.0;
+    let max_dd = value.get("max_drawdown").and_then(|v| v.as_f64()).unwrap_or(0.0) * 100.0;
+    let prefix = if preview {
+        "Preview backtest (not saved):"
+    } else {
+        "Backtest saved:"
+    };
+    format!(
+        "{prefix} P&L {pl:+.2}, return {ret:+.2}%, {trades} trades, win rate {win:.1}%, max drawdown {max_dd:.1}%."
+    )
+}
+
+fn format_monte_carlo_summary(value: &serde_json::Value, preview: bool) -> String {
+    let initial = value.get("initial_balance").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let avg = value.get("final_balance_avg").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let win = value.get("win_rate").and_then(|v| v.as_f64()).unwrap_or(0.0) * 100.0;
+    let max_dd = value.get("max_drawdown").and_then(|v| v.as_f64()).unwrap_or(0.0) * 100.0;
+    let iters = value.get("iterations").and_then(|v| v.as_u64()).unwrap_or(0);
+    let prefix = if preview {
+        "Preview Monte Carlo (not saved):"
+    } else {
+        "Monte Carlo saved:"
+    };
+    format!(
+        "{prefix} {iters} iterations, avg final {avg:.2} from {initial:.2}, win rate {win:.1}%, max drawdown {max_dd:.1}%."
+    )
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -199,107 +199,35 @@ fn detect_display_pricing_region() -> DisplayPricingRegion {
 }
 
 fn profile_text(lang: Language, key: &'static str) -> &'static str {
-    match lang {
-        Language::EnUs => match key {
-            "title" => "Profile",
-            "subtitle" => "Manage your account details",
-            "sign_in_view" => "Sign in to view your profile.",
-            "sign_in" => "Sign in",
-            "loading" => "Loading profile...",
-            "tab.account" => "Account",
-            "tab.upgrade" => "Upgrade",
-            "username" => "Username",
-            "email" => "Email",
-            "email_status" => "Email status",
-            "verified" => "Verified",
-            "unverified" => "Unverified",
-            "current_plan" => "Current plan",
-            "two_factor" => "2FA",
-            "enabled" => "Enabled",
-            "disabled" => "Disabled",
-            "security.title" => "Security center",
-            "security.body" => "Review login protection and the current verification state for this account.",
-            "security.email_verification" => "Email verification",
-            "security.pending" => "Pending",
-            "security.two_factor" => "Two-factor auth",
-            "security.recommended" => "Recommended posture",
-            "security.protected" => "Protected",
-            "security.turn_on_2fa" => "Turn on 2FA",
-            "security.saving" => "Saving security settings...",
-            "security.disable" => "Disable 2FA",
-            "security.enable" => "Enable 2FA",
-            "security.note" => "Login already supports OTP verification. This toggle controls whether the extra verification step is required for your account.",
-            "upgrade.title" => "Upgrade your workspace",
-            "upgrade.body" => "Choose a paid plan and continue to secure checkout. Pro is the default recommendation.",
-            _ => key,
-        },
-        Language::PtBr => match key {
-            "title" => "Perfil",
-            "subtitle" => "Gerencie os detalhes da sua conta",
-            "sign_in_view" => "Entre para ver seu perfil.",
-            "sign_in" => "Entrar",
-            "loading" => "Carregando perfil...",
-            "tab.account" => "Conta",
-            "tab.upgrade" => "Upgrade",
-            "username" => "Usuario",
-            "email" => "E-mail",
-            "email_status" => "Status do e-mail",
-            "verified" => "Verificado",
-            "unverified" => "Nao verificado",
-            "current_plan" => "Plano atual",
-            "two_factor" => "2FA",
-            "enabled" => "Ativado",
-            "disabled" => "Desativado",
-            "security.title" => "Central de seguranca",
-            "security.body" => "Revise a protecao de login e o estado atual de verificacao desta conta.",
-            "security.email_verification" => "Verificacao de e-mail",
-            "security.pending" => "Pendente",
-            "security.two_factor" => "Autenticacao em dois fatores",
-            "security.recommended" => "Postura recomendada",
-            "security.protected" => "Protegido",
-            "security.turn_on_2fa" => "Ative o 2FA",
-            "security.saving" => "Salvando configuracoes de seguranca...",
-            "security.disable" => "Desativar 2FA",
-            "security.enable" => "Ativar 2FA",
-            "security.note" => "O login ja suporta verificacao OTP. Este controle define se a etapa extra de verificacao sera obrigatoria para sua conta.",
-            "upgrade.title" => "Faça upgrade do workspace",
-            "upgrade.body" => "Escolha um plano pago e continue para o checkout seguro. Pro e a recomendacao padrao.",
-            _ => profile_text(Language::EnUs, key),
-        },
-        Language::Es => match key {
-            "title" => "Perfil",
-            "subtitle" => "Gestiona los detalles de tu cuenta",
-            "sign_in_view" => "Inicia sesion para ver tu perfil.",
-            "sign_in" => "Ingresar",
-            "loading" => "Cargando perfil...",
-            "tab.account" => "Cuenta",
-            "tab.upgrade" => "Upgrade",
-            "username" => "Usuario",
-            "email" => "Correo",
-            "email_status" => "Estado del correo",
-            "verified" => "Verificado",
-            "unverified" => "No verificado",
-            "current_plan" => "Plan actual",
-            "two_factor" => "2FA",
-            "enabled" => "Activado",
-            "disabled" => "Desactivado",
-            "security.title" => "Centro de seguridad",
-            "security.body" => "Revisa la proteccion de acceso y el estado actual de verificacion de esta cuenta.",
-            "security.email_verification" => "Verificacion de correo",
-            "security.pending" => "Pendiente",
-            "security.two_factor" => "Autenticacion de dos factores",
-            "security.recommended" => "Postura recomendada",
-            "security.protected" => "Protegido",
-            "security.turn_on_2fa" => "Activa 2FA",
-            "security.saving" => "Guardando configuracion de seguridad...",
-            "security.disable" => "Desactivar 2FA",
-            "security.enable" => "Activar 2FA",
-            "security.note" => "El inicio de sesion ya soporta verificacion OTP. Este control define si el paso extra de verificacion sera obligatorio para tu cuenta.",
-            "upgrade.title" => "Mejora tu workspace",
-            "upgrade.body" => "Elige un plan de pago y continua al checkout seguro. Pro es la recomendacion por defecto.",
-            _ => profile_text(Language::EnUs, key),
-        },
-    }
+    let full = match key {
+        "title" => "profile.title",
+        "subtitle" => "profile.subtitle",
+        "sign_in_view" => "profile.sign_in_view",
+        "sign_in" => "profile.sign_in",
+        "loading" => "profile.loading",
+        "tab.account" => "profile.tab.account",
+        "tab.brokers" => "profile.tab.brokers",
+        "tab.upgrade" => "profile.tab.upgrade",
+        "username" => "profile.username",
+        "email" => "profile.email",
+        "email_status" => "profile.email_status",
+        "verified" => "profile.verified",
+        "unverified" => "profile.unverified",
+        "current_plan" => "profile.current_plan",
+        "two_factor" => "profile.two_factor",
+        "enabled" => "profile.enabled",
+        "disabled" => "profile.disabled",
+        "security.title" => "profile.section.security.title",
+        "security.body" => "profile.section.security.body",
+        "security.email_verification" => "security.email_verification",
+        "security.pending" => "security.pending",
+        "security.two_factor" => "security.two_factor",
+        "security.saving" => "security.saving",
+        "upgrade.title" => "profile.upgrade.title",
+        "upgrade.body" => "profile.upgrade.body",
+        _ => key,
+    };
+    t(lang, full)
 }
 
 #[derive(Clone, Debug, Default)]
@@ -442,6 +370,13 @@ pub fn ProfilePage(lang: Language) -> Element {
     let notification_status = use_signal(|| Option::<String>::None);
     let notification_loading = use_signal(|| false);
     let incidents = use_signal(Vec::<IncidentSummary>::new);
+    let broker_options = use_signal(Vec::<BrokerOption>::new);
+    let credentials = use_signal(Vec::<CredentialRow>::new);
+    let mut broker_form = use_signal(BrokerFormState::default);
+    let mut rotate_form = use_signal(RotateFormState::default);
+    let broker_status = use_signal(|| Option::<String>::None);
+    let broker_loading = use_signal(|| false);
+    let credentials_loading = use_signal(|| false);
     let current_pricing_region = *pricing_region.read();
     let mut plans = upgrade_plans();
     if matches!(current_pricing_region, DisplayPricingRegion::BrazilBrl) {
@@ -585,49 +520,144 @@ pub fn ProfilePage(lang: Language) -> Element {
                 });
             }
         });
+
+        use_effect({
+            to_owned![broker_options, credentials, credentials_loading];
+            move || {
+                spawn_local(async move {
+                    if let Ok(list) = fetch_broker_list().await {
+                        broker_options.set(list);
+                    }
+                    credentials_loading.set(true);
+                    if let Ok(items) = fetch_broker_credentials().await {
+                        credentials.set(items);
+                    }
+                    credentials_loading.set(false);
+                });
+            }
+        });
     }
 
     rsx! {
         div { class: "dashboard-page",
             main { class: "main-content", style: "padding-top: 5.5rem;",
                 div { class: "container",
-                    div { class: "card", style: "margin-bottom: 1.5rem;",
-                        div { class: "card-header",
-                            h3 { class: "card-title", { profile_text(language, "title") } }
-                            span { style: "color: var(--text-muted);", { profile_text(language, "subtitle") } }
-                        }
+                    div { class: "card", style: "margin-bottom: 1.5rem; padding: 1.4rem 1.6rem; border: 1px solid rgba(0,182,133,0.22); background: linear-gradient(135deg, rgba(0,182,133,0.10) 0%, rgba(13,16,22,0.92) 60%); border-radius: 22px;",
                         if !*is_authed.read() {
-                            div { class: "loading", { profile_text(language, "sign_in_view") } }
-                            Link { class: "btn btn-primary-custom", to: Route::LoginRoute { lang: language }, { profile_text(language, "sign_in") } }
+                            div { style: "display: flex; flex-direction: column; gap: 0.85rem;",
+                                h3 { style: "margin: 0; color: var(--text-light);", { t(language, "profile.title") } }
+                                p { style: "margin: 0; color: var(--text-muted);", { t(language, "profile.sign_in_view") } }
+                                Link { class: "btn btn-primary-custom", to: Route::LoginRoute { lang: language }, style: "align-self: flex-start;", { t(language, "profile.sign_in") } }
+                            }
                         } else if *loading.read() {
-                            div { class: "loading", { profile_text(language, "loading") } }
+                            div { class: "loading", { t(language, "profile.loading") } }
                         } else if let Some(msg) = error.read().clone() {
                             div { class: "alert alert-danger", style: "margin-top: 0.75rem;", "{msg}" }
                         } else {
-                            div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; margin-bottom: 1rem;",
+                            {
+                                let username = profile.read().username.clone();
+                                let email = profile.read().email.clone();
+                                let initials: String = username
+                                    .split_whitespace()
+                                    .filter_map(|w| w.chars().next())
+                                    .take(2)
+                                    .collect::<String>()
+                                    .to_uppercase();
+                                let initials = if initials.is_empty() {
+                                    username
+                                        .chars()
+                                        .next()
+                                        .map(|c| c.to_uppercase().to_string())
+                                        .unwrap_or_else(|| "U".to_string())
+                                } else {
+                                    initials
+                                };
+                                let tier_value = profile.read().tier;
+                                let tier_str = tier_label(tier_value);
+                                let email_ok = profile.read().email_verified || profile.read().confirmed;
+                                let totp_on = profile.read().totp_enabled;
+                                let email_2fa_on = profile.read().email_two_factor_enabled;
+                                rsx! {
+                                    div { style: "display: flex; flex-wrap: wrap; align-items: center; gap: 1.1rem;",
+                                        div {
+                                            style: "width: 4.2rem; height: 4.2rem; border-radius: 22px; background: linear-gradient(135deg, rgba(0,182,133,0.85), rgba(0,124,90,0.65)); display: inline-flex; align-items: center; justify-content: center; color: #04140f; font-weight: 800; font-size: 1.6rem; letter-spacing: 0.04em; border: 1px solid rgba(0,182,133,0.45); box-shadow: 0 12px 30px rgba(0,182,133,0.18);",
+                                            "{initials}"
+                                        }
+                                        div { style: "flex: 1 1 240px; display: grid; gap: 0.2rem;",
+                                            div { style: "color: var(--text-muted); font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.08em;", { t(language, "profile.title") } }
+                                            div { style: "color: var(--text-light); font-size: 1.45rem; font-weight: 800; line-height: 1.1;", "{username}" }
+                                            div { style: "color: var(--text-muted); font-size: 0.92rem;", "{email}" }
+                                        }
+                                        div { style: "display: flex; flex-wrap: wrap; gap: 0.45rem; align-items: center;",
+                                            span {
+                                                style: "display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.35rem 0.75rem; border-radius: 999px; background: rgba(0,182,133,0.15); border: 1px solid rgba(0,182,133,0.35); color: var(--accent-green); font-weight: 700; font-size: 0.82rem;",
+                                                span { style: "width: 0.5rem; height: 0.5rem; border-radius: 999px; background: var(--accent-green);" }
+                                                "{tier_str}"
+                                            }
+                                            span {
+                                                style: format!(
+                                                    "padding: 0.32rem 0.7rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; border: 1px solid {}; background: {}; color: {};",
+                                                    if email_ok { "rgba(0,182,133,0.32)" } else { "rgba(241,178,80,0.45)" },
+                                                    if email_ok { "rgba(0,182,133,0.12)" } else { "rgba(58,38,8,0.55)" },
+                                                    if email_ok { "var(--accent-green)" } else { "#f1b250" },
+                                                ),
+                                                { if email_ok { t(language, "profile.verified") } else { t(language, "profile.unverified") } }
+                                            }
+                                            span {
+                                                style: format!(
+                                                    "padding: 0.32rem 0.7rem; border-radius: 999px; font-size: 0.78rem; font-weight: 700; border: 1px solid {}; background: {}; color: {};",
+                                                    if totp_on || email_2fa_on { "rgba(0,182,133,0.32)" } else { "rgba(248,113,113,0.45)" },
+                                                    if totp_on || email_2fa_on { "rgba(0,182,133,0.12)" } else { "rgba(64,12,12,0.55)" },
+                                                    if totp_on || email_2fa_on { "var(--accent-green)" } else { "#fecaca" },
+                                                ),
+                                                "2FA · "
+                                                { if totp_on || email_2fa_on { t(language, "profile.enabled") } else { t(language, "profile.disabled") } }
+                                            }
+                                        }
+                                    }
+                                    p { style: "margin: 1rem 0 0; color: var(--text-muted); font-size: 0.92rem;", { t(language, "profile.subtitle") } }
+                                }
+                            }
+                        }
+                    }
+                    if *is_authed.read() && !*loading.read() && error.read().is_none() {
+                            div { style: "display: flex; flex-wrap: wrap; gap: 0.55rem; margin-bottom: 1.15rem; padding: 0.4rem; background: rgba(13,16,22,0.55); border: 1px solid rgba(255,255,255,0.06); border-radius: 999px; width: fit-content; max-width: 100%; overflow-x: auto;",
                                 button {
                                     class: "btn",
                                     style: format!(
-                                        "padding: 0.7rem 1rem; border-radius: 999px; border: 1px solid {}; background: {}; color: {}; font-weight: 600;",
-                                        if *active_tab.read() == "account" { "rgba(0,182,133,0.55)" } else { "rgba(255,255,255,0.08)" },
-                                        if *active_tab.read() == "account" { "rgba(10,64,55,0.9)" } else { "rgba(13,16,22,0.78)" },
+                                        "padding: 0.55rem 1.1rem; border-radius: 999px; border: 1px solid transparent; background: {}; color: {}; font-weight: 700; font-size: 0.9rem; transition: all 0.15s ease;",
+                                        if *active_tab.read() == "account" { "linear-gradient(135deg, rgba(0,182,133,0.25), rgba(0,124,90,0.18))" } else { "transparent" },
                                         if *active_tab.read() == "account" { "var(--accent-green)" } else { "var(--text-muted)" },
                                     ),
                                     onclick: move |_| active_tab.set("account".to_string()),
-                                    { profile_text(language, "tab.account") }
+                                    { t(language, "profile.tab.account") }
                                 }
                                 button {
                                     class: "btn",
                                     style: format!(
-                                        "padding: 0.7rem 1rem; border-radius: 999px; border: 1px solid {}; background: {}; color: {}; font-weight: 600;",
-                                        if *active_tab.read() == "upgrade" { "rgba(0,182,133,0.55)" } else { "rgba(255,255,255,0.08)" },
-                                        if *active_tab.read() == "upgrade" { "rgba(10,64,55,0.9)" } else { "rgba(13,16,22,0.78)" },
+                                        "padding: 0.55rem 1.1rem; border-radius: 999px; border: 1px solid transparent; background: {}; color: {}; font-weight: 700; font-size: 0.9rem; transition: all 0.15s ease;",
+                                        if *active_tab.read() == "brokers" { "linear-gradient(135deg, rgba(0,182,133,0.25), rgba(0,124,90,0.18))" } else { "transparent" },
+                                        if *active_tab.read() == "brokers" { "var(--accent-green)" } else { "var(--text-muted)" },
+                                    ),
+                                    onclick: move |_| active_tab.set("brokers".to_string()),
+                                    { t(language, "profile.tab.brokers") }
+                                }
+                                button {
+                                    class: "btn",
+                                    style: format!(
+                                        "padding: 0.55rem 1.1rem; border-radius: 999px; border: 1px solid transparent; background: {}; color: {}; font-weight: 700; font-size: 0.9rem; transition: all 0.15s ease;",
+                                        if *active_tab.read() == "upgrade" { "linear-gradient(135deg, rgba(0,182,133,0.25), rgba(0,124,90,0.18))" } else { "transparent" },
                                         if *active_tab.read() == "upgrade" { "var(--accent-green)" } else { "var(--text-muted)" },
                                     ),
                                     onclick: move |_| active_tab.set("upgrade".to_string()),
-                                    { profile_text(language, "tab.upgrade") }
+                                    { t(language, "profile.tab.upgrade") }
                                 }
                             }
+                    }
+                    div { class: "card", style: "margin-bottom: 1.5rem; border: 1px solid rgba(255,255,255,0.06); background: rgba(13,16,22,0.55); border-radius: 20px;",
+                        if !*is_authed.read() || *loading.read() || error.read().is_some() {
+                            div { style: "display: none;" }
+                        } else {
                             if *active_tab.read() == "account" {
                                 div { style: "display: grid; gap: 1rem;" ,
                                     div { class: "indicator-grid",
@@ -672,7 +702,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                             }
                                             div {
                                                 div { style: "font-size: 0.8rem; color: var(--text-muted);", { t(language, "security.email_code") } }
-                                                div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.2rem;", { if profile.read().email_two_factor_enabled { profile_text(language, "enabled") } else { profile_text(language, "disabled") } } }
+                                                div { style: "color: var(--text-light); font-weight: 700; margin-top: 0.2rem;", { t(language, "security.email_mfa.required") } }
                                             }
                                             div {
                                                 div { style: "font-size: 0.8rem; color: var(--text-muted);", { t(language, "security.authenticator_app") } }
@@ -696,36 +726,12 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                 { t(language, "security.admin_full_mfa") }
                                             }
                                         }
+                                        div {
+                                            style: "margin: 0 0 0.9rem; padding: 0.85rem 1rem; border-radius: 12px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.03); color: var(--text-light);",
+                                            div { style: "font-weight: 700; margin-bottom: 0.2rem;", { t(language, "security.email_mfa.required") } }
+                                            p { style: "margin: 0; color: var(--text-muted); line-height: 1.5;", { t(language, "security.email_mfa.mandatory") } }
+                                        }
                                         div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: center;" ,
-                                            button {
-                                                class: "btn btn-outline-custom",
-                                                disabled: *security_loading.read(),
-                                                onclick: {
-                                                    let security_loading = security_loading.clone();
-                                                    let checkout_status = checkout_status.clone();
-                                                    let profile = profile.clone();
-                                                    let totp_setup = totp_setup.clone();
-                                                    move |_| launch_email_two_factor_update(
-                                                        language,
-                                                        !profile.read().email_two_factor_enabled,
-                                                        security_loading,
-                                                        checkout_status,
-                                                        profile,
-                                                        totp_setup,
-                                                    )
-                                                },
-                                                {
-                                                    if *security_loading.read() {
-                                                        { profile_text(language, "security.saving") }
-                                                    } else if profile.read().email_two_factor_enabled && !profile.read().admin_mfa_required {
-                                                        t(language, "security.email_mfa.disable")
-                                                    } else if profile.read().email_two_factor_enabled {
-                                                        t(language, "security.email_mfa.required")
-                                                    } else {
-                                                        t(language, "security.email_mfa.enable")
-                                                    }
-                                                }
-                                            }
                                             button {
                                                 class: "btn btn-outline-custom",
                                                 disabled: *security_loading.read(),
@@ -758,10 +764,65 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                 div { style: "margin-bottom: 0.85rem;",
                                                     div { style: "color: var(--accent-green); font-weight: 700; font-size: 0.85rem; margin-bottom: 0.25rem;", { t(language, "security.totp.setup.step1") } }
                                                     p { style: "margin: 0 0 0.55rem; color: var(--text-muted); line-height: 1.5;", { t(language, "security.totp.setup.step1.body") } }
-                                                    div { style: "font-size: 0.78rem; color: var(--text-muted); margin-top: 0.4rem;", { t(language, "security.totp.secret_label") } }
-                                                    div { style: "color: var(--text-light); font-weight: 700; word-break: break-all; font-family: monospace;", "{totp_setup.read().secret}" }
-                                                    div { style: "font-size: 0.78rem; color: var(--text-muted); margin-top: 0.4rem;", { t(language, "security.totp.uri_label") } }
-                                                    div { style: "color: var(--text-muted); font-size: 0.85rem; word-break: break-all; font-family: monospace;", "{totp_setup.read().otpauth_url}" }
+                                                    div { style: "display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.55rem;" ,
+                                                        button {
+                                                            class: "btn btn-primary-custom",
+                                                            r#type: "button",
+                                                            onclick: {
+                                                                let mut checkout_status = checkout_status.clone();
+                                                                let totp_setup = totp_setup.clone();
+                                                                move |_| {
+                                                                    let status = match open_totp_setup_link(&totp_setup.read().otpauth_url) {
+                                                                        Ok(_) => t(language, "security.status.totp_link_opened").to_string(),
+                                                                        Err(err) => err,
+                                                                    };
+                                                                    checkout_status.set(Some(status));
+                                                                }
+                                                            },
+                                                            { t(language, "security.totp.setup.open_link") }
+                                                        }
+                                                        button {
+                                                            class: "btn btn-outline-custom",
+                                                            r#type: "button",
+                                                            onclick: {
+                                                                let mut checkout_status = checkout_status.clone();
+                                                                let totp_setup = totp_setup.clone();
+                                                                move |_| {
+                                                                    let status = match copy_to_clipboard(&totp_setup.read().secret) {
+                                                                        Ok(_) => t(language, "security.status.secret_copied").to_string(),
+                                                                        Err(err) => err,
+                                                                    };
+                                                                    checkout_status.set(Some(status));
+                                                                }
+                                                            },
+                                                            { t(language, "security.totp.setup.copy_secret") }
+                                                        }
+                                                        button {
+                                                            class: "btn btn-outline-custom",
+                                                            r#type: "button",
+                                                            onclick: {
+                                                                let mut checkout_status = checkout_status.clone();
+                                                                let totp_setup = totp_setup.clone();
+                                                                move |_| {
+                                                                    let status = match copy_to_clipboard(&totp_setup.read().otpauth_url) {
+                                                                        Ok(_) => t(language, "security.status.totp_link_copied").to_string(),
+                                                                        Err(err) => err,
+                                                                    };
+                                                                    checkout_status.set(Some(status));
+                                                                }
+                                                            },
+                                                            { t(language, "security.totp.setup.copy_uri") }
+                                                        }
+                                                    }
+                                                    p { style: "margin: 0; color: var(--text-muted); font-size: 0.9rem; line-height: 1.5;", { t(language, "security.totp.setup.manual_help") } }
+                                                    details {
+                                                        style: "margin-top: 0.75rem;",
+                                                        summary { style: "cursor: pointer; color: var(--text-light); font-weight: 600;", { t(language, "security.totp.setup.advanced") } }
+                                                        div { style: "font-size: 0.78rem; color: var(--text-muted); margin-top: 0.6rem;", { t(language, "security.totp.secret_label") } }
+                                                        div { style: "color: var(--text-light); font-weight: 700; word-break: break-all; font-family: monospace;", "{totp_setup.read().secret}" }
+                                                        div { style: "font-size: 0.78rem; color: var(--text-muted); margin-top: 0.4rem;", { t(language, "security.totp.uri_label") } }
+                                                        div { style: "color: var(--text-muted); font-size: 0.85rem; word-break: break-all; font-family: monospace;", "{totp_setup.read().otpauth_url}" }
+                                                    }
                                                 }
                                                 div {
                                                     div { style: "color: var(--accent-green); font-weight: 700; font-size: 0.85rem; margin-bottom: 0.25rem;", { t(language, "security.totp.setup.step2") } }
@@ -807,79 +868,79 @@ pub fn ProfilePage(lang: Language) -> Element {
                                     div {
                                         class: "card",
                                         style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
-                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", "Notifications and support" }
-                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", "Choose where trial updates, upgrade confirmations, incidents, and support messages should reach you." }
+                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", { t(language, "profile.section.notifications.title") } }
+                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", { t(language, "profile.section.notifications.body") } }
                                         if let Some(msg) = notification_status.read().clone() {
                                             div { class: "alert alert-info", style: "margin: 0 0 0.9rem;", "{msg}" }
                                         }
                                         div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.8rem; margin-bottom: 0.9rem;" ,
                                             label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
                                                 input { r#type: "checkbox", checked: notification_settings.read().email_enabled, onchange: move |evt| notification_settings.with_mut(|s| s.email_enabled = event_checked(&evt)) }
-                                                "Email"
+                                                { t(language, "profile.section.notifications.email") }
                                             }
                                             label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
                                                 input { r#type: "checkbox", checked: notification_settings.read().telegram_enabled, onchange: move |evt| notification_settings.with_mut(|s| s.telegram_enabled = event_checked(&evt)) }
-                                                "Telegram"
+                                                { t(language, "profile.section.notifications.telegram") }
                                             }
                                             label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
                                                 input { r#type: "checkbox", checked: notification_settings.read().discord_enabled, onchange: move |evt| notification_settings.with_mut(|s| s.discord_enabled = event_checked(&evt)) }
-                                                "Discord"
+                                                { t(language, "profile.section.notifications.discord") }
                                             }
                                             label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
                                                 input { r#type: "checkbox", checked: notification_settings.read().trial_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.trial_notifications = event_checked(&evt)) }
-                                                "Trial nudges"
+                                                { t(language, "profile.section.notifications.trial") }
                                             }
                                             label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
                                                 input { r#type: "checkbox", checked: notification_settings.read().upgrade_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.upgrade_notifications = event_checked(&evt)) }
-                                                "Upgrade alerts"
+                                                { t(language, "profile.section.notifications.upgrade") }
                                             }
                                             label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
                                                 input { r#type: "checkbox", checked: notification_settings.read().incident_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.incident_notifications = event_checked(&evt)) }
-                                                "Incident updates"
+                                                { t(language, "profile.section.notifications.incident") }
                                             }
                                             label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
                                                 input { r#type: "checkbox", checked: notification_settings.read().support_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.support_notifications = event_checked(&evt)) }
-                                                "Support messages"
+                                                { t(language, "profile.section.notifications.support") }
                                             }
                                             label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
                                                 input { r#type: "checkbox", checked: notification_settings.read().bot_alert_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.bot_alert_notifications = event_checked(&evt)) }
-                                                "Bot alerts"
+                                                { t(language, "profile.section.notifications.bot_alerts") }
                                             }
                                         }
                                         div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem; margin-bottom: 0.9rem;",
                                             div {
-                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", "Telegram chat ID" }
+                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", { t(language, "profile.section.notifications.telegram_chat") } }
                                                 input {
                                                     class: "form-control",
                                                     value: "{notification_settings.read().telegram_chat_id}",
-                                                    placeholder: "e.g. 123456789",
+                                                    placeholder: t(language, "profile.section.notifications.telegram_placeholder"),
                                                     oninput: move |evt| notification_settings.with_mut(|s| s.telegram_chat_id = evt.value()),
                                                 }
                                             }
                                             div {
-                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", "Discord webhook URL" }
+                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", { t(language, "profile.section.notifications.discord_webhook") } }
                                                 input {
                                                     class: "form-control",
                                                     value: "{notification_settings.read().discord_webhook_url}",
-                                                    placeholder: "https://discord.com/api/webhooks/...",
+                                                    placeholder: t(language, "profile.section.notifications.discord_placeholder"),
                                                     oninput: move |evt| notification_settings.with_mut(|s| s.discord_webhook_url = evt.value()),
                                                 }
                                             }
                                             div {
-                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", "PnL gain threshold %" }
+                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", { t(language, "profile.section.notifications.gain_threshold") } }
                                                 input {
                                                     class: "form-control",
                                                     value: "{notification_settings.read().pnl_gain_threshold_pct}",
-                                                    placeholder: "e.g. 5",
+                                                    placeholder: t(language, "profile.section.notifications.gain_placeholder"),
                                                     oninput: move |evt| notification_settings.with_mut(|s| s.pnl_gain_threshold_pct = evt.value()),
                                                 }
                                             }
                                             div {
-                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", "PnL loss threshold %" }
+                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", { t(language, "profile.section.notifications.loss_threshold") } }
                                                 input {
                                                     class: "form-control",
                                                     value: "{notification_settings.read().pnl_loss_threshold_pct}",
-                                                    placeholder: "e.g. 3",
+                                                    placeholder: t(language, "profile.section.notifications.loss_placeholder"),
                                                     oninput: move |evt| notification_settings.with_mut(|s| s.pnl_loss_threshold_pct = evt.value()),
                                                 }
                                             }
@@ -892,9 +953,9 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                     let notification_loading = notification_loading.clone();
                                                     let notification_status = notification_status.clone();
                                                     let notification_settings = notification_settings.clone();
-                                                    move |_| launch_notification_preferences_save(notification_settings, notification_loading, notification_status)
+                                                    move |_| launch_notification_preferences_save(language, notification_settings, notification_loading, notification_status)
                                                 },
-                                                { if *notification_loading.read() { "Saving..." } else { "Save notification settings" } }
+                                                { if *notification_loading.read() { t(language, "profile.section.notifications.saving") } else { t(language, "profile.section.notifications.save") } }
                                             }
                                             button {
                                                 class: "btn btn-outline-custom",
@@ -902,9 +963,9 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                 onclick: {
                                                     let notification_loading = notification_loading.clone();
                                                     let notification_status = notification_status.clone();
-                                                    move |_| launch_notification_test(notification_loading, notification_status)
+                                                    move |_| launch_notification_test(language, notification_loading, notification_status)
                                                 },
-                                                "Send test notification"
+                                                { t(language, "profile.section.notifications.test") }
                                             }
                                         }
                                         if !incidents.read().is_empty() {
@@ -925,13 +986,13 @@ pub fn ProfilePage(lang: Language) -> Element {
                                     div {
                                         class: "card",
                                         style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
-                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", "Plan usage and limits" }
-                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", "See how close this workspace is to the current tier limits. Resets happen daily for usage-based counters." }
+                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", { t(language, "profile.section.usage.title") } }
+                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", { t(language, "profile.section.usage.body") } }
                                         if *usage_loading.read() {
-                                            p { style: "margin: 0; color: var(--text-muted);", "Loading usage..." }
+                                            p { style: "margin: 0; color: var(--text-muted);", { t(language, "profile.section.usage.loading") } }
                                         } else {
                                             if !usage_snapshot.read().tier_label.is_empty() {
-                                                p { style: "margin: 0 0 0.75rem; color: var(--text-muted);", "Tier snapshot: {usage_snapshot.read().tier_label}" }
+                                                p { style: "margin: 0 0 0.75rem; color: var(--text-muted);", { t(language, "profile.section.usage.tier_snapshot") } ": {usage_snapshot.read().tier_label}" }
                                             }
                                             div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.8rem;" ,
                                                 for item in usage_snapshot.read().items.iter() {
@@ -943,7 +1004,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                 }
                                             }
                                             if let Some(resets_at) = usage_snapshot.read().resets_at.clone() {
-                                                p { style: "margin: 0.85rem 0 0; color: var(--text-muted); font-size: 0.9rem;", "Resets at {resets_at}" }
+                                                p { style: "margin: 0.85rem 0 0; color: var(--text-muted); font-size: 0.9rem;", { t(language, "profile.section.usage.resets_at") } " {resets_at}" }
                                             }
                                         }
                                     }
@@ -951,8 +1012,8 @@ pub fn ProfilePage(lang: Language) -> Element {
                                         div {
                                             class: "card",
                                             style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
-                                            h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", "Subscription" }
-                                            p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", "Open billing settings to manage payment details or cancel your subscription." }
+                                            h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", { t(language, "profile.section.subscription.title") } }
+                                            p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", { t(language, "profile.section.subscription.body") } }
                                             button {
                                                 class: "btn btn-outline-custom",
                                                 disabled: *billing_portal_loading.read(),
@@ -968,9 +1029,9 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                 },
                                                 {
                                                     if *billing_portal_loading.read() {
-                                                        "Opening billing portal..."
+                                                        t(language, "profile.section.subscription.opening_portal")
                                                     } else {
-                                                        "Manage or cancel subscription"
+                                                        t(language, "profile.section.subscription.manage")
                                                     }
                                                 }
                                             }
@@ -1032,8 +1093,8 @@ pub fn ProfilePage(lang: Language) -> Element {
                                     div {
                                         class: "card",
                                         style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
-                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", "Billing history and invoices" }
-                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", "Open the billing portal for full card history. Recent crypto invoices created in this browser are listed below for quick access." }
+                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", { t(language, "profile.section.billing.title") } }
+                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", { t(language, "profile.section.billing.body") } }
                                         div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem;" ,
                                             button {
                                                 class: "btn btn-outline-custom",
@@ -1050,15 +1111,15 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                 },
                                                 {
                                                     if *billing_portal_loading.read() {
-                                                        "Opening billing portal..."
+                                                        t(language, "profile.section.subscription.opening_portal")
                                                     } else {
-                                                        "Open billing portal"
+                                                        t(language, "profile.section.billing.open_portal")
                                                     }
                                                 }
                                             }
                                         }
                                         if recent_invoices.read().is_empty() {
-                                            p { style: "margin: 0; color: var(--text-muted);", "No recent local crypto invoices found in this browser yet." }
+                                            p { style: "margin: 0; color: var(--text-muted);", { t(language, "profile.section.billing.no_invoices") } }
                                         } else {
                                             div { style: "display: grid; gap: 0.7rem;" ,
                                                 for invoice in recent_invoices.read().iter() {
@@ -1072,8 +1133,8 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                             }
                                                             div { style: "color: var(--text-muted); font-size: 0.9rem;", "{invoice.invoice_id}" }
                                                         }
-                                                        div { style: "color: var(--text-muted); margin-top: 0.45rem; font-size: 0.9rem;", "Recipient: {invoice.recipient}" }
-                                                        div { style: "color: var(--text-muted); margin-top: 0.2rem; font-size: 0.9rem;", "Expires at: {invoice.expires_at}" }
+                                                        div { style: "color: var(--text-muted); margin-top: 0.45rem; font-size: 0.9rem;", { t(language, "profile.section.billing.recipient") } ": {invoice.recipient}" }
+                                                        div { style: "color: var(--text-muted); margin-top: 0.2rem; font-size: 0.9rem;", { t(language, "profile.section.billing.expires") } ": {invoice.expires_at}" }
                                                     }
                                                 }
                                             }
@@ -1082,8 +1143,8 @@ pub fn ProfilePage(lang: Language) -> Element {
                                     div {
                                         class: "card",
                                         style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
-                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", "Privacy controls" }
-                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", "Export a copy of your account data or permanently delete your account and stored bot records." }
+                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", { t(language, "profile.section.privacy.title") } }
+                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", { t(language, "profile.section.privacy.body") } }
                                         div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap;",
                                             button {
                                                 class: "btn btn-outline-custom",
@@ -1095,9 +1156,9 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                 },
                                                 {
                                                     if *export_loading.read() {
-                                                        "Preparing export..."
+                                                        t(language, "profile.section.privacy.exporting")
                                                     } else {
-                                                        "Download account export"
+                                                        t(language, "profile.section.privacy.export")
                                                     }
                                                 }
                                             }
@@ -1113,9 +1174,288 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                 },
                                                 {
                                                     if *delete_loading.read() {
-                                                        "Deleting account..."
+                                                        t(language, "profile.section.privacy.deleting")
                                                     } else {
-                                                        "Delete account"
+                                                        t(language, "profile.section.privacy.delete")
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            } else if *active_tab.read() == "brokers" {
+                                {
+                                    let credentials_snapshot = credentials.read().clone();
+                                    let broker_options_snapshot = broker_options.read().clone();
+                                    let rotate_target = rotate_form.read().credential_id.clone();
+                                    rsx! {
+                                        div { style: "display: grid; gap: 1rem;",
+                                            div {
+                                                style: "padding: 1.1rem 1.2rem; border-radius: 18px; border: 1px solid rgba(0,182,133,0.18); background: linear-gradient(135deg, rgba(0,182,133,0.10), rgba(13,16,22,0.9));",
+                                                div { style: "display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 0.85rem;",
+                                                    div { style: "max-width: 620px;",
+                                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", { t(language, "profile.brokers.title") } }
+                                                        p { style: "margin: 0; color: var(--text-muted); line-height: 1.5;", { t(language, "profile.brokers.subtitle") } }
+                                                    }
+                                                    a {
+                                                        href: format!("/{}/broker-api-guide", language.as_path()),
+                                                        target: "_blank",
+                                                        rel: "noopener noreferrer",
+                                                        style: "color: var(--accent-green); font-weight: 700; text-decoration: none; font-size: 0.9rem; white-space: nowrap;",
+                                                        { t(language, "profile.brokers.guide_link") }
+                                                    }
+                                                }
+                                            }
+
+                                            if let Some(msg) = broker_status.read().clone() {
+                                                div { class: "alert alert-info", style: "margin: 0; border-radius: 14px;", "{msg}" }
+                                            }
+
+                                            div {
+                                                class: "card",
+                                                style: "padding: 1.1rem 1.2rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78); border-radius: 18px;",
+                                                h5 { style: "margin: 0 0 0.85rem; color: var(--text-light);", { t(language, "profile.brokers.add_title") } }
+                                                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem;",
+                                                    div {
+                                                        label { style: "display: block; font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.3rem; font-weight: 600; letter-spacing: 0.02em;", { t(language, "profile.brokers.broker") } }
+                                                        select {
+                                                            class: "form-control",
+                                                            value: "{broker_form.read().broker}",
+                                                            onchange: move |evt| broker_form.with_mut(|s| s.broker = evt.value()),
+                                                            option { value: "", { t(language, "profile.brokers.broker_placeholder") } }
+                                                            for opt in broker_options_snapshot.iter() {
+                                                                option { value: "{opt.slug}", "{opt.name}" }
+                                                            }
+                                                        }
+                                                    }
+                                                    div {
+                                                        label { style: "display: block; font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.3rem; font-weight: 600; letter-spacing: 0.02em;", { t(language, "profile.brokers.label") } }
+                                                        input {
+                                                            class: "form-control",
+                                                            r#type: "text",
+                                                            placeholder: t(language, "profile.brokers.label_placeholder"),
+                                                            value: "{broker_form.read().label}",
+                                                            oninput: move |evt| broker_form.with_mut(|s| s.label = evt.value()),
+                                                        }
+                                                    }
+                                                    div {
+                                                        label { style: "display: block; font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.3rem; font-weight: 600; letter-spacing: 0.02em;", { t(language, "profile.brokers.api_key") } }
+                                                        input {
+                                                            class: "form-control",
+                                                            r#type: "password",
+                                                            placeholder: t(language, "profile.brokers.api_key_placeholder"),
+                                                            autocomplete: "off",
+                                                            value: "{broker_form.read().api_key}",
+                                                            oninput: move |evt| broker_form.with_mut(|s| s.api_key = evt.value()),
+                                                        }
+                                                    }
+                                                    div {
+                                                        label { style: "display: block; font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.3rem; font-weight: 600; letter-spacing: 0.02em;", { t(language, "profile.brokers.secret_key") } }
+                                                        input {
+                                                            class: "form-control",
+                                                            r#type: "password",
+                                                            placeholder: t(language, "profile.brokers.secret_key_placeholder"),
+                                                            autocomplete: "off",
+                                                            value: "{broker_form.read().secret_key}",
+                                                            oninput: move |evt| broker_form.with_mut(|s| s.secret_key = evt.value()),
+                                                        }
+                                                    }
+                                                    div {
+                                                        label { style: "display: block; font-size: 0.78rem; color: var(--text-muted); margin-bottom: 0.3rem; font-weight: 600; letter-spacing: 0.02em;", { t(language, "profile.brokers.passphrase") } }
+                                                        input {
+                                                            class: "form-control",
+                                                            r#type: "password",
+                                                            placeholder: t(language, "profile.brokers.passphrase_placeholder"),
+                                                            autocomplete: "off",
+                                                            value: "{broker_form.read().passphrase}",
+                                                            oninput: move |evt| broker_form.with_mut(|s| s.passphrase = evt.value()),
+                                                        }
+                                                    }
+                                                }
+                                                div { style: "display: flex; gap: 0.65rem; flex-wrap: wrap; margin-top: 1rem; align-items: center;",
+                                                    button {
+                                                        class: "btn btn-primary-custom",
+                                                        disabled: *broker_loading.read(),
+                                                        onclick: {
+                                                            let broker_form = broker_form.clone();
+                                                            let credentials = credentials.clone();
+                                                            let broker_loading = broker_loading.clone();
+                                                            let broker_status = broker_status.clone();
+                                                            move |_| launch_create_broker_credential(
+                                                                language,
+                                                                broker_form,
+                                                                credentials,
+                                                                broker_loading,
+                                                                broker_status,
+                                                            )
+                                                        },
+                                                        { if *broker_loading.read() { t(language, "profile.brokers.saving") } else { t(language, "profile.brokers.save") } }
+                                                    }
+                                                    button {
+                                                        class: "btn btn-outline-custom",
+                                                        disabled: *credentials_loading.read(),
+                                                        onclick: {
+                                                            let credentials = credentials.clone();
+                                                            let credentials_loading = credentials_loading.clone();
+                                                            let broker_status = broker_status.clone();
+                                                            move |_| launch_refresh_broker_credentials(
+                                                                language,
+                                                                credentials,
+                                                                credentials_loading,
+                                                                broker_status,
+                                                            )
+                                                        },
+                                                        { if *credentials_loading.read() { t(language, "profile.brokers.refreshing") } else { t(language, "profile.brokers.refresh") } }
+                                                    }
+                                                }
+                                            }
+
+                                            div {
+                                                class: "card",
+                                                style: "padding: 1.1rem 1.2rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78); border-radius: 18px;",
+                                                h5 { style: "margin: 0 0 0.85rem; color: var(--text-light);", { t(language, "profile.brokers.list_title") } }
+                                                if credentials_snapshot.is_empty() {
+                                                    p { style: "margin: 0; color: var(--text-muted);", { t(language, "profile.brokers.empty") } }
+                                                } else {
+                                                    div { style: "display: grid; gap: 0.7rem;",
+                                                        for item in credentials_snapshot.iter() {
+                                                            {
+                                                                let credential_id = item.credential_id.clone();
+                                                                let is_active = item.is_active;
+                                                                let broker_label = item.broker.clone();
+                                                                let label_text = item.label.clone();
+                                                                let cid_for_rotate = credential_id.clone();
+                                                                let cid_for_revoke = credential_id.clone();
+                                                                let is_rotating_target = rotate_target == credential_id;
+                                                                rsx! {
+                                                                    div {
+                                                                        style: format!(
+                                                                            "padding: 0.85rem 1rem; border-radius: 14px; border: 1px solid {}; background: {};",
+                                                                            if is_rotating_target { "rgba(0,182,133,0.45)" } else { "rgba(255,255,255,0.08)" },
+                                                                            if is_rotating_target { "rgba(8,34,28,0.55)" } else { "rgba(255,255,255,0.02)" },
+                                                                        ),
+                                                                        div { style: "display: flex; flex-wrap: wrap; gap: 0.7rem; align-items: center; justify-content: space-between;",
+                                                                            div { style: "display: flex; flex-direction: column; gap: 0.15rem; min-width: 220px;",
+                                                                                div { style: "display: flex; gap: 0.55rem; align-items: center; flex-wrap: wrap;",
+                                                                                    span { style: "color: var(--text-light); font-weight: 700; font-size: 1rem;", "{label_text}" }
+                                                                                    span {
+                                                                                        style: format!(
+                                                                                            "padding: 0.18rem 0.55rem; border-radius: 999px; font-size: 0.72rem; font-weight: 700; border: 1px solid {}; background: {}; color: {};",
+                                                                                            if is_active { "rgba(0,182,133,0.32)" } else { "rgba(248,113,113,0.45)" },
+                                                                                            if is_active { "rgba(0,182,133,0.12)" } else { "rgba(64,12,12,0.55)" },
+                                                                                            if is_active { "var(--accent-green)" } else { "#fecaca" },
+                                                                                        ),
+                                                                                        { if is_active { t(language, "profile.brokers.active") } else { t(language, "profile.brokers.revoked") } }
+                                                                                    }
+                                                                                }
+                                                                                div { style: "color: var(--text-muted); font-size: 0.86rem;", "{broker_label} · {credential_id}" }
+                                                                            }
+                                                                            if is_active {
+                                                                                div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
+                                                                                    button {
+                                                                                        class: "btn btn-outline-custom",
+                                                                                        style: "padding: 0.45rem 0.85rem; font-size: 0.85rem;",
+                                                                                        disabled: *broker_loading.read(),
+                                                                                        onclick: {
+                                                                                            let cid = cid_for_rotate.clone();
+                                                                                            let mut rotate_form = rotate_form.clone();
+                                                                                            move |_| {
+                                                                                                rotate_form.set(RotateFormState {
+                                                                                                    credential_id: cid.clone(),
+                                                                                                    api_key: String::new(),
+                                                                                                    secret_key: String::new(),
+                                                                                                    passphrase: String::new(),
+                                                                                                });
+                                                                                            }
+                                                                                        },
+                                                                                        { t(language, "profile.brokers.rotate") }
+                                                                                    }
+                                                                                    button {
+                                                                                        class: "btn btn-outline-custom",
+                                                                                        style: "padding: 0.45rem 0.85rem; font-size: 0.85rem; border-color: rgba(248,113,113,0.45); color: #fecaca;",
+                                                                                        disabled: *broker_loading.read(),
+                                                                                        onclick: {
+                                                                                            let cid = cid_for_revoke.clone();
+                                                                                            let credentials = credentials.clone();
+                                                                                            let broker_loading = broker_loading.clone();
+                                                                                            let broker_status = broker_status.clone();
+                                                                                            move |_| launch_revoke_broker_credential(
+                                                                                                language,
+                                                                                                cid.clone(),
+                                                                                                credentials,
+                                                                                                broker_loading,
+                                                                                                broker_status,
+                                                                                            )
+                                                                                        },
+                                                                                        { t(language, "profile.brokers.revoke") }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                        if is_rotating_target {
+                                                                            div { style: "margin-top: 0.85rem; padding-top: 0.85rem; border-top: 1px dashed rgba(0,182,133,0.25);",
+                                                                                div { style: "color: var(--accent-green); font-weight: 700; font-size: 0.85rem; margin-bottom: 0.3rem;", { t(language, "profile.brokers.rotate_title") } }
+                                                                                p { style: "margin: 0 0 0.65rem; color: var(--text-muted); line-height: 1.5; font-size: 0.88rem;", { t(language, "profile.brokers.rotate_body") } }
+                                                                                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.65rem;",
+                                                                                    input {
+                                                                                        class: "form-control",
+                                                                                        r#type: "password",
+                                                                                        placeholder: t(language, "profile.brokers.api_key_placeholder"),
+                                                                                        autocomplete: "off",
+                                                                                        value: "{rotate_form.read().api_key}",
+                                                                                        oninput: move |evt| rotate_form.with_mut(|s| s.api_key = evt.value()),
+                                                                                    }
+                                                                                    input {
+                                                                                        class: "form-control",
+                                                                                        r#type: "password",
+                                                                                        placeholder: t(language, "profile.brokers.secret_key_placeholder"),
+                                                                                        autocomplete: "off",
+                                                                                        value: "{rotate_form.read().secret_key}",
+                                                                                        oninput: move |evt| rotate_form.with_mut(|s| s.secret_key = evt.value()),
+                                                                                    }
+                                                                                    input {
+                                                                                        class: "form-control",
+                                                                                        r#type: "password",
+                                                                                        placeholder: t(language, "profile.brokers.passphrase_placeholder"),
+                                                                                        autocomplete: "off",
+                                                                                        value: "{rotate_form.read().passphrase}",
+                                                                                        oninput: move |evt| rotate_form.with_mut(|s| s.passphrase = evt.value()),
+                                                                                    }
+                                                                                }
+                                                                                div { style: "display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.85rem;",
+                                                                                    button {
+                                                                                        class: "btn btn-primary-custom",
+                                                                                        disabled: *broker_loading.read(),
+                                                                                        onclick: {
+                                                                                            let rotate_form = rotate_form.clone();
+                                                                                            let credentials = credentials.clone();
+                                                                                            let broker_loading = broker_loading.clone();
+                                                                                            let broker_status = broker_status.clone();
+                                                                                            move |_| launch_rotate_broker_credential(
+                                                                                                language,
+                                                                                                rotate_form,
+                                                                                                credentials,
+                                                                                                broker_loading,
+                                                                                                broker_status,
+                                                                                            )
+                                                                                        },
+                                                                                        { if *broker_loading.read() { t(language, "profile.brokers.rotating") } else { t(language, "profile.brokers.rotate_save") } }
+                                                                                    }
+                                                                                    button {
+                                                                                        class: "btn btn-outline-custom",
+                                                                                        onclick: {
+                                                                                            let mut rotate_form = rotate_form.clone();
+                                                                                            move |_| rotate_form.set(RotateFormState::default())
+                                                                                        },
+                                                                                        { t(language, "profile.brokers.cancel") }
+                                                                                    }
+                                                                                }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
@@ -1416,13 +1756,13 @@ pub fn ProfilePage(lang: Language) -> Element {
 
                     div { class: "card affiliate-card",
                         div { class: "card-header",
-                            h3 { class: "card-title", "Earn by referring traders" }
-                            span { style: "color: var(--text-muted);", "Launch your affiliate link in minutes." }
+                            h3 { class: "card-title", { t(language, "profile.section.affiliate.title") } }
+                            span { style: "color: var(--text-muted);", { t(language, "profile.section.affiliate.subtitle") } }
                         }
                         p { style: "margin: 0 0 1rem; color: var(--text-muted);",
-                            "Share your referral code and collect 60%, 10%, and 5% recurring commissions."
+                            { t(language, "profile.section.affiliate.body") }
                         }
-                        Link { class: "btn btn-primary-custom", to: Route::AffiliateRoute { lang: language }, "Become an affiliate" }
+                        Link { class: "btn btn-primary-custom", to: Route::AffiliateRoute { lang: language }, { t(language, "profile.section.affiliate.cta") } }
                     }
                 }
             }
@@ -1675,19 +2015,6 @@ fn load_recent_invoices() -> Vec<RecentInvoice> {
 #[cfg(not(target_arch = "wasm32"))]
 fn load_recent_invoices() -> Vec<RecentInvoice> {
     Vec::new()
-}
-
-#[cfg(target_arch = "wasm32")]
-async fn update_email_two_factor_enabled(enabled: bool) -> Result<CurrentUserResponse, String> {
-    let body = serde_json::json!({
-        "email_two_factor_enabled": enabled,
-    });
-    grpc_json("PUT", "/api/users/me", Some(body.to_string())).await
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-async fn update_email_two_factor_enabled(_enabled: bool) -> Result<CurrentUserResponse, String> {
-    Err("Two-factor settings are only supported in the web build.".to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1962,52 +2289,6 @@ fn apply_profile_update(
 }
 
 #[cfg(target_arch = "wasm32")]
-fn launch_email_two_factor_update(
-    language: Language,
-    enabled: bool,
-    mut security_loading: Signal<bool>,
-    mut checkout_status: Signal<Option<String>>,
-    mut profile: Signal<ProfileState>,
-    totp_setup: Signal<TotpSetupState>,
-) {
-    security_loading.set(true);
-    checkout_status.set(Some(if enabled {
-        t(language, "security.status.enabling_email_mfa").to_string()
-    } else {
-        t(language, "security.status.disabling_email_mfa").to_string()
-    }));
-    spawn_local(async move {
-        match update_email_two_factor_enabled(enabled).await {
-            Ok(next) => {
-                apply_profile_update(next, profile, totp_setup);
-                checkout_status.set(Some(if enabled {
-                    t(language, "security.status.email_mfa_enabled").to_string()
-                } else {
-                    t(language, "security.status.email_mfa_disabled").to_string()
-                }));
-            }
-            Err(err) => checkout_status.set(Some(err)),
-        }
-        security_loading.set(false);
-    });
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn launch_email_two_factor_update(
-    language: Language,
-    _enabled: bool,
-    mut security_loading: Signal<bool>,
-    mut checkout_status: Signal<Option<String>>,
-    _profile: Signal<ProfileState>,
-    _totp_setup: Signal<TotpSetupState>,
-) {
-    security_loading.set(false);
-    checkout_status.set(Some(
-        t(language, "security.status.web_only_2fa").to_string(),
-    ));
-}
-
-#[cfg(target_arch = "wasm32")]
 fn launch_begin_totp_setup(
     language: Language,
     mut security_loading: Signal<bool>,
@@ -2122,6 +2403,38 @@ fn launch_disable_totp(
 }
 
 #[cfg(target_arch = "wasm32")]
+fn open_totp_setup_link(url: &str) -> Result<(), String> {
+    let window = web_sys::window().ok_or_else(|| t(Language::EnUs, "security.status.web_only_totp").to_string())?;
+    window
+        .location()
+        .set_href(url)
+        .map_err(|_| t(Language::EnUs, "security.status.totp_link_open_failed").to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn open_totp_setup_link(_url: &str) -> Result<(), String> {
+    Err("Authenticator-app setup is only available in the web build.".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn copy_to_clipboard(text: &str) -> Result<(), String> {
+    let window = web_sys::window()
+        .ok_or_else(|| t(Language::EnUs, "security.status.clipboard_unavailable").to_string())?;
+    let navigator = window.navigator();
+    let clipboard = navigator.clipboard();
+    let promise = clipboard.write_text(text);
+    wasm_bindgen_futures::spawn_local(async move {
+        let _ = wasm_bindgen_futures::JsFuture::from(promise).await;
+    });
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn copy_to_clipboard(_text: &str) -> Result<(), String> {
+    Err("Clipboard is only available in the web build.".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
 fn launch_account_export(
     mut export_loading: Signal<bool>,
     mut checkout_status: Signal<Option<String>>,
@@ -2137,6 +2450,8 @@ fn launch_account_export(
         export_loading.set(false);
     });
 }
+
+
 
 #[cfg(not(target_arch = "wasm32"))]
 fn launch_account_export(
@@ -2237,6 +2552,322 @@ fn event_checked(evt: &Event<FormData>) -> bool {
     evt.checked()
 }
 
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct BrokerOption {
+    #[serde(default)]
+    slug: String,
+    #[serde(default)]
+    name: String,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct CredentialRow {
+    #[serde(default)]
+    credential_id: String,
+    #[serde(default)]
+    broker: String,
+    #[serde(default)]
+    label: String,
+    #[serde(default)]
+    is_active: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct CredentialCreatePayload {
+    broker: String,
+    label: String,
+    api_key: String,
+    secret_key: String,
+    passphrase: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct CredentialRotatePayload {
+    api_key: String,
+    secret_key: String,
+    passphrase: Option<String>,
+}
+
+#[derive(Clone, Debug, Default)]
+struct BrokerFormState {
+    broker: String,
+    label: String,
+    api_key: String,
+    secret_key: String,
+    passphrase: String,
+}
+
+#[derive(Clone, Debug, Default)]
+struct RotateFormState {
+    credential_id: String,
+    api_key: String,
+    secret_key: String,
+    passphrase: String,
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_broker_list() -> Result<Vec<BrokerOption>, String> {
+    let list = crate::grpc::list_brokers().await?;
+    Ok(list
+        .into_iter()
+        .map(|broker| BrokerOption {
+            slug: broker.slug,
+            name: broker.name,
+        })
+        .collect())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_broker_list() -> Result<Vec<BrokerOption>, String> {
+    Ok(Vec::new())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_broker_credentials() -> Result<Vec<CredentialRow>, String> {
+    grpc_json("GET", "/api/credentials", None).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_broker_credentials() -> Result<Vec<CredentialRow>, String> {
+    Ok(Vec::new())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_broker_credential(payload: CredentialCreatePayload) -> Result<(), String> {
+    let body = serde_json::to_string(&payload).map_err(|err| err.to_string())?;
+    let _ = crate::utils::grpc_proxy::grpc_text("POST", "/api/credentials", Some(body)).await?;
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn create_broker_credential(_payload: CredentialCreatePayload) -> Result<(), String> {
+    Err("Broker key management is only available in the web build.".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn rotate_broker_credential(
+    credential_id: &str,
+    payload: CredentialRotatePayload,
+) -> Result<(), String> {
+    let body = serde_json::to_string(&payload).map_err(|err| err.to_string())?;
+    let url = format!("/api/credentials/{credential_id}/rotate");
+    let _ = crate::utils::grpc_proxy::grpc_text("POST", &url, Some(body)).await?;
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn rotate_broker_credential(
+    _credential_id: &str,
+    _payload: CredentialRotatePayload,
+) -> Result<(), String> {
+    Err("Broker key management is only available in the web build.".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn revoke_broker_credential(credential_id: &str) -> Result<(), String> {
+    let url = format!("/api/credentials/{credential_id}");
+    let _ = crate::utils::grpc_proxy::grpc_text("DELETE", &url, None).await?;
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn revoke_broker_credential(_credential_id: &str) -> Result<(), String> {
+    Err("Broker key management is only available in the web build.".to_string())
+}
+
+fn optional_passphrase(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(trimmed.to_string())
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn launch_create_broker_credential(
+    language: Language,
+    mut form: Signal<BrokerFormState>,
+    mut credentials: Signal<Vec<CredentialRow>>,
+    mut loading: Signal<bool>,
+    mut status: Signal<Option<String>>,
+) {
+    let snapshot = form.read().clone();
+    if snapshot.broker.trim().is_empty() {
+        status.set(Some(t(language, "profile.brokers.error.broker_required").to_string()));
+        return;
+    }
+    if snapshot.label.trim().is_empty() {
+        status.set(Some(t(language, "profile.brokers.error.label_required").to_string()));
+        return;
+    }
+    if snapshot.api_key.trim().is_empty() || snapshot.secret_key.trim().is_empty() {
+        status.set(Some(t(language, "profile.brokers.error.keys_required").to_string()));
+        return;
+    }
+    let payload = CredentialCreatePayload {
+        broker: snapshot.broker.trim().to_string(),
+        label: snapshot.label.trim().to_string(),
+        api_key: snapshot.api_key.trim().to_string(),
+        secret_key: snapshot.secret_key.trim().to_string(),
+        passphrase: optional_passphrase(&snapshot.passphrase),
+    };
+    loading.set(true);
+    status.set(Some(t(language, "profile.brokers.saving").to_string()));
+    spawn_local(async move {
+        match create_broker_credential(payload).await {
+            Ok(()) => {
+                if let Ok(items) = fetch_broker_credentials().await {
+                    credentials.set(items);
+                }
+                form.set(BrokerFormState::default());
+                status.set(Some(t(language, "profile.brokers.saved").to_string()));
+            }
+            Err(err) => status.set(Some(err)),
+        }
+        loading.set(false);
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn launch_create_broker_credential(
+    language: Language,
+    _form: Signal<BrokerFormState>,
+    _credentials: Signal<Vec<CredentialRow>>,
+    mut loading: Signal<bool>,
+    mut status: Signal<Option<String>>,
+) {
+    loading.set(false);
+    status.set(Some(t(language, "profile.brokers.web_only").to_string()));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn launch_refresh_broker_credentials(
+    language: Language,
+    mut credentials: Signal<Vec<CredentialRow>>,
+    mut loading: Signal<bool>,
+    mut status: Signal<Option<String>>,
+) {
+    loading.set(true);
+    status.set(Some(t(language, "profile.brokers.refreshing").to_string()));
+    spawn_local(async move {
+        match fetch_broker_credentials().await {
+            Ok(items) => {
+                credentials.set(items);
+                status.set(None);
+            }
+            Err(err) => status.set(Some(err)),
+        }
+        loading.set(false);
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn launch_refresh_broker_credentials(
+    language: Language,
+    _credentials: Signal<Vec<CredentialRow>>,
+    mut loading: Signal<bool>,
+    mut status: Signal<Option<String>>,
+) {
+    loading.set(false);
+    status.set(Some(t(language, "profile.brokers.web_only").to_string()));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn launch_rotate_broker_credential(
+    language: Language,
+    mut form: Signal<RotateFormState>,
+    mut credentials: Signal<Vec<CredentialRow>>,
+    mut loading: Signal<bool>,
+    mut status: Signal<Option<String>>,
+) {
+    let snapshot = form.read().clone();
+    if snapshot.api_key.trim().is_empty() || snapshot.secret_key.trim().is_empty() {
+        status.set(Some(t(language, "profile.brokers.error.keys_required").to_string()));
+        return;
+    }
+    let credential_id = snapshot.credential_id.clone();
+    let payload = CredentialRotatePayload {
+        api_key: snapshot.api_key.trim().to_string(),
+        secret_key: snapshot.secret_key.trim().to_string(),
+        passphrase: optional_passphrase(&snapshot.passphrase),
+    };
+    loading.set(true);
+    status.set(Some(t(language, "profile.brokers.rotating").to_string()));
+    spawn_local(async move {
+        match rotate_broker_credential(&credential_id, payload).await {
+            Ok(()) => {
+                if let Ok(items) = fetch_broker_credentials().await {
+                    credentials.set(items);
+                }
+                form.set(RotateFormState::default());
+                status.set(Some(t(language, "profile.brokers.rotated_status").to_string()));
+            }
+            Err(err) => status.set(Some(err)),
+        }
+        loading.set(false);
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn launch_rotate_broker_credential(
+    language: Language,
+    _form: Signal<RotateFormState>,
+    _credentials: Signal<Vec<CredentialRow>>,
+    mut loading: Signal<bool>,
+    mut status: Signal<Option<String>>,
+) {
+    loading.set(false);
+    status.set(Some(t(language, "profile.brokers.web_only").to_string()));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn launch_revoke_broker_credential(
+    language: Language,
+    credential_id: String,
+    mut credentials: Signal<Vec<CredentialRow>>,
+    mut loading: Signal<bool>,
+    mut status: Signal<Option<String>>,
+) {
+    let confirmed = web_sys::window()
+        .and_then(|window| {
+            window
+                .confirm_with_message(t(language, "profile.brokers.revoke_confirm"))
+                .ok()
+        })
+        .unwrap_or(false);
+    if !confirmed {
+        status.set(Some(t(language, "profile.brokers.revoke_canceled").to_string()));
+        return;
+    }
+    loading.set(true);
+    status.set(Some(t(language, "profile.brokers.revoking").to_string()));
+    spawn_local(async move {
+        match revoke_broker_credential(&credential_id).await {
+            Ok(()) => {
+                if let Ok(items) = fetch_broker_credentials().await {
+                    credentials.set(items);
+                }
+                status.set(Some(t(language, "profile.brokers.revoked_status").to_string()));
+            }
+            Err(err) => status.set(Some(err)),
+        }
+        loading.set(false);
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn launch_revoke_broker_credential(
+    language: Language,
+    _credential_id: String,
+    _credentials: Signal<Vec<CredentialRow>>,
+    mut loading: Signal<bool>,
+    mut status: Signal<Option<String>>,
+) {
+    loading.set(false);
+    status.set(Some(t(language, "profile.brokers.web_only").to_string()));
+}
+
 fn parse_optional_threshold(raw: &str) -> Option<f64> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
@@ -2335,18 +2966,19 @@ async fn fetch_notification_incidents() -> Result<Vec<IncidentSummary>, String> 
 
 #[cfg(target_arch = "wasm32")]
 fn launch_notification_preferences_save(
+    language: Language,
     mut settings: Signal<NotificationSettingsState>,
     mut loading: Signal<bool>,
     mut status: Signal<Option<String>>,
 ) {
     loading.set(true);
-    status.set(Some("Saving notification settings...".to_string()));
+    status.set(Some(t(language, "profile.section.notifications.saving_status").to_string()));
     let payload = settings.read().clone().to_request();
     spawn_local(async move {
         match save_notification_preferences(&payload).await {
             Ok(saved) => {
                 settings.set(NotificationSettingsState::from(saved));
-                status.set(Some("Notification settings saved.".to_string()));
+                status.set(Some(t(language, "profile.section.notifications.saved_status").to_string()));
             }
             Err(err) => status.set(Some(err)),
         }
@@ -2356,6 +2988,7 @@ fn launch_notification_preferences_save(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn launch_notification_preferences_save(
+    _language: Language,
     _settings: Signal<NotificationSettingsState>,
     mut loading: Signal<bool>,
     mut status: Signal<Option<String>>,
@@ -2367,12 +3000,12 @@ fn launch_notification_preferences_save(
 }
 
 #[cfg(target_arch = "wasm32")]
-fn launch_notification_test(mut loading: Signal<bool>, mut status: Signal<Option<String>>) {
+fn launch_notification_test(language: Language, mut loading: Signal<bool>, mut status: Signal<Option<String>>) {
     loading.set(true);
-    status.set(Some("Sending test notification...".to_string()));
+    status.set(Some(t(language, "profile.section.notifications.sending_test").to_string()));
     spawn_local(async move {
         match send_notification_test().await {
-            Ok(()) => status.set(Some("Test notification sent.".to_string())),
+            Ok(()) => status.set(Some(t(language, "profile.section.notifications.test_sent").to_string())),
             Err(err) => status.set(Some(err)),
         }
         loading.set(false);
@@ -2380,7 +3013,7 @@ fn launch_notification_test(mut loading: Signal<bool>, mut status: Signal<Option
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn launch_notification_test(mut loading: Signal<bool>, mut status: Signal<Option<String>>) {
+fn launch_notification_test(_language: Language, mut loading: Signal<bool>, mut status: Signal<Option<String>>) {
     loading.set(false);
     status.set(Some(
         "Notification testing is only available in the web build.".to_string(),
@@ -2389,7 +3022,7 @@ fn launch_notification_test(mut loading: Signal<bool>, mut status: Signal<Option
 
 fn initial_profile_tab() -> String {
     query_param("tab")
-        .filter(|value| matches!(value.as_str(), "account" | "upgrade"))
+        .filter(|value| matches!(value.as_str(), "account" | "brokers" | "upgrade"))
         .unwrap_or_else(|| "account".to_string())
 }
 

@@ -89,6 +89,9 @@ pub struct CreateTradingBot {
     pub sensitivity_sell: Option<Decimal>,
     pub threshold: Option<Decimal>,
     pub quantity: Decimal,
+    pub position_sizing_mode: Option<String>,
+    pub balance_allocation_pct: Option<Decimal>,
+    pub risk_per_trade_pct: Option<Decimal>,
     pub stop_loss_partial: Option<Decimal>,
     pub stop_loss_lower_half_average: Option<Decimal>,
     pub stop_loss_last: Option<Decimal>,
@@ -125,6 +128,7 @@ pub struct CreateTradingBot {
     pub position_side: Option<String>,
     pub timeframe: Option<String>,
     pub indicator_config: Option<IndicatorConfig>,
+    pub chain: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -167,63 +171,63 @@ pub struct IndicatorDescriptor {
 #[derive(Debug, Serialize, Deserialize, Clone, Default)]
 #[serde(default)]
 pub struct IndicatorConfig {
-    pub sma_weight: Option<Decimal>,
-    pub ema_weight: Option<Decimal>,
-    pub wma_weight: Option<Decimal>,
-    pub hma_weight: Option<Decimal>,
-    pub vwma_weight: Option<Decimal>,
-    pub macd_weight: Option<Decimal>,
-    pub adx_weight: Option<Decimal>,
-    pub parabolic_sar_weight: Option<Decimal>,
-    pub ichimoku_weight: Option<Decimal>,
-    pub supertrend_weight: Option<Decimal>,
-    pub rsi_weight: Option<Decimal>,
-    pub stoch_rsi_weight: Option<Decimal>,
-    pub mfi_weight: Option<Decimal>,
-    pub cci_weight: Option<Decimal>,
-    pub momentum_weight: Option<Decimal>,
-    pub roc_weight: Option<Decimal>,
-    pub bollinger_weight: Option<Decimal>,
-    pub atr_weight: Option<Decimal>,
-    pub keltner_weight: Option<Decimal>,
-    pub donchian_weight: Option<Decimal>,
-    pub obv_weight: Option<Decimal>,
-    pub vwap_weight: Option<Decimal>,
-    pub volume_osc_weight: Option<Decimal>,
-    pub cmf_weight: Option<Decimal>,
-    pub support_resistance_weight: Option<Decimal>,
-    pub pivot_points_weight: Option<Decimal>,
-    pub fibonacci_weight: Option<Decimal>,
-    pub candles_weight: Option<Decimal>,
-    pub bollinger_stddev: Option<f64>,
-    pub macd_fast: Option<usize>,
-    pub macd_slow: Option<usize>,
-    pub macd_signal: Option<usize>,
-    pub rsi_period: Option<usize>,
-    pub rsi_overbought: Option<Decimal>,
-    pub rsi_oversold: Option<Decimal>,
-    pub stoch_rsi_period: Option<usize>,
-    pub stoch_overbought: Option<Decimal>,
-    pub stoch_oversold: Option<Decimal>,
-    pub mfi_period: Option<usize>,
-    pub mfi_overbought: Option<Decimal>,
-    pub mfi_oversold: Option<Decimal>,
-    pub cci_period: Option<usize>,
-    pub cci_overbought: Option<Decimal>,
-    pub cci_oversold: Option<Decimal>,
-    pub momentum_period: Option<usize>,
-    pub roc_period: Option<usize>,
-    pub adx_period: Option<usize>,
-    pub adx_trend_threshold: Option<Decimal>,
-    pub supertrend_period: Option<usize>,
-    pub supertrend_multiplier: Option<Decimal>,
-    pub atr_period: Option<usize>,
-    pub keltner_multiplier: Option<Decimal>,
-    pub donchian_period: Option<usize>,
-    pub volume_osc_short: Option<usize>,
-    pub volume_osc_long: Option<usize>,
-    pub cmf_period: Option<usize>,
-    pub support_resistance_lookback: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub sma_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub ema_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub wma_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub hma_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub vwma_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub macd_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub adx_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub parabolic_sar_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub ichimoku_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub supertrend_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub rsi_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub stoch_rsi_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub mfi_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub cci_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub momentum_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub roc_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub bollinger_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub atr_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub keltner_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub donchian_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub obv_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub vwap_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub volume_osc_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub cmf_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub support_resistance_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub pivot_points_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub fibonacci_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub candles_weight: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub bollinger_stddev: Option<f64>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub macd_fast: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub macd_slow: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub macd_signal: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub rsi_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub rsi_overbought: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub rsi_oversold: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub stoch_rsi_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub stoch_overbought: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub stoch_oversold: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub mfi_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub mfi_overbought: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub mfi_oversold: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub cci_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub cci_overbought: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub cci_oversold: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub momentum_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub roc_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub adx_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub adx_trend_threshold: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub supertrend_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub supertrend_multiplier: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub atr_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub keltner_multiplier: Option<Decimal>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub donchian_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub volume_osc_short: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub volume_osc_long: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub cmf_period: Option<usize>,
+    #[serde(skip_serializing_if = "Option::is_none")] pub support_resistance_lookback: Option<usize>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -589,26 +593,16 @@ impl ApiClient {
     // Trading Bots
     pub async fn get_bots(&self, token: &str) -> Result<Vec<TradingBotSummary>, String> {
         let raw = self.get_json(token, "/api/bots").await?;
-        let bots: Vec<TradingBot> = serde_json::from_value(raw).map_err(|e| e.to_string())?;
-        Ok(bots
-            .into_iter()
-            .map(|bot| TradingBotSummary {
-                id: bot.id,
-                name: bot.name,
-                symbol: bot.symbol,
-                is_active: bot.is_active,
-                simulation_mode: bot.simulation_mode,
-                profit: bot.profit,
-                total_trades: bot.total_trades,
-                winning_trades: bot.winning_trades,
-                win_rate: if bot.total_trades > 0 {
-                    (bot.winning_trades as f64 / bot.total_trades as f64) * 100.0
-                } else {
-                    0.0
-                },
-                created_at: bot.created_at,
-            })
-            .collect())
+        // The bot service's `/api/bots` already returns `Vec<TradingBotSummary>`.
+        // The previous code tried to deserialize as `Vec<TradingBot>`, which
+        // failed because `TradingBot` requires `is_minimal` and `updated_at`
+        // that the summary endpoint doesn't include — the deserialization
+        // error bubbled up as an empty 500 from the proxy. Parse the right
+        // shape directly.
+        serde_json::from_value::<Vec<TradingBotSummary>>(raw).map_err(|e| {
+            tracing::error!(error = %e, "api_client.get_bots: deserialize failed");
+            e.to_string()
+        })
     }
 
     pub async fn get_bot(&self, token: &str, bot_id: Uuid) -> Result<TradingBot, String> {
@@ -701,13 +695,15 @@ impl ApiClient {
         path: &str,
         payload: &Value,
     ) -> Result<Value, String> {
-        self.grpc_json(
-            "POST",
-            path,
-            Some(serde_json::to_vec(payload).map_err(|e| e.to_string())?),
-            self.auth_headers(token),
-        )
-        .await
+        let body = serde_json::to_vec(payload).map_err(|e| e.to_string())?;
+        let headers = self.auth_headers(token);
+        match self
+            .grpc_json("POST", path, Some(body.clone()), headers.clone())
+            .await
+        {
+            Ok(value) => Ok(value),
+            Err(_) => self.http_json("POST", path, Some(body), headers).await,
+        }
     }
 
     pub async fn post_admin_json(

@@ -1397,7 +1397,7 @@ pub async fn crypto_status(
                     .as_deref()
                     .and_then(|value| Uuid::parse_str(value).ok());
                 let reference = format!("crypto:{}", invoice_id);
-                let _ = reseller_service
+                if let Err(err) = reseller_service
                     .record_one_time_payment(
                         &meta.reseller_id,
                         link_id,
@@ -1405,7 +1405,15 @@ pub async fn crypto_status(
                         meta.user_email.clone(),
                         &reference,
                     )
-                    .await;
+                    .await
+                {
+                    tracing::error!(
+                        "Failed to record reseller one-time payment for {} on invoice {}: {}",
+                        meta.reseller_id,
+                        invoice_id,
+                        err
+                    );
+                }
             }
         }
 

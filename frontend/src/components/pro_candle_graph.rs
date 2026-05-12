@@ -109,38 +109,50 @@ pub fn ProCandleGraph(
 
     let total = data.len() as f64;
 
-    // Visible range starts as None and is initialised the first time non-empty
-    // data arrives, so the chart shows all candles fully zoomed out by default.
-    // The user can then zoom/pan; we follow the live edge if they were already
-    // there when new candles append.
     let mut visible_range = use_signal(|| Option::<VisibleRange>::None);
     let mut last_data_len = use_signal(|| 0usize);
+    // Tracks whether the user has manually zoomed/panned. While false, the
+    // chart auto-fits to ALL available candles (fully zoomed out) — even as
+    // more data streams in. Once the user scrolls/drags we flip this to true
+    // and respect their viewport. Reset zoom button flips it back to false.
+    let mut user_zoomed = use_signal(|| false);
     let mut crosshair = use_signal(|| Option::<CrosshairState>::None);
     let mut drag_state = use_signal(|| Option::<DragState>::None);
     let mut indicators = use_signal(IndicatorToggles::default);
 
-    // Re-clamp range when the underlying data length changes. use_reactive!
-    // turns the non-reactive `data_len` value into a reactive dependency so
-    // this effect actually re-runs when new candles arrive.
     {
         let data_len = data.len();
         use_effect(use_reactive!(|data_len| {
             let prev = *last_data_len.peek();
             last_data_len.set(data_len);
+
+            if data_len == 0 {
+                // Fresh dataset (e.g. interval changed and the WS reconnected).
+                // Drop any preserved viewport so the next non-empty data shows
+                // fully zoomed out again.
+                visible_range.set(None);
+                user_zoomed.set(false);
+                return;
+            }
+
             let total = data_len as f64;
+            let zoomed = *user_zoomed.peek();
+
             visible_range.with_mut(|maybe_range| {
                 let mut range = maybe_range.unwrap_or(VisibleRange {
                     start: 0.0,
-                    end: 0.0,
+                    end: total.max(MIN_VISIBLE_CANDLES),
                 });
-                if maybe_range.is_none() && data_len > 0 {
-                    // First non-empty data: show everything zoomed out.
+                if !zoomed {
+                    // Auto-fit: keep the full range visible regardless of how
+                    // data grows in (REST batch landing, WS appending one at a
+                    // time, bot-WS bulk replacement, etc.).
                     range = VisibleRange {
                         start: 0.0,
                         end: total.max(MIN_VISIBLE_CANDLES),
                     };
                 } else if data_len > prev && range.end as usize >= prev {
-                    // User was viewing the live edge — follow it.
+                    // User had zoomed in and was at the live edge — follow it.
                     let span = range.end - range.start;
                     range.end = total;
                     range.start = (total - span).max(0.0);
@@ -310,6 +322,7 @@ pub fn ProCandleGraph(
                         title: "Reset zoom",
                         onclick: move |_| {
                             visible_range.set(Some(VisibleRange { start: 0.0, end: total.max(MIN_VISIBLE_CANDLES) }));
+                            user_zoomed.set(false);
                         },
                         "Reset"
                     }
@@ -336,10 +349,9 @@ pub fn ProCandleGraph(
                         let total_len = data.len();
                         let candle_space_local = candle_space;
                         move |evt: MouseEvent| {
-                            let pt = evt.element_coordinates();
-                            let scale = svg_scale_from_target(&evt, height_f);
-                            let svg_x = pt.x * scale.0;
-                            let svg_y = pt.y * scale.1;
+                            let Some((svg_x, svg_y)) = svg_point_from_mouse(&evt, height_f) else {
+                                return;
+                            };
 
                             // Drag-pan when mouse held
                             if let Some(start) = *drag_state.read() {
@@ -350,6 +362,7 @@ pub fn ProCandleGraph(
                                 let mut next = VisibleRange { start: new_start, end: new_end };
                                 next.clamp_to(total_len as f64);
                                 visible_range.set(Some(next));
+                                user_zoomed.set(true);
                                 return;
                             }
 
@@ -377,14 +390,13 @@ pub fn ProCandleGraph(
                         drag_state.set(None);
                     },
                     onmousedown: move |evt: MouseEvent| {
-                        let pt = evt.element_coordinates();
-                        let scale = svg_scale_from_target(&evt, height_f);
-                        let svg_x = pt.x * scale.0;
-                        drag_state.set(Some(DragState {
-                            start_x: svg_x,
-                            range_start: range.start,
-                            range_end: range.end,
-                        }));
+                        if let Some((svg_x, _)) = svg_point_from_mouse(&evt, height_f) {
+                            drag_state.set(Some(DragState {
+                                start_x: svg_x,
+                                range_start: range.start,
+                                range_end: range.end,
+                            }));
+                        }
                     },
                     onmouseup: move |_| {
                         drag_state.set(None);
@@ -394,9 +406,9 @@ pub fn ProCandleGraph(
                         move |evt: WheelEvent| {
                             evt.stop_propagation();
                             evt.prevent_default();
-                            let pt = evt.element_coordinates();
-                            let scale = svg_scale_from_target_wheel(&evt, height_f);
-                            let svg_x = pt.x * scale.0;
+                            let Some((svg_x, _)) = svg_point_from_wheel(&evt, height_f) else {
+                                return;
+                            };
                             let delta_y = match evt.delta() {
                                 WheelDelta::Pixels(v) => v.y,
                                 WheelDelta::Lines(v) => v.y * 28.0,
@@ -418,6 +430,7 @@ pub fn ProCandleGraph(
                                 new_end = total_len as f64;
                             }
                             visible_range.set(Some(VisibleRange { start: new_start, end: new_end }));
+                            user_zoomed.set(true);
                         }
                     },
 
@@ -473,55 +486,71 @@ pub fn ProCandleGraph(
                         stroke_width: "1",
                     }
 
-                    // Candles & volume
-                    for (idx, candle) in data.iter().enumerate() {
-                        if (idx as f64) >= range.start.floor() && (idx as f64) <= range.end.ceil() {
-                            {
-                                let x = candle_x_center(idx as f64, span);
-                                let high_y = price_to_y(candle.high);
-                                let low_y = price_to_y(candle.low);
-                                let open_y = price_to_y(candle.open);
-                                let close_y = price_to_y(candle.close);
-                                let (body_top, body_bottom) = if candle.close >= candle.open {
-                                    (close_y, open_y)
-                                } else {
-                                    (open_y, close_y)
-                                };
-                                let color = if candle.close >= candle.open { "#1dd29b" } else { "#ff6275" };
-                                let opacity = if idx + 1 == data.len() { 1.0 } else { 0.92 };
-                                let vol_top = volume_to_y(candle.volume);
-                                let vol_h = (volume_bottom - vol_top).max(1.0);
-                                rsx! {
-                                    g {
-                                        if toggles.volume {
+                    // Candles & volume — iterate only the visible slice instead
+                    // of the whole 1000-candle buffer. Crosshair re-renders fire
+                    // on every mousemove; iterating all 1000 was burning enough
+                    // CPU that interval changes appeared to lock up the page.
+                    {
+                        let vis_start = range.start.floor().max(0.0) as usize;
+                        let vis_end = (range.end.ceil() as usize).min(data.len());
+                        // Decimate when fully zoomed out: with ~1px per candle
+                        // there's no point drawing every one.
+                        let stride = if candle_space < 1.5 {
+                            (1.5 / candle_space).ceil() as usize
+                        } else {
+                            1
+                        };
+                        let last_idx = data.len().saturating_sub(1);
+                        rsx! {
+                            for idx in (vis_start..vis_end).step_by(stride.max(1)) {
+                                {
+                                    let candle = &data[idx];
+                                    let x = candle_x_center(idx as f64, span);
+                                    let high_y = price_to_y(candle.high);
+                                    let low_y = price_to_y(candle.low);
+                                    let open_y = price_to_y(candle.open);
+                                    let close_y = price_to_y(candle.close);
+                                    let (body_top, body_bottom) = if candle.close >= candle.open {
+                                        (close_y, open_y)
+                                    } else {
+                                        (open_y, close_y)
+                                    };
+                                    let color = if candle.close >= candle.open { "#1dd29b" } else { "#ff6275" };
+                                    let opacity = if idx == last_idx { 1.0 } else { 0.92 };
+                                    let vol_top = volume_to_y(candle.volume);
+                                    let vol_h = (volume_bottom - vol_top).max(1.0);
+                                    rsx! {
+                                        g {
+                                            if toggles.volume {
+                                                rect {
+                                                    x: x - body_width / 2.0,
+                                                    y: vol_top,
+                                                    width: body_width,
+                                                    height: vol_h,
+                                                    rx: 1.5,
+                                                    fill: color,
+                                                    "fill-opacity": "0.42",
+                                                }
+                                            }
+                                            line {
+                                                x1: x,
+                                                x2: x,
+                                                y1: high_y,
+                                                y2: low_y,
+                                                stroke: color,
+                                                "stroke-width": "1.2",
+                                                "stroke-linecap": "round",
+                                                "stroke-opacity": opacity,
+                                            }
                                             rect {
                                                 x: x - body_width / 2.0,
-                                                y: vol_top,
-                                                width: body_width,
-                                                height: vol_h,
+                                                y: body_top,
+                                                width: body_width.max(1.0),
+                                                height: (body_bottom - body_top).abs().max(1.5),
                                                 rx: 1.5,
                                                 fill: color,
-                                                "fill-opacity": "0.42",
+                                                "fill-opacity": opacity,
                                             }
-                                        }
-                                        line {
-                                            x1: x,
-                                            x2: x,
-                                            y1: high_y,
-                                            y2: low_y,
-                                            stroke: color,
-                                            "stroke-width": "1.2",
-                                            "stroke-linecap": "round",
-                                            "stroke-opacity": opacity,
-                                        }
-                                        rect {
-                                            x: x - body_width / 2.0,
-                                            y: body_top,
-                                            width: body_width.max(1.0),
-                                            height: (body_bottom - body_top).abs().max(1.5),
-                                            rx: 1.5,
-                                            fill: color,
-                                            "fill-opacity": opacity,
                                         }
                                     }
                                 }
@@ -587,13 +616,14 @@ pub fn ProCandleGraph(
                         }
                     }
 
-                    // X-axis time labels (sparse)
+                    // X-axis time labels (pixel-spaced so they never overlap)
                     {
-                        let step = label_step(span as usize);
+                        let step = label_step_for_space(candle_space);
                         let start_idx = range.start.floor().max(0.0) as usize;
                         let end_idx = (range.end.ceil() as usize).min(data.len());
+                        let daily = span_is_daily_or_longer(&data, start_idx, end_idx);
                         rsx! {
-                            for idx in (start_idx..end_idx).step_by(step.max(1)) {
+                            for idx in (start_idx..end_idx).step_by(step) {
                                 {
                                     let x = candle_x_center(idx as f64, span);
                                     let candle = &data[idx];
@@ -605,7 +635,7 @@ pub fn ProCandleGraph(
                                             "text-anchor": "middle",
                                             "font-size": "10px",
                                             "font-family": VALUE_FONT,
-                                            {short_time_label(&candle.time)}
+                                            {x_axis_label(&candle.time, daily)}
                                         }
                                     }
                                 }
@@ -666,7 +696,9 @@ pub fn ProCandleGraph(
                                         }
                                         if let Some(c) = data.get(cs.candle_idx) {
                                             {
-                                                let label = short_time_label(&c.time);
+                                                // Always show the full timestamp on hover so
+                                                // user knows exactly when this candle is.
+                                                let label = c.time.clone();
                                                 let lw = (label.len() as f64 * 6.0 + 14.0).max(48.0);
                                                 rsx! {
                                                     rect {
@@ -712,7 +744,7 @@ pub fn ProCandleGraph(
                                     "position: absolute; top: 8px; left: {left_pct}%; transform: translateX(0); pointer-events: none; background: rgba(8,12,18,0.9); border: 1px solid rgba(226,234,244,0.16); border-radius: 10px; padding: 0.5rem 0.65rem; min-width: 168px; backdrop-filter: blur(10px); font-family: {VALUE_FONT}; font-size: 0.74rem; color: rgba(226,234,244,0.92); box-shadow: 0 12px 24px rgba(0,0,0,0.35); z-index: 5;"
                                 ),
                                 div { style: "font-family: {METRIC_FONT}; color: rgba(189,202,216,0.78); font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 0.35rem;",
-                                    {format!("{} • {}", short_time_label(&c.time), active_interval)}
+                                    {format!("{} • {}", c.time, active_interval)}
                                 }
                                 div { style: "display: grid; grid-template-columns: auto auto; column-gap: 0.6rem; row-gap: 0.18rem;",
                                     span { style: "color: rgba(189,202,216,0.78);", "Open" }
@@ -934,25 +966,52 @@ fn bollinger_series(data: &[Candle], period: usize, mult: f64, upper: bool) -> V
     out
 }
 
-fn label_step(visible: usize) -> usize {
-    if visible >= 100 {
-        14
-    } else if visible >= 60 {
-        9
-    } else if visible >= 30 {
-        5
-    } else if visible >= 16 {
-        3
+// Pixel-based label step. Aim for at least ~MIN_LABEL_PX viewBox pixels between
+// labels, which is wide enough that "MM-DD" or "HH:MM" labels never overlap at
+// any zoom level.
+const MIN_LABEL_PX: f64 = 78.0;
+fn label_step_for_space(candle_space: f64) -> usize {
+    if candle_space <= 0.0 {
+        return 1;
+    }
+    ((MIN_LABEL_PX / candle_space).ceil() as usize).max(1)
+}
+
+// Pick the most informative substring of a "YYYY-MM-DD HH:MM" timestamp for
+// display on the x-axis given the visible time-span. Daily+ intervals (where
+// HH:MM repeats as "00:00") show the date; intraday shows the time.
+fn x_axis_label(value: &str, daily_or_longer: bool) -> String {
+    if daily_or_longer {
+        // "YYYY-MM-DD HH:MM" → "MM-DD" (drop year + drop time)
+        if let Some((date, _)) = value.split_once(' ') {
+            return date.get(5..).unwrap_or(date).to_string();
+        }
+        value.to_string()
     } else {
-        2
+        // "YYYY-MM-DD HH:MM" → "HH:MM"
+        value
+            .rsplit_once(' ')
+            .map(|(_, tail)| tail.to_string())
+            .unwrap_or_else(|| value.to_string())
     }
 }
 
-fn short_time_label(value: &str) -> String {
-    value
-        .rsplit_once(' ')
-        .map(|(_, tail)| tail.to_string())
-        .unwrap_or_else(|| value.to_string())
+// Heuristic: if all visible candles share the same HH:MM, this is a daily+
+// dataset and we should show the date on the axis instead of the (constant) time.
+fn span_is_daily_or_longer(data: &[Candle], start: usize, end: usize) -> bool {
+    let slice = &data[start..end];
+    if slice.len() < 2 {
+        return false;
+    }
+    let first_time = slice
+        .first()
+        .and_then(|c| c.time.rsplit_once(' '))
+        .map(|(_, t)| t);
+    let last_time = slice
+        .last()
+        .and_then(|c| c.time.rsplit_once(' '))
+        .map(|(_, t)| t);
+    matches!((first_time, last_time), (Some(a), Some(b)) if a == b)
 }
 
 fn format_price(p: f64) -> String {
@@ -982,58 +1041,66 @@ fn format_volume(v: f64) -> String {
     }
 }
 
-// Convert a CSS pixel offset on the rendered SVG element back to viewBox units.
-// preserveAspectRatio="none" + CSS aspect-ratio means the rendered box already
-// matches the viewBox aspect, so scale_x and scale_y end up equal — but reading
-// them independently from the bounding rect is robust against any layout
-// perturbation (sidebars resizing, parent height constraints, etc.) that
-// changes the actual rendered dimensions.
+// Map a mouse/wheel event to viewBox coordinates of the SVG.
+//
+// We **cannot** use Dioxus's `element_coordinates()` (which calls JS
+// `offsetX/Y`): those values are relative to the **event target**, i.e. the
+// child SVG shape under the cursor (rects, lines, polylines), not the parent
+// SVG element. As the mouse moves across different child shapes the offsets
+// reset relative to each shape's own bounding box, producing severe crosshair
+// jitter / misalignment.
+//
+// Instead we use viewport-relative `clientX/Y` and subtract the SVG element's
+// `getBoundingClientRect().left/top` to get a position relative to the SVG,
+// then scale into viewBox units using the rect's actual rendered size.
 #[cfg(target_arch = "wasm32")]
-fn svg_scale_from_target(evt: &MouseEvent, height_f: f64) -> (f64, f64) {
+fn svg_point_from_mouse(evt: &MouseEvent, height_f: f64) -> Option<(f64, f64)> {
     use dioxus_web::WebEventExt;
     use wasm_bindgen::JsCast;
-    if let Some(web_evt) = evt.try_as_web_event() {
-        if let Some(el) = web_evt
-            .current_target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-        {
-            let rect = el.get_bounding_client_rect();
-            let w = rect.width();
-            let h = rect.height();
-            if w > 0.0 && h > 0.0 {
-                return (CHART_WIDTH / w, height_f / h);
-            }
-        }
+    let web_evt = evt.try_as_web_event()?;
+    let el = web_evt
+        .current_target()?
+        .dyn_into::<web_sys::Element>()
+        .ok()?;
+    let rect = el.get_bounding_client_rect();
+    let w = rect.width();
+    let h = rect.height();
+    if w <= 0.0 || h <= 0.0 {
+        return None;
     }
-    (1.0, 1.0)
+    let client = evt.client_coordinates();
+    let svg_x = (client.x - rect.left()) * (CHART_WIDTH / w);
+    let svg_y = (client.y - rect.top()) * (height_f / h);
+    Some((svg_x, svg_y))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn svg_scale_from_target(_evt: &MouseEvent, _height_f: f64) -> (f64, f64) {
-    (1.0, 1.0)
+fn svg_point_from_mouse(_evt: &MouseEvent, _height_f: f64) -> Option<(f64, f64)> {
+    None
 }
 
 #[cfg(target_arch = "wasm32")]
-fn svg_scale_from_target_wheel(evt: &WheelEvent, height_f: f64) -> (f64, f64) {
+fn svg_point_from_wheel(evt: &WheelEvent, height_f: f64) -> Option<(f64, f64)> {
     use dioxus_web::WebEventExt;
     use wasm_bindgen::JsCast;
-    if let Some(web_evt) = evt.try_as_web_event() {
-        if let Some(el) = web_evt
-            .current_target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-        {
-            let rect = el.get_bounding_client_rect();
-            let w = rect.width();
-            let h = rect.height();
-            if w > 0.0 && h > 0.0 {
-                return (CHART_WIDTH / w, height_f / h);
-            }
-        }
+    let web_evt = evt.try_as_web_event()?;
+    let el = web_evt
+        .current_target()?
+        .dyn_into::<web_sys::Element>()
+        .ok()?;
+    let rect = el.get_bounding_client_rect();
+    let w = rect.width();
+    let h = rect.height();
+    if w <= 0.0 || h <= 0.0 {
+        return None;
     }
-    (1.0, 1.0)
+    let client = evt.client_coordinates();
+    let svg_x = (client.x - rect.left()) * (CHART_WIDTH / w);
+    let svg_y = (client.y - rect.top()) * (height_f / h);
+    Some((svg_x, svg_y))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn svg_scale_from_target_wheel(_evt: &WheelEvent, _height_f: f64) -> (f64, f64) {
-    (1.0, 1.0)
+fn svg_point_from_wheel(_evt: &WheelEvent, _height_f: f64) -> Option<(f64, f64)> {
+    None
 }

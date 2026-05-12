@@ -22,7 +22,11 @@ pub fn BusinessRequestPage(lang: Language) -> Element {
     let mut contact_name = use_signal(String::new);
     let mut contact_email = use_signal(String::new);
     let mut contact_role = use_signal(String::new);
+    let mut website = use_signal(String::new);
     let mut deployment = use_signal(|| "saas".to_string());
+    let mut use_case = use_signal(|| "fund".to_string());
+    let mut timeline = use_signal(|| "1-3m".to_string());
+    let mut scale = use_signal(|| "<100".to_string());
     let mut volume = use_signal(String::new);
     let mut notes = use_signal(String::new);
     let status = use_signal(|| Option::<String>::None);
@@ -53,7 +57,11 @@ pub fn BusinessRequestPage(lang: Language) -> Element {
             contact_name,
             contact_email,
             contact_role,
+            website,
             deployment,
+            use_case,
+            timeline,
+            scale,
             volume,
             notes,
             status,
@@ -89,7 +97,11 @@ pub fn BusinessRequestPage(lang: Language) -> Element {
                     contact_name: contact_name.read().trim().to_string(),
                     contact_email: email,
                     contact_role: contact_role.read().trim().to_string(),
+                    website: website.read().trim().to_string(),
                     deployment: deployment.read().trim().to_string(),
+                    use_case: use_case.read().trim().to_string(),
+                    timeline: timeline.read().trim().to_string(),
+                    scale: scale.read().trim().to_string(),
                     volume_estimate: volume.read().trim().to_string(),
                     notes: notes.read().trim().to_string(),
                     cf_turnstile_token: captcha_value.clone(),
@@ -142,18 +154,26 @@ pub fn BusinessRequestPage(lang: Language) -> Element {
                     }
                     div { class: "biz-request-form biz-reveal", style: "animation-delay: 120ms;",
                         h3 { { t(language, "business.request.form.title") } }
+                        p { class: "biz-form-helper", { t(language, "business.request.form.helper") } }
                         if let Some(msg) = status.read().clone() {
                             p { class: "biz-form-status", "{msg}" }
                         }
                         if let Some(msg) = error.read().clone() {
                             p { class: "biz-form-error", "{msg}" }
                         }
+                        div { class: "biz-form-section-label", { t(language, "business.request.form.section.contact") } }
                         div { class: "biz-form-grid",
                             input {
                                 r#type: "text",
                                 placeholder: t(language, "business.request.form.org").to_string(),
                                 value: "{org_name.read()}",
                                 oninput: move |evt| org_name.set(evt.value()),
+                            }
+                            input {
+                                r#type: "text",
+                                placeholder: t(language, "business.request.form.website").to_string(),
+                                value: "{website.read()}",
+                                oninput: move |evt| website.set(evt.value()),
                             }
                             input {
                                 r#type: "text",
@@ -173,12 +193,42 @@ pub fn BusinessRequestPage(lang: Language) -> Element {
                                 value: "{contact_role.read()}",
                                 oninput: move |evt| contact_role.set(evt.value()),
                             }
+                        }
+                        div { class: "biz-form-section-label", { t(language, "business.request.form.section.fit") } }
+                        div { class: "biz-form-grid",
+                            select {
+                                value: "{use_case.read()}",
+                                onchange: move |evt| use_case.set(evt.value()),
+                                option { value: "fund", { t(language, "business.request.form.use_case.fund") } }
+                                option { value: "white_label", { t(language, "business.request.form.use_case.white_label") } }
+                                option { value: "broker_fintech", { t(language, "business.request.form.use_case.broker_fintech") } }
+                                option { value: "signal_provider", { t(language, "business.request.form.use_case.signal_provider") } }
+                                option { value: "internal_desk", { t(language, "business.request.form.use_case.internal_desk") } }
+                                option { value: "other", { t(language, "business.request.form.use_case.other") } }
+                            }
                             select {
                                 value: "{deployment.read()}",
                                 onchange: move |evt| deployment.set(evt.value()),
                                 option { value: "saas", { t(language, "business.request.form.deployment.saas") } }
                                 option { value: "dedicated", { t(language, "business.request.form.deployment.dedicated") } }
                                 option { value: "on-prem", { t(language, "business.request.form.deployment.on_prem") } }
+                                option { value: "unsure", { t(language, "business.request.form.deployment.unsure") } }
+                            }
+                            select {
+                                value: "{timeline.read()}",
+                                onchange: move |evt| timeline.set(evt.value()),
+                                option { value: "<1m", { t(language, "business.request.form.timeline.lt1m") } }
+                                option { value: "1-3m", { t(language, "business.request.form.timeline.1to3m") } }
+                                option { value: "3-6m", { t(language, "business.request.form.timeline.3to6m") } }
+                                option { value: "exploring", { t(language, "business.request.form.timeline.exploring") } }
+                            }
+                            select {
+                                value: "{scale.read()}",
+                                onchange: move |evt| scale.set(evt.value()),
+                                option { value: "<100", { t(language, "business.request.form.scale.lt100") } }
+                                option { value: "100-1k", { t(language, "business.request.form.scale.100to1k") } }
+                                option { value: "1k-10k", { t(language, "business.request.form.scale.1kto10k") } }
+                                option { value: "10k+", { t(language, "business.request.form.scale.10kplus") } }
                             }
                             input {
                                 r#type: "text",
@@ -209,6 +259,7 @@ pub fn BusinessRequestPage(lang: Language) -> Element {
                             onclick: submit,
                             { t(language, "business.request.form.submit") }
                         }
+                        p { class: "biz-form-privacy", { t(language, "business.request.form.privacy") } }
                     }
                 }
             }
@@ -222,7 +273,11 @@ struct BusinessRequestPayload {
     contact_name: String,
     contact_email: String,
     contact_role: String,
+    website: String,
     deployment: String,
+    use_case: String,
+    timeline: String,
+    scale: String,
     volume_estimate: String,
     notes: String,
     cf_turnstile_token: Option<String>,

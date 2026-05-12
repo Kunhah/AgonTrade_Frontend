@@ -23,6 +23,22 @@
     <meta name="twitter:title" content="EpochalQuant Trading | Automated Crypto Trading Bots">
     <meta name="twitter:description" content="Automate cryptocurrency trading with multilingual dashboards, analytics, and bot controls that work across desktop, web, and mobile.">
     <meta name="twitter:image" content="/images/TradingUpscaled.jpeg">
+    <!-- Asset-version + module/wasm preload + Binance preconnect: kept in sync with the
+         SSG template in `frontend/src/bin/ssg.rs`. The SSG-generated pages overwrite this
+         file for prod routes; this raw fallback is used only when SSG hasn't run
+         (local dev) and for SPA-fallback to un-pre-rendered paths. -->
+    <meta name="eq-asset-version" content="2026-05-12-wasm-mismatch-fix-v1">
+    <link rel="modulepreload" href="/epochalquant_frontend.js?v=2026-05-12-wasm-mismatch-fix-v1">
+    <link rel="preload" as="fetch" type="application/wasm" href="/epochalquant_frontend_bg.wasm?v=2026-05-12-wasm-mismatch-fix-v1" crossorigin>
+    <link rel="preconnect" href="https://api.binance.com" crossorigin>
+    <link rel="dns-prefetch" href="https://api.binance.com">
+    <!-- External stylesheets — same order as `ssg.rs`. CRITICAL_BOOT_CSS and
+         MOBILE_FIXES_CSS still ship inline via the WASM `GlobalStyles` component. -->
+    <link rel="stylesheet" href="/css/bootstrap.css?v=2026-05-12-wasm-mismatch-fix-v1">
+    <link rel="stylesheet" href="/css/font-awesome.min.css?v=2026-05-12-wasm-mismatch-fix-v1">
+    <link rel="stylesheet" href="/css/style.css?v=2026-05-12-wasm-mismatch-fix-v1">
+    <link rel="stylesheet" href="/css/responsive.css?v=2026-05-12-wasm-mismatch-fix-v1">
+    <link rel="stylesheet" href="/css/landing.css?v=2026-05-12-wasm-mismatch-fix-v1">
     <script type="application/ld+json">
     {
       "@context": "https://schema.org",
@@ -112,7 +128,12 @@
     <noscript>This application requires JavaScript to run.</noscript>
     <div id="main" data-eq-ssr-root></div>
     <div id="eq-client-root" data-eq-client-root></div>
-    <script src="/static/bootstrap_pre.js?v=2026-04-22-router-hydration-buttons-v2"></script>
-    <script type="module" src="/static/bootstrap.js?v=2026-04-22-router-hydration-buttons-v2"></script>
+    <script src="/static/bootstrap_pre.js?v=2026-05-12-wasm-mismatch-fix-v1"></script>
+    <!-- Solana wallet bridge. Tiny shim that lets the wasm dashboard
+         drive Phantom / Backpack / Solflare. Loads @solana/web3.js
+         lazily on first sign — zero cost on pages that never touch
+         the Solana surface. -->
+    <script src="/static/solana_wallet_bridge.js?v=2026-05-07"></script>
+    <script type="module" src="/static/bootstrap.js?v=2026-05-12-wasm-mismatch-fix-v1"></script>
 </body>
 </html>

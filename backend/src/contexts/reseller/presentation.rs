@@ -10,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     auth::AuthService,
+    email_service::EmailService,
     reseller::{
         ResellerPerformanceEntry, ResellerPricingConfig, ResellerPricingConfigUpdateRequest,
         ResellerPurchaseQuote, ResellerPurchaseRequest, ResellerRegisterRequest, ResellerSale,
@@ -298,12 +299,65 @@ async fn reseller_admin_approve_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
     Extension(reseller_service): Extension<Arc<ResellerService>>,
     Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
+    Extension(email_service): Extension<Arc<EmailService>>,
     Json(payload): Json<ResellerAdminApproveRequest>,
 ) -> Result<StatusCode, StatusCode> {
-    let application = app(auth_service, reseller_service, stripe_service);
+    let application = app(
+        auth_service,
+        reseller_service.clone(),
+        stripe_service,
+    );
     application
-        .set_approved(&payload.reseller_id, payload.approved, payload.notes)
+        .set_approved(&payload.reseller_id, payload.approved, payload.notes.clone())
         .await?;
+
+    // Notify the reseller of the new state. Best-effort: a delivery failure
+    // shouldn't undo the admin's decision.
+    if let Some(account) = reseller_service.get_reseller_by_id(&payload.reseller_id).await {
+        let (subject, heading, body) = if payload.approved {
+            (
+                "Your reseller account is approved",
+                "You're approved",
+                "Your reseller account is now active. You can purchase licenses, generate signed links, and request payouts from your earnings page.".to_string(),
+            )
+        } else if let Some(reason) = payload.notes.as_deref().map(|s| s.trim()).filter(|s| !s.is_empty()) {
+            (
+                "Update on your reseller application",
+                "Application not approved",
+                format!(
+                    "Your reseller application was not approved. Reason: {reason}\n\nIf you believe this was a mistake, reply to this email."
+                ),
+            )
+        } else {
+            (
+                "Reseller application status updated",
+                "Application paused",
+                "Your reseller application is currently on hold. We'll reach out with next steps shortly.".to_string(),
+            )
+        };
+        let action_url = std::env::var("PUBLIC_BASE_URL")
+            .ok()
+            .map(|base| format!("{}/reseller/earnings", base.trim_end_matches('/')));
+        let action_label = if payload.approved {
+            Some("Open earnings dashboard")
+        } else {
+            None
+        };
+        if let Err(err) = email_service
+            .send_custom_email(
+                &account.email,
+                subject,
+                heading,
+                &body,
+                action_url.as_deref(),
+                action_label,
+            )
+            .await
+        {
+            tracing::warn!("Reseller status email to {} failed: {}", account.email, err);
+        }
+    }
+
     Ok(StatusCode::NO_CONTENT)
 }
 

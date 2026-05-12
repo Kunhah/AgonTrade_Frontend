@@ -36,6 +36,21 @@ pub struct AffiliateLeaderboardEntry {
     pub total_payout_cents: i64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AffiliateLeaderboardSort {
+    Referrals,
+    Earnings,
+}
+
+impl AffiliateLeaderboardSort {
+    pub fn parse(value: &str) -> Self {
+        match value {
+            "earnings" => AffiliateLeaderboardSort::Earnings,
+            _ => AffiliateLeaderboardSort::Referrals,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct AffiliateWhitelistEntry {
     pub email: String,
@@ -52,6 +67,24 @@ pub struct AffiliateRegisterRequest {
     pub username: String,
     pub email: String,
     pub source: Option<String>,
+    /// Optional parent referrer. If set and valid, the chain is recorded immediately
+    /// so first-tier commissions split correctly on the next subscription.
+    pub parent_affiliate_address: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AffiliateDownlineNode {
+    pub affiliate_address: String,
+    pub username: Option<String>,
+    pub depth: i32,
+    pub referral_count: i64,
+    pub total_payout_cents: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct AffiliateDownlineResponse {
+    pub root: String,
+    pub nodes: Vec<AffiliateDownlineNode>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -138,6 +171,26 @@ impl AffiliateService {
                 .await;
         }
 
+        if let Some(parent) = payload
+            .parent_affiliate_address
+            .as_deref()
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
+            // Best-effort: a bad parent code shouldn't fail the registration.
+            if let Err(err) = self
+                .record_affiliate_parent(&payload.affiliate_address, parent)
+                .await
+            {
+                tracing::warn!(
+                    "Could not record affiliate parent {} -> {}: {}",
+                    payload.affiliate_address,
+                    parent,
+                    err
+                );
+            }
+        }
+
         Ok(AffiliateAttribution {
             id,
             affiliate_address: payload.affiliate_address,
@@ -146,6 +199,68 @@ impl AffiliateService {
             source,
             noted_at: now,
         })
+    }
+
+    /// Returns the 3-level downline rooted at `affiliate_address` (children, grandchildren,
+    /// great-grandchildren). Each node carries its own referral count and lifetime payouts.
+    pub async fn get_downline(
+        &self,
+        affiliate_address: &str,
+    ) -> AffiliateDownlineResponse {
+        let rows = sqlx::query(
+            r#"
+            WITH RECURSIVE downline AS (
+                SELECT r.affiliate_address, r.parent_affiliate_address, 1 AS depth
+                FROM affiliate_referrals r
+                WHERE r.parent_affiliate_address = $1
+                UNION ALL
+                SELECT r.affiliate_address, r.parent_affiliate_address, d.depth + 1
+                FROM affiliate_referrals r
+                JOIN downline d ON r.parent_affiliate_address = d.affiliate_address
+                WHERE d.depth < 3
+            ),
+            counts AS (
+                SELECT a.affiliate_address, COUNT(*)::BIGINT AS referral_count
+                FROM affiliate_attributions a
+                GROUP BY a.affiliate_address
+            ),
+            pays AS (
+                SELECT affiliate_address, COALESCE(SUM(amount_cents), 0)::BIGINT AS total_cents
+                FROM affiliate_payouts
+                GROUP BY affiliate_address
+            )
+            SELECT d.affiliate_address,
+                   sel.username AS affiliate_username,
+                   d.depth,
+                   COALESCE(c.referral_count, 0)::BIGINT AS referral_count,
+                   COALESCE(p.total_cents, 0)::BIGINT AS total_payout_cents
+            FROM downline d
+            LEFT JOIN affiliate_sellers sel ON sel.affiliate_address = d.affiliate_address
+            LEFT JOIN counts c ON c.affiliate_address = d.affiliate_address
+            LEFT JOIN pays p ON p.affiliate_address = d.affiliate_address
+            ORDER BY d.depth ASC, total_payout_cents DESC, d.affiliate_address ASC
+            "#,
+        )
+        .bind(affiliate_address)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default();
+
+        let nodes = rows
+            .into_iter()
+            .map(|row| AffiliateDownlineNode {
+                affiliate_address: row.try_get("affiliate_address").unwrap_or_default(),
+                username: row.try_get("affiliate_username").ok().flatten(),
+                depth: row.try_get("depth").unwrap_or(0),
+                referral_count: row.try_get("referral_count").unwrap_or(0),
+                total_payout_cents: row.try_get("total_payout_cents").unwrap_or(0),
+            })
+            .collect();
+
+        AffiliateDownlineResponse {
+            root: affiliate_address.to_string(),
+            nodes,
+        }
     }
 
     pub async fn list_whitelist(&self) -> Vec<AffiliateWhitelistEntry> {
@@ -431,9 +546,40 @@ impl AffiliateService {
         chain
     }
 
-    pub async fn get_leaderboard(&self, limit: i64) -> Vec<AffiliateLeaderboardEntry> {
+    pub async fn get_leaderboard(
+        &self,
+        limit: i64,
+        sort_by: AffiliateLeaderboardSort,
+        since_days: Option<i64>,
+    ) -> Vec<AffiliateLeaderboardEntry> {
         let limit = limit.clamp(1, 100);
-        let rows = sqlx::query(
+        let since_clause = since_days
+            .filter(|d| *d > 0)
+            .map(|d| {
+                format!(
+                    "AND created_at >= NOW() - INTERVAL '{} days'",
+                    d.clamp(1, 3650)
+                )
+            })
+            .unwrap_or_default();
+        let attr_since_clause = since_days
+            .filter(|d| *d > 0)
+            .map(|d| {
+                format!(
+                    "WHERE noted_at >= NOW() - INTERVAL '{} days'",
+                    d.clamp(1, 3650)
+                )
+            })
+            .unwrap_or_default();
+        let order_by = match sort_by {
+            AffiliateLeaderboardSort::Referrals => {
+                "ORDER BY r.referral_count DESC, total_payout_cents DESC, r.affiliate_address ASC"
+            }
+            AffiliateLeaderboardSort::Earnings => {
+                "ORDER BY total_payout_cents DESC, r.referral_count DESC, r.affiliate_address ASC"
+            }
+        };
+        let sql = format!(
             r#"
             WITH refs AS (
                 SELECT a.affiliate_address,
@@ -442,11 +588,13 @@ impl AffiliateService {
                        ) AS referral_count
                 FROM affiliate_attributions a
                 LEFT JOIN affiliate_sellers s ON s.affiliate_address = a.affiliate_address
+                {attr_since_clause}
                 GROUP BY a.affiliate_address
             ),
             pays AS (
                 SELECT affiliate_address, COALESCE(SUM(amount_cents), 0)::BIGINT AS total_cents
                 FROM affiliate_payouts
+                WHERE 1=1 {since_clause}
                 GROUP BY affiliate_address
             )
             SELECT r.affiliate_address,
@@ -456,15 +604,16 @@ impl AffiliateService {
             FROM refs r
             LEFT JOIN affiliate_sellers sel ON sel.affiliate_address = r.affiliate_address
             LEFT JOIN pays p ON p.affiliate_address = r.affiliate_address
-            WHERE r.referral_count > 0
-            ORDER BY r.referral_count DESC, total_payout_cents DESC, r.affiliate_address ASC
+            WHERE r.referral_count > 0 OR COALESCE(p.total_cents, 0) > 0
+            {order_by}
             LIMIT $1
-            "#,
-        )
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await
-        .unwrap_or_default();
+            "#
+        );
+        let rows = sqlx::query(&sql)
+            .bind(limit)
+            .fetch_all(&self.pool)
+            .await
+            .unwrap_or_default();
 
         rows.into_iter()
             .enumerate()

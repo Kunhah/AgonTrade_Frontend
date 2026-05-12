@@ -218,6 +218,9 @@ enum PricingRegion {
     ChileClp,
     PeruPen,
     ArgentinaUsd,
+    CanadaCad,
+    EurozoneEur,
+    AustraliaAud,
 }
 
 fn normalize_country_code(value: &str) -> Option<&str> {
@@ -238,6 +241,13 @@ fn region_from_country_code(country: &str) -> Option<PricingRegion> {
         "PE" => Some(PricingRegion::PeruPen),
         "AR" => Some(PricingRegion::ArgentinaUsd),
         "PY" => Some(PricingRegion::ArgentinaUsd),
+        "CA" => Some(PricingRegion::CanadaCad),
+        "AU" => Some(PricingRegion::AustraliaAud),
+        // Eurozone (EU members using EUR) + Andorra, Monaco, San Marino,
+        // Vatican, Montenegro, Kosovo (de facto EUR).
+        "AT" | "BE" | "HR" | "CY" | "EE" | "FI" | "FR" | "DE" | "GR" | "IE" | "IT" | "LV"
+        | "LT" | "LU" | "MT" | "NL" | "PT" | "SK" | "SI" | "ES" | "AD" | "MC" | "SM" | "VA"
+        | "ME" | "XK" => Some(PricingRegion::EurozoneEur),
         _ => None,
     }
 }
@@ -296,6 +306,68 @@ fn region_from_timezone(value: &str) -> Option<PricingRegion> {
         | "America/Argentina/Rio_Gallegos"
         | "America/Argentina/Ushuaia"
         | "America/Asuncion" => Some(PricingRegion::ArgentinaUsd),
+        "America/Toronto"
+        | "America/Montreal"
+        | "America/Vancouver"
+        | "America/Edmonton"
+        | "America/Winnipeg"
+        | "America/Halifax"
+        | "America/St_Johns"
+        | "America/Regina"
+        | "America/Whitehorse"
+        | "America/Yellowknife"
+        | "America/Iqaluit"
+        | "America/Moncton"
+        | "America/Goose_Bay"
+        | "America/Glace_Bay"
+        | "America/Thunder_Bay"
+        | "America/Atikokan"
+        | "America/Dawson"
+        | "America/Dawson_Creek"
+        | "America/Fort_Nelson"
+        | "America/Creston"
+        | "America/Blanc-Sablon"
+        | "America/Swift_Current"
+        | "America/Cambridge_Bay"
+        | "America/Inuvik" => Some(PricingRegion::CanadaCad),
+        "Europe/Berlin"
+        | "Europe/Paris"
+        | "Europe/Madrid"
+        | "Europe/Rome"
+        | "Europe/Amsterdam"
+        | "Europe/Brussels"
+        | "Europe/Vienna"
+        | "Europe/Lisbon"
+        | "Europe/Dublin"
+        | "Europe/Helsinki"
+        | "Europe/Athens"
+        | "Europe/Bratislava"
+        | "Europe/Ljubljana"
+        | "Europe/Tallinn"
+        | "Europe/Riga"
+        | "Europe/Vilnius"
+        | "Europe/Luxembourg"
+        | "Europe/Malta"
+        | "Europe/Andorra"
+        | "Europe/Monaco"
+        | "Europe/San_Marino"
+        | "Europe/Vatican"
+        | "Europe/Podgorica"
+        | "Atlantic/Madeira"
+        | "Atlantic/Azores"
+        | "Atlantic/Canary" => Some(PricingRegion::EurozoneEur),
+        "Australia/Sydney"
+        | "Australia/Melbourne"
+        | "Australia/Brisbane"
+        | "Australia/Perth"
+        | "Australia/Adelaide"
+        | "Australia/Hobart"
+        | "Australia/Darwin"
+        | "Australia/Currie"
+        | "Australia/Broken_Hill"
+        | "Australia/Lindeman"
+        | "Australia/Lord_Howe"
+        | "Australia/Eucla" => Some(PricingRegion::AustraliaAud),
         _ => None,
     }
 }
@@ -438,6 +510,12 @@ fn regional_price_cents(
             _ => (0, "Starter", 0),
         },
         PricingRegion::PeruPen => get_tier_price(tier, billing_period),
+        // CAD / EUR / AUD: display gate falls back to USD amounts; the
+        // authoritative charge amount comes from the Stripe Price object
+        // resolved via the localized env keys (see stripe_price_env_keys).
+        PricingRegion::CanadaCad => get_tier_price(tier, billing_period),
+        PricingRegion::EurozoneEur => get_tier_price(tier, billing_period),
+        PricingRegion::AustraliaAud => get_tier_price(tier, billing_period),
         PricingRegion::ArgentinaUsd => match (tier, billing_period) {
             ("free", _) | ("starter", _) => (0, "Starter", 0),
             ("basic", "monthly") => (1770, "Basic", 1),
@@ -653,6 +731,75 @@ fn stripe_price_env_keys(
             ("fund", "monthly") => vec!["STRIPE_PRICE_FUND_MONTHLY_AR", usd_key],
             ("fund", "annual") | ("fund", "annual_installments") => {
                 vec!["STRIPE_PRICE_FUND_YEARLY_AR", usd_key]
+            }
+            _ => return None,
+        },
+        PricingRegion::CanadaCad => match (tier, billing_period) {
+            ("basic", "monthly") => vec!["STRIPE_PRICE_BASIC_MONTHLY_CAD", usd_key],
+            ("basic", "annual") | ("basic", "annual_installments") => {
+                vec!["STRIPE_PRICE_BASIC_YEARLY_CAD", usd_key]
+            }
+            ("pro", "monthly") => vec!["STRIPE_PRICE_PRO_MONTHLY_CAD", usd_key],
+            ("pro", "annual") | ("pro", "annual_installments") => {
+                vec!["STRIPE_PRICE_PRO_YEARLY_CAD", usd_key]
+            }
+            ("advanced", "monthly") => vec!["STRIPE_PRICE_ADVANCED_MONTHLY_CAD", usd_key],
+            ("advanced", "annual") | ("advanced", "annual_installments") => {
+                vec!["STRIPE_PRICE_ADVANCED_YEARLY_CAD", usd_key]
+            }
+            ("vip", "monthly") => vec!["STRIPE_PRICE_VIP_MONTHLY_CAD", usd_key],
+            ("vip", "annual") | ("vip", "annual_installments") => {
+                vec!["STRIPE_PRICE_VIP_YEARLY_CAD", usd_key]
+            }
+            ("fund", "monthly") => vec!["STRIPE_PRICE_FUND_MONTHLY_CAD", usd_key],
+            ("fund", "annual") | ("fund", "annual_installments") => {
+                vec!["STRIPE_PRICE_FUND_YEARLY_CAD", usd_key]
+            }
+            _ => return None,
+        },
+        PricingRegion::EurozoneEur => match (tier, billing_period) {
+            ("basic", "monthly") => vec!["STRIPE_PRICE_BASIC_MONTHLY_EUR", usd_key],
+            ("basic", "annual") | ("basic", "annual_installments") => {
+                vec!["STRIPE_PRICE_BASIC_YEARLY_EUR", usd_key]
+            }
+            ("pro", "monthly") => vec!["STRIPE_PRICE_PRO_MONTHLY_EUR", usd_key],
+            ("pro", "annual") | ("pro", "annual_installments") => {
+                vec!["STRIPE_PRICE_PRO_YEARLY_EUR", usd_key]
+            }
+            ("advanced", "monthly") => vec!["STRIPE_PRICE_ADVANCED_MONTHLY_EUR", usd_key],
+            ("advanced", "annual") | ("advanced", "annual_installments") => {
+                vec!["STRIPE_PRICE_ADVANCED_YEARLY_EUR", usd_key]
+            }
+            ("vip", "monthly") => vec!["STRIPE_PRICE_VIP_MONTHLY_EUR", usd_key],
+            ("vip", "annual") | ("vip", "annual_installments") => {
+                vec!["STRIPE_PRICE_VIP_YEARLY_EUR", usd_key]
+            }
+            ("fund", "monthly") => vec!["STRIPE_PRICE_FUND_MONTHLY_EUR", usd_key],
+            ("fund", "annual") | ("fund", "annual_installments") => {
+                vec!["STRIPE_PRICE_FUND_YEARLY_EUR", usd_key]
+            }
+            _ => return None,
+        },
+        PricingRegion::AustraliaAud => match (tier, billing_period) {
+            ("basic", "monthly") => vec!["STRIPE_PRICE_BASIC_MONTHLY_AUD", usd_key],
+            ("basic", "annual") | ("basic", "annual_installments") => {
+                vec!["STRIPE_PRICE_BASIC_YEARLY_AUD", usd_key]
+            }
+            ("pro", "monthly") => vec!["STRIPE_PRICE_PRO_MONTHLY_AUD", usd_key],
+            ("pro", "annual") | ("pro", "annual_installments") => {
+                vec!["STRIPE_PRICE_PRO_YEARLY_AUD", usd_key]
+            }
+            ("advanced", "monthly") => vec!["STRIPE_PRICE_ADVANCED_MONTHLY_AUD", usd_key],
+            ("advanced", "annual") | ("advanced", "annual_installments") => {
+                vec!["STRIPE_PRICE_ADVANCED_YEARLY_AUD", usd_key]
+            }
+            ("vip", "monthly") => vec!["STRIPE_PRICE_VIP_MONTHLY_AUD", usd_key],
+            ("vip", "annual") | ("vip", "annual_installments") => {
+                vec!["STRIPE_PRICE_VIP_YEARLY_AUD", usd_key]
+            }
+            ("fund", "monthly") => vec!["STRIPE_PRICE_FUND_MONTHLY_AUD", usd_key],
+            ("fund", "annual") | ("fund", "annual_installments") => {
+                vec!["STRIPE_PRICE_FUND_YEARLY_AUD", usd_key]
             }
             _ => return None,
         },
@@ -1473,10 +1620,65 @@ pub async fn handle_webhook(
                     if checkout_kind == "reseller_bulk_purchase" {
                         let session_id = session.id.to_string();
                         let amount_cents = session.amount_total.unwrap_or(0);
-                        let _ = reseller_service
+                        if let Err(err) = reseller_service
                             .finalize_purchase_session(&session_id, amount_cents)
-                            .await;
+                            .await
+                        {
+                            tracing::error!(
+                                "Failed to finalize reseller bulk purchase session {}: {}",
+                                session_id,
+                                err
+                            );
+                        }
                         return Ok(StatusCode::OK);
+                    }
+
+                    // For customer subscriptions via a reseller link, consume the credit
+                    // and record the initial sale at checkout time rather than waiting for
+                    // the first InvoicePaid event. record_subscription_payment is idempotent
+                    // via mark_subscription_if_new, so a duplicate call from InvoicePaid is safe.
+                    let reseller_id_from_session = session
+                        .metadata
+                        .as_ref()
+                        .and_then(|m| m.get("reseller_id"))
+                        .map(|s| s.to_string())
+                        .filter(|s| !s.is_empty());
+                    if let Some(reseller_id) = reseller_id_from_session.as_ref() {
+                        let link_id = session
+                            .metadata
+                            .as_ref()
+                            .and_then(|m| m.get("reseller_link_id"))
+                            .and_then(|value| Uuid::parse_str(value).ok());
+                        let amount_cents = session.amount_total.unwrap_or(0);
+                        let user_email = session
+                            .customer_details
+                            .as_ref()
+                            .and_then(|d| d.email.clone())
+                            .or_else(|| {
+                                session
+                                    .metadata
+                                    .as_ref()
+                                    .and_then(|m| m.get("user_email").cloned())
+                                    .filter(|value| !value.is_empty())
+                            });
+                        let subscription_ref =
+                            session.subscription.as_ref().map(|s| s.id().to_string());
+                        if let Err(err) = reseller_service
+                            .record_subscription_payment(
+                                reseller_id,
+                                link_id,
+                                amount_cents,
+                                user_email,
+                                subscription_ref,
+                            )
+                            .await
+                        {
+                            tracing::error!(
+                                "Failed to record reseller sale on checkout for {}: {}",
+                                reseller_id,
+                                err
+                            );
+                        }
                     }
 
                     let tier = session
@@ -1724,7 +1926,7 @@ pub async fn handle_webhook(
                         None
                     };
 
-                    let _ = record_affiliate_commissions(
+                    if let Err(err) = record_affiliate_commissions(
                         affiliate_service.as_ref(),
                         primary_affiliate,
                         amount,
@@ -1732,7 +1934,13 @@ pub async fn handle_webhook(
                         customer_email.clone(),
                         subscription_id.clone(),
                     )
-                    .await;
+                    .await
+                    {
+                        tracing::error!(
+                            "Failed to record affiliate commissions on InvoicePaid: {}",
+                            err
+                        );
+                    }
 
                     let reseller_from_metadata = invoice
                         .subscription_details
@@ -1761,7 +1969,7 @@ pub async fn handle_webhook(
                                     .and_then(|metadata| metadata.get("reseller_link_id").cloned())
                             })
                             .and_then(|value| Uuid::parse_str(&value).ok());
-                        let _ = reseller_service
+                        if let Err(err) = reseller_service
                             .record_subscription_payment(
                                 &reseller_id,
                                 link_id,
@@ -1769,7 +1977,14 @@ pub async fn handle_webhook(
                                 customer_email.clone(),
                                 subscription_id.clone(),
                             )
-                            .await;
+                            .await
+                        {
+                            tracing::error!(
+                                "Failed to record reseller subscription payment for {}: {}",
+                                reseller_id,
+                                err
+                            );
+                        }
                     }
 
                     let mut delta = MetricsDelta::default();

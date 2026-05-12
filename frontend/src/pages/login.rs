@@ -18,6 +18,7 @@ use crate::utils::navigation::{decoded_query_param, navigate_to_checkout_url, na
 #[component]
 pub fn LoginPage(lang: Language) -> Element {
     let language = lang;
+    #[cfg_attr(target_arch = "wasm32", allow(unused_variables))]
     let navigator = use_navigator();
     let registered_message = use_signal(|| Option::<String>::None);
     let show_allowance_prompt = use_signal(|| false);
@@ -48,18 +49,22 @@ pub fn LoginPage(lang: Language) -> Element {
     let handle_auth = move |session: AuthSession| {
         #[cfg(target_arch = "wasm32")]
         {
-            let navigator = navigator.clone();
             spawn_local(async move {
                 if let Some(checkout) = pending_checkout_from_query() {
                     if start_checkout_after_login(checkout, language).await.is_ok() {
                         return;
                     }
                 }
-                if session.post_login_path == "/vault-9f3c7b" {
-                    navigator.replace(Route::VaultRoute { lang: language });
-                    return;
+                let target = if session.post_login_path == "/vault-9f3c7b" {
+                    format!("/{}/vault-9f3c7b", language.as_path())
+                } else {
+                    format!("/{}/dashboard", language.as_path())
+                };
+                if let Some(window) = web_sys::window() {
+                    if window.location().set_href(&target).is_ok() {
+                        return;
+                    }
                 }
-                navigator.replace(Route::DashboardRoute { lang: language });
             });
         }
         #[cfg(not(target_arch = "wasm32"))]

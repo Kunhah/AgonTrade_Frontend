@@ -229,10 +229,14 @@ pub fn AffiliatePage(lang: Language) -> Element {
     let username = use_signal(|| Option::<String>::None);
     let email = use_signal(|| Option::<String>::None);
     let affiliate_code = use_signal(String::new);
+    let parent_code = use_signal(String::new);
     let status_message = use_signal(|| Option::<String>::None);
     let error_message = use_signal(|| Option::<String>::None);
     let is_activating = use_signal(|| false);
     let leaderboard = use_signal(Vec::<LeaderboardEntry>::new);
+    let leaderboard_sort = use_signal(|| "referrals".to_string());
+    let leaderboard_period = use_signal(|| "all".to_string());
+    let calculator_input = use_signal(|| "10".to_string());
     let link_copied = use_signal(|| false);
 
     #[cfg(target_arch = "wasm32")]
@@ -253,10 +257,12 @@ pub fn AffiliatePage(lang: Language) -> Element {
         });
 
         use_effect({
-            to_owned![leaderboard];
+            to_owned![leaderboard, leaderboard_sort, leaderboard_period];
             move || {
+                let sort = leaderboard_sort.read().clone();
+                let period = leaderboard_period.read().clone();
                 spawn_local(async move {
-                    if let Ok(rows) = fetch_leaderboard().await {
+                    if let Ok(rows) = fetch_leaderboard(&sort, &period).await {
                         leaderboard.set(rows);
                     }
                 });
@@ -269,6 +275,7 @@ pub fn AffiliatePage(lang: Language) -> Element {
             username,
             email,
             affiliate_code,
+            parent_code,
             status_message,
             error_message,
             is_activating
@@ -282,6 +289,7 @@ pub fn AffiliatePage(lang: Language) -> Element {
                 let user_name = username.read().clone();
                 let user_email = email.read().clone();
                 let code = affiliate_code.read().trim().to_string();
+                let parent = parent_code.read().trim().to_string();
 
                 if user_name.is_none() || user_email.is_none() {
                     error_message.set(Some(affiliate_text(language, "error.sign_in").to_string()));
@@ -298,7 +306,8 @@ pub fn AffiliatePage(lang: Language) -> Element {
                 };
                 is_activating.set(true);
                 spawn_local(async move {
-                    match register_affiliate(&code, &user_name, &user_email).await {
+                    let parent_opt = if parent.is_empty() { None } else { Some(parent.as_str()) };
+                    match register_affiliate(&code, &user_name, &user_email, parent_opt).await {
                         Ok(_) => {
                             status_message.set(Some(affiliate_text(language, "status.activated").to_string()));
                         }
@@ -316,7 +325,8 @@ pub fn AffiliatePage(lang: Language) -> Element {
         }
     };
 
-    let examples = affiliate_examples(language);
+    let _examples = affiliate_examples(language); // kept for backwards compat; rendering now uses the live calculator
+    let signed_in = username.read().is_some();
 
     let lang_path = language.as_path().to_string();
     let link_value = affiliate_code.read().trim().to_string();
@@ -358,69 +368,105 @@ pub fn AffiliatePage(lang: Language) -> Element {
 
     rsx! {
         div { class: "affiliate-page gradient-bg",
+            style { {AFFILIATE_PAGE_STYLES} }
+
             section { class: "affiliate-hero reveal-on-scroll",
-                div { class: "container affiliate-hero-grid",
-                    div { class: "affiliate-hero-copy fade-in-up reveal-item",
+                div { class: "container aff-hero",
+                    div { class: "aff-hero-copy fade-in-up reveal-item",
                         p { class: "affiliate-eyebrow", { affiliate_text(language, "hero.eyebrow") } }
                         h1 { class: "affiliate-title", { affiliate_text(language, "hero.title") } }
-                        p { class: "affiliate-subtitle",
-                            { affiliate_text(language, "hero.subtitle") }
+                        p { class: "affiliate-subtitle", { affiliate_text(language, "hero.subtitle") } }
+                        div { class: "aff-stat-row",
+                            div { class: "aff-stat aff-stat--primary",
+                                span { class: "aff-stat-num", "60%" }
+                                span { class: "aff-stat-label", "Tier 1 · direct" }
+                            }
+                            div { class: "aff-stat",
+                                span { class: "aff-stat-num", "10%" }
+                                span { class: "aff-stat-label", "Tier 2" }
+                            }
+                            div { class: "aff-stat",
+                                span { class: "aff-stat-num", "5%" }
+                                span { class: "aff-stat-label", "Tier 3" }
+                            }
                         }
-                        div { class: "affiliate-highlights",
-                            div { class: "affiliate-pill",
-                                i { class: "fas fa-chart-line" }
-                                span { { affiliate_text(language, "hero.highlight1") } }
-                            }
-                            div { class: "affiliate-pill",
-                                i { class: "fas fa-layer-group" }
-                                span { { affiliate_text(language, "hero.highlight2") } }
-                            }
-                            div { class: "affiliate-pill",
-                                i { class: "fas fa-bolt" }
-                                span { { affiliate_text(language, "hero.highlight3") } }
-                            }
+                        p { class: "form-hint", style: "margin-top: 0.6rem;",
+                            "Recurring on every renewal. Paid in USD via crypto or Stripe Connect."
                         }
                     }
-                    div { class: "affiliate-hero-card glass-card reveal-item lift-hover",
-                        h3 { { affiliate_text(language, "card.title") } }
-                        p { { affiliate_text(language, "card.body") } }
-                        div { class: "form-group",
-                            label { class: "form-label", { affiliate_text(language, "card.code") } }
-                            input {
-                                class: "form-input",
-                                r#type: "text",
-                                value: "{affiliate_code.read()}",
-                                oninput: move |evt| affiliate_code_input.set(evt.value()),
-                                placeholder: "your-username",
+
+                    div { class: "aff-card glass-card reveal-item lift-hover",
+                        if !signed_in {
+                            h3 { style: "margin: 0;", { affiliate_text(language, "card.title") } }
+                            p { class: "form-hint", style: "margin: 0.4rem 0 0.9rem;",
+                                { affiliate_text(language, "card.hint") }
                             }
-                        }
-                        if username.read().is_none() {
-                            p { class: "form-hint", { affiliate_text(language, "card.hint") } }
-                            Link { class: "btn btn-primary-custom", to: Route::LoginRoute { lang: language }, { affiliate_text(language, "card.sign_in") } }
-                        } else {
-                            button {
+                            Link {
                                 class: "btn btn-primary-custom",
+                                to: Route::LoginRoute { lang: language },
+                                { affiliate_text(language, "card.sign_in") }
+                            }
+                        } else {
+                            h3 { style: "margin: 0;", "Activate your link" }
+                            p { class: "form-hint", style: "margin: 0.4rem 0 0.9rem;",
+                                { affiliate_text(language, "card.body") }
+                            }
+                            div { class: "form-group",
+                                label { class: "form-label", { affiliate_text(language, "card.code") } }
+                                input {
+                                    class: "form-input",
+                                    r#type: "text",
+                                    value: "{affiliate_code.read()}",
+                                    oninput: move |evt| affiliate_code_input.set(evt.value()),
+                                    placeholder: "your-username",
+                                }
+                            }
+                            {
+                                let mut parent_input = parent_code.clone();
+                                rsx! {
+                                    details { class: "aff-collapsible",
+                                        summary { "Have a referrer code?" }
+                                        div { class: "form-group", style: "margin-top: 0.6rem;",
+                                            input {
+                                                class: "form-input",
+                                                r#type: "text",
+                                                value: "{parent_code.read()}",
+                                                oninput: move |evt| parent_input.set(evt.value()),
+                                                placeholder: "Code of the affiliate who referred you",
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            button {
+                                class: "btn btn-primary-custom aff-card-cta",
                                 onclick: activate,
                                 disabled: *is_activating.read(),
                                 { if *is_activating.read() { affiliate_text(language, "card.activating") } else { affiliate_text(language, "card.activate") } }
                             }
-                        }
-                        div { class: "affiliate-link-preview",
-                            span { { affiliate_text(language, "card.link") } }
-                            code { "{share_link}" }
-                            button {
-                                class: "btn btn-outline-custom",
-                                style: "margin-top: 0.5rem;",
-                                r#type: "button",
-                                onclick: copy_link,
-                                "{copy_label}"
+                            if let Some(err) = error_message.read().clone() {
+                                div { class: "alert alert-danger", style: "margin-top: 0.75rem;", "{err}" }
                             }
-                        }
-                        if let Some(msg) = status_message.read().clone() {
-                            div { class: "alert alert-success", style: "margin-top: 0.75rem;", "{msg}" }
-                        }
-                        if let Some(err) = error_message.read().clone() {
-                            div { class: "alert alert-danger", style: "margin-top: 0.75rem;", "{err}" }
+                            if status_message.read().is_some() {
+                                div { class: "aff-share-box",
+                                    div { class: "aff-share-label", { affiliate_text(language, "card.link") } }
+                                    code { class: "aff-share-link", "{share_link}" }
+                                    div { class: "aff-share-actions",
+                                        button {
+                                            class: "btn btn-outline-custom",
+                                            r#type: "button",
+                                            onclick: copy_link,
+                                            i { class: "fas fa-copy", style: "margin-right: 0.4rem;" }
+                                            "{copy_label}"
+                                        }
+                                        Link {
+                                            class: "btn btn-primary-custom",
+                                            to: Route::AffiliateEarningsRoute { lang: language },
+                                            "Earnings →"
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -429,24 +475,24 @@ pub fn AffiliatePage(lang: Language) -> Element {
             section { class: "affiliate-section reveal-on-scroll",
                 div { class: "container",
                     div { class: "affiliate-section-title",
-                        h2 { { affiliate_text(language, "commission.title") } }
-                        p { { affiliate_text(language, "commission.body") } }
+                        h2 { "How it works" }
+                        p { "Three steps to your first commission." }
                     }
-                    div { class: "affiliate-commission-grid",
-                        div { class: "affiliate-commission-card glass-card reveal-item lift-hover",
-                            h3 { "Tier 1" }
-                            p { { affiliate_text(language, "commission.tier1.body") } }
-                            span { "60%" }
+                    div { class: "aff-steps",
+                        div { class: "aff-step glass-card",
+                            span { class: "aff-step-num", "1" }
+                            h3 { "Activate" }
+                            p { "Pick a code, hit activate. Your link is live instantly." }
                         }
-                        div { class: "affiliate-commission-card glass-card reveal-item lift-hover",
-                            h3 { "Tier 2" }
-                            p { { affiliate_text(language, "commission.tier2.body") } }
-                            span { "10%" }
+                        div { class: "aff-step glass-card",
+                            span { class: "aff-step-num", "2" }
+                            h3 { "Share" }
+                            p { "Drop your link in tutorials, threads, communities — anywhere traders read." }
                         }
-                        div { class: "affiliate-commission-card glass-card reveal-item lift-hover",
-                            h3 { "Tier 3" }
-                            p { { affiliate_text(language, "commission.tier3.body") } }
-                            span { "5%" }
+                        div { class: "aff-step glass-card",
+                            span { class: "aff-step-num", "3" }
+                            h3 { "Earn" }
+                            p { "60% · 10% · 5% across three tiers, every renewal, lifetime." }
                         }
                     }
                 }
@@ -455,15 +501,56 @@ pub fn AffiliatePage(lang: Language) -> Element {
             section { class: "affiliate-section affiliate-section-alt reveal-on-scroll",
                 div { class: "container",
                     div { class: "affiliate-section-title",
-                        h2 { { affiliate_text(language, "earnings.title") } }
-                        p { { affiliate_text(language, "earnings.body") } }
+                        h2 { "Estimate your earnings" }
+                        p { "Plug in the Pro subs you'd refer per month — we'll show all three tiers." }
                     }
-                    div { class: "affiliate-earnings-grid",
-                        for example in examples.iter() {
-                            div { class: "affiliate-earnings-card glass-card reveal-item lift-hover",
-                                h4 { "{example.title}" }
-                                p { "{example.detail}" }
-                                span { "{example.payout}" }
+                    div { class: "aff-calc",
+                        {
+                            let mut input_signal = calculator_input.clone();
+                            let input_value = calculator_input.read().clone();
+                            let count: f64 = input_value.trim().parse::<f64>().unwrap_or(0.0).max(0.0);
+                            let pro = 77.70_f64;
+                            let t1_monthly = (count * pro * 0.60 * 100.0).round() / 100.0;
+                            let t1_yearly = t1_monthly * 12.0;
+                            let t2_monthly = (count * 5.0 * pro * 0.10 * 100.0).round() / 100.0;
+                            let t3_monthly = (count * 5.0 * 5.0 * pro * 0.05 * 100.0).round() / 100.0;
+                            let total_monthly = t1_monthly + t2_monthly + t3_monthly;
+                            rsx! {
+                                div { class: "aff-calc-input glass-card",
+                                    label { class: "form-label", "Direct Pro referrals per month" }
+                                    input {
+                                        class: "form-input",
+                                        r#type: "number",
+                                        min: "0",
+                                        step: "1",
+                                        value: "{input_value}",
+                                        oninput: move |evt| input_signal.set(evt.value()),
+                                    }
+                                    p { class: "form-hint", style: "margin-top: 0.4rem;",
+                                        "Pro plan reference: $77.70/mo. Estimate uses default tier percentages."
+                                    }
+                                    div { class: "aff-calc-total",
+                                        span { class: "aff-stat-label", "Total per month (all tiers)" }
+                                        span { class: "aff-calc-total-num", "${total_monthly:.2}" }
+                                    }
+                                }
+                                div { class: "aff-calc-tiles",
+                                    div { class: "aff-calc-tile aff-calc-tile--primary",
+                                        span { class: "aff-calc-badge", "Tier 1 · 60%" }
+                                        span { class: "aff-calc-amount", "${t1_monthly:.2}" }
+                                        span { class: "aff-calc-meta", "monthly · ${t1_yearly:.2}/yr" }
+                                    }
+                                    div { class: "aff-calc-tile",
+                                        span { class: "aff-calc-badge", "Tier 2 · 10%" }
+                                        span { class: "aff-calc-amount", "${t2_monthly:.2}" }
+                                        span { class: "aff-calc-meta", "if each refers 5" }
+                                    }
+                                    div { class: "aff-calc-tile",
+                                        span { class: "aff-calc-badge", "Tier 3 · 5%" }
+                                        span { class: "aff-calc-amount", "${t3_monthly:.2}" }
+                                        span { class: "aff-calc-meta", "if T2 each refers 5" }
+                                    }
+                                }
                             }
                         }
                     }
@@ -472,34 +559,97 @@ pub fn AffiliatePage(lang: Language) -> Element {
 
             section { class: "affiliate-section reveal-on-scroll",
                 div { class: "container",
-                    div { class: "affiliate-section-title",
-                        h2 { { affiliate_text(language, "leaderboard.title") } }
-                        p { { affiliate_text(language, "leaderboard.body") } }
+                    div { class: "aff-leaderboard-head",
+                        div { class: "affiliate-section-title", style: "margin: 0;",
+                            h2 { { affiliate_text(language, "leaderboard.title") } }
+                            p { { affiliate_text(language, "leaderboard.body") } }
+                        }
+                        div { class: "aff-toggles",
+                            div { class: "aff-segmented",
+                                {
+                                    let mut sort_signal = leaderboard_sort.clone();
+                                    let v = leaderboard_sort.read().clone();
+                                    rsx! {
+                                        button {
+                                            class: if v == "referrals" { "aff-seg-on" } else { "aff-seg-off" },
+                                            onclick: move |_| sort_signal.set("referrals".to_string()),
+                                            "Referrals"
+                                        }
+                                    }
+                                }
+                                {
+                                    let mut sort_signal = leaderboard_sort.clone();
+                                    let v = leaderboard_sort.read().clone();
+                                    rsx! {
+                                        button {
+                                            class: if v == "earnings" { "aff-seg-on" } else { "aff-seg-off" },
+                                            onclick: move |_| sort_signal.set("earnings".to_string()),
+                                            "Earnings"
+                                        }
+                                    }
+                                }
+                            }
+                            div { class: "aff-segmented",
+                                {
+                                    let mut p = leaderboard_period.clone();
+                                    let v = leaderboard_period.read().clone();
+                                    rsx! {
+                                        button {
+                                            class: if v == "30d" { "aff-seg-on" } else { "aff-seg-off" },
+                                            onclick: move |_| p.set("30d".to_string()),
+                                            "30d"
+                                        }
+                                    }
+                                }
+                                {
+                                    let mut p = leaderboard_period.clone();
+                                    let v = leaderboard_period.read().clone();
+                                    rsx! {
+                                        button {
+                                            class: if v == "90d" { "aff-seg-on" } else { "aff-seg-off" },
+                                            onclick: move |_| p.set("90d".to_string()),
+                                            "90d"
+                                        }
+                                    }
+                                }
+                                {
+                                    let mut p = leaderboard_period.clone();
+                                    let v = leaderboard_period.read().clone();
+                                    rsx! {
+                                        button {
+                                            class: if v == "all" { "aff-seg-on" } else { "aff-seg-off" },
+                                            onclick: move |_| p.set("all".to_string()),
+                                            "All"
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                     if leaderboard_rows.is_empty() {
-                        div { class: "glass-card", style: "padding: 1.15rem 1.2rem; border-radius: 18px; text-align: center; color: var(--text-muted);",
+                        div { class: "glass-card", style: "padding: 1.5rem; border-radius: 18px; text-align: center; color: var(--text-muted);",
                             { affiliate_text(language, "leaderboard.empty") }
                         }
                     } else {
-                        div { class: "glass-card", style: "padding: 0.5rem 0.5rem; border-radius: 18px; overflow-x: auto;",
-                            table { class: "affiliate-leaderboard-table", style: "width: 100%; border-collapse: collapse; color: var(--text-light);",
+                        div { class: "glass-card aff-board",
+                            table { class: "aff-board-table",
                                 thead {
-                                    tr { style: "text-align: left; color: var(--text-muted);",
-                                        th { style: "padding: 0.6rem 0.8rem;", { affiliate_text(language, "leaderboard.rank") } }
-                                        th { style: "padding: 0.6rem 0.8rem;", { affiliate_text(language, "leaderboard.affiliate") } }
-                                        th { style: "padding: 0.6rem 0.8rem; text-align: right;", { affiliate_text(language, "leaderboard.referrals") } }
-                                        th { style: "padding: 0.6rem 0.8rem; text-align: right;", { affiliate_text(language, "leaderboard.earned") } }
+                                    tr {
+                                        th { { affiliate_text(language, "leaderboard.rank") } }
+                                        th { { affiliate_text(language, "leaderboard.affiliate") } }
+                                        th { class: "aff-num", { affiliate_text(language, "leaderboard.referrals") } }
+                                        th { class: "aff-num", { affiliate_text(language, "leaderboard.earned") } }
                                     }
                                 }
                                 tbody {
                                     for entry in leaderboard_rows.iter() {
-                                        tr { style: "border-top: 1px solid rgba(255,255,255,0.08);",
-                                            td { style: "padding: 0.7rem 0.8rem; font-weight: 600;", "#{entry.rank}" }
-                                            td { style: "padding: 0.7rem 0.8rem;",
-                                                { display_affiliate_label(entry) }
+                                        tr {
+                                            td {
+                                                span { class: { rank_pill_class(entry.rank) }, "{entry.rank}" }
                                             }
-                                            td { style: "padding: 0.7rem 0.8rem; text-align: right;", "{entry.referral_count}" }
-                                            td { style: "padding: 0.7rem 0.8rem; text-align: right;", { format_cents(entry.total_payout_cents) } }
+                                            td { { display_affiliate_label(entry) } }
+                                            td { class: "aff-num", "{entry.referral_count}" }
+                                            td { class: "aff-num aff-num-strong", { format_cents(entry.total_payout_cents) } }
                                         }
                                     }
                                 }
@@ -542,13 +692,17 @@ async fn register_affiliate(
     affiliate_code: &str,
     username: &str,
     email: &str,
+    parent_code: Option<&str>,
 ) -> Result<(), String> {
-    let payload = serde_json::json!({
+    let mut payload = serde_json::json!({
         "affiliate_address": affiliate_code,
         "username": username,
         "email": email,
-        "source": "affiliate_portal"
+        "source": "affiliate_portal",
     });
+    if let Some(parent) = parent_code.map(|p| p.trim()).filter(|p| !p.is_empty()) {
+        payload["parent_affiliate_address"] = serde_json::Value::String(parent.to_string());
+    }
     match grpc_text("POST", "/api/affiliate/register", Some(payload.to_string())).await {
         Ok(_) => Ok(()),
         Err(err) if err.contains("409") => Err("Affiliate already exists for this email.".to_string()),
@@ -557,8 +711,15 @@ async fn register_affiliate(
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_leaderboard() -> Result<Vec<LeaderboardEntry>, String> {
-    grpc_json("GET", "/api/affiliate/leaderboard?limit=20", None)
+async fn fetch_leaderboard(sort: &str, period: &str) -> Result<Vec<LeaderboardEntry>, String> {
+    let sort_param = if sort == "earnings" { "earnings" } else { "referrals" };
+    let since = match period {
+        "30d" => "&since_days=30",
+        "90d" => "&since_days=90",
+        _ => "",
+    };
+    let path = format!("/api/affiliate/leaderboard?limit=20&sort_by={sort_param}{since}");
+    grpc_json("GET", &path, None)
         .await
         .map_err(|_| "Failed to fetch leaderboard".to_string())
 }
@@ -586,6 +747,92 @@ fn display_affiliate_label(entry: &LeaderboardEntry) -> String {
         address.to_string()
     }
 }
+
+fn rank_pill_class(rank: i64) -> &'static str {
+    match rank {
+        1 => "aff-rank aff-rank-1",
+        2 => "aff-rank aff-rank-2",
+        3 => "aff-rank aff-rank-3",
+        _ => "aff-rank",
+    }
+}
+
+const AFFILIATE_PAGE_STYLES: &str = r#"
+.aff-hero { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: 2.5rem; align-items: center; }
+.aff-hero-copy .affiliate-title { margin: 0.4rem 0 0.6rem; line-height: 1.05; font-size: clamp(2rem, 4vw, 3.2rem); }
+.aff-hero-copy .affiliate-subtitle { color: var(--text-muted); line-height: 1.6; max-width: 38rem; }
+.aff-stat-row { display: flex; flex-wrap: wrap; gap: 1.25rem; margin-top: 1.4rem; align-items: stretch; }
+.aff-stat { display: flex; flex-direction: column; padding: 0.85rem 1.1rem; border-radius: 14px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); min-width: 6.5rem; }
+.aff-stat--primary { background: linear-gradient(135deg, rgba(16, 185, 129, 0.18), rgba(16, 185, 129, 0.04)); border-color: rgba(16, 185, 129, 0.45); box-shadow: 0 0 0 1px rgba(16, 185, 129, 0.15) inset; }
+.aff-stat-num { font-size: 1.9rem; font-weight: 800; line-height: 1; color: var(--text-light); }
+.aff-stat--primary .aff-stat-num { color: #34d399; font-size: 2.2rem; }
+.aff-stat-label { color: var(--text-muted); font-size: 0.8rem; letter-spacing: 0.04em; text-transform: uppercase; margin-top: 0.35rem; }
+
+.aff-card { padding: 1.5rem; border-radius: 22px; display: flex; flex-direction: column; gap: 0.4rem; }
+.aff-card-cta { width: 100%; margin-top: 0.5rem; }
+.aff-collapsible { color: var(--text-muted); margin: 0.2rem 0 0.4rem; }
+.aff-collapsible summary { cursor: pointer; padding: 0.35rem 0; font-size: 0.9rem; }
+.aff-collapsible summary:hover { color: var(--text-light); }
+
+.aff-share-box { margin-top: 1rem; padding: 0.9rem 1rem; border-radius: 14px; background: rgba(16, 185, 129, 0.08); border: 1px solid rgba(16, 185, 129, 0.3); }
+.aff-share-label { display: block; color: #6ee7b7; font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase; margin-bottom: 0.4rem; }
+.aff-share-link { display: block; word-break: break-all; padding: 0.5rem 0.7rem; border-radius: 10px; background: rgba(0,0,0,0.3); color: var(--text-light); font-size: 0.88rem; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+.aff-share-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.6rem; }
+
+.aff-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; }
+.aff-step { padding: 1.2rem 1.3rem; border-radius: 16px; position: relative; }
+.aff-step h3 { margin: 0.6rem 0 0.4rem; color: var(--text-light); }
+.aff-step p { margin: 0; color: var(--text-muted); line-height: 1.55; }
+.aff-step-num { display: inline-flex; align-items: center; justify-content: center; width: 2rem; height: 2rem; border-radius: 50%; background: rgba(16, 185, 129, 0.15); color: #34d399; font-weight: 700; font-size: 0.95rem; }
+
+.aff-calc { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: 1.2rem; align-items: stretch; }
+.aff-calc-input { padding: 1.25rem; border-radius: 18px; display: flex; flex-direction: column; }
+.aff-calc-total { margin-top: auto; padding-top: 1rem; display: flex; flex-direction: column; }
+.aff-calc-total-num { font-size: 1.8rem; font-weight: 800; color: #34d399; line-height: 1.1; }
+.aff-calc-tiles { display: grid; grid-template-rows: repeat(3, 1fr); gap: 0.6rem; }
+.aff-calc-tile { display: grid; grid-template-columns: max-content 1fr max-content; align-items: center; gap: 0.85rem; padding: 0.85rem 1.1rem; border-radius: 14px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); }
+.aff-calc-tile--primary { background: linear-gradient(135deg, rgba(16, 185, 129, 0.16), rgba(16, 185, 129, 0.03)); border-color: rgba(16, 185, 129, 0.4); }
+.aff-calc-badge { padding: 0.25rem 0.6rem; border-radius: 999px; background: rgba(255,255,255,0.06); font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase; color: var(--text-muted); }
+.aff-calc-tile--primary .aff-calc-badge { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+.aff-calc-amount { font-size: 1.4rem; font-weight: 700; color: var(--text-light); justify-self: end; line-height: 1; }
+.aff-calc-meta { color: var(--text-muted); font-size: 0.78rem; grid-column: 1 / -1; margin-top: -0.15rem; }
+
+.aff-leaderboard-head { display: flex; flex-wrap: wrap; gap: 1rem 1.5rem; align-items: flex-end; justify-content: space-between; margin-bottom: 1rem; }
+.aff-toggles { display: flex; flex-wrap: wrap; gap: 0.6rem; }
+.aff-segmented { display: inline-flex; padding: 3px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08); border-radius: 12px; }
+.aff-segmented button { appearance: none; border: 0; background: transparent; padding: 0.45rem 0.95rem; border-radius: 9px; font-size: 0.85rem; cursor: pointer; transition: background 0.15s, color 0.15s; }
+.aff-seg-off { color: var(--text-muted); }
+.aff-seg-off:hover { color: var(--text-light); }
+.aff-seg-on { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; font-weight: 600; }
+
+.aff-board { padding: 0.4rem; border-radius: 18px; overflow-x: auto; }
+.aff-board-table { width: 100%; border-collapse: collapse; color: var(--text-light); }
+.aff-board-table thead th { padding: 0.7rem 0.9rem; text-align: left; color: var(--text-muted); font-weight: 500; font-size: 0.82rem; letter-spacing: 0.04em; text-transform: uppercase; }
+.aff-board-table tbody td { padding: 0.75rem 0.9rem; border-top: 1px solid rgba(255,255,255,0.06); }
+.aff-board-table .aff-num { text-align: right; font-variant-numeric: tabular-nums; }
+.aff-board-table .aff-num-strong { font-weight: 600; color: #6ee7b7; }
+.aff-rank { display: inline-flex; align-items: center; justify-content: center; width: 1.9rem; height: 1.9rem; border-radius: 50%; background: rgba(255,255,255,0.06); color: var(--text-muted); font-weight: 700; font-size: 0.85rem; }
+.aff-rank-1 { background: linear-gradient(135deg, #fde68a, #f59e0b); color: #1f2937; }
+.aff-rank-2 { background: linear-gradient(135deg, #e5e7eb, #94a3b8); color: #1f2937; }
+.aff-rank-3 { background: linear-gradient(135deg, #fbbf24, #b45309); color: #1f2937; }
+
+@media (max-width: 860px) {
+  .aff-hero { grid-template-columns: 1fr; gap: 1.6rem; }
+  .aff-calc { grid-template-columns: 1fr; }
+  .aff-calc-tiles { grid-template-rows: auto; }
+  .aff-leaderboard-head { align-items: flex-start; flex-direction: column; }
+  .aff-toggles { width: 100%; }
+}
+
+@media (max-width: 480px) {
+  .aff-stat-row { gap: 0.6rem; }
+  .aff-stat { flex: 1 1 0; min-width: 0; padding: 0.7rem 0.8rem; }
+  .aff-stat-num { font-size: 1.4rem; }
+  .aff-stat--primary .aff-stat-num { font-size: 1.6rem; }
+  .aff-segmented button { padding: 0.4rem 0.7rem; font-size: 0.78rem; }
+  .aff-board-table thead th, .aff-board-table tbody td { padding: 0.55rem 0.6rem; }
+}
+"#;
 
 fn format_cents(cents: i64) -> String {
     let dollars = cents / 100;

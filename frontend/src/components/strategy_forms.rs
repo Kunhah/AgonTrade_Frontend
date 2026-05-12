@@ -1,6 +1,7 @@
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
+use crate::i18n::{t, Language};
 
 #[cfg(target_arch = "wasm32")]
 use serde_json::Value;
@@ -83,23 +84,25 @@ pub struct PortfolioSourceForm {
 
 #[component]
 pub fn LimitOrderFormCard() -> Element {
+    let language_ctx = use_context::<Signal<Language>>();
+    let language = *language_ctx.read();
     let form = use_signal(LimitOrderForm::default);
     let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
 
     rsx! {
         div { class: "card", style: "margin-top: 1rem;",
-            h3 { style: "color: var(--accent-green); margin-bottom: 0.5rem;", "Create Limit Order" }
+            h3 { style: "color: var(--accent-green); margin-bottom: 0.5rem;", { t(language, "strategy_forms.limit.title") } }
             div { class: "form-grid",
-                {field("Bot ID", form, |f, v| f.bot_id = v)}
-                {field("Symbol", form, |f, v| f.symbol = v)}
-                {field("Trigger Type", form, |f, v| f.trigger_type = v)}
-                {field("Trigger Price", form, |f, v| f.trigger_price = v)}
-                {field("Trigger %", form, |f, v| f.trigger_percentage = v)}
-                {field("Trigger MCap", form, |f, v| f.trigger_market_cap = v)}
-                {field("Side", form, |f, v| f.side = v)}
-                {field("Quantity", form, |f, v| f.quantity = v)}
-                {field("Max Slippage", form, |f, v| f.max_slippage = v)}
-                {field("Expires At (ISO)", form, |f, v| f.expires_at = v)}
+                {field(t(language, "strategy_forms.common.bot_id"), form.read().bot_id.clone(), form, |f, v| f.bot_id = v)}
+                {field(t(language, "strategy_forms.common.symbol"), form.read().symbol.clone(), form, |f, v| f.symbol = v)}
+                {field(t(language, "strategy_forms.limit.trigger_type"), form.read().trigger_type.clone(), form, |f, v| f.trigger_type = v)}
+                {field(t(language, "strategy_forms.limit.trigger_price"), form.read().trigger_price.clone(), form, |f, v| f.trigger_price = v)}
+                {field(t(language, "strategy_forms.limit.trigger_percentage"), form.read().trigger_percentage.clone(), form, |f, v| f.trigger_percentage = v)}
+                {field(t(language, "strategy_forms.limit.trigger_market_cap"), form.read().trigger_market_cap.clone(), form, |f, v| f.trigger_market_cap = v)}
+                {field(t(language, "strategy_forms.common.side"), form.read().side.clone(), form, |f, v| f.side = v)}
+                {field(t(language, "strategy_forms.common.quantity"), form.read().quantity.clone(), form, |f, v| f.quantity = v)}
+                {field(t(language, "strategy_forms.common.max_slippage"), form.read().max_slippage.clone(), form, |f, v| f.max_slippage = v)}
+                {field(t(language, "strategy_forms.limit.expires_at_iso"), form.read().expires_at.clone(), form, |f, v| f.expires_at = v)}
             }
             pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
                 "{preview()}"
@@ -110,6 +113,8 @@ pub fn LimitOrderFormCard() -> Element {
 
 #[component]
 pub fn DCAFormCard() -> Element {
+    let language_ctx = use_context::<Signal<Language>>();
+    let language = *language_ctx.read();
     let mut form = use_signal(|| DCAForm {
         symbol: "BTCUSDT".to_string(),
         interval_type: "hour".to_string(),
@@ -136,44 +141,44 @@ pub fn DCAFormCard() -> Element {
 
     rsx! {
         div { class: "card", style: "margin-top: 1rem; padding: 1rem;",
-            h3 { style: "color: var(--accent-green); margin: 0 0 0.4rem;", "Dollar-Cost Average (DCA)" }
+            h3 { style: "color: var(--accent-green); margin: 0 0 0.4rem;", { t(language, "strategy_forms.dca.title") } }
             p { style: "color: var(--text-muted); margin: 0 0 0.95rem; font-size: 0.92rem; line-height: 1.55;",
-                "Buy a fixed amount on a schedule until your total budget is exhausted. Pick the bot that should execute the buys, the symbol, and the cadence."
+                { t(language, "strategy_forms.dca.body") }
             }
             div { class: "form-grid",
                 div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Bot ID" }
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.common.bot_id") } }
                     input {
                         style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                        placeholder: "Bot id (from sidebar)",
+                        placeholder: "{t(language, \"strategy_forms.dca.bot_id_placeholder\")}",
                         value: "{form.read().bot_id}",
                         oninput: move |evt| form.with_mut(|f| f.bot_id = evt.value()),
                     }
-                    small { style: "color: var(--text-muted); font-size: 0.78rem;", "Which of your bots will run the schedule." }
+                    small { style: "color: var(--text-muted); font-size: 0.78rem;", { t(language, "strategy_forms.dca.bot_id_hint") } }
                 }
                 div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Symbol" }
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.common.symbol") } }
                     input {
                         style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                        placeholder: "e.g. BTCUSDT",
+                        placeholder: "{t(language, \"strategy_forms.dca.symbol_placeholder\")}",
                         value: "{form.read().symbol}",
                         oninput: move |evt| form.with_mut(|f| f.symbol = evt.value()),
                     }
                 }
                 div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Interval Type" }
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.dca.interval_type") } }
                     select {
                         style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
                         value: "{form.read().interval_type}",
                         onchange: move |evt| form.with_mut(|f| f.interval_type = evt.value()),
-                        option { value: "minute", "Minutes" }
-                        option { value: "hour", "Hours" }
-                        option { value: "day", "Days" }
-                        option { value: "week", "Weeks" }
+                        option { value: "minute", { t(language, "strategy_forms.dca.interval_minutes") } }
+                        option { value: "hour", { t(language, "strategy_forms.dca.interval_hours") } }
+                        option { value: "day", { t(language, "strategy_forms.dca.interval_days") } }
+                        option { value: "week", { t(language, "strategy_forms.dca.interval_weeks") } }
                     }
                 }
                 div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Interval Value" }
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.dca.interval_value") } }
                     input {
                         r#type: "number",
                         min: "1",
@@ -181,28 +186,28 @@ pub fn DCAFormCard() -> Element {
                         value: "{form.read().interval_value}",
                         oninput: move |evt| form.with_mut(|f| f.interval_value = evt.value()),
                     }
-                    small { style: "color: var(--text-muted); font-size: 0.78rem;", "How many of the chosen units between each buy. Default: every 24 hours." }
+                    small { style: "color: var(--text-muted); font-size: 0.78rem;", { t(language, "strategy_forms.dca.interval_value_hint") } }
                 }
                 div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Amount per execution" }
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.dca.amount_per_execution") } }
                     input {
                         style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                        placeholder: "USD per buy",
+                        placeholder: "{t(language, \"strategy_forms.dca.amount_placeholder\")}",
                         value: "{form.read().amount_per_execution}",
                         oninput: move |evt| form.with_mut(|f| f.amount_per_execution = evt.value()),
                     }
                 }
                 div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Total budget" }
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.dca.total_budget") } }
                     input {
                         style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                        placeholder: "Stops once spent",
+                        placeholder: "{t(language, \"strategy_forms.dca.total_budget_placeholder\")}",
                         value: "{form.read().total_budget}",
                         oninput: move |evt| form.with_mut(|f| f.total_budget = evt.value()),
                     }
                 }
                 div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Expires at (optional)" }
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.dca.expires_at_optional") } }
                     input {
                         r#type: "datetime-local",
                         style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
@@ -215,13 +220,13 @@ pub fn DCAFormCard() -> Element {
                 r#type: "button",
                 class: "btn btn-primary",
                 onclick: submit,
-                "Create DCA Strategy"
+                { t(language, "strategy_forms.dca.create") }
             }
             if let Some(message) = &status.read().clone() {
                 div { style: "margin-top: 0.5rem; color: var(--text-muted); font-size: 0.88rem;", "{message}" }
             }
             details { style: "margin-top: 0.85rem;",
-                summary { style: "color: var(--accent-green); cursor: pointer; font-weight: 700;", "Show payload" }
+                summary { style: "color: var(--accent-green); cursor: pointer; font-weight: 700;", { t(language, "strategy_forms.common.show_payload") } }
                 pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
                     "{preview()}"
                 }
@@ -271,6 +276,8 @@ where
 
 #[component]
 pub fn CopyTradingFormCard() -> Element {
+    let language_ctx = use_context::<Signal<Language>>();
+    let language = *language_ctx.read();
     let mut sources = use_signal(Vec::<PublicCopySourceCard>::new);
     let mut sources_status = use_signal(|| Option::<String>::None);
     let mut selected_source_id = use_signal(String::new);
@@ -292,7 +299,7 @@ pub fn CopyTradingFormCard() -> Element {
             to_owned![sources, sources_status, selected_source_id];
             move || {
                 spawn_local(async move {
-                    sources_status.set(Some("Loading public copy sources...".to_string()));
+                    sources_status.set(Some(t(language, "strategy_forms.copy.loading_sources").to_string()));
                     match fetch_public_copy_sources().await {
                         Ok(items) => {
                             if let Some(first) = items.first() {
@@ -301,13 +308,13 @@ pub fn CopyTradingFormCard() -> Element {
                                 }
                             }
                             sources_status.set(if items.is_empty() {
-                                Some("No public copy sources are available right now.".to_string())
+                                Some(t(language, "strategy_forms.copy.no_sources").to_string())
                             } else {
-                                Some(format!("{} public sources loaded.", items.len()))
+                                Some(format!("{} {}", items.len(), t(language, "strategy_forms.copy.sources_loaded_suffix")))
                             });
                             sources.set(items);
                         }
-                        Err(err) => sources_status.set(Some(format!("Failed to load sources: {err}"))),
+                        Err(err) => sources_status.set(Some(format!("{} {err}", t(language, "strategy_forms.copy.load_failed")))),
                     }
                 });
             }
@@ -335,7 +342,7 @@ pub fn CopyTradingFormCard() -> Element {
             {
                 let id = selected_source_id.read().trim().to_string();
                 if id.is_empty() {
-                    follow_status.set(Some("Pick a copy-trading source first.".to_string()));
+                    follow_status.set(Some(t(language, "strategy_forms.copy.source_required").to_string()));
                     return;
                 }
                 let stored_credential = credential_id.read().trim().to_string();
@@ -344,8 +351,7 @@ pub fn CopyTradingFormCard() -> Element {
                 let inline_passphrase = api_passphrase.read().trim().to_string();
                 if stored_credential.is_empty() && (inline_key.is_empty() || inline_secret.is_empty()) {
                     follow_status.set(Some(
-                        "Enter your broker API key + secret (or pick a stored credential) to follow live."
-                            .to_string(),
+                        t(language, "strategy_forms.copy.credentials_required").to_string(),
                     ));
                     return;
                 }
@@ -357,7 +363,7 @@ pub fn CopyTradingFormCard() -> Element {
                 let mut follow_status = follow_status.clone();
                 let mut follow_pending = follow_pending.clone();
                 follow_pending.set(true);
-                follow_status.set(Some("Following copy-trading source...".to_string()));
+                follow_status.set(Some(t(language, "strategy_forms.copy.following_status").to_string()));
                 spawn_local(async move {
                     let body = serde_json::json!({
                         "source_bot_id": id,
@@ -401,7 +407,7 @@ pub fn CopyTradingFormCard() -> Element {
                     api_passphrase.clone(),
                     follow_pending.clone(),
                 );
-                follow_status.set(Some("Copy trading is only supported in the web build.".to_string()));
+                follow_status.set(Some(t(language, "strategy_forms.copy.web_only").to_string()));
             }
         }
     };
@@ -410,9 +416,9 @@ pub fn CopyTradingFormCard() -> Element {
 
     rsx! {
         div { class: "card", style: "margin-top: 1rem; padding: 1rem;",
-            h3 { style: "color: var(--accent-green); margin: 0 0 0.4rem;", "Copy a public trading bot" }
+            h3 { style: "color: var(--accent-green); margin: 0 0 0.4rem;", { t(language, "strategy_forms.copy.title") } }
             p { style: "color: var(--text-muted); margin: 0 0 0.95rem; font-size: 0.92rem; line-height: 1.55;",
-                "Pick one of the public sources below, paste your exchange API key, and we will mirror its trades on your account. Stored credentials are reused if you already added them under Operations \u{2192} Credentials."
+                { t(language, "strategy_forms.copy.body") }
             }
             if let Some(msg) = sources_status.read().clone() {
                 div { style: "color: var(--text-muted); font-size: 0.82rem; margin-bottom: 0.65rem;", "{msg}" }
@@ -436,13 +442,13 @@ pub fn CopyTradingFormCard() -> Element {
                                 div { style: "color: rgba(148,163,184,0.78); font-size: 0.82rem; margin-bottom: 0.45rem;", "{source.symbol} \u{00b7} {source.broker}" }
                                 div { style: "color: var(--text-muted); font-size: 0.82rem; line-height: 1.45; margin-bottom: 0.55rem;", "{source.description}" }
                                 div { style: "display: flex; gap: 0.45rem; flex-wrap: wrap; font-size: 0.75rem;",
-                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "Win {source.win_rate:.1}%" }
-                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "Trades {source.total_trades}" }
-                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "P&L ${source.profit:.2}" }
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.win_rate\")} {source.win_rate:.1}%" }
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.trades\")} {source.total_trades}" }
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.profit\")} ${source.profit:.2}" }
                                     if source.simulation_mode {
-                                        span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(96,165,250,0.18); color: #cfe0ff;", "SIM" }
+                                        span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(96,165,250,0.18); color: #cfe0ff;", { t(language, "strategy_forms.copy.sim") } }
                                     } else {
-                                        span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(74,222,128,0.18); color: #cffadc;", "LIVE" }
+                                        span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(74,222,128,0.18); color: #cffadc;", { t(language, "strategy_forms.copy.live") } }
                                     }
                                 }
                             }
@@ -452,50 +458,50 @@ pub fn CopyTradingFormCard() -> Element {
             }
 
             div { class: "form-grid", style: "margin-bottom: 0.85rem;",
-                {field_select_broker(broker_slug)}
+                {field_select_broker(language, broker_slug)}
                 div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Stored credential id (optional)" }
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.copy.stored_credential_id") } }
                     input {
                         style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                        placeholder: "Use existing key from Operations \u{2192} Credentials",
+                        placeholder: "{t(language, \"strategy_forms.copy.stored_credential_placeholder\")}",
                         value: "{credential_id.read()}",
                         oninput: move |evt| credential_id.set(evt.value()),
                     }
                 }
                 div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "API Key" }
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.common.api_key") } }
                     input {
                         r#type: "password",
                         style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                        placeholder: "Your broker API key",
+                        placeholder: "{t(language, \"strategy_forms.copy.api_key_placeholder\")}",
                         value: "{api_key.read()}",
                         oninput: move |evt| api_key.set(evt.value()),
                     }
                 }
                 div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "API Secret" }
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.common.api_secret") } }
                     input {
                         r#type: "password",
                         style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                        placeholder: "Your broker API secret",
+                        placeholder: "{t(language, \"strategy_forms.copy.api_secret_placeholder\")}",
                         value: "{api_secret.read()}",
                         oninput: move |evt| api_secret.set(evt.value()),
                     }
                 }
                 div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Passphrase (Coinbase / KuCoin only)" }
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.copy.passphrase") } }
                     input {
                         r#type: "password",
                         style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                        placeholder: "Optional",
+                        placeholder: "{t(language, \"strategy_forms.copy.passphrase_placeholder\")}",
                         value: "{api_passphrase.read()}",
                         oninput: move |evt| api_passphrase.set(evt.value()),
                     }
                 }
-                {field_pct("Copy %", "How much of your balance per trade", copy_percentage)}
-                {field_pct("Max per trade ($)", "Hard cap per copied trade", max_per_trade)}
-                {field_pct("Min per trade ($)", "Skip trades smaller than this", min_per_trade)}
-                {field_pct("Slippage tolerance %", "Cancel if slippage exceeds this", slippage_tolerance)}
+                {field_pct(language, t(language, "strategy_forms.copy.copy_percentage"), t(language, "strategy_forms.copy.copy_percentage_hint"), copy_percentage)}
+                {field_pct(language, t(language, "strategy_forms.copy.max_per_trade"), t(language, "strategy_forms.copy.max_per_trade_hint"), max_per_trade)}
+                {field_pct(language, t(language, "strategy_forms.copy.min_per_trade"), t(language, "strategy_forms.copy.min_per_trade_hint"), min_per_trade)}
+                {field_pct(language, t(language, "strategy_forms.copy.slippage_tolerance"), t(language, "strategy_forms.copy.slippage_tolerance_hint"), slippage_tolerance)}
             }
             div { style: "display: flex; gap: 0.6rem; flex-wrap: wrap; align-items: center;",
                 button {
@@ -503,9 +509,9 @@ pub fn CopyTradingFormCard() -> Element {
                     class: "btn btn-primary",
                     disabled: *follow_pending.read(),
                     onclick: follow_one_click,
-                    if *follow_pending.read() { "Following..." } else { "Follow with one click" }
+                    { if *follow_pending.read() { t(language, "strategy_forms.copy.following_button") } else { t(language, "strategy_forms.copy.follow_button") } }
                 }
-                small { style: "color: var(--text-muted);", "Tip: simulation-mode sources can be followed without an API key — the engine will paper-trade them." }
+                small { style: "color: var(--text-muted);", { t(language, "strategy_forms.copy.tip") } }
             }
             if let Some(message) = follow_status.read().clone() {
                 div { style: "margin-top: 0.65rem; padding: 0.65rem 0.8rem; border-radius: 12px; background: rgba(255,255,255,0.04); color: var(--text-light); font-size: 0.88rem;",
@@ -516,7 +522,7 @@ pub fn CopyTradingFormCard() -> Element {
     }
 }
 
-fn field_pct(label: &'static str, hint: &'static str, mut signal: Signal<String>) -> Element {
+fn field_pct(_language: Language, label: &'static str, hint: &'static str, mut signal: Signal<String>) -> Element {
     rsx! {
         div { class: "form-group",
             label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "{label}" }
@@ -530,10 +536,10 @@ fn field_pct(label: &'static str, hint: &'static str, mut signal: Signal<String>
     }
 }
 
-fn field_select_broker(mut signal: Signal<String>) -> Element {
+fn field_select_broker(language: Language, mut signal: Signal<String>) -> Element {
     rsx! {
         div { class: "form-group",
-            label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Broker" }
+            label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.common.broker") } }
             select {
                 style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
                 value: "{signal.read()}",
@@ -546,7 +552,7 @@ fn field_select_broker(mut signal: Signal<String>) -> Element {
                 option { value: "kucoin", "KuCoin" }
                 option { value: "coinex", "CoinEx" }
             }
-            small { style: "color: var(--text-muted); font-size: 0.78rem;", "Where the trades will be executed on your account." }
+            small { style: "color: var(--text-muted); font-size: 0.78rem;", { t(language, "strategy_forms.copy.broker_hint") } }
         }
     }
 }
@@ -559,6 +565,8 @@ async fn fetch_public_copy_sources() -> Result<Vec<PublicCopySourceCard>, String
 
 #[component]
 pub fn SniperFormCard() -> Element {
+    let language_ctx = use_context::<Signal<Language>>();
+    let language = *language_ctx.read();
     let mut form = use_signal(|| SniperForm {
         chain: "ethereum".to_string(),
         dex: "uniswap_v3".to_string(),
@@ -595,23 +603,23 @@ pub fn SniperFormCard() -> Element {
 
     rsx! {
         div { class: "card", style: "margin-top: 1rem; padding: 1rem;",
-            h3 { style: "color: var(--accent-green); margin: 0 0 0.4rem;", "Sniper bot — new on-chain launches" }
+            h3 { style: "color: var(--accent-green); margin: 0 0 0.4rem;", { t(language, "strategy_forms.sniper.title") } }
             p { style: "color: var(--text-muted); margin: 0 0 0.95rem; font-size: 0.92rem; line-height: 1.55;",
-                "Auto-buy newly launched tokens that pass safety filters (taxes, liquidity, market cap), then auto-sell on take-profit, stop-loss, or trailing stop."
+                { t(language, "strategy_forms.sniper.body") }
             }
-            div { style: "color: rgba(189,202,216,0.72); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 700; margin-bottom: 0.45rem;", "Required" }
+            div { style: "color: rgba(189,202,216,0.72); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 700; margin-bottom: 0.45rem;", { t(language, "strategy_forms.sniper.required") } }
             div { class: "form-grid", style: "margin-bottom: 0.95rem;",
                 div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Bot ID" }
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.common.bot_id") } }
                     input {
                         style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                        placeholder: "Bot id (from sidebar)",
+                        placeholder: "{t(language, \"strategy_forms.sniper.bot_id_placeholder\")}",
                         value: "{form.read().bot_id}",
                         oninput: move |evt| form.with_mut(|f| f.bot_id = evt.value()),
                     }
                 }
                 div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Chain" }
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.common.chain") } }
                     select {
                         style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
                         value: "{form.read().chain}",
@@ -625,7 +633,7 @@ pub fn SniperFormCard() -> Element {
                     }
                 }
                 div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "DEX" }
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.sniper.dex") } }
                     select {
                         style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
                         value: "{form.read().dex}",
@@ -637,17 +645,17 @@ pub fn SniperFormCard() -> Element {
                     }
                 }
                 div { class: "form-group",
-                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Buy amount" }
+                    label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.sniper.buy_amount") } }
                     input {
                         style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                        placeholder: "Native token amount, e.g. 0.05",
+                        placeholder: "{t(language, \"strategy_forms.sniper.buy_amount_placeholder\")}",
                         value: "{form.read().buy_amount}",
                         oninput: move |evt| form.with_mut(|f| f.buy_amount = evt.value()),
                     }
-                    small { style: "color: var(--text-muted); font-size: 0.78rem;", "How much of the chain's native token (ETH, BNB, MATIC, ...) to spend per snipe." }
+                    small { style: "color: var(--text-muted); font-size: 0.78rem;", { t(language, "strategy_forms.sniper.buy_amount_hint") } }
                 }
             }
-            div { style: "color: rgba(189,202,216,0.72); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 700; margin-bottom: 0.45rem;", "Exit rules" }
+            div { style: "color: rgba(189,202,216,0.72); font-size: 0.72rem; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 700; margin-bottom: 0.45rem;", { t(language, "strategy_forms.sniper.exit_rules") } }
             div { class: "form-grid", style: "margin-bottom: 0.95rem;",
                 div { class: "form-group",
                     label { class: "bot-form-checkbox-row", style: "display: flex; gap: 0.45rem; align-items: center;",
@@ -658,25 +666,25 @@ pub fn SniperFormCard() -> Element {
                                 f.auto_sell = if f.auto_sell.eq_ignore_ascii_case("true") { "false".to_string() } else { "true".to_string() };
                             })
                         }
-                        span { "Auto-sell on TP / SL / trailing" }
+                        span { { t(language, "strategy_forms.sniper.auto_sell") } }
                     }
                 }
-                {field_sniper("Take Profit (e.g. 0.5 = +50%)", form, |f, v| f.take_profit_percentage = v)}
-                {field_sniper("Stop Loss (e.g. 0.2 = -20%)", form, |f, v| f.stop_loss_percentage = v)}
-                {field_sniper("Trailing Stop (e.g. 0.1 = 10%)", form, |f, v| f.trailing_stop_percentage = v)}
+                {field_sniper(t(language, "strategy_forms.sniper.take_profit"), form.read().take_profit_percentage.clone(), form, |f, v| f.take_profit_percentage = v)}
+                {field_sniper(t(language, "strategy_forms.sniper.stop_loss"), form.read().stop_loss_percentage.clone(), form, |f, v| f.stop_loss_percentage = v)}
+                {field_sniper(t(language, "strategy_forms.sniper.trailing_stop"), form.read().trailing_stop_percentage.clone(), form, |f, v| f.trailing_stop_percentage = v)}
             }
             details {
-                summary { style: "color: var(--accent-green); cursor: pointer; font-weight: 700; margin-bottom: 0.55rem;", "Advanced safety + execution filters" }
+                summary { style: "color: var(--accent-green); cursor: pointer; font-weight: 700; margin-bottom: 0.55rem;", { t(language, "strategy_forms.sniper.advanced_filters") } }
                 div { class: "form-grid",
-                    {field_sniper("Max Slippage", form, |f, v| f.max_slippage = v)}
-                    {field_sniper("Gas Price Multiplier", form, |f, v| f.gas_price_multiplier = v)}
-                    {field_sniper("Max Retries", form, |f, v| f.max_retries = v)}
-                    {field_sniper("Retry Delay (ms)", form, |f, v| f.retry_delay_ms = v)}
-                    {field_sniper("Snipe Delay (ms)", form, |f, v| f.snipe_delay_ms = v)}
-                    {field_sniper("Max Market Cap (USD)", form, |f, v| f.max_market_cap = v)}
-                    {field_sniper("Min Liquidity (USD)", form, |f, v| f.min_liquidity = v)}
-                    {field_sniper("Max Buy Tax (e.g. 0.1)", form, |f, v| f.max_buy_tax = v)}
-                    {field_sniper("Max Sell Tax (e.g. 0.1)", form, |f, v| f.max_sell_tax = v)}
+                    {field_sniper(t(language, "strategy_forms.common.max_slippage"), form.read().max_slippage.clone(), form, |f, v| f.max_slippage = v)}
+                    {field_sniper(t(language, "strategy_forms.sniper.gas_price_multiplier"), form.read().gas_price_multiplier.clone(), form, |f, v| f.gas_price_multiplier = v)}
+                    {field_sniper(t(language, "strategy_forms.sniper.max_retries"), form.read().max_retries.clone(), form, |f, v| f.max_retries = v)}
+                    {field_sniper(t(language, "strategy_forms.sniper.retry_delay_ms"), form.read().retry_delay_ms.clone(), form, |f, v| f.retry_delay_ms = v)}
+                    {field_sniper(t(language, "strategy_forms.sniper.snipe_delay_ms"), form.read().snipe_delay_ms.clone(), form, |f, v| f.snipe_delay_ms = v)}
+                    {field_sniper(t(language, "strategy_forms.sniper.max_market_cap_usd"), form.read().max_market_cap.clone(), form, |f, v| f.max_market_cap = v)}
+                    {field_sniper(t(language, "strategy_forms.sniper.min_liquidity_usd"), form.read().min_liquidity.clone(), form, |f, v| f.min_liquidity = v)}
+                    {field_sniper(t(language, "strategy_forms.sniper.max_buy_tax"), form.read().max_buy_tax.clone(), form, |f, v| f.max_buy_tax = v)}
+                    {field_sniper(t(language, "strategy_forms.sniper.max_sell_tax"), form.read().max_sell_tax.clone(), form, |f, v| f.max_sell_tax = v)}
                 }
             }
             button {
@@ -684,13 +692,13 @@ pub fn SniperFormCard() -> Element {
                 class: "btn btn-primary",
                 style: "margin-top: 0.85rem;",
                 onclick: submit,
-                "Create Sniper Config"
+                { t(language, "strategy_forms.sniper.create") }
             }
             if let Some(message) = &status.read().clone() {
                 div { style: "margin-top: 0.5rem; color: var(--text-muted); font-size: 0.88rem;", "{message}" }
             }
             details { style: "margin-top: 0.85rem;",
-                summary { style: "color: var(--accent-green); cursor: pointer; font-weight: 700;", "Show payload" }
+                summary { style: "color: var(--accent-green); cursor: pointer; font-weight: 700;", { t(language, "strategy_forms.common.show_payload") } }
                 pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
                     "{preview()}"
                 }
@@ -701,21 +709,29 @@ pub fn SniperFormCard() -> Element {
 
 #[component]
 pub fn PortfolioFormCard() -> Element {
+    let language_ctx = use_context::<Signal<Language>>();
+    let language = *language_ctx.read();
     let form = use_signal(PortfolioSourceForm::default);
     let status = use_signal(|| None::<String>);
-    let summary = use_signal(|| None::<String>);
-    let holdings = use_signal(|| None::<String>);
-    let onchain_positions = use_signal(|| None::<String>);
-    let preview = || serde_json::to_string_pretty(&*form.read()).unwrap_or_default();
+    let summary_json = use_signal(|| None::<String>);
+    let holdings_json = use_signal(|| None::<String>);
+    let onchain_json = use_signal(|| None::<String>);
+    let sources_json = use_signal(|| None::<String>);
 
     let add_source = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
-            let form = form.read().clone();
+            let form_data = form.read().clone();
             let mut status = status.clone();
+            let mut sources_json = sources_json.clone();
             spawn_local(async move {
-                match add_portfolio_source(&form).await {
-                    Ok(message) => status.set(Some(message)),
+                match add_portfolio_source(&form_data).await {
+                    Ok(message) => {
+                        status.set(Some(message));
+                        if let Ok(s) = list_portfolio_sources().await {
+                            sources_json.set(Some(s));
+                        }
+                    }
                     Err(err) => status.set(Some(err)),
                 }
             });
@@ -726,9 +742,19 @@ pub fn PortfolioFormCard() -> Element {
         #[cfg(target_arch = "wasm32")]
         {
             let mut status = status.clone();
+            let mut summary_json = summary_json.clone();
+            let mut holdings_json = holdings_json.clone();
             spawn_local(async move {
                 match sync_portfolio().await {
-                    Ok(message) => status.set(Some(message)),
+                    Ok(message) => {
+                        status.set(Some(message));
+                        if let Ok(s) = fetch_portfolio_summary().await {
+                            summary_json.set(Some(s));
+                        }
+                        if let Ok(s) = fetch_portfolio_holdings().await {
+                            holdings_json.set(Some(s));
+                        }
+                    }
                     Err(err) => status.set(Some(err)),
                 }
             });
@@ -738,11 +764,11 @@ pub fn PortfolioFormCard() -> Element {
     let load_summary = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
-            let mut summary = summary.clone();
+            let mut summary_json = summary_json.clone();
             spawn_local(async move {
                 match fetch_portfolio_summary().await {
-                    Ok(value) => summary.set(Some(value)),
-                    Err(err) => summary.set(Some(err)),
+                    Ok(value) => summary_json.set(Some(value)),
+                    Err(err) => summary_json.set(Some(err)),
                 }
             });
         }
@@ -751,11 +777,11 @@ pub fn PortfolioFormCard() -> Element {
     let load_holdings = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
-            let mut holdings = holdings.clone();
+            let mut holdings_json = holdings_json.clone();
             spawn_local(async move {
                 match fetch_portfolio_holdings().await {
-                    Ok(value) => holdings.set(Some(value)),
-                    Err(err) => holdings.set(Some(err)),
+                    Ok(value) => holdings_json.set(Some(value)),
+                    Err(err) => holdings_json.set(Some(err)),
                 }
             });
         }
@@ -764,11 +790,24 @@ pub fn PortfolioFormCard() -> Element {
     let load_onchain = move |_| {
         #[cfg(target_arch = "wasm32")]
         {
-            let mut onchain_positions = onchain_positions.clone();
+            let mut onchain_json = onchain_json.clone();
             spawn_local(async move {
                 match fetch_onchain_investments().await {
-                    Ok(value) => onchain_positions.set(Some(value)),
-                    Err(err) => onchain_positions.set(Some(err)),
+                    Ok(value) => onchain_json.set(Some(value)),
+                    Err(err) => onchain_json.set(Some(err)),
+                }
+            });
+        }
+    };
+
+    let load_sources = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut sources_json = sources_json.clone();
+            spawn_local(async move {
+                match list_portfolio_sources().await {
+                    Ok(value) => sources_json.set(Some(value)),
+                    Err(err) => sources_json.set(Some(err)),
                 }
             });
         }
@@ -776,44 +815,340 @@ pub fn PortfolioFormCard() -> Element {
 
     rsx! {
         div { class: "card", style: "margin-top: 1rem;",
-            h3 { style: "color: var(--accent-green); margin-bottom: 0.5rem;", "Portfolio Sources" }
+            h3 { style: "color: var(--accent-green); margin-bottom: 0.5rem;", { t(language, "strategy_forms.portfolio.title") } }
             div { class: "form-grid",
-                {field_portfolio("Source Type", form, |f, v| f.source_type = v)}
-                {field_portfolio("Source ID", form, |f, v| f.source_id = v)}
-                {field_portfolio_chain(form)}
-                {field_portfolio("Wallet Address", form, |f, v| f.wallet_address = v)}
-                {field_portfolio("Exchange Name", form, |f, v| f.exchange_name = v)}
-                {field_portfolio_protocol(form)}
-                {field_portfolio("API Key", form, |f, v| f.api_key = v)}
-                {field_portfolio("API Secret", form, |f, v| f.api_secret = v)}
+                {field_portfolio(t(language, "strategy_forms.portfolio.source_type"), form.read().source_type.clone(), form, |f, v| f.source_type = v)}
+                {field_portfolio(t(language, "strategy_forms.portfolio.source_id"), form.read().source_id.clone(), form, |f, v| f.source_id = v)}
+                {field_portfolio_chain(language, form)}
+                {field_portfolio(t(language, "strategy_forms.common.wallet_address"), form.read().wallet_address.clone(), form, |f, v| f.wallet_address = v)}
+                {field_portfolio(t(language, "strategy_forms.portfolio.exchange_name"), form.read().exchange_name.clone(), form, |f, v| f.exchange_name = v)}
+                {field_portfolio_protocol(language, form)}
+                {field_portfolio(t(language, "strategy_forms.common.api_key"), form.read().api_key.clone(), form, |f, v| f.api_key = v)}
+                {field_portfolio(t(language, "strategy_forms.common.api_secret"), form.read().api_secret.clone(), form, |f, v| f.api_secret = v)}
             }
-            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
-                button { r#type: "button", class: "btn btn-primary", onclick: add_source, "Add Source" }
-                button { r#type: "button", class: "btn btn-secondary", onclick: sync, "Sync Portfolio" }
-                button { r#type: "button", class: "btn btn-secondary", onclick: load_summary, "Load Summary" }
-                button { r#type: "button", class: "btn btn-secondary", onclick: load_holdings, "Load Holdings" }
-                button { r#type: "button", class: "btn btn-secondary", onclick: load_onchain, "Load On-chain Investments" }
+            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 0.5rem;",
+                button { r#type: "button", class: "btn btn-primary", onclick: add_source, { t(language, "strategy_forms.portfolio.add_source") } }
+                button { r#type: "button", class: "btn btn-secondary", onclick: sync, { t(language, "strategy_forms.portfolio.sync_portfolio") } }
+                button { r#type: "button", class: "btn btn-secondary", onclick: load_summary, { t(language, "strategy_forms.portfolio.load_summary") } }
+                button { r#type: "button", class: "btn btn-secondary", onclick: load_holdings, { t(language, "strategy_forms.portfolio.load_holdings") } }
+                button { r#type: "button", class: "btn btn-secondary", onclick: load_onchain, { t(language, "strategy_forms.portfolio.load_onchain_investments") } }
+                button { r#type: "button", class: "btn btn-secondary", onclick: load_sources, "List sources" }
             }
             if let Some(message) = &status.read().clone() {
                 div { class: "indicator-label", style: "margin-top: 0.5rem; color: var(--text-muted);", "{message}" }
             }
-            if let Some(value) = &summary.read().clone() {
-                pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
-                    "{value}"
-                }
+            { render_portfolio_summary(summary_json.read().as_deref()) }
+            { render_portfolio_sources(sources_json, status) }
+            { render_portfolio_holdings(holdings_json.read().as_deref()) }
+            { render_onchain_investments(onchain_json.read().as_deref()) }
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn fmt_decimal(v: Option<&Value>) -> String {
+    match v {
+        Some(val) => {
+            if let Some(s) = val.as_str() {
+                s.to_string()
+            } else if let Some(f) = val.as_f64() {
+                format!("{:.6}", f)
+            } else if val.is_null() {
+                "—".to_string()
+            } else {
+                val.to_string()
             }
-            if let Some(value) = &holdings.read().clone() {
-                pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
-                    "{value}"
-                }
-            }
-            if let Some(value) = &onchain_positions.read().clone() {
-                pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
-                    "{value}"
-                }
-            }
+        }
+        None => "—".to_string(),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn fmt_decimal(_v: Option<&serde_json::Value>) -> String { "—".to_string() }
+
+fn render_portfolio_summary(json: Option<&str>) -> Element {
+    let Some(s) = json else { return rsx!{}; };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(s) else {
+        return rsx! {
             pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
-                "{preview()}"
+                "{s}"
+            }
+        };
+    };
+    let total_value = fmt_decimal(v.get("total_value_usd"));
+    let total_pnl = fmt_decimal(v.get("total_unrealized_pnl"));
+    let pnl_pct = fmt_decimal(v.get("total_pnl_percentage"));
+    let realized_pnl = fmt_decimal(v.get("total_realized_pnl"));
+    let holdings_count = v.get("holdings_count").and_then(|x| x.as_i64()).unwrap_or(0);
+    let sources_count = v.get("sources_count").and_then(|x| x.as_i64()).unwrap_or(0);
+    let by_source = v.get("by_source_type").and_then(|x| x.as_array()).cloned().unwrap_or_default();
+
+    rsx! {
+        div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px;",
+            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", "Portfolio summary" }
+            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.5rem; color: var(--text-light); font-size: 0.85rem;",
+                div { strong { "Total value (USD): " } "{total_value}" }
+                div { strong { "Unrealized PnL: " } "{total_pnl}" }
+                div { strong { "Realized PnL: " } "{realized_pnl}" }
+                div { strong { "PnL %: " } "{pnl_pct}" }
+                div { strong { "Holdings: " } "{holdings_count}" }
+                div { strong { "Sources: " } "{sources_count}" }
+            }
+            if !by_source.is_empty() {
+                div { style: "margin-top: 0.5rem;",
+                    div { style: "color: var(--text-light); font-weight: 600; margin-bottom: 0.25rem;", "By source type" }
+                    table { style: "width: 100%; color: var(--text-light); font-size: 0.82rem; border-collapse: collapse;",
+                        thead {
+                            tr {
+                                th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Type" }
+                                th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Value (USD)" }
+                                th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "PnL" }
+                                th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "#" }
+                            }
+                        }
+                        tbody {
+                            for entry in by_source.iter() {
+                                tr {
+                                    td { style: "padding: 0.25rem;", "{entry.get(\"source_type\").and_then(|x| x.as_str()).unwrap_or(\"\")}" }
+                                    td { style: "padding: 0.25rem; text-align: right;", "{fmt_decimal(entry.get(\"total_value_usd\"))}" }
+                                    td { style: "padding: 0.25rem; text-align: right;", "{fmt_decimal(entry.get(\"total_pnl\"))}" }
+                                    td { style: "padding: 0.25rem; text-align: right;", "{entry.get(\"holdings_count\").and_then(|x| x.as_i64()).unwrap_or(0)}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn render_portfolio_holdings(json: Option<&str>) -> Element {
+    let Some(s) = json else { return rsx!{}; };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(s) else {
+        return rsx! {
+            pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
+                "{s}"
+            }
+        };
+    };
+    let rows = v.as_array().cloned().unwrap_or_default();
+    if rows.is_empty() {
+        return rsx! {
+            div { style: "margin-top: 0.85rem; color: var(--text-muted); font-size: 0.85rem;", "No holdings yet — sync your sources to populate." }
+        };
+    }
+    rsx! {
+        div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px; overflow-x: auto;",
+            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", "Holdings" }
+            table { style: "width: 100%; color: var(--text-light); font-size: 0.82rem; border-collapse: collapse;",
+                thead {
+                    tr {
+                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Symbol" }
+                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Source" }
+                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Chain/Venue" }
+                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Quantity" }
+                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Price (USD)" }
+                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Value (USD)" }
+                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "PnL" }
+                    }
+                }
+                tbody {
+                    for row in rows.iter() {
+                        tr {
+                            td { style: "padding: 0.25rem;", "{row.get(\"symbol\").and_then(|x| x.as_str()).unwrap_or(\"\")}" }
+                            td { style: "padding: 0.25rem;", "{row.get(\"source_id\").and_then(|x| x.as_str()).unwrap_or(\"\")}" }
+                            td { style: "padding: 0.25rem;", "{row.get(\"exchange_name\").and_then(|x| x.as_str()).or_else(|| row.get(\"protocol_name\").and_then(|x| x.as_str())).or_else(|| row.get(\"chain\").and_then(|x| x.as_str())).unwrap_or(\"\")}" }
+                            td { style: "padding: 0.25rem; text-align: right;", "{fmt_decimal(row.get(\"quantity\"))}" }
+                            td { style: "padding: 0.25rem; text-align: right;", "{fmt_decimal(row.get(\"current_price\"))}" }
+                            td { style: "padding: 0.25rem; text-align: right;", "{fmt_decimal(row.get(\"total_value_usd\"))}" }
+                            td { style: "padding: 0.25rem; text-align: right;", "{fmt_decimal(row.get(\"unrealized_pnl\"))}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn render_onchain_investments(json: Option<&str>) -> Element {
+    let Some(s) = json else { return rsx!{}; };
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(s) else {
+        return rsx! {
+            pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
+                "{s}"
+            }
+        };
+    };
+    let rows = v.as_array().cloned().unwrap_or_default();
+    if rows.is_empty() {
+        return rsx!{};
+    }
+    rsx! {
+        div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px; overflow-x: auto;",
+            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", "On-chain investments" }
+            table { style: "width: 100%; color: var(--text-light); font-size: 0.82rem; border-collapse: collapse;",
+                thead {
+                    tr {
+                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Protocol" }
+                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Chain" }
+                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Asset" }
+                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Type" }
+                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Value (USD)" }
+                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "APY" }
+                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Health" }
+                    }
+                }
+                tbody {
+                    for row in rows.iter() {
+                        tr {
+                            td { style: "padding: 0.25rem;", "{row.get(\"protocol_name\").and_then(|x| x.as_str()).unwrap_or(\"\")}" }
+                            td { style: "padding: 0.25rem;", "{row.get(\"chain\").and_then(|x| x.as_str()).unwrap_or(\"\")}" }
+                            td { style: "padding: 0.25rem;", "{row.get(\"asset_symbol\").and_then(|x| x.as_str()).unwrap_or(\"\")}" }
+                            td { style: "padding: 0.25rem;", "{row.get(\"investment_type\").and_then(|x| x.as_str()).unwrap_or(\"\")}" }
+                            td { style: "padding: 0.25rem; text-align: right;", "{fmt_decimal(row.get(\"current_value_usd\"))}" }
+                            td { style: "padding: 0.25rem; text-align: right;", "{fmt_decimal(row.get(\"estimated_apy\"))}" }
+                            td { style: "padding: 0.25rem; text-align: right;", "{fmt_decimal(row.get(\"health_factor\"))}" }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn render_portfolio_sources(
+    sources_json: Signal<Option<String>>,
+    status: Signal<Option<String>>,
+) -> Element {
+    let s_opt = sources_json.read().clone();
+    let Some(s) = s_opt else { return rsx!{}; };
+    let v: serde_json::Value = match serde_json::from_str(&s) {
+        Ok(v) => v,
+        Err(_) => {
+            return rsx! {
+                pre { style: "background: var(--primary-dark); color: var(--text-light); padding: 0.5rem; border-radius: 6px; font-size: 0.8rem; overflow-x: auto;",
+                    "{s}"
+                }
+            };
+        }
+    };
+    let rows = v.as_array().cloned().unwrap_or_default();
+    rsx! {
+        div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px; overflow-x: auto;",
+            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", "My sources" }
+            if rows.is_empty() {
+                div { style: "color: var(--text-muted); font-size: 0.85rem;", "No sources yet — add one above and click 'Sync portfolio'." }
+            } else {
+                table { style: "width: 100%; color: var(--text-light); font-size: 0.82rem; border-collapse: collapse;",
+                    thead {
+                        tr {
+                            th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "ID" }
+                            th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Type" }
+                            th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Detail" }
+                            th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Last synced" }
+                            th { style: "padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Actions" }
+                        }
+                    }
+                    tbody {
+                        for entry in rows.iter() {
+                            { source_row(entry.clone(), sources_json, status) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn source_row(
+    entry: serde_json::Value,
+    sources_json: Signal<Option<String>>,
+    status: Signal<Option<String>>,
+) -> Element {
+    let id = entry.get("source_id").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let stype = entry.get("source_type").and_then(|x| x.as_str()).unwrap_or("").to_string();
+    let detail = entry
+        .get("exchange_name").and_then(|x| x.as_str())
+        .or_else(|| entry.get("wallet_address").and_then(|x| x.as_str()))
+        .or_else(|| entry.get("protocol_name").and_then(|x| x.as_str()))
+        .or_else(|| entry.get("chain").and_then(|x| x.as_str()))
+        .unwrap_or("")
+        .to_string();
+    let last_synced = entry
+        .get("last_synced_at")
+        .and_then(|x| x.as_str())
+        .unwrap_or("never")
+        .to_string();
+
+    let id_for_delete = id.clone();
+    let id_for_sync = id.clone();
+    let mut sources_json_for_delete = sources_json.clone();
+    let mut sources_json_for_sync = sources_json.clone();
+    let mut status_for_delete = status.clone();
+    let mut status_for_sync = status.clone();
+
+    let on_delete = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let id = id_for_delete.clone();
+            spawn_local(async move {
+                match delete_portfolio_source(&id).await {
+                    Ok(message) => {
+                        status_for_delete.set(Some(message));
+                        if let Ok(s) = list_portfolio_sources().await {
+                            sources_json_for_delete.set(Some(s));
+                        }
+                    }
+                    Err(err) => status_for_delete.set(Some(err)),
+                }
+            });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        { let _ = (&id_for_delete, &mut sources_json_for_delete, &mut status_for_delete); }
+    };
+
+    let on_sync = move |_| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let id = id_for_sync.clone();
+            spawn_local(async move {
+                match sync_one_portfolio_source(&id).await {
+                    Ok(message) => {
+                        status_for_sync.set(Some(message));
+                        if let Ok(s) = list_portfolio_sources().await {
+                            sources_json_for_sync.set(Some(s));
+                        }
+                    }
+                    Err(err) => status_for_sync.set(Some(err)),
+                }
+            });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        { let _ = (&id_for_sync, &mut sources_json_for_sync, &mut status_for_sync); }
+    };
+
+    rsx! {
+        tr {
+            td { style: "padding: 0.25rem;", "{id}" }
+            td { style: "padding: 0.25rem;", "{stype}" }
+            td { style: "padding: 0.25rem;", "{detail}" }
+            td { style: "padding: 0.25rem;", "{last_synced}" }
+            td { style: "padding: 0.25rem; text-align: right; white-space: nowrap;",
+                button {
+                    r#type: "button",
+                    class: "btn btn-secondary",
+                    style: "padding: 0.15rem 0.4rem; font-size: 0.78rem; margin-right: 0.25rem;",
+                    onclick: on_sync,
+                    "Sync"
+                }
+                button {
+                    r#type: "button",
+                    class: "btn btn-secondary",
+                    style: "padding: 0.15rem 0.4rem; font-size: 0.78rem;",
+                    onclick: on_delete,
+                    "Delete"
+                }
             }
         }
     }
@@ -821,6 +1156,7 @@ pub fn PortfolioFormCard() -> Element {
 
 fn field<F: Fn(&mut LimitOrderForm, String) + 'static>(
     label: &str,
+    value: String,
     mut form: Signal<LimitOrderForm>,
     setter: F,
 ) -> Element {
@@ -829,26 +1165,10 @@ fn field<F: Fn(&mut LimitOrderForm, String) + 'static>(
             label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "{label}" }
             input {
                 style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                value: "{value_for(label, &form.read())}",
+                value: "{value}",
                 oninput: move |evt| form.with_mut(|f| setter(f, evt.value())),
             }
         }
-    }
-}
-
-fn value_for(label: &str, form: &LimitOrderForm) -> String {
-    match label {
-        "Bot ID" => form.bot_id.clone(),
-        "Symbol" => form.symbol.clone(),
-        "Trigger Type" => form.trigger_type.clone(),
-        "Trigger Price" => form.trigger_price.clone(),
-        "Trigger %" => form.trigger_percentage.clone(),
-        "Trigger MCap" => form.trigger_market_cap.clone(),
-        "Side" => form.side.clone(),
-        "Quantity" => form.quantity.clone(),
-        "Max Slippage" => form.max_slippage.clone(),
-        "Expires At (ISO)" => form.expires_at.clone(),
-        _ => String::new(),
     }
 }
 
@@ -917,6 +1237,7 @@ fn value_for_copy(label: &str, form: &CopyTradingForm) -> String {
 
 fn field_sniper<F: Fn(&mut SniperForm, String) + 'static>(
     label: &str,
+    value: String,
     mut form: Signal<SniperForm>,
     setter: F,
 ) -> Element {
@@ -925,38 +1246,16 @@ fn field_sniper<F: Fn(&mut SniperForm, String) + 'static>(
             label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "{label}" }
             input {
                 style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                value: "{value_for_sniper(label, &form.read())}",
+                value: "{value}",
                 oninput: move |evt| form.with_mut(|f| setter(f, evt.value())),
             }
         }
     }
 }
 
-fn value_for_sniper(label: &str, form: &SniperForm) -> String {
-    match label {
-        "Bot ID" => form.bot_id.clone(),
-        "Chain" => form.chain.clone(),
-        "Dex" => form.dex.clone(),
-        "Buy Amount" => form.buy_amount.clone(),
-        "Max Slippage" => form.max_slippage.clone(),
-        "Gas Price Multiplier" => form.gas_price_multiplier.clone(),
-        "Auto Sell (true/false)" => form.auto_sell.clone(),
-        "Take Profit %" => form.take_profit_percentage.clone(),
-        "Stop Loss %" => form.stop_loss_percentage.clone(),
-        "Trailing Stop %" => form.trailing_stop_percentage.clone(),
-        "Max Retries" => form.max_retries.clone(),
-        "Retry Delay (ms)" => form.retry_delay_ms.clone(),
-        "Snipe Delay (ms)" => form.snipe_delay_ms.clone(),
-        "Max Market Cap" => form.max_market_cap.clone(),
-        "Min Liquidity" => form.min_liquidity.clone(),
-        "Max Buy Tax" => form.max_buy_tax.clone(),
-        "Max Sell Tax" => form.max_sell_tax.clone(),
-        _ => String::new(),
-    }
-}
-
 fn field_portfolio<F: Fn(&mut PortfolioSourceForm, String) + 'static>(
     label: &str,
+    value: String,
     mut form: Signal<PortfolioSourceForm>,
     setter: F,
 ) -> Element {
@@ -965,36 +1264,22 @@ fn field_portfolio<F: Fn(&mut PortfolioSourceForm, String) + 'static>(
             label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "{label}" }
             input {
                 style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
-                value: "{value_for_portfolio(label, &form.read())}",
+                value: "{value}",
                 oninput: move |evt| form.with_mut(|f| setter(f, evt.value())),
             }
         }
     }
 }
 
-fn value_for_portfolio(label: &str, form: &PortfolioSourceForm) -> String {
-    match label {
-        "Source Type" => form.source_type.clone(),
-        "Source ID" => form.source_id.clone(),
-        "Chain" => form.chain.clone(),
-        "Wallet Address" => form.wallet_address.clone(),
-        "Exchange Name" => form.exchange_name.clone(),
-        "Protocol Name" => form.protocol_name.clone(),
-        "API Key" => form.api_key.clone(),
-        "API Secret" => form.api_secret.clone(),
-        _ => String::new(),
-    }
-}
-
-fn field_portfolio_chain(mut form: Signal<PortfolioSourceForm>) -> Element {
+fn field_portfolio_chain(language: Language, mut form: Signal<PortfolioSourceForm>) -> Element {
     rsx! {
         div { class: "form-group",
-            label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Chain" }
+            label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.common.chain") } }
             select {
                 style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
                 value: "{form.read().chain}",
                 onchange: move |evt| form.with_mut(|f| f.chain = evt.value()),
-                option { value: "", "Auto Detect" }
+                option { value: "", { t(language, "strategy_forms.portfolio.auto_detect") } }
                 option { value: "ethereum", "Ethereum" }
                 option { value: "polygon", "Polygon" }
                 option { value: "arbitrum", "Arbitrum" }
@@ -1006,16 +1291,16 @@ fn field_portfolio_chain(mut form: Signal<PortfolioSourceForm>) -> Element {
     }
 }
 
-fn field_portfolio_protocol(mut form: Signal<PortfolioSourceForm>) -> Element {
+fn field_portfolio_protocol(language: Language, mut form: Signal<PortfolioSourceForm>) -> Element {
     rsx! {
         div { class: "form-group",
-            label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", "Protocol Name" }
+            label { style: "display:block; color: var(--text-light); margin-bottom: 0.25rem;", { t(language, "strategy_forms.portfolio.protocol_name") } }
             select {
                 style: "width: 100%; padding: 0.5rem; background: var(--primary-dark); border: 1px solid var(--border-color); color: var(--text-light); border-radius: 6px;",
                 value: "{form.read().protocol_name}",
                 onchange: move |evt| form.with_mut(|f| f.protocol_name = evt.value()),
-                option { value: "", "Auto / from source" }
-                option { value: "all", "All Supported" }
+                option { value: "", { t(language, "strategy_forms.portfolio.auto_from_source") } }
+                option { value: "all", { t(language, "strategy_forms.portfolio.all_supported") } }
                 option { value: "aave", "Aave" }
                 option { value: "spark", "Spark" }
                 option { value: "compound", "Compound" }
@@ -1186,4 +1471,29 @@ async fn fetch_portfolio_holdings() -> Result<String, String> {
 #[cfg(target_arch = "wasm32")]
 async fn fetch_onchain_investments() -> Result<String, String> {
     fetch_authed_json("/api/portfolio/onchain/investments").await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn list_portfolio_sources() -> Result<String, String> {
+    fetch_authed_json("/api/portfolio/sources").await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn delete_portfolio_source(source_id: &str) -> Result<String, String> {
+    grpc_text(
+        "DELETE",
+        &format!("/api/portfolio/sources/{}", source_id),
+        None,
+    )
+    .await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn sync_one_portfolio_source(source_id: &str) -> Result<String, String> {
+    send_authed_json(
+        "POST",
+        &format!("/api/portfolio/sources/{}/sync", source_id),
+        Some(serde_json::json!({})),
+    )
+    .await
 }

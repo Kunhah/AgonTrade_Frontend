@@ -89,7 +89,6 @@ fn recommend(risk: RiskAns, goal: GoalAns, horizon: HorizonAns, capital: Capital
 
 #[component]
 pub fn BeginnerGuidePage(lang: Language) -> Element {
-    let _ = lang;
     let mut step = use_signal(|| 1usize);
     let mut risk = use_signal(|| RiskAns::None);
     let mut goal = use_signal(|| GoalAns::None);
@@ -195,6 +194,7 @@ pub fn BeginnerGuidePage(lang: Language) -> Element {
                 } else {
                     RecommendationBlock {
                         rec: recommend(r, g, h, c),
+                        lang,
                     }
                 }
 
@@ -225,11 +225,14 @@ pub fn BeginnerGuidePage(lang: Language) -> Element {
 
             div { style: "margin-top: 1.5rem; padding: 1rem; border: 1px dashed rgba(148,163,184,0.25); border-radius: 12px; color: var(--text-muted); font-size: 0.85rem; line-height: 1.55;",
                 "Want to skip the quiz? "
-                a { href: "/copy-trading", style: "color: #9ef8c7;", "Browse all leaders" }
+                a { href: format!("/{}/copy-trading", lang.as_path()), style: "color: #9ef8c7;", "Browse all leaders" }
                 " · "
-                a { href: "/broker-api-guide", style: "color: #9ef8c7;", "How to connect your exchange (API setup)" }
+                // Language-prefixed path so users land on the live route directly
+                // instead of going through the auto-redirect (which intermittently
+                // bounced to the homepage).
+                a { href: format!("/{}/broker-api-guide", lang.as_path()), style: "color: #9ef8c7;", "How to connect your exchange (API setup)" }
                 " · "
-                a { href: "/backtest", style: "color: #9ef8c7;", "Try a backtest first" }
+                a { href: format!("/{}/backtest", lang.as_path()), style: "color: #9ef8c7;", "Try a backtest first" }
             }
         }
     }
@@ -260,7 +263,9 @@ fn QuestionBlock(title: String, hint: String, options: Vec<(String, bool)>, on_p
 }
 
 #[component]
-fn RecommendationBlock(rec: Recommendation) -> Element {
+fn RecommendationBlock(rec: Recommendation, lang: Language) -> Element {
+    let copy_href = format!("/{}/copy-trading", lang.as_path());
+    let api_guide_href = format!("/{}/broker-api-guide", lang.as_path());
     rsx! {
         div { style: "display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;",
             h2 { style: "margin: 0; font-size: 1.25rem; color: #9ef8c7;", "Your match: {rec.handle}" }
@@ -279,10 +284,12 @@ fn RecommendationBlock(rec: Recommendation) -> Element {
             }
         }
         div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
-            a { href: "/copy-trading", style: "padding: 0.6rem 1.1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; text-decoration: none;",
+            a { href: "{copy_href}", style: "padding: 0.6rem 1.1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; text-decoration: none;",
                 "Go follow {rec.handle} →"
             }
-            a { href: "/broker-api-guide", style: "padding: 0.6rem 1.1rem; border-radius: 8px; background: transparent; color: var(--text-primary); border: 1px solid rgba(148,163,184,0.4); text-decoration: none;",
+            // Language-prefixed path so the API tutorial loads directly without
+            // hitting the auto-redirect.
+            a { href: "{api_guide_href}", style: "padding: 0.6rem 1.1rem; border-radius: 8px; background: transparent; color: var(--text-primary); border: 1px solid rgba(148,163,184,0.4); text-decoration: none;",
                 "Set up exchange API first"
             }
         }

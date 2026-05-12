@@ -9,217 +9,286 @@ use wasm_bindgen_futures::spawn_local;
 use crate::utils::grpc_proxy::grpc_text;
 
 const BOT_FORM_CSS: &str = r#"
+    /* ── Shell ────────────────────────────────────────────────────────── */
     .bot-form-shell {
         position: relative;
-        overflow: hidden;
     }
 
-    .bot-form-shell::before {
-        content: '';
-        position: absolute;
-        inset: 0;
-        background:
-            radial-gradient(circle at top right, rgba(0, 182, 133, 0.10), transparent 28%),
-            linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px);
-        background-size: auto, 44px 44px;
-        mask-image: linear-gradient(180deg, rgba(0,0,0,0.38), transparent 88%);
-        pointer-events: none;
-    }
-
-    .bot-form-shell > * {
-        position: relative;
-        z-index: 1;
-    }
-
-    .bot-form-section {
-        margin-top: 1.4rem;
-        padding: 1.1rem 1.15rem 1.2rem;
-        border-radius: 16px;
-        border: 1px solid rgba(211, 223, 236, 0.08);
-        background: rgba(255, 255, 255, 0.025);
-    }
-
-    .bot-form-section--accent {
-        border-color: rgba(63, 207, 155, 0.22);
-        background:
-            linear-gradient(180deg, rgba(6, 14, 22, 0.94), rgba(4, 9, 14, 0.94)),
-            radial-gradient(circle at 95% 10%, rgba(63, 207, 155, 0.18), transparent 45%);
-    }
-
-    .bot-form-section__head {
+    .bot-form-shell .form-grid {
         display: grid;
-        gap: 0.2rem;
-        margin-bottom: 0.85rem;
+        grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+        gap: 1rem 1.1rem;
     }
 
-    .bot-form-section__num {
+    .bot-form-shell .form-group {
+        margin-bottom: 0;
+    }
+
+    /* ── Page header (title + subtitle) ───────────────────────────────── */
+    .bot-form-heading {
+        margin: 0;
+        font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+        font-size: 1.65rem;
+        font-weight: 700;
+        letter-spacing: -0.02em;
+        color: var(--text-light);
+        line-height: 1.2;
+    }
+
+    .bot-form-heading__kicker {
+        display: inline-block;
+        margin-bottom: 0.55rem;
+        padding: 0.18rem 0.55rem;
+        border-radius: 999px;
+        background: rgba(63, 207, 155, 0.12);
+        color: var(--accent-green);
         font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-        font-size: 0.7rem;
+        font-size: 0.68rem;
+        font-weight: 700;
+        letter-spacing: 0.16em;
+        text-transform: uppercase;
+    }
+
+    .bot-form-subheading {
+        margin: 0.65rem 0 0;
+        color: var(--text-muted);
+        font-size: 0.96rem;
+        line-height: 1.55;
+        max-width: 60ch;
+    }
+
+    /* ── Stage groupings (basics vs advanced) ─────────────────────────── */
+    /* Visual containers only — they cluster sections so a beginner can see
+       the must-fill area as one block, with advanced power-user controls
+       clearly set apart below. No functional change. */
+    .bot-form-stage {
+        position: relative;
+        margin-top: 1.6rem;
+    }
+
+    .bot-form-stage--basics {
+        padding: 1.25rem 1.25rem 1.4rem;
+        border-radius: 22px;
+        border: 1px solid rgba(63, 207, 155, 0.18);
+        background:
+            linear-gradient(180deg, rgba(8, 18, 28, 0.45), rgba(4, 9, 14, 0.35)),
+            radial-gradient(circle at 0% 0%, rgba(63, 207, 155, 0.07), transparent 55%);
+    }
+
+    .bot-form-stage--advanced {
+        margin-top: 2.4rem;
+        padding: 1.1rem 1.25rem 1.4rem;
+        border-radius: 22px;
+        border: 1px dashed rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.012);
+    }
+
+    /* Sections inside basics keep their own border but lose the heavy top
+       margin so they cluster tighter under the stage label. */
+    .bot-form-stage--basics > .bot-form-section:first-of-type,
+    .bot-form-stage--advanced > .bot-form-section:first-of-type {
+        margin-top: 0.6rem;
+    }
+
+    .bot-form-stage__label {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: 0.55rem 0.85rem;
+        padding: 0.15rem 0.2rem 0.3rem;
+        border-bottom: 1px solid rgba(255, 255, 255, 0.06);
+    }
+
+    .bot-form-stage--basics .bot-form-stage__label {
+        border-bottom-color: rgba(63, 207, 155, 0.22);
+    }
+
+    .bot-form-stage__kicker {
+        display: inline-block;
+        padding: 0.2rem 0.6rem;
+        border-radius: 999px;
+        font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+        font-size: 0.66rem;
         font-weight: 700;
         letter-spacing: 0.18em;
         text-transform: uppercase;
-        color: rgba(63, 207, 155, 0.75);
+    }
+
+    .bot-form-stage--basics .bot-form-stage__kicker {
+        background: rgba(63, 207, 155, 0.18);
+        color: var(--accent-green);
+    }
+
+    .bot-form-stage--advanced .bot-form-stage__kicker {
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--text-muted);
+    }
+
+    .bot-form-stage__title {
+        font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
+        font-size: 1.04rem;
+        font-weight: 700;
+        letter-spacing: -0.01em;
+        color: var(--text-light);
+    }
+
+    .bot-form-stage--advanced .bot-form-stage__title {
+        color: rgba(237, 243, 248, 0.78);
+    }
+
+    .bot-form-stage__hint {
+        margin: 0.55rem 0 0.2rem;
+        color: var(--text-muted);
+        font-size: 0.86rem;
+        line-height: 1.5;
+        max-width: 60ch;
+    }
+
+    @media (max-width: 640px) {
+        .bot-form-stage--basics,
+        .bot-form-stage--advanced {
+            padding: 1rem 1rem 1.15rem;
+            border-radius: 18px;
+        }
+    }
+
+    /* ── Section card ─────────────────────────────────────────────────── */
+    .bot-form-section {
+        position: relative;
+        margin-top: 1.5rem;
+        padding: 1.25rem 1.4rem 1.35rem 1.5rem;
+        border-radius: 18px;
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        background: rgba(255, 255, 255, 0.018);
+        transition: border-color 180ms ease, background 180ms ease;
+    }
+
+    .bot-form-section::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 1.4rem;
+        bottom: 1.4rem;
+        width: 3px;
+        border-radius: 0 3px 3px 0;
+        background: linear-gradient(180deg, var(--accent-green) 0%, transparent 95%);
+        opacity: 0.55;
+    }
+
+    .bot-form-section:hover {
+        border-color: rgba(255, 255, 255, 0.1);
+    }
+
+    .bot-form-section--accent {
+        border-color: rgba(63, 207, 155, 0.28);
+        background:
+            linear-gradient(180deg, rgba(8, 18, 28, 0.65), rgba(4, 9, 14, 0.6)),
+            radial-gradient(circle at 92% 0%, rgba(63, 207, 155, 0.16), transparent 60%);
+    }
+
+    .bot-form-section--accent::before {
+        opacity: 0.9;
+    }
+
+    .bot-form-section--collapsible {
+        padding-left: 1.4rem;
+    }
+
+    .bot-form-section--collapsible::before {
+        background: linear-gradient(180deg, var(--text-muted) 0%, transparent 95%);
+        opacity: 0.3;
+    }
+
+    .bot-form-section--collapsible[open]::before {
+        background: linear-gradient(180deg, var(--accent-green) 0%, transparent 95%);
+        opacity: 0.55;
+    }
+
+    /* ── Section header (number bubble + title + desc) ────────────────── */
+    .bot-form-section__head {
+        display: flex;
+        align-items: flex-start;
+        gap: 0.85rem;
+        margin-bottom: 1.05rem;
+    }
+
+    .bot-form-section__num {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.95rem;
+        height: 1.95rem;
+        border-radius: 999px;
+        background: rgba(63, 207, 155, 0.12);
+        color: var(--accent-green);
+        font-family: "IBM Plex Mono", monospace;
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.02em;
+    }
+
+    .bot-form-section__head-text {
+        flex: 1 1 auto;
+        min-width: 0;
+        padding-top: 0.1rem;
     }
 
     .bot-form-section__title {
         font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-        font-size: 1.18rem;
+        font-size: 1.08rem;
         font-weight: 700;
-        letter-spacing: -0.015em;
+        letter-spacing: -0.01em;
         color: var(--text-light);
+        line-height: 1.3;
     }
 
     .bot-form-section__desc {
-        margin: 0;
-        color: rgba(223, 232, 228, 0.72);
-        font-size: 0.9rem;
-        line-height: 1.55;
+        margin: 0.2rem 0 0;
+        color: var(--text-muted);
+        font-size: 0.86rem;
+        line-height: 1.5;
     }
 
-    .bot-form-chip-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.55rem;
-    }
-
-    .bot-form-chip {
-        flex: 1 1 14rem;
-        min-width: 12rem;
-        padding: 0.85rem 1rem;
-        border-radius: 16px;
-        border: 1px solid rgba(0, 104, 78, 0.9);
-        background: linear-gradient(180deg, rgba(0, 43, 33, 0.98), rgba(1, 20, 17, 0.98));
-        color: rgba(218, 255, 241, 0.88);
-        cursor: pointer;
-        text-align: left;
-        font-weight: 700;
-        line-height: 1.4;
-        transition: transform 140ms ease, border-color 140ms ease, background 140ms ease, color 140ms ease, box-shadow 140ms ease;
-    }
-
-    .bot-form-chip__title {
+    /* ── Field labels & inputs ────────────────────────────────────────── */
+    .bot-form-field-label {
         display: block;
-        font-size: 0.95rem;
-        margin-bottom: 0.2rem;
-    }
-
-    .bot-form-chip__sub {
-        display: block;
-        font-weight: 500;
-        font-size: 0.82rem;
-        color: rgba(218, 255, 241, 0.62);
-    }
-
-    .bot-form-chip:hover {
-        transform: translateY(-1px);
-        border-color: rgba(0, 182, 133, 0.34);
-        color: #f8fafc;
-        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
-    }
-
-    .bot-form-chip.is-active {
-        border-color: rgba(74, 222, 128, 0.86);
-        background: linear-gradient(135deg, rgba(0, 125, 86, 0.98), rgba(0, 83, 65, 0.98));
-        color: #f8fafc;
-        box-shadow: inset 0 0 0 1px rgba(209, 250, 229, 0.18), 0 12px 28px rgba(0, 0, 0, 0.24);
-    }
-
-    .bot-form-chip.is-active .bot-form-chip__sub {
-        color: rgba(220, 252, 231, 0.85);
-    }
-
-    .bot-form-tf-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 0.4rem;
-        margin-top: 0.45rem;
-    }
-
-    .bot-form-tf-chip {
-        padding: 0.42rem 0.85rem;
-        border-radius: 999px;
-        border: 1px solid rgba(0, 104, 78, 0.7);
-        background: rgba(1, 20, 17, 0.6);
-        color: rgba(218, 255, 241, 0.78);
-        cursor: pointer;
-        font-family: "IBM Plex Mono", monospace;
-        font-size: 0.78rem;
-        font-weight: 700;
-        letter-spacing: 0.06em;
-    }
-
-    .bot-form-tf-chip.is-active {
-        border-color: rgba(74, 222, 128, 0.86);
-        background: linear-gradient(135deg, rgba(0, 125, 86, 0.98), rgba(0, 83, 65, 0.98));
-        color: #f8fafc;
-    }
-
-    .bot-form-submit-btn {
-        margin-top: 0.95rem;
-        min-width: 13rem;
-        padding: 1rem 1.4rem;
-        border-radius: 22px;
-        border: 1px solid rgba(74, 222, 128, 0.72);
-        background: linear-gradient(135deg, rgba(0, 125, 86, 0.98), rgba(0, 70, 55, 0.98));
-        color: #f8fafc;
-        cursor: pointer;
-        font-weight: 800;
-        letter-spacing: 0.02em;
-        box-shadow: inset 0 0 0 1px rgba(0, 182, 133, 0.10), 0 12px 30px rgba(0, 0, 0, 0.22);
-    }
-
-    .bot-form-secondary-btn {
-        min-width: 10rem;
-        padding: 0.9rem 1.25rem;
-        border-radius: 18px;
-        border: 1px solid rgba(0, 116, 86, 0.72);
-        background: linear-gradient(180deg, rgba(0, 67, 50, 0.96), rgba(1, 28, 23, 0.98));
-        color: #f8fafc;
-        cursor: pointer;
-        font-weight: 700;
-        transition: transform 140ms ease, opacity 140ms ease, box-shadow 140ms ease;
-    }
-
-    .bot-form-secondary-btn:hover {
-        transform: translateY(-1px);
-        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.18);
-    }
-
-    .bot-form-submit-btn:disabled,
-    .bot-form-secondary-btn:disabled {
-        cursor: not-allowed;
-        opacity: 0.48;
-        transform: none;
-        box-shadow: none;
+        margin-bottom: 0.45rem;
+        font-family: "IBM Plex Sans", "Inter", sans-serif;
+        font-size: 0.84rem;
+        font-weight: 600;
+        letter-spacing: 0;
+        text-transform: none;
+        color: rgba(237, 243, 248, 0.88);
     }
 
     .bot-form-field,
     .bot-form-shell .bot-form-field {
         width: 100%;
-        padding: 0.65rem 0.8rem;
-        background: rgba(4, 10, 16, 0.85);
-        border: 1px solid rgba(211, 223, 236, 0.08);
+        padding: 0.7rem 0.85rem;
+        background: rgba(4, 10, 16, 0.7);
+        border: 1px solid rgba(255, 255, 255, 0.08);
         color: var(--text-light);
-        border-radius: 12px;
+        border-radius: 11px;
         font-family: "IBM Plex Sans", "Inter", sans-serif;
-        font-size: 0.95rem;
+        font-size: 0.94rem;
         transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
     }
 
     .bot-form-field:hover {
-        border-color: rgba(141, 227, 187, 0.2);
+        border-color: rgba(141, 227, 187, 0.22);
     }
 
     .bot-form-field:focus,
     .bot-form-field:focus-visible {
         outline: none;
-        border-color: rgba(74, 222, 128, 0.55);
-        background: rgba(6, 14, 22, 0.95);
+        border-color: rgba(74, 222, 128, 0.6);
+        background: rgba(6, 14, 22, 0.92);
         box-shadow: 0 0 0 3px rgba(63, 207, 155, 0.14);
     }
 
     .bot-form-field::placeholder {
-        color: rgba(170, 189, 179, 0.4);
+        color: rgba(170, 189, 179, 0.42);
     }
 
     .bot-form-field--mono {
@@ -228,40 +297,301 @@ const BOT_FORM_CSS: &str = r#"
         letter-spacing: 0.01em;
     }
 
-    .bot-form-field-label {
-        display: block;
-        margin-bottom: 0.35rem;
-        font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-        font-size: 0.7rem;
-        font-weight: 700;
-        letter-spacing: 0.14em;
-        text-transform: uppercase;
-        color: rgba(170, 189, 179, 0.72);
+    /* ── Mode chips (paper / live) — large, prominent ────────────────── */
+    .bot-form-chip-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.6rem;
     }
 
-    .bot-form-hint-panel {
-        padding: 0.8rem 1rem;
+    .bot-form-chip {
+        flex: 1 1 14rem;
+        min-width: 12rem;
+        padding: 0.85rem 1rem;
         border-radius: 14px;
-        border: 1px solid rgba(211, 223, 236, 0.08);
-        background: rgba(255, 255, 255, 0.025);
-        color: rgba(223, 232, 228, 0.72);
-        font-size: 0.9rem;
-        line-height: 1.55;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.022);
+        color: var(--text-muted);
+        cursor: pointer;
+        text-align: left;
+        font-weight: 600;
+        line-height: 1.4;
+        transition: transform 140ms ease, border-color 140ms ease, background 140ms ease, color 140ms ease, box-shadow 140ms ease;
     }
 
-    .bot-form-hint-panel strong {
+    .bot-form-chip__title {
+        display: block;
+        font-size: 0.96rem;
+        font-weight: 700;
+        margin-bottom: 0.2rem;
         color: var(--text-light);
     }
 
-    .bot-form-review {
-        padding: 1rem 1.15rem;
-        border-radius: 16px;
-        border: 1px solid rgba(63, 207, 155, 0.22);
-        background:
-            linear-gradient(180deg, rgba(6, 14, 22, 0.94), rgba(4, 9, 14, 0.94)),
-            radial-gradient(circle at 95% 10%, rgba(63, 207, 155, 0.18), transparent 45%);
+    .bot-form-chip__sub {
+        display: block;
+        font-weight: 500;
+        font-size: 0.82rem;
+        color: var(--text-muted);
+        line-height: 1.45;
+    }
+
+    .bot-form-chip:hover {
+        transform: translateY(-1px);
+        border-color: rgba(63, 207, 155, 0.32);
+        background: rgba(63, 207, 155, 0.04);
+    }
+
+    .bot-form-chip.is-active {
+        border-color: rgba(74, 222, 128, 0.7);
+        background: linear-gradient(135deg, rgba(63, 207, 155, 0.18), rgba(63, 207, 155, 0.06));
+        color: var(--text-light);
+        box-shadow: 0 0 0 1px rgba(63, 207, 155, 0.18), 0 8px 24px rgba(0, 0, 0, 0.18);
+    }
+
+    .bot-form-chip.is-active .bot-form-chip__title {
+        color: var(--text-light);
+    }
+
+    .bot-form-chip.is-active .bot-form-chip__sub {
+        color: rgba(237, 243, 248, 0.78);
+    }
+
+    /* ── Compact preset chips (style/risk) — 3 across when wide ──────── */
+    .bot-form-preset-row {
         display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
         gap: 0.55rem;
+    }
+
+    .bot-form-preset-row .bot-form-chip {
+        flex: 1;
+        min-width: 0;
+        padding: 0.7rem 0.85rem;
+    }
+
+    .bot-form-preset-row .bot-form-chip__title {
+        font-size: 0.92rem;
+    }
+
+    .bot-form-preset-row .bot-form-chip__sub {
+        font-size: 0.78rem;
+    }
+
+    /* ── Timeframe pills ──────────────────────────────────────────────── */
+    .bot-form-tf-row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.35rem;
+        margin-top: 0.5rem;
+    }
+
+    .bot-form-tf-chip {
+        padding: 0.4rem 0.85rem;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.022);
+        color: var(--text-muted);
+        cursor: pointer;
+        font-family: "IBM Plex Mono", monospace;
+        font-size: 0.78rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+    }
+
+    .bot-form-tf-chip:hover {
+        border-color: rgba(63, 207, 155, 0.32);
+        color: var(--text-light);
+    }
+
+    .bot-form-tf-chip.is-active {
+        border-color: rgba(74, 222, 128, 0.6);
+        background: rgba(63, 207, 155, 0.16);
+        color: var(--text-light);
+    }
+
+    /* ── Buttons ──────────────────────────────────────────────────────── */
+    .bot-form-actions {
+        display: flex;
+        gap: 0.7rem;
+        flex-wrap: wrap;
+        align-items: center;
+        margin-top: 1.2rem;
+    }
+
+    .bot-form-submit-btn {
+        flex: 1 1 14rem;
+        max-width: 22rem;
+        padding: 1rem 1.4rem;
+        border-radius: 14px;
+        border: 1px solid rgba(74, 222, 128, 0.55);
+        background: linear-gradient(135deg, rgba(63, 207, 155, 0.95), rgba(0, 152, 110, 0.95));
+        color: #04130d;
+        cursor: pointer;
+        font-weight: 800;
+        font-size: 0.98rem;
+        letter-spacing: 0.01em;
+        box-shadow: 0 12px 28px rgba(0, 152, 110, 0.28), inset 0 0 0 1px rgba(255, 255, 255, 0.16);
+        transition: transform 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+    }
+
+    .bot-form-submit-btn:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 16px 36px rgba(0, 152, 110, 0.36), inset 0 0 0 1px rgba(255, 255, 255, 0.22);
+    }
+
+    .bot-form-secondary-btn {
+        padding: 0.85rem 1.2rem;
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.1);
+        background: rgba(255, 255, 255, 0.03);
+        color: var(--text-light);
+        cursor: pointer;
+        font-weight: 600;
+        font-size: 0.9rem;
+        transition: transform 140ms ease, border-color 140ms ease, background 140ms ease, opacity 140ms ease;
+    }
+
+    .bot-form-secondary-btn:hover {
+        transform: translateY(-1px);
+        border-color: rgba(63, 207, 155, 0.4);
+        background: rgba(63, 207, 155, 0.06);
+    }
+
+    .bot-form-submit-btn:disabled,
+    .bot-form-secondary-btn:disabled {
+        cursor: not-allowed;
+        opacity: 0.45;
+        transform: none;
+        box-shadow: none;
+    }
+
+    /* ── Hint / info panels ───────────────────────────────────────────── */
+    .bot-form-hint-panel {
+        padding: 0.85rem 1rem;
+        border-radius: 12px;
+        border: 1px solid rgba(63, 207, 155, 0.18);
+        background: rgba(63, 207, 155, 0.05);
+        color: rgba(223, 232, 228, 0.85);
+        font-size: 0.88rem;
+        line-height: 1.55;
+    }
+
+    .bot-form-hint-panel.is-error {
+        border-color: rgba(239, 68, 68, 0.45);
+        background: rgba(239, 68, 68, 0.10);
+        color: #fecaca;
+    }
+
+    .bot-form-hint-panel.is-success {
+        border-color: rgba(63, 207, 155, 0.50);
+        background: rgba(63, 207, 155, 0.12);
+        color: #d1fae5;
+    }
+
+    /* ── Backtest / Monte Carlo inline result cards ──────────────────── */
+    .bot-form-result-card {
+        margin-top: 0.85rem;
+        padding: 1rem 1.1rem;
+        border-radius: 14px;
+        border: 1px solid rgba(148, 163, 184, 0.18);
+        background: linear-gradient(180deg, rgba(15, 23, 42, 0.65), rgba(15, 23, 42, 0.45));
+    }
+    .bot-form-result-card__title {
+        color: #f8fafc;
+        font-weight: 800;
+        font-size: 1rem;
+    }
+    .bot-form-result-card__headline {
+        font-size: 1.55rem;
+        font-weight: 800;
+        margin-top: 0.6rem;
+    }
+    .bot-form-result-card__headline.positive { color: #22c55e; }
+    .bot-form-result-card__headline.negative { color: #ef4444; }
+    .bot-form-result-card__headline.neutral  { color: #f8fafc; }
+    .bot-form-result-card__sub {
+        color: rgba(203, 213, 225, 0.78);
+        font-size: 0.84rem;
+        margin-top: 0.3rem;
+    }
+    .bot-form-result-card__metrics {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 0.65rem;
+        margin-top: 0.85rem;
+    }
+    .bot-form-result-card__metric {
+        padding: 0.7rem 0.8rem;
+        border-radius: 12px;
+        background: rgba(30, 41, 59, 0.65);
+        border: 1px solid rgba(148, 163, 184, 0.10);
+    }
+    .bot-form-result-card__metric-label {
+        color: rgba(148, 163, 184, 0.70);
+        font-size: 0.7rem;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+    }
+    .bot-form-result-card__metric-value {
+        color: #f8fafc;
+        font-weight: 700;
+        font-size: 1rem;
+        margin-top: 0.25rem;
+    }
+    .bot-form-result-card__metric-value.positive { color: #22c55e; }
+    .bot-form-result-card__metric-value.negative { color: #ef4444; }
+    .bot-form-result-card__bars {
+        display: grid;
+        gap: 0.45rem;
+        margin-top: 0.65rem;
+    }
+    .bot-form-result-card__bar-row {
+        display: grid;
+        grid-template-columns: 110px 1fr 60px;
+        gap: 0.6rem;
+        align-items: center;
+        font-size: 0.76rem;
+    }
+    .bot-form-result-card__bar-track {
+        height: 10px;
+        background: rgba(148, 163, 184, 0.14);
+        border-radius: 999px;
+        overflow: hidden;
+    }
+    .bot-form-result-card__bar-fill {
+        height: 100%;
+        background: linear-gradient(90deg, #00c896, #4dd0e1);
+    }
+    .bot-form-result-card__bar-fill.loss {
+        background: linear-gradient(90deg, #ef4444, #f59e0b);
+    }
+    .bot-form-result-card__range {
+        color: rgba(203, 213, 225, 0.78);
+        font-family: 'IBM Plex Mono', monospace;
+    }
+    .bot-form-result-card__count {
+        color: #f8fafc;
+        text-align: right;
+        font-family: 'IBM Plex Mono', monospace;
+    }
+
+    .bot-form-hint-panel strong {
+        display: block;
+        color: var(--text-light);
+        font-size: 0.9rem;
+        margin-bottom: 0.15rem;
+    }
+
+    .bot-form-hint-panel p {
+        margin: 0;
+    }
+
+    /* ── Review summary (last card before submit) ─────────────────────── */
+    .bot-form-review {
+        margin: 0;
+        display: grid;
+        gap: 0.65rem;
     }
 
     .bot-form-review__kicker {
@@ -271,27 +601,23 @@ const BOT_FORM_CSS: &str = r#"
         font-weight: 700;
         letter-spacing: 0.18em;
         text-transform: uppercase;
-        color: rgba(63, 207, 155, 0.85);
+        color: var(--accent-green);
     }
 
     .bot-form-review__row {
         display: grid;
         grid-template-columns: minmax(110px, 140px) 1fr;
-        gap: 0.75rem;
-        color: rgba(223, 232, 228, 0.82);
-        font-size: 0.9rem;
+        gap: 0.85rem;
+        align-items: baseline;
+        font-size: 0.92rem;
         line-height: 1.5;
     }
 
     .bot-form-review__row > dt {
         margin: 0;
-        font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-        font-size: 0.72rem;
-        font-weight: 700;
-        letter-spacing: 0.12em;
-        text-transform: uppercase;
-        color: rgba(170, 189, 179, 0.62);
-        align-self: start;
+        font-size: 0.84rem;
+        font-weight: 500;
+        color: var(--text-muted);
     }
 
     .bot-form-review__row > dd {
@@ -300,22 +626,24 @@ const BOT_FORM_CSS: &str = r#"
         font-weight: 600;
     }
 
+    /* ── Checkbox row ─────────────────────────────────────────────────── */
     .bot-form-checkbox-row {
         display: flex;
         align-items: center;
-        gap: 0.6rem;
-        padding: 0.6rem 0.8rem;
-        border-radius: 12px;
-        border: 1px solid rgba(211, 223, 236, 0.08);
-        background: rgba(255, 255, 255, 0.025);
+        gap: 0.65rem;
+        padding: 0.65rem 0.85rem;
+        border-radius: 11px;
+        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: rgba(255, 255, 255, 0.022);
         color: var(--text-light);
         cursor: pointer;
+        font-size: 0.9rem;
         transition: border-color 140ms ease, background 140ms ease;
     }
 
     .bot-form-checkbox-row:hover {
-        border-color: rgba(141, 227, 187, 0.22);
-        background: rgba(255, 255, 255, 0.04);
+        border-color: rgba(63, 207, 155, 0.28);
+        background: rgba(63, 207, 155, 0.04);
     }
 
     .bot-form-checkbox-row input[type="checkbox"] {
@@ -324,49 +652,25 @@ const BOT_FORM_CSS: &str = r#"
         height: 16px;
     }
 
-    .bot-form-heading {
-        margin: 0 0 0.4rem;
-        font-family: "Space Grotesk", "IBM Plex Sans", sans-serif;
-        font-size: 1.55rem;
-        font-weight: 700;
-        letter-spacing: -0.02em;
-        color: var(--text-light);
-    }
-
-    .bot-form-subheading {
-        margin: 0 0 0.4rem;
-        color: rgba(223, 232, 228, 0.72);
-        font-size: 0.95rem;
-        line-height: 1.55;
-    }
-
-    .bot-form-heading__kicker {
-        display: block;
-        margin-bottom: 0.25rem;
-        font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-        font-size: 0.7rem;
-        font-weight: 700;
-        letter-spacing: 0.2em;
-        text-transform: uppercase;
-        color: rgba(63, 207, 155, 0.75);
-    }
-
+    /* ── Code block / JSON ────────────────────────────────────────────── */
     .bot-form-code {
         background: rgba(4, 10, 16, 0.92);
         color: var(--text-light);
-        padding: 0.85rem 1rem;
-        border-radius: 12px;
-        border: 1px solid rgba(211, 223, 236, 0.08);
+        padding: 0.95rem 1.05rem;
+        border-radius: 11px;
+        border: 1px solid rgba(255, 255, 255, 0.06);
         overflow-x: auto;
         font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
-        font-size: 0.82rem;
+        font-size: 0.84rem;
         line-height: 1.55;
+        white-space: pre;
     }
 
+    /* ── Validation errors ────────────────────────────────────────────── */
     .bot-form-errors {
-        padding: 0.7rem 0.9rem;
-        border-radius: 12px;
-        border: 1px solid rgba(255, 71, 87, 0.28);
+        padding: 0.75rem 0.95rem;
+        border-radius: 11px;
+        border: 1px solid rgba(255, 71, 87, 0.3);
         background: rgba(255, 71, 87, 0.06);
         color: #ffb3ba;
     }
@@ -374,53 +678,322 @@ const BOT_FORM_CSS: &str = r#"
     .bot-form-errors small {
         display: block;
         color: #ffb3ba;
-        font-size: 0.88rem;
+        font-size: 0.86rem;
         line-height: 1.55;
     }
 
+    /* ── JSON docs panel ──────────────────────────────────────────────── */
     .bot-form-doc {
         display: grid;
         gap: 0.85rem;
-        margin-top: 0.6rem;
+        margin-top: 0.85rem;
     }
 
     .bot-form-doc-group {
-        padding: 0.75rem 0.95rem;
-        border-radius: 12px;
-        border: 1px solid rgba(211, 223, 236, 0.08);
-        background: rgba(4, 10, 16, 0.55);
+        padding: 0.85rem 1rem;
+        border-radius: 11px;
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        background: rgba(4, 10, 16, 0.45);
     }
 
     .bot-form-doc-group h5 {
-        margin: 0 0 0.35rem;
-        font-family: "IBM Plex Mono", monospace;
-        font-size: 0.72rem;
-        letter-spacing: 0.16em;
-        text-transform: uppercase;
-        color: rgba(63, 207, 155, 0.78);
+        margin: 0 0 0.5rem;
+        font-family: "IBM Plex Sans", "Inter", sans-serif;
+        font-size: 0.86rem;
+        font-weight: 700;
+        letter-spacing: 0;
+        text-transform: none;
+        color: var(--accent-green-light);
     }
 
     .bot-form-doc-group ul {
         margin: 0;
         padding: 0 0 0 1.1rem;
-        color: rgba(223, 232, 228, 0.85);
+        color: rgba(223, 232, 228, 0.82);
         font-size: 0.86rem;
-        line-height: 1.6;
+        line-height: 1.65;
     }
 
     .bot-form-doc-group code {
         font-family: "IBM Plex Mono", monospace;
-        color: var(--accent-green-light, #5eead4);
+        color: var(--accent-green-light);
         font-size: 0.82rem;
+        background: rgba(63, 207, 155, 0.08);
+        padding: 0.05rem 0.3rem;
+        border-radius: 4px;
     }
 
+    /* ── Disclosures ──────────────────────────────────────────────────── */
     .bot-form-disclosure-summary {
         cursor: pointer;
+        color: var(--accent-green-light);
+        font-weight: 600;
+        font-size: 0.9rem;
+        padding: 0.3rem 0;
+        user-select: none;
+        list-style: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+    }
+
+    .bot-form-disclosure-summary::-webkit-details-marker {
+        display: none;
+    }
+
+    .bot-form-disclosure-summary::before {
+        content: '+';
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.05rem;
+        height: 1.05rem;
+        border-radius: 999px;
+        background: rgba(63, 207, 155, 0.14);
         color: var(--accent-green);
         font-weight: 700;
-        font-size: 0.92rem;
-        padding: 0.25rem 0;
-        user-select: none;
+        font-size: 0.78rem;
+        transition: transform 140ms ease, background 140ms ease;
+    }
+
+    details[open] > .bot-form-disclosure-summary::before {
+        content: '−';
+        background: rgba(63, 207, 155, 0.22);
+    }
+
+    /* ── Per-field help: hover tooltip on a "?" badge ─────────────────── */
+    .bot-form-help-tip {
+        position: relative;
+        display: inline-flex;
+        align-items: center;
+        margin-top: 0.5rem;
+        cursor: help;
+        outline: none;
+    }
+
+    .bot-form-help-tip__icon {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.1rem;
+        height: 1.1rem;
+        border-radius: 999px;
+        background: rgba(255, 255, 255, 0.06);
+        color: var(--text-muted);
+        font-family: "IBM Plex Sans", "Inter", sans-serif;
+        font-weight: 700;
+        font-size: 0.75rem;
+        line-height: 1;
+        transition: background 140ms ease, color 140ms ease;
+    }
+
+    .bot-form-help-tip:hover .bot-form-help-tip__icon,
+    .bot-form-help-tip:focus .bot-form-help-tip__icon,
+    .bot-form-help-tip:focus-within .bot-form-help-tip__icon {
+        background: rgba(63, 207, 155, 0.22);
+        color: var(--accent-green);
+    }
+
+    .bot-form-help-tip__body {
+        position: absolute;
+        left: 0;
+        bottom: calc(100% + 8px);
+        z-index: 50;
+        width: max-content;
+        max-width: min(320px, calc(100vw - 2rem));
+        padding: 0.65rem 0.8rem;
+        border-radius: 10px;
+        background: rgba(4, 10, 16, 0.98);
+        border: 1px solid rgba(63, 207, 155, 0.32);
+        color: var(--text-light);
+        font-size: 0.84rem;
+        font-weight: 400;
+        line-height: 1.5;
+        text-transform: none;
+        letter-spacing: 0;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+        opacity: 0;
+        visibility: hidden;
+        transform: translateY(4px);
+        transition: opacity 140ms ease, transform 140ms ease, visibility 140ms ease;
+        pointer-events: none;
+        white-space: normal;
+        text-align: left;
+    }
+
+    .bot-form-help-tip__body::after {
+        content: '';
+        position: absolute;
+        top: 100%;
+        left: 12px;
+        border: 6px solid transparent;
+        border-top-color: rgba(63, 207, 155, 0.32);
+    }
+
+    .bot-form-help-tip:hover .bot-form-help-tip__body,
+    .bot-form-help-tip:focus .bot-form-help-tip__body,
+    .bot-form-help-tip:focus-within .bot-form-help-tip__body {
+        opacity: 1;
+        visibility: visible;
+        transform: translateY(0);
+    }
+
+    /* ── Inline helper links (under broker dropdown) ──────────────────── */
+    .bot-form-inline-link,
+    .bot-form-inline-link:visited {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.25rem;
+        padding: 0;
+        background: none;
+        border: none;
+        color: var(--accent-green-light);
+        text-decoration: none;
+        font-family: inherit;
+        font-size: 0.82rem;
+        font-weight: 600;
+        cursor: pointer;
+    }
+
+    .bot-form-inline-link:hover,
+    .bot-form-inline-link:focus {
+        color: var(--text-light);
+        text-decoration: underline;
+    }
+
+    .bot-form-inline-link::after {
+        content: '→';
+        font-weight: 700;
+        opacity: 0.7;
+        transition: transform 140ms ease;
+    }
+
+    .bot-form-inline-link:hover::after {
+        transform: translateX(2px);
+        opacity: 1;
+    }
+
+    .bot-form-inline-link--button {
+        outline: none;
+    }
+
+    /* ── Required-field marker (red "*" after label) ──────────────────── */
+    .bot-form-required-mark {
+        margin-left: 0.25rem;
+        color: var(--danger-color, #ff4757);
+        font-weight: 700;
+        cursor: help;
+    }
+
+    /* ── Register-broker-credential CTA strip ─────────────────────────── */
+    .bot-form-register-strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.6rem 0.9rem;
+        align-items: center;
+        margin-bottom: 1rem;
+        padding: 0.75rem 0.9rem;
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        background: rgba(255, 255, 255, 0.018);
+    }
+
+    .bot-form-register-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.45rem;
+        padding: 0.55rem 0.95rem;
+        border-radius: 10px;
+        border: 1px dashed rgba(63, 207, 155, 0.5);
+        background: rgba(63, 207, 155, 0.06);
+        color: var(--accent-green-light);
+        font-weight: 600;
+        font-size: 0.88rem;
+        text-decoration: none;
+        white-space: nowrap;
+        transition: border-color 140ms ease, background 140ms ease, color 140ms ease, transform 140ms ease;
+    }
+
+    .bot-form-register-btn:hover {
+        border-style: solid;
+        border-color: rgba(74, 222, 128, 0.7);
+        background: rgba(63, 207, 155, 0.14);
+        color: var(--text-light);
+        transform: translateY(-1px);
+    }
+
+    .bot-form-register-btn__plus {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.1rem;
+        height: 1.1rem;
+        border-radius: 999px;
+        background: rgba(63, 207, 155, 0.22);
+        color: var(--accent-green);
+        font-weight: 800;
+        font-size: 0.86rem;
+        line-height: 1;
+    }
+
+    /* Stronger emphasis when the user has zero saved keys for the broker. */
+    .bot-form-register-btn--accent {
+        border-style: solid;
+        border-color: rgba(74, 222, 128, 0.7);
+        background: linear-gradient(135deg, rgba(63, 207, 155, 0.18), rgba(63, 207, 155, 0.06));
+        color: var(--text-light);
+        box-shadow: 0 0 0 1px rgba(63, 207, 155, 0.18);
+    }
+
+    .bot-form-register-note {
+        margin: 0;
+        flex: 1 1 14rem;
+        color: var(--text-muted);
+        font-size: 0.84rem;
+        line-height: 1.5;
+    }
+
+    /* ── Indicator group inside Advanced section ──────────────────────── */
+    .bot-form-indicator-group {
+        margin-top: 1rem;
+        padding: 0.85rem 1rem;
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.05);
+        background: rgba(255, 255, 255, 0.012);
+    }
+
+    .bot-form-indicator-group__title {
+        margin: 0 0 0.6rem;
+        font-family: "IBM Plex Sans", "Inter", sans-serif;
+        font-size: 0.88rem;
+        font-weight: 700;
+        color: var(--accent-green-light);
+    }
+
+    /* ── Inline error under field ─────────────────────────────────────── */
+    .bot-form-field-error {
+        display: block;
+        margin-top: 0.4rem;
+        color: #ffb3ba;
+        font-size: 0.82rem;
+        line-height: 1.45;
+    }
+
+    /* ── Mobile tweaks ────────────────────────────────────────────────── */
+    @media (max-width: 640px) {
+        .bot-form-section {
+            padding: 1.1rem 1.1rem 1.15rem 1.25rem;
+        }
+        .bot-form-section__head {
+            gap: 0.65rem;
+        }
+        .bot-form-heading {
+            font-size: 1.4rem;
+        }
+        .bot-form-submit-btn {
+            flex-basis: 100%;
+            max-width: none;
+        }
     }
 "#;
 
@@ -493,6 +1066,25 @@ pub enum BotResearchKind {
     MonteCarlo,
 }
 
+/// Visual category for the form's status panel. Drives the panel's color so
+/// the user can tell at a glance whether the message is a problem or a result.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum StatusKind {
+    Info,
+    Success,
+    Error,
+}
+
+impl StatusKind {
+    fn css_class(self) -> &'static str {
+        match self {
+            StatusKind::Info => "bot-form-hint-panel",
+            StatusKind::Success => "bot-form-hint-panel is-success",
+            StatusKind::Error => "bot-form-hint-panel is-error",
+        }
+    }
+}
+
 fn default_bot_type() -> String {
     "signal".to_string()
 }
@@ -501,11 +1093,22 @@ fn default_grid_spacing() -> String {
     "arithmetic".to_string()
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct BotResearchRequest {
     pub kind: BotResearchKind,
     pub form: BotFormState,
     pub advanced_payload: Option<String>,
+    /// Updater for the bot form's own status panel. The handler in the parent
+    /// uses this so the user sees backtest / monte carlo result messages right
+    /// next to the form they were just looking at — instead of on the dashboard
+    /// research panel they're not viewing. Pass `StatusKind` so the panel can
+    /// render success / error styling appropriately.
+    pub set_form_status: EventHandler<(String, StatusKind)>,
+    /// Pushes the full parsed API response (as raw JSON) back to the bot form
+    /// so it can render a rich, in-place result card. The receiving closure is
+    /// already specialized per button (backtest vs monte carlo), so the kind
+    /// is implicit.
+    pub set_form_result: EventHandler<Value>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -543,6 +1146,16 @@ pub struct BotFormState {
     pub kijun_period: String,
     pub senkou_span_b_period: String,
     pub chikou_span_period: String,
+    /// RSI lookback. Server-side this lives inside `indicator_config.rsi_period`,
+    /// so submit merges it into the `indicator_config` JSON object.
+    #[serde(default)]
+    pub rsi_period: String,
+    /// MACD fast EMA period. Server-side: `indicator_config.macd_fast`.
+    #[serde(default)]
+    pub macd_fast: String,
+    /// MACD slow EMA period. Server-side: `indicator_config.macd_slow`.
+    #[serde(default)]
+    pub macd_slow: String,
     pub ema_exponent: String,
     pub bollinger_exponent: String,
     pub macd_exponent: String,
@@ -617,6 +1230,9 @@ impl Default for BotFormState {
             kijun_period: "26".to_string(),
             senkou_span_b_period: "52".to_string(),
             chikou_span_period: "26".to_string(),
+            rsi_period: "14".to_string(),
+            macd_fast: "12".to_string(),
+            macd_slow: "26".to_string(),
             ema_exponent: "1.0".to_string(),
             bollinger_exponent: "1.15".to_string(),
             macd_exponent: "1.25".to_string(),
@@ -653,6 +1269,13 @@ const COMMON_TIMEFRAMES: &[&str] = &["1m", "5m", "15m", "1h", "4h", "1d"];
 pub fn BotForm(
     on_created: EventHandler<String>,
     #[props(default)] on_research: Option<EventHandler<BotResearchRequest>>,
+    /// Optional handler invoked when the user clicks "Register API keys".
+    /// Receives the currently-selected broker slug so parents can pre-select
+    /// it in their credentials panel and the user just pastes their keys.
+    /// Empty string means no broker chosen yet. When omitted, the button
+    /// falls back to opening `/profile?tab=brokers` in a new tab so the
+    /// form keeps working anywhere it's mounted (modals, standalone pages).
+    #[props(default)] on_register_credential: Option<EventHandler<String>>,
     #[props(default = Vec::<StoredCredentialOption>::new())] credentials: Vec<StoredCredentialOption>,
     #[props(default = Vec::<SupportedBrokerOption>::new())] brokers: Vec<SupportedBrokerOption>,
 ) -> Element {
@@ -663,12 +1286,23 @@ pub fn BotForm(
     let mut quick_risk = use_signal(|| QuickLaunchRisk::Balanced);
     let mut quick_style = use_signal(|| QuickLaunchStyle::Swing);
     let mut advanced_payload = use_signal(|| {
-        bot_payload_from_form(&BotFormState::default())
-            .and_then(|value| serde_json::to_string_pretty(&value).map_err(|err| err.to_string()))
+        // Seed the textarea with the lenient default so users see a real
+        // example instead of "{}". The research buttons treat "{}" as
+        // "advanced not provided", so the previous seed silently disabled
+        // the form-merge fallback.
+        serde_json::to_string_pretty(&bot_payload_from_form_or_default(&BotFormState::default()))
             .unwrap_or_else(|_| "{}".to_string())
     });
-    let mut status = use_signal(|| Option::<String>::None);
+    let mut status = use_signal(|| Option::<(String, StatusKind)>::None);
+    // Most-recent backtest / monte carlo result returned by the parent's research
+    // handler. Rendered as rich cards under the form so the user sees full detail
+    // without leaving the page.
+    let last_backtest_result = use_signal(|| Option::<Value>::None);
+    let last_simulation_result = use_signal(|| Option::<Value>::None);
     let is_submitting = use_signal(|| false);
+    // Errors render only after the user attempts to create. Prevents the
+    // empty-form-on-first-render from flashing a wall of red text.
+    let mut submitted = use_signal(|| false);
 
     // Read the form snapshot once per render so all derived strings stay coherent.
     let form_state = form.read().clone();
@@ -818,13 +1452,31 @@ pub fn BotForm(
     }
 
     let can_submit = validation_errors.is_empty();
-    let submit_disabled = !can_submit || *is_submitting.read();
+    let show_errors = *submitted.read();
+    // Hide validation noise on first render: keep can_submit accurate but don't
+    // surface field-level red text until the user actually clicks Create.
+    let field_errors = if show_errors { field_errors } else { BTreeMap::new() };
+    // Primary CTA stays enabled even when invalid — clicking it reveals errors.
+    // Secondary research buttons (Backtest/Monte Carlo) remain gated on validity.
+    let submit_disabled = *is_submitting.read();
+    let research_disabled = !can_submit || *is_submitting.read();
 
     let selected_broker_label = brokers_ref
         .iter()
         .find(|item| item.slug == broker)
         .map(|item| item.label.clone())
         .unwrap_or_else(|| t(language, "bot_form.summary.no_broker").to_string());
+
+    let filtered_creds: Vec<StoredCredentialOption> = if broker.is_empty() {
+        creds_ref.clone()
+    } else {
+        creds_ref
+            .iter()
+            .filter(|c| c.broker.eq_ignore_ascii_case(&broker))
+            .cloned()
+            .collect()
+    };
+    let no_creds_for_broker = !broker.is_empty() && filtered_creds.is_empty();
 
     let credential_summary = if has_stored_credential {
         creds_ref
@@ -903,15 +1555,29 @@ pub fn BotForm(
             }
             p { class: "bot-form-subheading", {t(language, "bot_form.subtitle")} }
 
+            // Visual grouping only — wraps every section a beginner needs to
+            // launch. The advanced details below sit in their own container so
+            // it's obvious where the must-fill area ends.
+            div { class: "bot-form-stage bot-form-stage--basics",
+                div { class: "bot-form-stage__label",
+                    span { class: "bot-form-stage__kicker", {t(language, "bot_form.stage.basics.kicker")} }
+                    span { class: "bot-form-stage__title", {t(language, "bot_form.stage.basics.title")} }
+                }
+
             // ── 1. Identity ─────────────────────────────────────────────────
             section { class: "bot-form-section",
                 div { class: "bot-form-section__head",
-                    div { class: "bot-form-section__num", {format!("01 • {}", t(language, "bot_form.section.identity"))} }
-                    div { class: "bot-form-section__title", {t(language, "bot_form.section.identity.title")} }
-                    p { class: "bot-form-section__desc", {t(language, "bot_form.section.identity.desc")} }
+                    div { class: "bot-form-section__num", "01" }
+                    div { class: "bot-form-section__head-text",
+                        div { class: "bot-form-section__title", {t(language, "bot_form.section.identity.title")} }
+                        p { class: "bot-form-section__desc", {t(language, "bot_form.section.identity.desc")} }
+                    }
                 }
                 div { class: "form-group",
-                    label { class: "bot-form-field-label", {t(language, "bot_form.field.name")} }
+                    label { class: "bot-form-field-label",
+                        {t(language, "bot_form.field.name")}
+                        {required_mark(language)}
+                    }
                     input {
                         class: "bot-form-field",
                         r#type: "text",
@@ -920,7 +1586,7 @@ pub fn BotForm(
                         oninput: move |evt| form.with_mut(|f| f.name = evt.value()),
                     }
                     if let Some(msg) = field_errors.get("name").cloned() {
-                        small { style: "display: block; color: #ffb3ba; margin-top: 0.35rem; font-size: 0.85rem;", "{msg}" }
+                        small { class: "bot-form-field-error", "{msg}" }
                     }
                 }
                 div { style: "margin-top: 0.9rem;",
@@ -947,29 +1613,135 @@ pub fn BotForm(
             // ── 2. Market ──────────────────────────────────────────────────
             section { class: "bot-form-section",
                 div { class: "bot-form-section__head",
-                    div { class: "bot-form-section__num", {format!("02 • {}", t(language, "bot_form.section.market"))} }
-                    div { class: "bot-form-section__title", {t(language, "bot_form.section.market.title")} }
-                    p { class: "bot-form-section__desc", {t(language, "bot_form.section.market.desc")} }
+                    div { class: "bot-form-section__num", "02" }
+                    div { class: "bot-form-section__head-text",
+                        div { class: "bot-form-section__title", {t(language, "bot_form.section.market.title")} }
+                        p { class: "bot-form-section__desc", {t(language, "bot_form.section.market.desc")} }
+                    }
                 }
                 div { class: "form-grid",
                     div { class: "form-group",
-                        label { class: "bot-form-field-label", {t(language, "bot_form.field.broker")} }
+                        label { class: "bot-form-field-label",
+                            {t(language, "bot_form.field.broker")}
+                            {required_mark(language)}
+                        }
+                        // Combined broker selector. Top group = the user's
+                        // connected brokers (so they can pick a key they've
+                        // already saved in one shot); bottom group = the
+                        // exchange catalog for connecting something new.
+                        // Selecting a saved entry auto-fills both `broker`
+                        // and `credential_id` so the user doesn't need to
+                        // touch the second dropdown.
+                        //
+                        // Encoding: "saved::<credential_id>" for saved keys,
+                        // bare slug otherwise. We resolve the broker slug
+                        // from the credential when applying the change.
                         select {
                             class: "bot-form-field",
-                            value: "{form_state.broker}",
-                            onchange: move |evt| form.with_mut(|f| f.broker = evt.value()),
+                            value: if !form_state.credential_id.is_empty() {
+                                format!("saved::{}", form_state.credential_id)
+                            } else {
+                                form_state.broker.clone()
+                            },
+                            onchange: {
+                                let creds_for_apply = creds_ref.clone();
+                                move |evt: Event<FormData>| {
+                                    let value = evt.value();
+                                    if let Some(cid) = value.strip_prefix("saved::") {
+                                        let cid = cid.to_string();
+                                        let broker_slug = creds_for_apply
+                                            .iter()
+                                            .find(|c| c.credential_id == cid)
+                                            .map(|c| c.broker.clone())
+                                            .unwrap_or_default();
+                                        form.with_mut(|f| {
+                                            f.credential_id = cid.clone();
+                                            f.broker = broker_slug.clone();
+                                        });
+                                    } else {
+                                        // Picking a catalog entry resets the
+                                        // saved-credential pointer so the user
+                                        // can paste fresh keys for this broker.
+                                        form.with_mut(|f| {
+                                            f.credential_id = String::new();
+                                            f.broker = value.clone();
+                                        });
+                                    }
+                                }
+                            },
                             option { value: "", {t(language, "bot_form.field.broker.placeholder")} }
-                            for broker_opt in brokers_ref.iter() {
-                                option { value: "{broker_opt.slug}", "{broker_opt.label}" }
+                            if !creds_ref.is_empty() {
+                                optgroup { label: "{t(language, \"bot_form.field.broker.your_brokers\")}",
+                                    for cred in creds_ref.iter() {
+                                        option { value: "saved::{cred.credential_id}",
+                                            "{cred.label} — {cred.broker}"
+                                        }
+                                    }
+                                }
+                                optgroup { label: "{t(language, \"bot_form.field.broker.connect_new\")}",
+                                    for broker_opt in brokers_ref.iter() {
+                                        option { value: "{broker_opt.slug}", "{broker_opt.label}" }
+                                    }
+                                }
+                            } else {
+                                for broker_opt in brokers_ref.iter() {
+                                    option { value: "{broker_opt.slug}", "{broker_opt.label}" }
+                                }
                             }
                         }
                         if let Some(msg) = field_errors.get("broker").cloned() {
-                            small { style: "display: block; color: #ffb3ba; margin-top: 0.35rem; font-size: 0.85rem;", "{msg}" }
+                            small { class: "bot-form-field-error", "{msg}" }
+                        }
+                        div { style: "margin-top: 0.4rem; display: flex; gap: 0.85rem; flex-wrap: wrap; font-size: 0.82rem;",
+                            // Plain anchor with target=_blank. dioxus-router's source
+                            // confirms it doesn't intercept anchors that opt into a
+                            // new tab, and the broker-api-guide page is registered at
+                            // `/:lang/broker-api-guide` so the deep link resolves
+                            // server-side as long as the SPA fallback is configured.
+                            {
+                                let guide_href = format!("/{}/broker-api-guide", language.as_path());
+                                rsx! {
+                                    a {
+                                        href: "{guide_href}",
+                                        target: "_blank",
+                                        rel: "noopener noreferrer",
+                                        class: "bot-form-inline-link",
+                                        {t(language, "bot_form.market.api_guide_link")}
+                                    }
+                                }
+                            }
+                            // "Register API keys" mirrors the Connect-section CTA so
+                            // the path is reachable before the user even flips to Live
+                            // mode. Passes the currently-selected broker to the parent
+                            // so the Brokers workspace can pre-select it in its own
+                            // form and the user just pastes their keys.
+                            if let Some(handler) = on_register_credential.clone() {
+                                button {
+                                    r#type: "button",
+                                    class: "bot-form-inline-link bot-form-inline-link--button",
+                                    onclick: {
+                                        let broker_slug = broker.clone();
+                                        move |_| handler.call(broker_slug.clone())
+                                    },
+                                    {t(language, "bot_form.market.save_keys_link")}
+                                }
+                            } else {
+                                a {
+                                    href: "/profile?tab=brokers",
+                                    target: "_blank",
+                                    rel: "noopener noreferrer",
+                                    class: "bot-form-inline-link",
+                                    {t(language, "bot_form.market.save_keys_link")}
+                                }
+                            }
                         }
                     }
                     if form_state.broker.eq_ignore_ascii_case("onchain") {
                         div { class: "form-group",
-                            label { class: "bot-form-field-label", {t(language, "bot_form.field.chain")} }
+                            label { class: "bot-form-field-label",
+                                {t(language, "bot_form.field.chain")}
+                                {required_mark(language)}
+                            }
                             select {
                                 class: "bot-form-field",
                                 value: "{form_state.chain}",
@@ -980,12 +1752,15 @@ pub fn BotForm(
                                 option { value: "bsc", disabled: true, {t(language, "bot_form.field.chain.bsc_soon")} }
                             }
                             if let Some(msg) = field_errors.get("chain").cloned() {
-                                small { style: "display: block; color: #ffb3ba; margin-top: 0.35rem; font-size: 0.85rem;", "{msg}" }
+                                small { class: "bot-form-field-error", "{msg}" }
                             }
                         }
                     }
                     div { class: "form-group",
-                        label { class: "bot-form-field-label", {t(language, "bot_form.field.symbol")} }
+                        label { class: "bot-form-field-label",
+                            {t(language, "bot_form.field.symbol")}
+                            {required_mark(language)}
+                        }
                         input {
                             class: "bot-form-field",
                             r#type: "text",
@@ -994,7 +1769,7 @@ pub fn BotForm(
                             oninput: move |evt| form.with_mut(|f| f.symbol = evt.value()),
                         }
                         if let Some(msg) = field_errors.get("symbol").cloned() {
-                            small { style: "display: block; color: #ffb3ba; margin-top: 0.35rem; font-size: 0.85rem;", "{msg}" }
+                            small { class: "bot-form-field-error", "{msg}" }
                         }
                     }
                     div { class: "form-group",
@@ -1030,17 +1805,126 @@ pub fn BotForm(
                 }
             }
 
+            // ── 2b. Bot type (signal vs grid) ──────────────────────────────
+            section { class: "bot-form-section",
+                div { class: "bot-form-section__head",
+                    div { class: "bot-form-section__num", "03" }
+                    div { class: "bot-form-section__head-text",
+                        div { class: "bot-form-section__title", "Choose how this bot decides to trade" }
+                        p { class: "bot-form-section__desc",
+                            "Signal bots react to indicator-driven buy/sell signals. Grid bots place a ladder of buy/sell limit orders inside a price range and profit from oscillations." }
+                    }
+                }
+                div { class: "form-group",
+                    select {
+                        class: "bot-form-field",
+                        value: "{form_state.bot_type}",
+                        onchange: move |evt| form.with_mut(|f| f.bot_type = evt.value()),
+                        option { value: "signal", "Signal — indicator-driven" }
+                        option { value: "grid", "Grid — spot grid trading" }
+                    }
+                }
+
+                if form_state.bot_type == "grid" {
+                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(63, 207, 155, 0.18);",
+                        h4 { style: "margin: 0 0 0.4rem; font-size: 1rem;", "Grid configuration" }
+                        p { style: "margin: 0 0 0.85rem; font-size: 0.85rem; opacity: 0.75;",
+                            "Bot places buy limit orders at every level at-or-below the current price. When a buy fills, a sell is placed one level up; when a sell fills, a buy is placed one level down." }
+                        div { class: "form-grid",
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Lower price *" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    value: "{form_state.grid_lower_price}",
+                                    oninput: move |evt| form.with_mut(|f| f.grid_lower_price = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Upper price *" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    value: "{form_state.grid_upper_price}",
+                                    oninput: move |evt| form.with_mut(|f| f.grid_upper_price = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Grid count *" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "1",
+                                    min: "2",
+                                    value: "{form_state.grid_count}",
+                                    oninput: move |evt| form.with_mut(|f| f.grid_count = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Total quote *" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    placeholder: "USDT to deploy across all buys",
+                                    value: "{form_state.grid_total_quote}",
+                                    oninput: move |evt| form.with_mut(|f| f.grid_total_quote = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Spacing" }
+                                select {
+                                    class: "bot-form-field",
+                                    value: "{form_state.grid_spacing}",
+                                    onchange: move |evt| form.with_mut(|f| f.grid_spacing = evt.value()),
+                                    option { value: "arithmetic", "Arithmetic (equal $)" }
+                                    option { value: "geometric", "Geometric (equal %)" }
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Stop lower (optional)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    placeholder: "Halt if price falls below this",
+                                    value: "{form_state.grid_stop_lower}",
+                                    oninput: move |evt| form.with_mut(|f| f.grid_stop_lower = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Stop upper (optional)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    placeholder: "Halt if price rises above this",
+                                    value: "{form_state.grid_stop_upper}",
+                                    oninput: move |evt| form.with_mut(|f| f.grid_stop_upper = evt.value()),
+                                }
+                            }
+                        }
+                        small { style: "display: block; opacity: 0.7; margin-top: 0.5rem; font-size: 0.8rem;",
+                            "Grid bots ignore the indicator weights below — those settings only apply to signal bots." }
+                    }
+                }
+            }
+
             // ── 3. Strategy preset ─────────────────────────────────────────
             section { class: "bot-form-section",
                 div { class: "bot-form-section__head",
-                    div { class: "bot-form-section__num", {format!("03 • {}", t(language, "bot_form.section.strategy"))} }
-                    div { class: "bot-form-section__title", {t(language, "bot_form.section.strategy.title")} }
-                    p { class: "bot-form-section__desc", {t(language, "bot_form.section.strategy.desc")} }
+                    div { class: "bot-form-section__num", "04" }
+                    div { class: "bot-form-section__head-text",
+                        div { class: "bot-form-section__title", {t(language, "bot_form.section.strategy.title")} }
+                        p { class: "bot-form-section__desc", {t(language, "bot_form.section.strategy.desc")} }
+                    }
                 }
-                div { style: "display: grid; gap: 0.85rem;",
+                div { style: "display: grid; gap: 1rem;",
                     div {
-                        label { class: "bot-form-field-label", style: "margin-bottom: 0.45rem;", {t(language, "bot_form.style.label")} }
-                        div { class: "bot-form-chip-row",
+                        label { class: "bot-form-field-label", {t(language, "bot_form.style.label")} }
+                        div { class: "bot-form-preset-row",
                             for style in [QuickLaunchStyle::Trend, QuickLaunchStyle::Swing, QuickLaunchStyle::Scalping] {
                                 button {
                                     r#type: "button",
@@ -1056,8 +1940,8 @@ pub fn BotForm(
                         }
                     }
                     div {
-                        label { class: "bot-form-field-label", style: "margin-bottom: 0.45rem;", {t(language, "bot_form.risk.label")} }
-                        div { class: "bot-form-chip-row",
+                        label { class: "bot-form-field-label", {t(language, "bot_form.risk.label")} }
+                        div { class: "bot-form-preset-row",
                             for risk in [QuickLaunchRisk::Conservative, QuickLaunchRisk::Balanced, QuickLaunchRisk::Aggressive] {
                                 button {
                                     r#type: "button",
@@ -1078,15 +1962,20 @@ pub fn BotForm(
             // ── 4. Position sizing ─────────────────────────────────────────
             section { class: "bot-form-section",
                 div { class: "bot-form-section__head",
-                    div { class: "bot-form-section__num", {format!("04 • {}", t(language, "bot_form.section.sizing"))} }
-                    div { class: "bot-form-section__title", {t(language, "bot_form.section.sizing.title")} }
-                    p { class: "bot-form-section__desc", {t(language, "bot_form.section.sizing.desc")} }
+                    div { class: "bot-form-section__num", "05" }
+                    div { class: "bot-form-section__head-text",
+                        div { class: "bot-form-section__title", {t(language, "bot_form.section.sizing.title")} }
+                        p { class: "bot-form-section__desc", {t(language, "bot_form.section.sizing.desc")} }
+                    }
                 }
                 // Beginner-friendly: only the order quantity is required up front.
                 // Sizing mode, allocation/risk %, leverage, margin and position side
                 // sit behind one disclosure for users who need finer control.
                 div { class: "form-group",
-                    label { class: "bot-form-field-label", {t(language, "bot_form.field.quantity")} }
+                    label { class: "bot-form-field-label",
+                        {t(language, "bot_form.field.quantity")}
+                        {required_mark(language)}
+                    }
                     input {
                         class: "bot-form-field",
                         r#type: "number",
@@ -1099,7 +1988,7 @@ pub fn BotForm(
                     }
                     {help_disclosure(language, "bot_form.help.quantity")}
                     if let Some(msg) = field_errors.get("quantity").cloned() {
-                        small { style: "display: block; color: #ffb3ba; margin-top: 0.35rem; font-size: 0.85rem;", "{msg}" }
+                        small { class: "bot-form-field-error", "{msg}" }
                     }
                 }
                 details { style: "margin-top: 0.85rem;",
@@ -1122,7 +2011,10 @@ pub fn BotForm(
                         }
                         if position_sizing_mode == "percent_of_equity" {
                             div { class: "form-group",
-                                label { class: "bot-form-field-label", {t(language, "bot_form.field.balance_pct")} }
+                                label { class: "bot-form-field-label",
+                                    {t(language, "bot_form.field.balance_pct")}
+                                    {required_mark(language)}
+                                }
                                 input {
                                     class: "bot-form-field",
                                     r#type: "number",
@@ -1136,13 +2028,16 @@ pub fn BotForm(
                                 }
                                 {help_disclosure(language, "bot_form.help.balance_allocation_pct")}
                                 if let Some(msg) = field_errors.get("balance_pct").cloned() {
-                                    small { style: "display: block; color: #ffb3ba; margin-top: 0.35rem; font-size: 0.85rem;", "{msg}" }
+                                    small { class: "bot-form-field-error", "{msg}" }
                                 }
                             }
                         }
                         if position_sizing_mode == "risk_per_trade" {
                             div { class: "form-group",
-                                label { class: "bot-form-field-label", {t(language, "bot_form.field.risk_pct")} }
+                                label { class: "bot-form-field-label",
+                                    {t(language, "bot_form.field.risk_pct")}
+                                    {required_mark(language)}
+                                }
                                 input {
                                     class: "bot-form-field",
                                     r#type: "number",
@@ -1156,7 +2051,7 @@ pub fn BotForm(
                                 }
                                 {help_disclosure(language, "bot_form.help.risk_per_trade_pct")}
                                 if let Some(msg) = field_errors.get("risk_pct").cloned() {
-                                    small { style: "display: block; color: #ffb3ba; margin-top: 0.35rem; font-size: 0.85rem;", "{msg}" }
+                                    small { class: "bot-form-field-error", "{msg}" }
                                 }
                             }
                         }
@@ -1174,7 +2069,7 @@ pub fn BotForm(
                             }
                             {help_disclosure(language, "bot_form.help.leverage")}
                             if let Some(msg) = field_errors.get("leverage").cloned() {
-                                small { style: "display: block; color: #ffb3ba; margin-top: 0.35rem; font-size: 0.85rem;", "{msg}" }
+                                small { class: "bot-form-field-error", "{msg}" }
                             }
                         }
                         div { class: "form-group",
@@ -1207,9 +2102,54 @@ pub fn BotForm(
             if show_credentials_section {
                 section { class: "bot-form-section",
                     div { class: "bot-form-section__head",
-                        div { class: "bot-form-section__num", {format!("05 • {}", t(language, "bot_form.section.connect"))} }
-                        div { class: "bot-form-section__title", {t(language, "bot_form.section.connect.title")} }
-                        p { class: "bot-form-section__desc", {t(language, "bot_form.section.connect.desc")} }
+                        div { class: "bot-form-section__num", "06" }
+                        div { class: "bot-form-section__head-text",
+                            div { class: "bot-form-section__title", {t(language, "bot_form.section.connect.title")} }
+                            p { class: "bot-form-section__desc", {t(language, "bot_form.section.connect.desc")} }
+                        }
+                    }
+                    // Prominent CTA so a first-time user understands they can register
+                    // broker keys once and reuse them across bots — instead of copy-pasting
+                    // into every new bot. Prefer the in-app callback (no page reload) when
+                    // a parent supplies one; otherwise fall back to a new-tab link so the
+                    // form keeps working when mounted in a modal or other isolated context.
+                    div { class: "bot-form-register-strip",
+                        if let Some(handler) = on_register_credential.clone() {
+                            button {
+                                r#type: "button",
+                                class: if no_creds_for_broker { "bot-form-register-btn bot-form-register-btn--accent" } else { "bot-form-register-btn" },
+                                onclick: {
+                                    let broker_slug = broker.clone();
+                                    move |_| handler.call(broker_slug.clone())
+                                },
+                                span { class: "bot-form-register-btn__plus", "+" }
+                                {t(language, "bot_form.connect.register_cta")}
+                            }
+                        } else {
+                            // Fallback for stand-alone usage (no parent dashboard).
+                            // Uses a plain anchor since Profile-with-tab-query isn't
+                            // expressible via the typed Route enum.
+                            a {
+                                class: if no_creds_for_broker { "bot-form-register-btn bot-form-register-btn--accent" } else { "bot-form-register-btn" },
+                                href: "/profile?tab=brokers",
+                                target: "_blank",
+                                rel: "noopener noreferrer",
+                                span { class: "bot-form-register-btn__plus", "+" }
+                                {t(language, "bot_form.connect.register_cta")}
+                            }
+                        }
+                        p { class: "bot-form-register-note",
+                            if no_creds_for_broker && !broker.is_empty() {
+                                {format!(
+                                    "{} {} {}",
+                                    t(language, "bot_form.connect.register_empty_prefix"),
+                                    selected_broker_label,
+                                    t(language, "bot_form.connect.register_empty_suffix"),
+                                )}
+                            } else {
+                                {t(language, "bot_form.connect.register_note")}
+                            }
+                        }
                     }
                     div { class: "form-grid",
                         div { class: "form-group",
@@ -1219,12 +2159,12 @@ pub fn BotForm(
                                 value: "{form_state.credential_id}",
                                 onchange: move |evt| form.with_mut(|f| f.credential_id = evt.value()),
                                 option { value: "", {t(language, "bot_form.field.stored_credential.none")} }
-                                for cred in creds_ref.iter() {
+                                for cred in filtered_creds.iter() {
                                     option { value: "{cred.credential_id}", "{cred.label} ({cred.broker})" }
                                 }
                             }
                             if let Some(msg) = field_errors.get("credential").cloned() {
-                                small { style: "display: block; color: #ffb3ba; margin-top: 0.35rem; font-size: 0.85rem;", "{msg}" }
+                                small { class: "bot-form-field-error", "{msg}" }
                             }
                         }
                         if !has_stored_credential {
@@ -1259,7 +2199,7 @@ pub fn BotForm(
                                         oninput: move |evt| form.with_mut(|f| f.passphrase = evt.value()),
                                     }
                                     if let Some(msg) = field_errors.get("passphrase").cloned() {
-                                        small { style: "display: block; color: #ffb3ba; margin-top: 0.35rem; font-size: 0.85rem;", "{msg}" }
+                                        small { class: "bot-form-field-error", "{msg}" }
                                     }
                                 }
                             }
@@ -1268,8 +2208,19 @@ pub fn BotForm(
                 }
             }
 
+            } // ─── end bot-form-stage--basics ───────────────────────────────
+
+            div { class: "bot-form-stage bot-form-stage--advanced",
+                div { class: "bot-form-stage__label",
+                    span { class: "bot-form-stage__kicker", {t(language, "bot_form.stage.advanced.kicker")} }
+                    span { class: "bot-form-stage__title", {t(language, "bot_form.stage.advanced.title")} }
+                }
+                p { class: "bot-form-stage__hint",
+                    {t(language, "bot_form.stage.advanced.hint")}
+                }
+
             // ── 6. Indicator settings (advanced, collapsible) ─────────────
-            details { class: "bot-form-section",
+            details { class: "bot-form-section bot-form-section--collapsible",
                 summary { class: "bot-form-disclosure-summary", style: "font-size: 1rem;",
                     {t(language, "bot_form.section.indicators.title")}
                 }
@@ -1290,6 +2241,8 @@ pub fn BotForm(
                     language,
                     "bot_form.group.macd",
                     &[
+                        ("bot_form.field.macd_fast", "macd_fast", form_state.macd_fast.clone(), false),
+                        ("bot_form.field.macd_slow", "macd_slow", form_state.macd_slow.clone(), false),
                         ("bot_form.field.signal_period", "signal_period", form_state.signal_period.clone(), false),
                         ("bot_form.field.macd_exponent", "macd_exponent", form_state.macd_exponent.clone(), true),
                     ],
@@ -1308,6 +2261,7 @@ pub fn BotForm(
                     language,
                     "bot_form.group.rsi",
                     &[
+                        ("bot_form.field.rsi_period", "rsi_period", form_state.rsi_period.clone(), false),
                         ("bot_form.field.rsi_exponent", "rsi_exponent", form_state.rsi_exponent.clone(), true),
                     ],
                     form,
@@ -1417,111 +2371,14 @@ pub fn BotForm(
                     }
                     {help_disclosure(language, "bot_form.help.indicator_config")}
                     if let Some(msg) = field_errors.get("indicator_config").cloned() {
-                        small { style: "display: block; color: #ffb3ba; margin-top: 0.35rem; font-size: 0.85rem;", "{msg}" }
+                        small { class: "bot-form-field-error", "{msg}" }
                     }
                 }
 
-                // Bot type — controls whether the indicator strategy or the grid runner drives the bot.
-                div { class: "form-group", style: "margin-top: 1rem;",
-                    label { class: "bot-form-field-label", "Bot Type" }
-                    select {
-                        class: "bot-form-field",
-                        value: "{form_state.bot_type}",
-                        onchange: move |evt| form.with_mut(|f| f.bot_type = evt.value()),
-                        option { value: "signal", "Signal — indicator-driven" }
-                        option { value: "grid", "Grid — spot grid trading" }
-                    }
-                    small { style: "display: block; opacity: 0.7; margin-top: 0.3rem; font-size: 0.85rem;",
-                        "Grid bots ignore the indicator weights above and instead place a ladder of buy/sell limit orders." }
-                }
-
-                if form_state.bot_type == "grid" {
-                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(255,255,255,0.08);",
-                        h4 { style: "margin: 0 0 0.4rem; font-size: 1rem;", "Grid configuration" }
-                        p { style: "margin: 0 0 0.85rem; font-size: 0.85rem; opacity: 0.75;",
-                            "Bot places buy limit orders at every level at-or-below the current price. When a buy fills, a sell is placed one level up; when a sell fills, a buy is placed one level down." }
-                        div { class: "form-grid",
-                            div { class: "form-group",
-                                label { class: "bot-form-field-label", "Lower price *" }
-                                input {
-                                    class: "bot-form-field",
-                                    r#type: "number",
-                                    step: "any",
-                                    value: "{form_state.grid_lower_price}",
-                                    oninput: move |evt| form.with_mut(|f| f.grid_lower_price = evt.value()),
-                                }
-                            }
-                            div { class: "form-group",
-                                label { class: "bot-form-field-label", "Upper price *" }
-                                input {
-                                    class: "bot-form-field",
-                                    r#type: "number",
-                                    step: "any",
-                                    value: "{form_state.grid_upper_price}",
-                                    oninput: move |evt| form.with_mut(|f| f.grid_upper_price = evt.value()),
-                                }
-                            }
-                            div { class: "form-group",
-                                label { class: "bot-form-field-label", "Grid count *" }
-                                input {
-                                    class: "bot-form-field",
-                                    r#type: "number",
-                                    step: "1",
-                                    min: "2",
-                                    value: "{form_state.grid_count}",
-                                    oninput: move |evt| form.with_mut(|f| f.grid_count = evt.value()),
-                                }
-                            }
-                            div { class: "form-group",
-                                label { class: "bot-form-field-label", "Total quote *" }
-                                input {
-                                    class: "bot-form-field",
-                                    r#type: "number",
-                                    step: "any",
-                                    placeholder: "USDT to deploy across all buys",
-                                    value: "{form_state.grid_total_quote}",
-                                    oninput: move |evt| form.with_mut(|f| f.grid_total_quote = evt.value()),
-                                }
-                            }
-                            div { class: "form-group",
-                                label { class: "bot-form-field-label", "Spacing" }
-                                select {
-                                    class: "bot-form-field",
-                                    value: "{form_state.grid_spacing}",
-                                    onchange: move |evt| form.with_mut(|f| f.grid_spacing = evt.value()),
-                                    option { value: "arithmetic", "Arithmetic (equal $)" }
-                                    option { value: "geometric", "Geometric (equal %)" }
-                                }
-                            }
-                            div { class: "form-group",
-                                label { class: "bot-form-field-label", "Stop lower (optional)" }
-                                input {
-                                    class: "bot-form-field",
-                                    r#type: "number",
-                                    step: "any",
-                                    placeholder: "Halt if price falls below this",
-                                    value: "{form_state.grid_stop_lower}",
-                                    oninput: move |evt| form.with_mut(|f| f.grid_stop_lower = evt.value()),
-                                }
-                            }
-                            div { class: "form-group",
-                                label { class: "bot-form-field-label", "Stop upper (optional)" }
-                                input {
-                                    class: "bot-form-field",
-                                    r#type: "number",
-                                    step: "any",
-                                    placeholder: "Halt if price rises above this",
-                                    value: "{form_state.grid_stop_upper}",
-                                    oninput: move |evt| form.with_mut(|f| f.grid_stop_upper = evt.value()),
-                                }
-                            }
-                        }
-                    }
-                }
             }
 
             // ── 7. Raw JSON payload (advanced, collapsible) ────────────────
-            details { class: "bot-form-section",
+            details { class: "bot-form-section bot-form-section--collapsible",
                 summary { class: "bot-form-disclosure-summary", style: "font-size: 1rem;",
                     {t(language, "bot_form.section.json.title")}
                 }
@@ -1535,6 +2392,27 @@ pub fn BotForm(
                     }
                 }
                 div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-top: 0.8rem; margin-bottom: 0.55rem;",
+                    button {
+                        r#type: "button",
+                        class: "bot-form-secondary-btn",
+                        style: "min-width: 9rem; padding: 0.55rem 0.85rem; font-size: 0.85rem;",
+                        onclick: move |_| advanced_payload.set(advanced_trend_payload()),
+                        {t(language, "bot_form.json.load_trend")}
+                    }
+                    button {
+                        r#type: "button",
+                        class: "bot-form-secondary-btn",
+                        style: "min-width: 9rem; padding: 0.55rem 0.85rem; font-size: 0.85rem;",
+                        onclick: move |_| advanced_payload.set(advanced_swing_payload()),
+                        {t(language, "bot_form.json.load_swing")}
+                    }
+                    button {
+                        r#type: "button",
+                        class: "bot-form-secondary-btn",
+                        style: "min-width: 9rem; padding: 0.55rem 0.85rem; font-size: 0.85rem;",
+                        onclick: move |_| advanced_payload.set(advanced_scalping_payload()),
+                        {t(language, "bot_form.json.load_scalping")}
+                    }
                     button {
                         r#type: "button",
                         class: "bot-form-secondary-btn",
@@ -1574,9 +2452,11 @@ pub fn BotForm(
                 {json_doc_panel(language)}
             }
 
+            } // ─── end bot-form-stage--advanced ────────────────────────────
+
             // ── Review summary ─────────────────────────────────────────────
-            section { class: "bot-form-section bot-form-section--accent", style: "margin-top: 1.4rem;",
-                dl { class: "bot-form-review", style: "border: none; padding: 0;",
+            section { class: "bot-form-section bot-form-section--accent",
+                dl { class: "bot-form-review",
                     p { class: "bot-form-review__kicker", {t(language, "bot_form.review.title")} }
                     div { class: "bot-form-review__row",
                         dt { {t(language, "bot_form.review.bot")} }
@@ -1606,25 +2486,38 @@ pub fn BotForm(
             }
 
             // ── Validation errors ──────────────────────────────────────────
-            if !can_submit {
+            if show_errors && !can_submit {
                 div { class: "form-group bot-form-errors", style: "margin-top: 0.95rem;",
-                    for error in validation_errors {
+                    for error in &validation_errors {
                         small { "{error}" }
                     }
                 }
             }
-            if let Some(msg) = &status.read().clone() {
-                div { class: "bot-form-hint-panel", style: "margin-top: 0.75rem;", "{msg}" }
+            if let Some((msg, kind)) = &status.read().clone() {
+                div { class: kind.css_class(), style: "margin-top: 0.75rem;", "{msg}" }
+            }
+            if let Some(value) = last_backtest_result.read().clone() {
+                { render_backtest_result_card(&value) }
+            }
+            if let Some(value) = last_simulation_result.read().clone() {
+                { render_monte_carlo_result_card(&value) }
             }
 
             // ── Actions ────────────────────────────────────────────────────
-            div { style: "display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.95rem;",
+            div { class: "bot-form-actions",
                 button {
                     r#type: "button",
                     class: "bot-form-submit-btn",
                     disabled: submit_disabled,
                     onclick: move |_| {
                         if submit_disabled {
+                            return;
+                        }
+                        // First click reveals validation errors. The button itself
+                        // stays enabled regardless of validity so users can always
+                        // trigger this surfacing path.
+                        submitted.set(true);
+                        if !can_submit {
                             return;
                         }
                         #[cfg(target_arch = "wasm32")]
@@ -1635,37 +2528,41 @@ pub fn BotForm(
                             let mut is_submitting = is_submitting.clone();
                             let advanced = advanced_payload.read().clone();
                             let on_created = on_created.clone();
-                            // Submit prefers the form unless the user has clearly customised the JSON
-                            // beyond what bot_payload_from_form would produce.
-                            let form_json = bot_payload_from_form(&payload)
-                                .and_then(|value| serde_json::to_string_pretty(&value).map_err(|err| err.to_string()))
-                                .unwrap_or_default();
-                            let use_advanced = !advanced.trim().is_empty()
-                                && advanced.trim() != form_json.trim()
-                                && advanced.trim() != "{}";
+                            // The raw JSON editor is authoritative whenever it contains
+                            // a meaningful payload. We do not try to merge it with the
+                            // structured form or compare it to the form snapshot.
+                            let use_advanced = should_use_advanced_payload(&advanced);
                             is_submitting.set(true);
                             status.set(None);
                             spawn_local(async move {
                                 let result = if use_advanced {
                                     create_bot_from_json(&advanced).await
                                 } else {
-                                    create_bot(&payload).await
+                                    // Pass the advanced raw so blank form
+                                    // fields fall back to whatever the user
+                                    // wrote in the JSON (api_key, broker
+                                    // overrides, chain, etc.).
+                                    create_bot(&payload, &advanced).await
                                 };
                                 match result {
                                     Ok(message) => {
-                                        status.set(Some(message.clone()));
+                                        status.set(Some((message.clone(), StatusKind::Success)));
                                         form.set(BotFormState::default());
                                         advanced_payload.set(
-                                            bot_payload_from_form(&BotFormState::default())
-                                                .and_then(|value| serde_json::to_string_pretty(&value).map_err(|err| err.to_string()))
-                                                .unwrap_or_else(|_| "{}".to_string())
+                                            serde_json::to_string_pretty(
+                                                &bot_payload_from_form_or_default(
+                                                    &BotFormState::default(),
+                                                ),
+                                            )
+                                            .unwrap_or_else(|_| "{}".to_string()),
                                         );
                                         quick_risk.set(QuickLaunchRisk::Balanced);
                                         quick_style.set(QuickLaunchStyle::Swing);
+                                        submitted.set(false);
                                         on_created.call(message);
                                     }
                                     Err(err) => {
-                                        status.set(Some(err));
+                                        status.set(Some((err, StatusKind::Error)));
                                     }
                                 }
                                 is_submitting.set(false);
@@ -1673,7 +2570,10 @@ pub fn BotForm(
                         }
                         #[cfg(not(target_arch = "wasm32"))]
                         {
-                            status.set(Some(t(language, "bot_form.action.web_only").to_string()));
+                            status.set(Some((
+                                t(language, "bot_form.action.web_only").to_string(),
+                                StatusKind::Info,
+                            )));
                         }
                     },
                     { if *is_submitting.read() { t(language, "bot_form.action.creating") } else { t(language, "bot_form.action.create") } }
@@ -1686,20 +2586,47 @@ pub fn BotForm(
                         let advanced_for_mc = advanced_payload.clone();
                         let form_for_bt = form.clone();
                         let form_for_mc = form.clone();
+                        let mut status_for_bt = status.clone();
+                        let mut status_for_mc = status.clone();
+                        let status_setter_bt = status.clone();
+                        let status_setter_mc = status.clone();
+                        let result_setter_bt = last_backtest_result.clone();
+                        let result_setter_mc = last_simulation_result.clone();
                         rsx! {
                             button {
                                 r#type: "button",
                                 class: "bot-form-secondary-btn",
-                                disabled: submit_disabled,
+                                disabled: research_disabled,
                                 onclick: move |_| {
-                                    if submit_disabled { return; }
+                                    if research_disabled { return; }
                                     let payload = form_for_bt.read().clone();
                                     let advanced_raw = advanced_for_bt.read().clone();
-                                    let advanced = if advanced_raw.trim().is_empty() { None } else { Some(advanced_raw) };
+                                    // Treat an empty / whitespace / "{}" textarea
+                                    // as "advanced not provided" so the dashboard
+                                    // falls back to the form-based default config
+                                    // instead of forwarding an empty payload that
+                                    // the backend would reject.
+                                    let advanced = if should_use_advanced_payload(&advanced_raw) {
+                                        Some(advanced_raw)
+                                    } else {
+                                        None
+                                    };
+                                    status_for_bt.set(Some((
+                                        t(language, "bot_form.action.research_dispatched").to_string(),
+                                        StatusKind::Info,
+                                    )));
+                                    let mut setter = status_setter_bt.clone();
+                                    let mut result_setter = result_setter_bt.clone();
                                     handler_bt.call(BotResearchRequest {
                                         kind: BotResearchKind::Backtest,
                                         form: payload,
                                         advanced_payload: advanced,
+                                        set_form_status: EventHandler::new(move |entry: (String, StatusKind)| {
+                                            setter.set(Some(entry));
+                                        }),
+                                        set_form_result: EventHandler::new(move |value: Value| {
+                                            result_setter.set(Some(value));
+                                        }),
                                     });
                                 },
                                 {t(language, "bot_form.action.backtest")}
@@ -1707,16 +2634,32 @@ pub fn BotForm(
                             button {
                                 r#type: "button",
                                 class: "bot-form-secondary-btn",
-                                disabled: submit_disabled,
+                                disabled: research_disabled,
                                 onclick: move |_| {
-                                    if submit_disabled { return; }
+                                    if research_disabled { return; }
                                     let payload = form_for_mc.read().clone();
                                     let advanced_raw = advanced_for_mc.read().clone();
-                                    let advanced = if advanced_raw.trim().is_empty() { None } else { Some(advanced_raw) };
+                                    let advanced = if should_use_advanced_payload(&advanced_raw) {
+                                        Some(advanced_raw)
+                                    } else {
+                                        None
+                                    };
+                                    status_for_mc.set(Some((
+                                        t(language, "bot_form.action.research_dispatched").to_string(),
+                                        StatusKind::Info,
+                                    )));
+                                    let mut setter = status_setter_mc.clone();
+                                    let mut result_setter = result_setter_mc.clone();
                                     handler_mc.call(BotResearchRequest {
                                         kind: BotResearchKind::MonteCarlo,
                                         form: payload,
                                         advanced_payload: advanced,
+                                        set_form_status: EventHandler::new(move |entry: (String, StatusKind)| {
+                                            setter.set(Some(entry));
+                                        }),
+                                        set_form_result: EventHandler::new(move |value: Value| {
+                                            result_setter.set(Some(value));
+                                        }),
                                     });
                                 },
                                 {t(language, "bot_form.action.montecarlo")}
@@ -1739,24 +2682,32 @@ fn apply_quick_launch_preset(
     risk: QuickLaunchRisk,
     style: QuickLaunchStyle,
 ) {
+    // Style controls timeframe + indicator periods + indicator weights.
+    // The weights are written into indicator_config so the engine actually
+    // uses the configured indicators; an empty indicator_config defaults
+    // every weight to 0 and the bot trades pure mean-reversion, which loses
+    // money in trending crypto markets.
     match style {
         QuickLaunchStyle::Trend => {
             form.timeframe = "1h".to_string();
-            form.ema_short_period = "100".to_string();
-            form.ema_long_period = "300".to_string();
+            form.ema_short_period = "21".to_string();
+            form.ema_long_period = "55".to_string();
             form.signal_period = "9".to_string();
+            form.indicator_config = r#"{"ema_weight":2.0,"macd_weight":1.5,"supertrend_weight":1.0,"adx_weight":0.5,"rsi_period":14,"macd_fast":12,"macd_slow":26}"#.to_string();
         }
         QuickLaunchStyle::Swing => {
             form.timeframe = "15m".to_string();
-            form.ema_short_period = "55".to_string();
-            form.ema_long_period = "200".to_string();
+            form.ema_short_period = "21".to_string();
+            form.ema_long_period = "55".to_string();
             form.signal_period = "9".to_string();
+            form.indicator_config = r#"{"ema_weight":1.5,"macd_weight":1.5,"bollinger_weight":1.0,"rsi_weight":1.0,"rsi_period":14,"macd_fast":12,"macd_slow":26}"#.to_string();
         }
         QuickLaunchStyle::Scalping => {
             form.timeframe = "5m".to_string();
-            form.ema_short_period = "21".to_string();
-            form.ema_long_period = "89".to_string();
+            form.ema_short_period = "9".to_string();
+            form.ema_long_period = "21".to_string();
             form.signal_period = "7".to_string();
+            form.indicator_config = r#"{"bollinger_weight":1.5,"rsi_weight":1.5,"stoch_rsi_weight":1.0,"momentum_weight":1.0,"ema_weight":0.5,"rsi_period":14,"macd_fast":12,"macd_slow":26}"#.to_string();
         }
     }
 
@@ -1810,11 +2761,11 @@ fn indicator_group(
     mut form: Signal<BotFormState>,
 ) -> Element {
     rsx! {
-        div { style: "margin-top: 0.85rem;",
-            div { class: "bot-form-field-label", style: "font-size: 0.75rem;",
+        div { class: "bot-form-indicator-group",
+            div { class: "bot-form-indicator-group__title",
                 {t(language, title_key)}
             }
-            div { class: "form-grid", style: "margin-top: 0.45rem;",
+            div { class: "form-grid",
                 for (label_key, field_id, value, is_decimal) in fields.iter() {
                     {
                         let label_key = *label_key;
@@ -1822,6 +2773,7 @@ fn indicator_group(
                         let value = value.clone();
                         let is_decimal = *is_decimal;
                         let step = if is_decimal { "any" } else { "1" };
+                        let help_key = indicator_help_key(field_id);
                         rsx! {
                             div { class: "form-group",
                                 label { class: "bot-form-field-label", {t(language, label_key)} }
@@ -1838,12 +2790,56 @@ fn indicator_group(
                                         form.with_mut(|f| set_field(f, id, new_value));
                                     },
                                 }
+                                if let Some(key) = help_key {
+                                    {help_disclosure(language, key)}
+                                }
                             }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+/// Resolves an indicator field's `field_id` to its help-text i18n key, if any.
+/// Fields without a mapping render no tooltip — keeps the form clean for
+/// self-explanatory inputs while letting unfamiliar ones (RSI period, MACD
+/// fast/slow, etc.) carry an inline explanation.
+fn indicator_help_key(field_id: &str) -> Option<&'static str> {
+    match field_id {
+        "ema_short_period" => Some("bot_form.help.ema_short_period"),
+        "ema_long_period" => Some("bot_form.help.ema_long_period"),
+        "ema_exponent" => Some("bot_form.help.ema_exponent"),
+        "macd_fast" => Some("bot_form.help.macd_fast"),
+        "macd_slow" => Some("bot_form.help.macd_slow"),
+        "signal_period" => Some("bot_form.help.signal_period"),
+        "macd_exponent" => Some("bot_form.help.macd_exponent"),
+        "bollinger_period" => Some("bot_form.help.bollinger_period"),
+        "bollinger_exponent" => Some("bot_form.help.bollinger_exponent"),
+        "rsi_period" => Some("bot_form.help.rsi_period"),
+        "rsi_exponent" => Some("bot_form.help.rsi_exponent"),
+        "vwap_exponent" => Some("bot_form.help.vwap_exponent"),
+        "tenkan_period" => Some("bot_form.help.tenkan_period"),
+        "kijun_period" => Some("bot_form.help.kijun_period"),
+        "senkou_span_b_period" => Some("bot_form.help.senkou_span_b_period"),
+        "chikou_span_period" => Some("bot_form.help.chikou_span_period"),
+        "ichimoku_exponent" => Some("bot_form.help.ichimoku_exponent"),
+        "sensitivity_buy" => Some("bot_form.help.sensitivity_buy"),
+        "sensitivity_sell" => Some("bot_form.help.sensitivity_sell"),
+        "threshold" => Some("bot_form.help.threshold"),
+        "selling_exponent" => Some("bot_form.help.selling_exponent"),
+        "stop_loss_partial" => Some("bot_form.help.stop_loss_partial"),
+        "stop_loss_lower_half_average" => Some("bot_form.help.stop_loss_lower_half_average"),
+        "stop_loss_last" => Some("bot_form.help.stop_loss_last"),
+        "stop_loss_trailing_start" => Some("bot_form.help.stop_loss_trailing_start"),
+        "stop_loss_trailing_end" => Some("bot_form.help.stop_loss_trailing_end"),
+        "take_profit_partial" => Some("bot_form.help.take_profit_partial"),
+        "take_profit_lower_half_average" => Some("bot_form.help.take_profit_lower_half_average"),
+        "take_profit_last" => Some("bot_form.help.take_profit_last"),
+        "take_profit_trailing_start" => Some("bot_form.help.take_profit_trailing_start"),
+        "take_profit_trailing_end" => Some("bot_form.help.take_profit_trailing_end"),
+        _ => None,
     }
 }
 
@@ -1857,6 +2853,9 @@ fn set_field(form: &mut BotFormState, field: &str, value: String) {
         "bollinger_period" => form.bollinger_period = value,
         "bollinger_exponent" => form.bollinger_exponent = value,
         "rsi_exponent" => form.rsi_exponent = value,
+        "rsi_period" => form.rsi_period = value,
+        "macd_fast" => form.macd_fast = value,
+        "macd_slow" => form.macd_slow = value,
         "vwap_exponent" => form.vwap_exponent = value,
         "tenkan_period" => form.tenkan_period = value,
         "kijun_period" => form.kijun_period = value,
@@ -2037,18 +3036,23 @@ const MINIMAL_EXAMPLE_PAYLOAD: &str = r#"{
   "quantity": "0.001"
 }"#;
 
+/// Hover tooltip — keyboard-accessible via `tabindex=0` so screen-readers and
+/// keyboard users can focus the trigger and read the body.
 fn help_disclosure(language: Language, body_key: &'static str) -> Element {
+    let body = t(language, body_key);
     rsx! {
-        details {
-            style: "margin-top: 0.4rem;",
-            summary {
-                style: "cursor: pointer; color: var(--accent-green-light); font-family: 'IBM Plex Mono', monospace; font-size: 0.7rem; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase; user-select: none;",
-                {t(language, "bot_form.help.toggle")}
-            }
-            div { class: "bot-form-hint-panel", style: "margin-top: 0.45rem;",
-                "{t(language, body_key)}"
-            }
+        span { class: "bot-form-help-tip", tabindex: "0", aria_label: "{body}",
+            span { class: "bot-form-help-tip__icon", "?" }
+            span { class: "bot-form-help-tip__body", role: "tooltip", "{body}" }
         }
+    }
+}
+
+/// Red `*` shown after the label of a required field.
+fn required_mark(language: Language) -> Element {
+    let title = t(language, "bot_form.required");
+    rsx! {
+        span { class: "bot-form-required-mark", title: "{title}", aria_label: "{title}", "*" }
     }
 }
 
@@ -2133,6 +3137,14 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
     let vwap_exponent = optional_f64("VWAP Exponent", &form.vwap_exponent)?;
     let ichimoku_exponent = optional_f64("Ichimoku Exponent", &form.ichimoku_exponent)?;
     let selling_exponent = optional_f64("Selling Exponent", &form.selling_exponent)?;
+    // Merge form-driven indicator periods (RSI, MACD fast/slow) into the
+    // indicator_config JSON object. Server-side these live inside IndicatorConfig,
+    // not as flat top-level fields. User-typed JSON values win over form values
+    // (or_insert), so the textarea remains a true power-user override.
+    let rsi_period = optional_i32("RSI period", &form.rsi_period)?;
+    let macd_fast = optional_i32("MACD fast period", &form.macd_fast)?;
+    let macd_slow = optional_i32("MACD slow period", &form.macd_slow)?;
+
     let mut indicator_config = if form.indicator_config.trim().is_empty() {
         None
     } else {
@@ -2140,6 +3152,32 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
             .map_err(|_| "Indicator config must be valid JSON.".to_string())?;
         Some(value)
     };
+
+    if rsi_period.is_some() || macd_fast.is_some() || macd_slow.is_some() {
+        let mut map = match indicator_config.take() {
+            Some(Value::Object(m)) => m,
+            Some(other) => {
+                // Non-object override is unusual but allowed; restore and skip merge.
+                indicator_config = Some(other);
+                serde_json::Map::new()
+            }
+            None => serde_json::Map::new(),
+        };
+        if indicator_config.is_none() {
+            if let Some(v) = rsi_period {
+                map.entry("rsi_period").or_insert(serde_json::to_value(v).unwrap());
+            }
+            if let Some(v) = macd_fast {
+                map.entry("macd_fast").or_insert(serde_json::to_value(v).unwrap());
+            }
+            if let Some(v) = macd_slow {
+                map.entry("macd_slow").or_insert(serde_json::to_value(v).unwrap());
+            }
+            if !map.is_empty() {
+                indicator_config = Some(Value::Object(map));
+            }
+        }
+    }
 
     // Grid bots merge a typed `grid_config` block into the indicator_config JSON.
     // Backend validation owns sanity checks (lower < upper, count >= 2, etc.); the frontend
@@ -2243,10 +3281,63 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
     Ok(Value::Object(body))
 }
 
+/// Always-succeeds variant of `bot_payload_from_form`. Used by the research
+/// (backtest / Monte Carlo) flow so that a user who hasn't typed every field
+/// can still preview their strategy. Any blank required field is filled with
+/// a sensible default (`broker = binance_spot`, `symbol = BTCUSDT`,
+/// `quantity = 100`, plus zeroes for grid pricing) before delegating to the
+/// strict serializer.
+pub fn bot_payload_from_form_or_default(form: &BotFormState) -> Value {
+    if let Ok(value) = bot_payload_from_form(form) {
+        return value;
+    }
+    let mut filled = form.clone();
+    if filled.broker.trim().is_empty() {
+        filled.broker = "binance_spot".to_string();
+    }
+    if filled.symbol.trim().is_empty() {
+        filled.symbol = "BTCUSDT".to_string();
+    }
+    if filled.quantity.trim().is_empty() {
+        filled.quantity = "100".to_string();
+    }
+    if filled.bot_type.trim() == "grid" {
+        if filled.grid_lower_price.trim().is_empty() {
+            filled.grid_lower_price = "0".to_string();
+        }
+        if filled.grid_upper_price.trim().is_empty() {
+            filled.grid_upper_price = "0".to_string();
+        }
+        if filled.grid_total_quote.trim().is_empty() {
+            filled.grid_total_quote = "0".to_string();
+        }
+    }
+    bot_payload_from_form(&filled).unwrap_or_else(|_| {
+        serde_json::json!({
+            "name": filled.name,
+            "broker": "binance_spot",
+            "symbol": "BTCUSDT",
+            "quantity": 100.0,
+            "watchlist": ["BTCUSDT"],
+            "only_best_signal": false,
+            "is_minimal": false,
+            "simulation_mode": true,
+            "position_sizing_mode": "fixed_quantity",
+            "timeframe": "1h",
+            "sensitivity_buy": 1.0,
+            "sensitivity_sell": 1.0,
+            "threshold": 0.95,
+        })
+    })
+}
+
 #[cfg(target_arch = "wasm32")]
-async fn create_bot(form: &BotFormState) -> Result<String, String> {
+async fn create_bot(form: &BotFormState, advanced_raw: &str) -> Result<String, String> {
     let body = bot_payload_from_form(form)?;
-    let text = grpc_text("POST", "/api/bots", Some(body.to_string())).await?;
+    let merged = merge_form_with_advanced(body, advanced_raw);
+    let text = grpc_text("POST", "/api/bots", Some(merged.to_string()))
+        .await
+        .map_err(|raw| friendly_error_message(&raw))?;
     parse_bot_create_response(&text)
 }
 
@@ -2254,8 +3345,945 @@ async fn create_bot(form: &BotFormState) -> Result<String, String> {
 async fn create_bot_from_json(raw: &str) -> Result<String, String> {
     let body: Value =
         serde_json::from_str(raw).map_err(|err| format!("Advanced bot payload is invalid JSON: {err}"))?;
-    let text = grpc_text("POST", "/api/bots", Some(body.to_string())).await?;
+    let text = grpc_text("POST", "/api/bots", Some(body.to_string()))
+        .await
+        .map_err(|raw| friendly_error_message(&raw))?;
     parse_bot_create_response(&text)
+}
+
+/// Fill in any field on the form payload that the user left blank by copying
+/// the corresponding non-null value from the advanced JSON editor. Form fields
+/// always WIN when they have a real value; advanced acts as a default
+/// reservoir for things the basic form doesn't expose (e.g. raw `api_key`,
+/// `secret_key`, `passphrase`, `chain`) and for fields the user cleared.
+///
+/// Treats a string field as "blank" if it's empty/whitespace, and treats any
+/// JSON `null` as missing so the advanced value can fill in.
+pub fn merge_form_with_advanced(form_payload: Value, advanced_raw: &str) -> Value {
+    let trimmed = advanced_raw.trim();
+    if trimmed.is_empty() || trimmed == "{}" {
+        return form_payload;
+    }
+    let advanced: Value = match serde_json::from_str(trimmed) {
+        Ok(v) => v,
+        Err(_) => return form_payload, // invalid advanced JSON → ignore it
+    };
+    let mut merged = form_payload;
+    if let (Some(merged_obj), Some(advanced_obj)) =
+        (merged.as_object_mut(), advanced.as_object())
+    {
+        for (key, advanced_val) in advanced_obj.iter() {
+            if advanced_val.is_null() {
+                continue;
+            }
+            let form_blank = match merged_obj.get(key) {
+                None => true,
+                Some(Value::Null) => true,
+                Some(Value::String(s)) => s.trim().is_empty(),
+                _ => false,
+            };
+            if form_blank {
+                merged_obj.insert(key.clone(), advanced_val.clone());
+            }
+        }
+    }
+    merged
+}
+
+/// The proxy now passes the upstream response body straight through. When the
+/// body is JSON like `{"success": false, "error": "..."}`, surface only the
+/// `error` (or `message`) field so the user does not see escaped JSON.
+fn friendly_error_message(raw: &str) -> String {
+    if let Ok(value) = serde_json::from_str::<Value>(raw) {
+        if let Some(msg) = value
+            .get("error")
+            .and_then(|v| v.as_str())
+            .or_else(|| value.get("message").and_then(|v| v.as_str()))
+        {
+            return msg.to_string();
+        }
+    }
+    raw.to_string()
+}
+
+// ── Inline result renderers (backtest / monte carlo) ─────────────────────
+//
+// These mirror the rich cards on the Dashboard's research panel so the user
+// sees full detail right inside the bot form after a preview run, instead of
+// having to hop to a different tab.
+
+fn pct(v: f64) -> String { format!("{:+.2}%", v) }
+fn pct_ratio(r: f64) -> String { format!("{:.1}%", r * 100.0) }
+fn money(v: f64) -> String { format!("{:.2}", v) }
+fn money_signed(v: f64) -> String { format!("{:+.2}", v) }
+
+fn pl_class(v: f64) -> &'static str {
+    if v > 0.0 { "positive" } else if v < 0.0 { "negative" } else { "neutral" }
+}
+
+fn render_backtest_result_card(value: &Value) -> Element {
+    let name = value.get("backtest_name").and_then(|v| v.as_str()).unwrap_or("Backtest").to_string();
+    let id = value.get("id").and_then(|v| v.as_str()).map(str::to_string);
+    let preview = id.is_none();
+    let initial_balance = value.get("initial_balance").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let final_balance = value.get("final_balance").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let profit_loss = value.get("profit_loss").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let return_pct = value.get("return_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let total_trades = value.get("total_trades").and_then(|v| v.as_u64()).unwrap_or(0);
+    let winning_trades = value.get("winning_trades").and_then(|v| v.as_u64()).unwrap_or(0);
+    let losing_trades = value.get("losing_trades").and_then(|v| v.as_u64()).unwrap_or(0);
+    let round_trips = value.get("round_trips").and_then(|v| v.as_u64()).unwrap_or(0);
+    let win_rate = value.get("win_rate").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let max_drawdown = value.get("max_drawdown").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let sharpe = value.get("sharpe_ratio").and_then(|v| v.as_f64());
+    let summary = value.get("summary").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    // Realism additions surfaced when present (backend may omit on legacy rows)
+    let slippage_paid = value.get("slippage_paid").and_then(|v| v.as_f64());
+    let funding_paid = value.get("funding_paid").and_then(|v| v.as_f64());
+    let stop_loss_hits = value.get("stop_loss_hits").and_then(|v| v.as_u64());
+    let take_profit_hits = value.get("take_profit_hits").and_then(|v| v.as_u64());
+    let liquidations = value.get("liquidations").and_then(|v| v.as_u64());
+
+    let title = if preview {
+        format!("Backtest preview · {} (not saved)", name)
+    } else {
+        format!("Backtest · {}", name)
+    };
+    let headline_class = format!("bot-form-result-card__headline {}", pl_class(profit_loss));
+
+    rsx! {
+        div { class: "bot-form-result-card",
+            div { class: "bot-form-result-card__title", "{title}" }
+            div { class: "{headline_class}",
+                "{money_signed(profit_loss)} ({pct(return_pct)})"
+            }
+            if !summary.is_empty() {
+                div { class: "bot-form-result-card__sub", "{summary}" }
+            }
+            div { class: "bot-form-result-card__metrics",
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Initial / Final" }
+                    div { class: "bot-form-result-card__metric-value", "{money(initial_balance)} → {money(final_balance)}" }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Win Rate" }
+                    div { class: "bot-form-result-card__metric-value", "{pct_ratio(win_rate)}" }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Trades" }
+                    div { class: "bot-form-result-card__metric-value", "{total_trades} total · {round_trips} round trips" }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Wins / Losses" }
+                    div { class: "bot-form-result-card__metric-value",
+                        span { style: "color: #22c55e;", "{winning_trades} ✓" }
+                        " · "
+                        span { style: "color: #ef4444;", "{losing_trades} ✗" }
+                    }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Max Drawdown" }
+                    div { class: "bot-form-result-card__metric-value negative", "{pct_ratio(max_drawdown)}" }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Sharpe Ratio" }
+                    div { class: "bot-form-result-card__metric-value",
+                        { sharpe.map(|s| format!("{s:.2}")).unwrap_or_else(|| "—".into()) }
+                    }
+                }
+                if let Some(s) = slippage_paid {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Slippage + Fees Paid" }
+                        div { class: "bot-form-result-card__metric-value negative", "{money(s)}" }
+                    }
+                }
+                if let Some(f) = funding_paid {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Funding Paid" }
+                        div { class: "bot-form-result-card__metric-value negative", "{money(f)}" }
+                    }
+                }
+                if let Some(n) = stop_loss_hits {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Stop-Loss Hits" }
+                        div { class: "bot-form-result-card__metric-value", "{n}" }
+                    }
+                }
+                if let Some(n) = take_profit_hits {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Take-Profit Hits" }
+                        div { class: "bot-form-result-card__metric-value positive", "{n}" }
+                    }
+                }
+                if let Some(n) = liquidations {
+                    if n > 0 {
+                        div { class: "bot-form-result-card__metric",
+                            div { class: "bot-form-result-card__metric-label", "Liquidations" }
+                            div { class: "bot-form-result-card__metric-value negative", "{n}" }
+                        }
+                    }
+                }
+            }
+            {
+                render_backtest_visualization_svg(
+                    initial_balance,
+                    final_balance,
+                    winning_trades,
+                    losing_trades,
+                    max_drawdown,
+                )
+            }
+        }
+    }
+}
+
+fn render_monte_carlo_result_card(value: &Value) -> Element {
+    let name = value.get("simulation_name").and_then(|v| v.as_str()).unwrap_or("Monte Carlo").to_string();
+    let id = value.get("id").and_then(|v| v.as_str()).map(str::to_string);
+    let preview = id.is_none();
+    let iterations = value.get("iterations").and_then(|v| v.as_u64()).unwrap_or(0);
+    let initial_balance = value.get("initial_balance").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let final_balance_avg = value.get("final_balance_avg").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let final_balance_std = value.get("final_balance_std").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let p05 = value.get("final_balance_p05").and_then(|v| v.as_f64());
+    let p25 = value.get("final_balance_p25").and_then(|v| v.as_f64());
+    let p50 = value.get("final_balance_p50").and_then(|v| v.as_f64());
+    let p75 = value.get("final_balance_p75").and_then(|v| v.as_f64());
+    let p95 = value.get("final_balance_p95").and_then(|v| v.as_f64());
+    // Realism additions surfaced when present
+    let var_95 = value.get("var_95").and_then(|v| v.as_f64());
+    let var_99 = value.get("var_99").and_then(|v| v.as_f64());
+    let cvar_95 = value.get("cvar_95").and_then(|v| v.as_f64());
+    let cvar_99 = value.get("cvar_99").and_then(|v| v.as_f64());
+    let drawdown_p50 = value.get("drawdown_p50").and_then(|v| v.as_f64());
+    let drawdown_p95 = value.get("drawdown_p95").and_then(|v| v.as_f64());
+    let final_min = value.get("final_min").and_then(|v| v.as_f64());
+    let final_max = value.get("final_max").and_then(|v| v.as_f64());
+    let fat_tails = value.get("fat_tails").and_then(|v| v.as_bool()).unwrap_or(false);
+    let student_t_df = value.get("student_t_df").and_then(|v| v.as_f64());
+    let engine_mode = value.get("engine_mode").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let win_rate = value.get("win_rate").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let loss_rate = value.get("loss_rate").and_then(|v| v.as_f64()).unwrap_or((1.0 - win_rate).max(0.0));
+    let max_drawdown = value.get("max_drawdown").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let sharpe = value.get("sharpe_ratio").and_then(|v| v.as_f64());
+    let summary = value.get("summary").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let buckets: Vec<(f64, f64, u64)> = value
+        .get("outcome_histogram")
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|b| {
+                    let s = b.get("start").and_then(|v| v.as_f64())?;
+                    let e = b.get("end").and_then(|v| v.as_f64())?;
+                    let c = b.get("count").and_then(|v| v.as_u64()).unwrap_or(0);
+                    Some((s, e, c))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let max_count = buckets.iter().map(|(_, _, c)| *c).max().unwrap_or(1).max(1);
+
+    let title = if preview {
+        format!("Monte Carlo preview · {} (not saved)", name)
+    } else {
+        format!("Monte Carlo · {}", name)
+    };
+    let pl = final_balance_avg - initial_balance;
+    let headline_class = format!("bot-form-result-card__headline {}", pl_class(pl));
+
+    rsx! {
+        div { class: "bot-form-result-card",
+            div { class: "bot-form-result-card__title", "{title}" }
+            div { class: "{headline_class}",
+                "Avg final {money(final_balance_avg)} (from {money(initial_balance)})"
+            }
+            if !summary.is_empty() {
+                div { class: "bot-form-result-card__sub", "{summary}" }
+            }
+            div { class: "bot-form-result-card__metrics",
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Iterations" }
+                    div { class: "bot-form-result-card__metric-value", "{iterations}" }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Profit Probability" }
+                    div { class: "bot-form-result-card__metric-value positive", "{pct_ratio(win_rate)}" }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Loss Probability" }
+                    div { class: "bot-form-result-card__metric-value negative", "{pct_ratio(loss_rate)}" }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Median (p50)" }
+                    div { class: "bot-form-result-card__metric-value",
+                        { p50.map(money).unwrap_or_else(|| "—".into()) }
+                    }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "5%–95% range" }
+                    div { class: "bot-form-result-card__metric-value",
+                        {
+                            match (p05, p95) {
+                                (Some(a), Some(b)) => format!("{} to {}", money(a), money(b)),
+                                _ => "—".to_string(),
+                            }
+                        }
+                    }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Std Dev" }
+                    div { class: "bot-form-result-card__metric-value", "{money(final_balance_std)}" }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Worst Drawdown" }
+                    div { class: "bot-form-result-card__metric-value negative", "{pct_ratio(max_drawdown)}" }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Sharpe Ratio" }
+                    div { class: "bot-form-result-card__metric-value",
+                        { sharpe.map(|s| format!("{s:.2}")).unwrap_or_else(|| "—".into()) }
+                    }
+                }
+                if let Some(v) = var_95 {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "VaR 95%" }
+                        div { class: "bot-form-result-card__metric-value negative", "{pct_ratio(v)}" }
+                    }
+                }
+                if let Some(v) = cvar_95 {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "CVaR 95% (avg loss in tail)" }
+                        div { class: "bot-form-result-card__metric-value negative", "{pct_ratio(v)}" }
+                    }
+                }
+                if let Some(v) = var_99 {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "VaR 99%" }
+                        div { class: "bot-form-result-card__metric-value negative", "{pct_ratio(v)}" }
+                    }
+                }
+                if let Some(v) = cvar_99 {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "CVaR 99%" }
+                        div { class: "bot-form-result-card__metric-value negative", "{pct_ratio(v)}" }
+                    }
+                }
+                if let Some(d) = drawdown_p50 {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Median Drawdown" }
+                        div { class: "bot-form-result-card__metric-value", "{pct_ratio(d)}" }
+                    }
+                }
+                if let Some(d) = drawdown_p95 {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "p95 Drawdown" }
+                        div { class: "bot-form-result-card__metric-value negative", "{pct_ratio(d)}" }
+                    }
+                }
+                if let (Some(lo), Some(hi)) = (final_min, final_max) {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Best / Worst Path" }
+                        div { class: "bot-form-result-card__metric-value", "{money(lo)} / {money(hi)}" }
+                    }
+                }
+                if fat_tails {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Engine" }
+                        div { class: "bot-form-result-card__metric-value",
+                            {
+                                let df_str = student_t_df
+                                    .map(|d| format!("{d:.0}"))
+                                    .unwrap_or_else(|| "4".into());
+                                match engine_mode.as_str() {
+                                    "strategy_replay" => format!("Strategy replay on synthetic OHLC (Student-t df={df_str})"),
+                                    "stochastic" => format!("Stochastic GBM market envelope (Student-t df={df_str})"),
+                                    _ => format!("GBM · Student-t df={df_str}"),
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if !buckets.is_empty() {
+                div { style: "color: #f8fafc; font-weight: 700; margin-top: 0.85rem;", "Outcome Distribution" }
+                div { style: "color: rgba(148,163,184,0.62); font-size: 0.75rem; margin-top: 0.18rem;",
+                    "How {iterations} simulated paths ended. Bars below the dashed white line (your initial balance) are losses; bars above are profits."
+                }
+                {
+                    render_mc_histogram_svg(
+                        &buckets,
+                        initial_balance,
+                        p05, p50, p95,
+                        max_count,
+                    )
+                }
+                {
+                    render_mc_box_summary_svg(initial_balance, p05, p25, p50, p75, p95)
+                }
+            }
+        }
+    }
+}
+
+// ── SVG: monte-carlo histogram with reference lines ────────────────────
+//
+// Produces a vertical-bar histogram (one bar per backend bucket) with:
+//   - red fill for buckets that ended below initial balance, green for above
+//   - dashed vertical line at the initial balance ("break-even")
+//   - solid vertical line at the median (p50)
+//   - faint shaded band between p05 and p95
+//   - x-axis ticks at min, initial, median, max (whichever are unique)
+//   - y-axis count tick at the tallest bar
+fn render_mc_histogram_svg(
+    buckets: &[(f64, f64, u64)],
+    initial: f64,
+    p05: Option<f64>,
+    p50: Option<f64>,
+    p95: Option<f64>,
+    max_count: u64,
+) -> Element {
+    if buckets.is_empty() {
+        return rsx! { div {} };
+    }
+    let view_w: f64 = 800.0;
+    let view_h: f64 = 280.0;
+    let pad_l: f64 = 56.0;
+    let pad_r: f64 = 16.0;
+    let pad_t: f64 = 18.0;
+    let pad_b: f64 = 36.0;
+    let plot_w = view_w - pad_l - pad_r;
+    let plot_h = view_h - pad_t - pad_b;
+    let x_min = buckets.first().map(|b| b.0).unwrap_or(0.0);
+    let x_max = buckets
+        .last()
+        .map(|b| b.1)
+        .unwrap_or(initial)
+        .max(initial.max(p95.unwrap_or(initial)));
+    let x_min = x_min.min(initial.min(p05.unwrap_or(initial)));
+    let span = (x_max - x_min).max(1e-9);
+    let map_x = move |v: f64| pad_l + ((v - x_min) / span) * plot_w;
+    let map_y = move |count: u64| {
+        let frac = count as f64 / max_count.max(1) as f64;
+        pad_t + plot_h * (1.0 - frac)
+    };
+
+    // Coloring: bars whose midpoint is at or above initial → green, else red.
+    let bar_color = |start: f64, end: f64| -> &'static str {
+        let mid = (start + end) / 2.0;
+        if mid >= initial { "#22c55e" } else { "#ef4444" }
+    };
+
+    let band_left = p05.map(map_x);
+    let band_right = p95.map(map_x);
+
+    rsx! {
+        svg {
+            width: "100%",
+            height: format!("{view_h}px"),
+            view_box: format!("0 0 {view_w} {view_h}"),
+            style: "display: block; margin-top: 0.5rem; border-radius: 10px; background: rgba(15,23,42,0.55); border: 1px solid rgba(148,163,184,0.10);",
+
+            // p05–p95 shaded band
+            if let (Some(lx), Some(rx)) = (band_left, band_right) {
+                rect {
+                    x: lx, y: pad_t,
+                    width: (rx - lx).max(0.0),
+                    height: plot_h,
+                    fill: "rgba(148,163,184,0.08)",
+                }
+            }
+
+            // Y-axis baseline
+            line {
+                x1: pad_l, y1: pad_t + plot_h,
+                x2: view_w - pad_r, y2: pad_t + plot_h,
+                stroke: "rgba(148,163,184,0.30)",
+                stroke_width: "1",
+            }
+            // Y-axis tick (max count)
+            line {
+                x1: pad_l - 4.0, y1: pad_t,
+                x2: pad_l, y2: pad_t,
+                stroke: "rgba(148,163,184,0.35)",
+                stroke_width: "1",
+            }
+            text {
+                x: pad_l - 8.0, y: pad_t + 4.0,
+                fill: "rgba(203,213,225,0.78)",
+                "text-anchor": "end",
+                "font-size": "10px",
+                "font-family": "'IBM Plex Mono', monospace",
+                "{max_count}"
+            }
+            text {
+                x: pad_l - 8.0, y: pad_t + plot_h + 4.0,
+                fill: "rgba(203,213,225,0.78)",
+                "text-anchor": "end",
+                "font-size": "10px",
+                "font-family": "'IBM Plex Mono', monospace",
+                "0"
+            }
+
+            // Bars
+            for (start, end, count) in buckets.iter().copied() {
+                {
+                    let x1 = map_x(start);
+                    let x2 = map_x(end);
+                    let w = (x2 - x1 - 1.5).max(1.0);
+                    let y = map_y(count);
+                    let h = (pad_t + plot_h - y).max(0.0);
+                    let color = bar_color(start, end);
+                    rsx! {
+                        rect {
+                            x: x1 + 0.75, y: y,
+                            width: w, height: h,
+                            fill: color,
+                            "fill-opacity": "0.78",
+                            rx: "1.5", ry: "1.5",
+                        }
+                    }
+                }
+            }
+
+            // Initial balance reference (dashed white)
+            line {
+                x1: map_x(initial), y1: pad_t,
+                x2: map_x(initial), y2: pad_t + plot_h,
+                stroke: "rgba(248,250,252,0.85)",
+                stroke_width: "1.4",
+                stroke_dasharray: "4 4",
+            }
+            text {
+                x: map_x(initial), y: pad_t - 6.0,
+                fill: "rgba(248,250,252,0.85)",
+                "text-anchor": "middle",
+                "font-size": "10px",
+                "font-family": "'IBM Plex Mono', monospace",
+                {format!("initial {:.0}", initial)}
+            }
+
+            // Median line (solid cyan)
+            if let Some(median) = p50 {
+                line {
+                    x1: map_x(median), y1: pad_t,
+                    x2: map_x(median), y2: pad_t + plot_h,
+                    stroke: "#4dd0e1",
+                    stroke_width: "1.5",
+                }
+                text {
+                    x: map_x(median), y: pad_t + plot_h + 28.0,
+                    fill: "#4dd0e1",
+                    "text-anchor": "middle",
+                    "font-size": "10px",
+                    "font-family": "'IBM Plex Mono', monospace",
+                    {format!("median {:.0}", median)}
+                }
+            }
+
+            // X-axis end labels
+            text {
+                x: pad_l, y: pad_t + plot_h + 14.0,
+                fill: "rgba(203,213,225,0.78)",
+                "text-anchor": "start",
+                "font-size": "10px",
+                "font-family": "'IBM Plex Mono', monospace",
+                {format!("{:.0}", x_min)}
+            }
+            text {
+                x: view_w - pad_r, y: pad_t + plot_h + 14.0,
+                fill: "rgba(203,213,225,0.78)",
+                "text-anchor": "end",
+                "font-size": "10px",
+                "font-family": "'IBM Plex Mono', monospace",
+                {format!("{:.0}", x_max)}
+            }
+            // Legend
+            rect { x: pad_l, y: view_h - 14.0, width: "10", height: "10", fill: "#22c55e", "fill-opacity": "0.78", rx: "1", ry: "1" }
+            text { x: pad_l + 14.0, y: view_h - 5.0, fill: "rgba(203,213,225,0.85)", "font-size": "10px", "Profitable" }
+            rect { x: pad_l + 88.0, y: view_h - 14.0, width: "10", height: "10", fill: "#ef4444", "fill-opacity": "0.78", rx: "1", ry: "1" }
+            text { x: pad_l + 102.0, y: view_h - 5.0, fill: "rgba(203,213,225,0.85)", "font-size": "10px", "Loss" }
+        }
+    }
+}
+
+// Mini box-and-whisker that summarises the percentile distribution under the
+// histogram. Helps the user see the spread at a glance even when the histogram
+// has only a few buckets.
+fn render_mc_box_summary_svg(
+    initial: f64,
+    p05: Option<f64>,
+    p25: Option<f64>,
+    p50: Option<f64>,
+    p75: Option<f64>,
+    p95: Option<f64>,
+) -> Element {
+    let (lo, hi) = match (p05, p95) {
+        (Some(a), Some(b)) => (a.min(initial), b.max(initial)),
+        _ => return rsx! { div {} },
+    };
+    let view_w: f64 = 800.0;
+    let view_h: f64 = 70.0;
+    let pad_l: f64 = 56.0;
+    let pad_r: f64 = 16.0;
+    let plot_w = view_w - pad_l - pad_r;
+    let span = (hi - lo).max(1e-9);
+    let map_x = move |v: f64| pad_l + ((v - lo) / span) * plot_w;
+    let mid_y = view_h * 0.55;
+
+    rsx! {
+        svg {
+            width: "100%",
+            height: format!("{view_h}px"),
+            view_box: format!("0 0 {view_w} {view_h}"),
+            style: "display: block; margin-top: 0.4rem;",
+            // baseline whisker p05–p95
+            line {
+                x1: map_x(p05.unwrap_or(lo)), y1: mid_y,
+                x2: map_x(p95.unwrap_or(hi)), y2: mid_y,
+                stroke: "rgba(148,163,184,0.6)",
+                stroke_width: "1.5",
+            }
+            // box p25–p75
+            if let (Some(a), Some(b)) = (p25, p75) {
+                rect {
+                    x: map_x(a), y: mid_y - 12.0,
+                    width: (map_x(b) - map_x(a)).max(2.0),
+                    height: "24",
+                    fill: "rgba(77,208,225,0.18)",
+                    stroke: "#4dd0e1",
+                    stroke_width: "1",
+                    rx: "3", ry: "3",
+                }
+            }
+            // median tick
+            if let Some(m) = p50 {
+                line {
+                    x1: map_x(m), y1: mid_y - 14.0,
+                    x2: map_x(m), y2: mid_y + 14.0,
+                    stroke: "#f8fafc",
+                    stroke_width: "2",
+                }
+            }
+            // initial balance marker
+            line {
+                x1: map_x(initial), y1: mid_y - 18.0,
+                x2: map_x(initial), y2: mid_y + 18.0,
+                stroke: "rgba(248,250,252,0.7)",
+                stroke_width: "1",
+                stroke_dasharray: "3 3",
+            }
+            // labels
+            for (label, value, color) in [
+                ("p05", p05, "rgba(203,213,225,0.78)"),
+                ("p25", p25, "#4dd0e1"),
+                ("p50", p50, "#f8fafc"),
+                ("p75", p75, "#4dd0e1"),
+                ("p95", p95, "rgba(203,213,225,0.78)"),
+            ] {
+                if let Some(v) = value {
+                    text {
+                        x: map_x(v), y: mid_y + 32.0,
+                        fill: "{color}",
+                        "text-anchor": "middle",
+                        "font-size": "9px",
+                        "font-family": "'IBM Plex Mono', monospace",
+                        {format!("{label} {v:.0}")}
+                    }
+                }
+            }
+            text {
+                x: map_x(initial), y: mid_y - 22.0,
+                fill: "rgba(248,250,252,0.85)",
+                "text-anchor": "middle",
+                "font-size": "9px",
+                "font-family": "'IBM Plex Mono', monospace",
+                "initial"
+            }
+        }
+    }
+}
+
+// ── SVG: backtest visualisation ──────────────────────────────────────────
+//
+// One panel with three stacked rows:
+//   1. Balance change (initial → final) as two side-by-side bars
+//   2. Win/Loss split as a stacked horizontal bar
+//   3. Drawdown gauge (% of equity lost from peak)
+fn render_backtest_visualization_svg(
+    initial: f64,
+    final_b: f64,
+    winning: u64,
+    losing: u64,
+    max_drawdown: f64,
+) -> Element {
+    let view_w: f64 = 800.0;
+    let view_h: f64 = 220.0;
+    let pad_l: f64 = 110.0;
+    let pad_r: f64 = 20.0;
+    let bar_max = view_w - pad_l - pad_r;
+    let scale = initial.max(final_b).max(1e-9);
+    let init_w = (initial / scale) * bar_max;
+    let final_w = (final_b / scale) * bar_max;
+    let final_color = if final_b >= initial { "#22c55e" } else { "#ef4444" };
+
+    let total = (winning + losing).max(1);
+    let win_frac = winning as f64 / total as f64;
+    let win_w = bar_max * win_frac;
+    let loss_w = bar_max - win_w;
+
+    let dd_w = (max_drawdown.clamp(0.0, 1.0)) * bar_max;
+
+    rsx! {
+        svg {
+            width: "100%",
+            height: format!("{view_h}px"),
+            view_box: format!("0 0 {view_w} {view_h}"),
+            style: "display: block; margin-top: 0.5rem; border-radius: 10px; background: rgba(15,23,42,0.55); border: 1px solid rgba(148,163,184,0.10); padding: 0;",
+
+            // Row 1 — initial bar
+            text { x: pad_l - 10.0, y: 32.0, fill: "rgba(203,213,225,0.78)", "text-anchor": "end", "font-size": "11px", "Initial" }
+            rect { x: pad_l, y: 18.0, width: init_w, height: "20", fill: "rgba(148,163,184,0.55)", rx: "3", ry: "3" }
+            text { x: pad_l + init_w + 8.0, y: 32.0, fill: "#f8fafc", "font-size": "11px", "font-family": "'IBM Plex Mono', monospace", {format!("{initial:.2}")} }
+
+            // Row 2 — final bar
+            text { x: pad_l - 10.0, y: 60.0, fill: "rgba(203,213,225,0.78)", "text-anchor": "end", "font-size": "11px", "Final" }
+            rect { x: pad_l, y: 46.0, width: final_w, height: "20", fill: final_color, "fill-opacity": "0.85", rx: "3", ry: "3" }
+            text { x: pad_l + final_w + 8.0, y: 60.0, fill: "#f8fafc", "font-size": "11px", "font-family": "'IBM Plex Mono', monospace", {format!("{final_b:.2}")} }
+
+            // Divider
+            line { x1: pad_l, y1: 80.0, x2: view_w - pad_r, y2: 80.0, stroke: "rgba(148,163,184,0.18)", stroke_width: "1" }
+
+            // Row 3 — wins / losses stacked bar
+            text { x: pad_l - 10.0, y: 110.0, fill: "rgba(203,213,225,0.78)", "text-anchor": "end", "font-size": "11px", "Trades" }
+            rect { x: pad_l, y: 96.0, width: win_w, height: "20", fill: "#22c55e", "fill-opacity": "0.85", rx: "3", ry: "3" }
+            rect { x: pad_l + win_w, y: 96.0, width: loss_w, height: "20", fill: "#ef4444", "fill-opacity": "0.85", rx: "3", ry: "3" }
+            text {
+                x: pad_l + win_w / 2.0, y: 110.0,
+                fill: "#04161b",
+                "text-anchor": "middle",
+                "font-size": "11px",
+                "font-weight": "700",
+                "font-family": "'IBM Plex Mono', monospace",
+                {format!("{winning} wins")}
+            }
+            text {
+                x: pad_l + win_w + loss_w / 2.0, y: 110.0,
+                fill: "#04161b",
+                "text-anchor": "middle",
+                "font-size": "11px",
+                "font-weight": "700",
+                "font-family": "'IBM Plex Mono', monospace",
+                {format!("{losing} losses")}
+            }
+
+            // Divider
+            line { x1: pad_l, y1: 130.0, x2: view_w - pad_r, y2: 130.0, stroke: "rgba(148,163,184,0.18)", stroke_width: "1" }
+
+            // Row 4 — drawdown gauge
+            text { x: pad_l - 10.0, y: 162.0, fill: "rgba(203,213,225,0.78)", "text-anchor": "end", "font-size": "11px", "Drawdown" }
+            rect { x: pad_l, y: 148.0, width: bar_max, height: "20", fill: "rgba(148,163,184,0.18)", rx: "3", ry: "3" }
+            rect { x: pad_l, y: 148.0, width: dd_w, height: "20", fill: "#ef4444", "fill-opacity": "0.85", rx: "3", ry: "3" }
+            text {
+                x: pad_l + dd_w + 8.0, y: 162.0,
+                fill: "#f8fafc",
+                "font-size": "11px",
+                "font-family": "'IBM Plex Mono', monospace",
+                {format!("{:.1}% peak-to-trough", max_drawdown * 100.0)}
+            }
+
+            // Caption
+            text { x: pad_l, y: 200.0, fill: "rgba(203,213,225,0.62)", "font-size": "10px",
+                "Bars show the strategy's account balance change, trade outcomes, and the deepest drop from any peak."
+            }
+        }
+    }
+}
+
+// Full-payload presets for the Raw JSON editor. Mirror the in-form Style
+// presets at Balanced risk so power users can paste a known-good config
+// without rebuilding it field-by-field. The `indicator_config` block uses
+// the flat schema the server actually parses (see IndicatorConfig in
+// trading_bot.rs); nested helpers like `rsi: { period }` are silently
+// dropped by serde.
+fn advanced_trend_payload() -> String {
+    r#"{
+  "name": "Trend bot — preset",
+  "broker": "binance_spot",
+  "symbol": "BTCUSDT",
+  "watchlist": ["BTCUSDT"],
+  "timeframe": "1h",
+  "simulation_mode": true,
+  "is_minimal": false,
+  "only_best_signal": false,
+  "quantity": "0.001",
+  "position_sizing_mode": "fixed_quantity",
+  "balance_allocation_pct": null,
+  "risk_per_trade_pct": null,
+  "leverage": 1,
+  "margin_type": "isolated",
+  "position_side": "long",
+  "sensitivity_buy": "1.0",
+  "sensitivity_sell": "1.0",
+  "threshold": "0.95",
+  "stop_loss_partial": "0.05",
+  "stop_loss_lower_half_average": "0.05",
+  "stop_loss_last": "0.05",
+  "stop_loss_trailing_start": "0.02",
+  "stop_loss_trailing_end": "0.01",
+  "take_profit_partial": "0.10",
+  "take_profit_lower_half_average": "0.15",
+  "take_profit_last": "0.20",
+  "take_profit_trailing_start": "0.05",
+  "take_profit_trailing_end": "0.03",
+  "ema_short_period": 21,
+  "ema_long_period": 55,
+  "bollinger_period": 20,
+  "signal_period": 9,
+  "tenkan_period": 9,
+  "kijun_period": 26,
+  "senkou_span_b_period": 52,
+  "chikou_span_period": 26,
+  "ema_exponent": "1.0",
+  "bollinger_exponent": "1.15",
+  "macd_exponent": "1.25",
+  "rsi_exponent": "1.15",
+  "vwap_exponent": "3.0",
+  "ichimoku_exponent": "1.5",
+  "selling_exponent": "2.5",
+  "indicator_config": {
+    "ema_weight": 2.0,
+    "macd_weight": 1.5,
+    "supertrend_weight": 1.0,
+    "adx_weight": 0.5,
+    "rsi_period": 14,
+    "macd_fast": 12,
+    "macd_slow": 26
+  },
+  "strategy_id": null,
+  "org_id": null
+}"#
+    .to_string()
+}
+
+fn advanced_swing_payload() -> String {
+    r#"{
+  "name": "Swing bot — preset",
+  "broker": "binance_spot",
+  "symbol": "ETHUSDT",
+  "watchlist": ["ETHUSDT"],
+  "timeframe": "15m",
+  "simulation_mode": true,
+  "is_minimal": false,
+  "only_best_signal": false,
+  "quantity": "0.01",
+  "position_sizing_mode": "fixed_quantity",
+  "balance_allocation_pct": null,
+  "risk_per_trade_pct": null,
+  "leverage": 1,
+  "margin_type": "isolated",
+  "position_side": "long",
+  "sensitivity_buy": "1.0",
+  "sensitivity_sell": "1.0",
+  "threshold": "0.95",
+  "stop_loss_partial": "0.05",
+  "stop_loss_lower_half_average": "0.05",
+  "stop_loss_last": "0.05",
+  "stop_loss_trailing_start": "0.02",
+  "stop_loss_trailing_end": "0.01",
+  "take_profit_partial": "0.10",
+  "take_profit_lower_half_average": "0.15",
+  "take_profit_last": "0.20",
+  "take_profit_trailing_start": "0.05",
+  "take_profit_trailing_end": "0.03",
+  "ema_short_period": 21,
+  "ema_long_period": 55,
+  "bollinger_period": 20,
+  "signal_period": 9,
+  "tenkan_period": 9,
+  "kijun_period": 26,
+  "senkou_span_b_period": 52,
+  "chikou_span_period": 26,
+  "ema_exponent": "1.0",
+  "bollinger_exponent": "1.15",
+  "macd_exponent": "1.25",
+  "rsi_exponent": "1.15",
+  "vwap_exponent": "3.0",
+  "ichimoku_exponent": "1.5",
+  "selling_exponent": "2.5",
+  "indicator_config": {
+    "ema_weight": 1.5,
+    "macd_weight": 1.5,
+    "bollinger_weight": 1.0,
+    "rsi_weight": 1.0,
+    "rsi_period": 14,
+    "macd_fast": 12,
+    "macd_slow": 26
+  },
+  "strategy_id": null,
+  "org_id": null
+}"#
+    .to_string()
+}
+
+fn advanced_scalping_payload() -> String {
+    r#"{
+  "name": "Scalping bot — preset",
+  "broker": "binance_spot",
+  "symbol": "SOLUSDT",
+  "watchlist": ["SOLUSDT"],
+  "timeframe": "5m",
+  "simulation_mode": true,
+  "is_minimal": false,
+  "only_best_signal": false,
+  "quantity": "0.1",
+  "position_sizing_mode": "fixed_quantity",
+  "balance_allocation_pct": null,
+  "risk_per_trade_pct": null,
+  "leverage": 1,
+  "margin_type": "isolated",
+  "position_side": "long",
+  "sensitivity_buy": "1.0",
+  "sensitivity_sell": "1.0",
+  "threshold": "0.95",
+  "stop_loss_partial": "0.05",
+  "stop_loss_lower_half_average": "0.05",
+  "stop_loss_last": "0.05",
+  "stop_loss_trailing_start": "0.02",
+  "stop_loss_trailing_end": "0.01",
+  "take_profit_partial": "0.10",
+  "take_profit_lower_half_average": "0.15",
+  "take_profit_last": "0.20",
+  "take_profit_trailing_start": "0.05",
+  "take_profit_trailing_end": "0.03",
+  "ema_short_period": 9,
+  "ema_long_period": 21,
+  "bollinger_period": 20,
+  "signal_period": 7,
+  "tenkan_period": 9,
+  "kijun_period": 26,
+  "senkou_span_b_period": 52,
+  "chikou_span_period": 26,
+  "ema_exponent": "1.0",
+  "bollinger_exponent": "1.15",
+  "macd_exponent": "1.25",
+  "rsi_exponent": "1.15",
+  "vwap_exponent": "3.0",
+  "ichimoku_exponent": "1.5",
+  "selling_exponent": "2.5",
+  "indicator_config": {
+    "bollinger_weight": 1.5,
+    "rsi_weight": 1.5,
+    "stoch_rsi_weight": 1.0,
+    "momentum_weight": 1.0,
+    "ema_weight": 0.5,
+    "rsi_period": 14,
+    "macd_fast": 12,
+    "macd_slow": 26
+  },
+  "strategy_id": null,
+  "org_id": null
+}"#
+    .to_string()
 }
 
 fn advanced_example_payload() -> String {
@@ -2379,6 +4407,11 @@ fn advanced_empty_payload() -> String {
     .to_string()
 }
 
+fn should_use_advanced_payload(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    !trimmed.is_empty() && trimmed != "{}"
+}
+
 fn parse_bot_create_response(text: &str) -> Result<String, String> {
     if let Ok(value) = serde_json::from_str::<Value>(&text) {
         if value.get("success").and_then(|v| v.as_bool()) == Some(false) {
@@ -2414,5 +4447,23 @@ fn parse_csv_list(input: &str) -> Option<Vec<String>> {
         None
     } else {
         Some(items)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_use_advanced_payload;
+
+    #[test]
+    fn advanced_payload_is_used_when_non_empty() {
+        assert!(should_use_advanced_payload(r#"{"name":"advanced"}"#));
+    }
+
+    #[test]
+    fn advanced_payload_is_not_used_when_blank_or_empty_object() {
+        assert!(!should_use_advanced_payload(""));
+        assert!(!should_use_advanced_payload("   "));
+        assert!(!should_use_advanced_payload("{}"));
+        assert!(!should_use_advanced_payload("  {}  "));
     }
 }

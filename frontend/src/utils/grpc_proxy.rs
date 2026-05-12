@@ -57,7 +57,7 @@ pub async fn grpc_json<T: DeserializeOwned>(
         if detail.is_empty() {
             return Err(format!("HTTP {}", response.status));
         }
-        return Err(detail);
+        return Err(crate::utils::http::friendly_error_message(&detail));
     }
     let parsed = serde_json::from_slice(&response.body).map_err(|e| format!("{e}"))?;
     Ok(parsed)
@@ -87,7 +87,7 @@ pub async fn grpc_text(
         if text.is_empty() {
             return Err(format!("HTTP {}", response.status));
         }
-        return Err(text);
+        return Err(crate::utils::http::friendly_error_message(&text));
     }
     Ok(text)
 }
@@ -100,7 +100,7 @@ pub async fn grpc_bytes(method: &str, path: &str) -> Result<Vec<u8>, String> {
         if detail.is_empty() {
             return Err(format!("HTTP {}", response.status));
         }
-        return Err(detail);
+        return Err(crate::utils::http::friendly_error_message(&detail));
     }
     Ok(response.body)
 }
@@ -125,7 +125,7 @@ async fn proxy_with_refresh(
             "received 401 path={}, attempting refresh and retry",
             path
         ));
-        let _ = proxy_request("POST", "/api/auth/refresh", None, build_headers(false)).await;
+        let _ = crate::utils::auth_refresh::refresh_session().await;
         return match proxy_request(method, path, body, headers).await {
             Ok(response) => Ok(response),
             Err(err) => {

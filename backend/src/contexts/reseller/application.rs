@@ -25,6 +25,7 @@ pub struct ResellerMeResponse {
 
 #[derive(Serialize)]
 pub struct ResellerPublicStats {
+    pub conversion_score: i32,
     pub total_sales_count: i64,
     pub initial_sales_count: i64,
     pub renewal_sales_count: i64,
@@ -93,6 +94,7 @@ impl ResellerApplication {
                 .get_stats(&account.reseller_id)
                 .await
                 .map(|stats| ResellerPublicStats {
+                    conversion_score: stats.conversion_score,
                     total_sales_count: stats.total_sales_count,
                     initial_sales_count: stats.initial_sales_count,
                     renewal_sales_count: stats.renewal_sales_count,

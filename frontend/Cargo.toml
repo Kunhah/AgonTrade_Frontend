@@ -49,6 +49,7 @@ dioxus-desktop = { version = "0.7.1", optional = true }
 async-std = { version = "1.12", features = ["attributes"] }
 reqwest = { version = "0.12.24", default-features = false, features = ["blocking", "json", "rustls-tls"] }
 tokio = { version = "1.0", default-features = false }
+dotenvy = "0.15.7"
 
 [target.'cfg(any(target_os = "android", target_os = "ios"))'.dependencies]
 dioxus-mobile = { version = "0.7.0-alpha.2" }
@@ -59,6 +60,9 @@ getrandom = { version = "0.4.2", features = ["wasm_js"] }
 console_error_panic_hook = "0.1.7"
 js-sys = "0.3"
 wasm-bindgen-futures = "0.4.45"
+# Used by utils::solana_wallet to deserialize the bridge's JS return
+# values into typed Rust structs.
+serde-wasm-bindgen = "0.6"
 tokio = { version = "1.0", default-features = false }
 web-sys = { version = "0.3", features = [
     "Blob",

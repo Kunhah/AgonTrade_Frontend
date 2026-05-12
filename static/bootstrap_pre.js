@@ -78,28 +78,80 @@
   );
 
   // Keep locale routing stable before hydration.
-  if (window.location.pathname === "/") {
+  //
+  // Production normally redirects un-prefixed paths to `/{lang}/...` at the
+  // HTTP layer (see backend/src/lang_redirect.rs), so most users never run
+  // this branch. It still matters for:
+  //   - Static-only deploys without our axum middleware in front.
+  //   - Same-tab client navigations (e.g. an `<a href="/dashboard">` inside
+  //     the SPA) that bypass the server.
+  //   - The SSG'd `index.html` served as a SPA fallback for un-pre-rendered
+  //     paths.
+  //
+  // We use `history.replaceState` rather than `window.location.replace`
+  // because the latter forces a full page reload — that's the "double
+  // loading" symptom we're getting rid of. Rewriting the URL silently lets
+  // the WASM router pick up the right route on first render with no extra
+  // HTTP round trip.
+  const SUPPORTED_LANGS = ["en-us", "pt-br", "es"];
+  const APP_FIRST_SEGMENTS = [
+    "blog",
+    "dashboard",
+    "analytics",
+    "agent",
+    "vault-9f3c7b",
+    "register",
+    "login",
+    "reset-password",
+    "freebies",
+    "affiliate",
+    "reseller",
+    "profile",
+    "business",
+    "privacy",
+    "terms",
+    "marketplace",
+    "backtest",
+    "copy-trading",
+    "beginner-guide",
+    "broker-api-guide",
+    "bot-json-guide",
+  ];
+
+  const detectLang = () => {
     const langs = [];
     if (Array.isArray(navigator.languages)) langs.push(...navigator.languages);
     if (navigator.language) langs.push(navigator.language);
-    let target = "/en-us";
     for (const raw of langs) {
       const l = String(raw || "").toLowerCase();
-      if (l === "pt-br" || l === "pt" || l === "pt_pt") {
-        target = "/pt-br";
-        break;
-      }
-      if (l === "es" || l === "es-es" || l === "es_mx") {
-        target = "/es";
-        break;
-      }
-      if (l === "en-us" || l === "en" || l === "en_gb" || l === "en-au") {
-        target = "/en-us";
-        break;
-      }
+      if (l === "pt-br" || l === "pt" || l === "pt_pt") return "pt-br";
+      if (l === "es" || l === "es-es" || l === "es_mx") return "es";
+      if (l === "en-us" || l === "en" || l === "en_gb" || l === "en-au") return "en-us";
     }
-    if (window.location.pathname !== target) {
-      window.location.replace(target);
+    return "en-us";
+  };
+
+  const computeTargetPath = (pathname) => {
+    if (pathname === "/" || pathname === "") {
+      return `/${detectLang()}/`;
     }
+    const stripped = pathname.replace(/^\/+/, "");
+    const firstSegment = stripped.split("/")[0];
+    if (SUPPORTED_LANGS.indexOf(firstSegment) !== -1) return null;
+    if (APP_FIRST_SEGMENTS.indexOf(firstSegment) !== -1) {
+      return `/${detectLang()}${pathname}`;
+    }
+    return null;
+  };
+
+  try {
+    const target = computeTargetPath(window.location.pathname || "/");
+    if (target && target !== window.location.pathname) {
+      const next = `${target}${window.location.search || ""}${window.location.hash || ""}`;
+      window.history.replaceState(window.history.state, "", next);
+    }
+  } catch (e) {
+    // Stay on the current URL if anything throws — the WASM router has its
+    // own fallbacks via `detect_preferred_language` + the `*Auto` components.
   }
 })();

@@ -271,6 +271,7 @@ pub async fn register_handler(
                 username,
                 email,
                 source: Some("onchain_register".to_string()),
+                parent_affiliate_address: None,
             })
             .await;
     }

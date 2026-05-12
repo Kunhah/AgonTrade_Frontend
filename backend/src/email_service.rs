@@ -977,6 +977,16 @@ impl EmailService {
         }
     }
 
+    pub async fn send_internal_email(
+        &self,
+        recipient: &str,
+        subject: &str,
+        html: &str,
+    ) -> Result<(), EmailError> {
+        validate_email(recipient)?;
+        self.send_email(&[recipient.to_string()], subject, html).await
+    }
+
     async fn send_email_via_smtp(
         &self,
         recipients: &[String],
@@ -1480,6 +1490,10 @@ fn validate_keyspace(keyspace: &str) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+pub fn brand_email_document_public(title: &str, content_html: &str) -> String {
+    brand_email_document(title, content_html)
 }
 
 fn brand_email_document(title: &str, content_html: &str) -> String {

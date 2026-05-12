@@ -93,7 +93,7 @@ fn notify_auth_changed() {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn logout_in_progress() -> bool {
+pub fn logout_in_progress() -> bool {
     let Some(window) = web_sys::window() else {
         return false;
     };
@@ -658,10 +658,45 @@ pub fn clear_auth_storage() {
 }
 
 #[cfg(target_arch = "wasm32")]
-pub async fn logout_current_session() {
+pub fn logout_current_session() {
     set_logout_in_progress(true);
-    let _ = rest_text("POST", "/api/auth/logout", None).await;
+    // Clear client-side state synchronously so the caller can navigate on
+    // the same tick. Earlier we awaited the server logout here (with a 3s
+    // timeout) but the await was occasionally hanging across the wasm
+    // boundary, leaving the user staring at the dashboard. Fire-and-forget
+    // is safer: the browser keeps the POST in flight long enough for
+    // Set-Cookie clear headers to reach the cookie jar, and we don't risk
+    // never reaching `redirect_to_home`.
     clear_auth_storage();
+    spawn_local(async {
+        let _ = rest_text("POST", "/api/auth/logout", None).await;
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+pub async fn logout_and_redirect_home(language: Language) {
+    use futures::future::{select, Either};
+    use gloo_timers::future::TimeoutFuture;
+
+    set_logout_in_progress(true);
+    // Await the server logout so the Set-Cookie response reliably clears
+    // HttpOnly access/refresh tokens before navigation. JS can't expire
+    // HttpOnly cookies, so without this the next page request would still
+    // carry valid auth and the header would render as logged-in. A 3s race
+    // bounds the wait if the endpoint is slow or unreachable.
+    let server_logout = Box::pin(async {
+        let _ = rest_text("POST", "/api/auth/logout", None).await;
+    });
+    let timeout = Box::pin(TimeoutFuture::new(3000));
+    let _ = match select(server_logout, timeout).await {
+        Either::Left((_, _)) => (),
+        Either::Right((_, _)) => (),
+    };
+    clear_auth_storage();
+    if let Some(window) = window() {
+        let target = format!("/{}/", language.as_path());
+        let _ = window.location().set_href(&target);
+    }
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -948,8 +983,8 @@ async fn perform_login(
     })?;
     let fallback_session = session_from_login_payload(&value);
     log_auth("login:validating session via /api/users/me");
-    match fetch_current_user().await {
-        Ok(current) if !current.username.trim().is_empty() => {
+    if let Ok(current) = fetch_current_user().await {
+        if !current.username.trim().is_empty() {
             log_auth(&format!(
                 "login:session confirmed user={}",
                 current.username
@@ -961,87 +996,35 @@ async fn perform_login(
                 post_login_path: current.post_login_path,
             });
         }
-        Ok(_) => {
-            log_auth("login:session validation returned empty username");
-        }
-        Err(err) => {
-            log_auth(&format!("login:session validation failed {}", err));
-            if let Some(session) = fallback_session.clone() {
-                if is_rate_limited_error(&err) {
-                    log_auth(&format!(
-                        "login:accepting login payload after rate-limited session validation user={}",
-                        session.username
-                    ));
-                    return Ok(session);
-                }
+        log_auth("login:session validation returned empty username");
+    }
+    if refresh_session().await.is_ok() {
+        log_auth("login:refresh after login succeeded, retrying /api/users/me");
+        if let Ok(current) = fetch_current_user().await {
+            if !current.username.trim().is_empty() {
+                log_auth(&format!(
+                    "login:session confirmed after refresh user={}",
+                    current.username
+                ));
+                return Ok(AuthSession {
+                    username: current.username,
+                    tier: current.tier,
+                    is_admin: current.is_admin,
+                    post_login_path: current.post_login_path,
+                });
             }
+            log_auth("login:session validation after refresh returned empty username");
         }
     }
-    match refresh_session().await {
-        Ok(()) => {
-            log_auth("login:refresh after login succeeded, retrying /api/users/me");
-            match fetch_current_user().await {
-                Ok(current) if !current.username.trim().is_empty() => {
-                    log_auth(&format!(
-                        "login:session confirmed after refresh user={}",
-                        current.username
-                    ));
-                    return Ok(AuthSession {
-                        username: current.username,
-                        tier: current.tier,
-                        is_admin: current.is_admin,
-                        post_login_path: current.post_login_path,
-                    });
-                }
-                Ok(_) => {
-                    log_auth("login:session validation after refresh returned empty username");
-                }
-                Err(err) => {
-                    log_auth(&format!(
-                        "login:session validation after refresh failed {}",
-                        err
-                    ));
-                    if let Some(session) = fallback_session.clone() {
-                        if is_rate_limited_error(&err) {
-                            log_auth(&format!(
-                                "login:accepting login payload after rate-limited refresh validation user={}",
-                                session.username
-                            ));
-                            return Ok(session);
-                        }
-                    }
-                }
-            }
-        }
-        Err(err) => {
-            log_auth(&format!("login:refresh after login failed {}", err));
-            if let Some(session) = fallback_session.clone() {
-                if is_rate_limited_error(&err) {
-                    log_auth(&format!(
-                        "login:accepting login payload after rate-limited refresh user={}",
-                        session.username
-                    ));
-                    return Ok(session);
-                }
-            }
-        }
+    if let Some(session) = fallback_session {
+        log_auth(&format!(
+            "login:accepting login payload after session validation failure user={}",
+            session.username
+        ));
+        return Ok(session);
     }
-    let fallback_user = value
-        .get("username")
-        .and_then(|v| v.as_str())
-        .unwrap_or("")
-        .trim()
-        .to_string();
     Err(LoginFailure {
-        message: if fallback_user.is_empty() {
-            t(language, "auth.error.session_not_established").to_string()
-        } else {
-            format!(
-                "{} {fallback_user}{}",
-                t(language, "auth.error.session_succeeded_for"),
-                t(language, "auth.error.session_not_established_user")
-            )
-        },
+        message: t(language, "auth.error.session_not_established").to_string(),
         requires_email_otp: false,
         requires_totp: false,
     })
@@ -1070,11 +1053,6 @@ fn session_from_login_payload(value: &Value) -> Option<AuthSession> {
             .unwrap_or("/dashboard")
             .to_string(),
     })
-}
-
-#[cfg(target_arch = "wasm32")]
-fn is_rate_limited_error(err: &str) -> bool {
-    err.to_ascii_lowercase().contains("too many requests")
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -1206,8 +1184,7 @@ async fn fetch_current_user() -> Result<CurrentUserResponse, String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn refresh_session() -> Result<(), String> {
-    let _ = rest_text("POST", "/api/auth/refresh", None).await?;
-    Ok(())
+    crate::utils::auth_refresh::refresh_session().await
 }
 
 #[cfg(target_arch = "wasm32")]

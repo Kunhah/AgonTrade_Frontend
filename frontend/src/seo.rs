@@ -218,6 +218,39 @@ pub fn reset_password_seo(lang: Language) -> SeoContent {
     }
 }
 
+pub fn broker_api_guide_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: "Connect your exchange (API keys) | EpochalQuant".to_string(),
+        description: "Step-by-step guide to creating read+trade API keys on Binance, Coinbase, Kraken, KuCoin, OKX, Bybit, and on-chain wallets — without ever giving up withdrawal access.".to_string(),
+        path: page_path(lang, "broker-api-guide"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("broker-api-guide"),
+    }
+}
+
+pub fn beginner_guide_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: "Beginner guide | EpochalQuant".to_string(),
+        description: "Answer four questions and get a copy-trading recommendation tailored to your risk and capital.".to_string(),
+        path: page_path(lang, "beginner-guide"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("beginner-guide"),
+    }
+}
+
+pub fn copy_trading_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: "Copy trading | EpochalQuant".to_string(),
+        description: "Mirror trades from verified leaders into your own exchange account. Pick a leader, set an allocation, and we handle the rest.".to_string(),
+        path: page_path(lang, "copy-trading"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("copy-trading"),
+    }
+}
+
 pub fn console_seo(lang: Language) -> SeoContent {
     SeoContent {
         title: t(lang, "meta.console.title").to_string(),

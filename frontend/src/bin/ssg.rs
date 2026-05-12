@@ -1,19 +1,20 @@
 use std::{
     fs,
     path::{Path, PathBuf},
+    sync::OnceLock,
 };
+
+use sha2::{Digest, Sha256};
 
 use dioxus::prelude::*;
 use epochalquant_frontend::{
-    app::{
-        AppWithHistory, BOOTSTRAP_CSS, CRITICAL_BOOT_CSS, FONT_AWESOME_CSS, LANDING_CSS,
-        MOBILE_FIXES_CSS, RESPONSIVE_CSS, STYLE_CSS,
-    },
+    app::{AppWithHistory, CRITICAL_BOOT_CSS, MOBILE_FIXES_CSS},
     i18n::{available_languages, t, Language},
     pages::blog::get_blog_posts,
     seo::{
-        affiliate_seo, analytics_seo, blog_seo, console_seo, dashboard_seo, home_seo, login_seo,
-        profile_seo, register_seo, reset_password_seo, SeoContent,
+        affiliate_seo, analytics_seo, beginner_guide_seo, blog_seo, broker_api_guide_seo,
+        console_seo, copy_trading_seo, dashboard_seo, home_seo, login_seo, profile_seo,
+        register_seo, reset_password_seo, SeoContent,
     },
 };
 use serde_json::json;
@@ -21,7 +22,50 @@ use serde_json::json;
 const SITE_NAME: &str = "EpochalQuant Trading";
 const OG_IMAGE: &str = "/images/TradingUpscaled.jpeg";
 const DEFAULT_SITE_URL: &str = "https://epochalquant.trading";
-const FRONTEND_ASSET_VERSION: &str = "2026-04-22-router-hydration-buttons-v2";
+// Used only when the WASM bundle isn't on disk yet (rare: SSG run before
+// `dx build` / `wasm-pack`). Real prod runs always derive the version from
+// the WASM bytes via `frontend_asset_version()` so the cache-bust string is
+// guaranteed to change whenever the WASM changes — preventing the JS/WASM
+// mismatch that breaks `WebAssembly.instantiate()` on stale CDN cache pairs.
+const FRONTEND_ASSET_VERSION_FALLBACK: &str = "2026-05-12-wasm-mismatch-fix-v1";
+
+static FRONTEND_ASSET_VERSION: OnceLock<String> = OnceLock::new();
+
+fn frontend_asset_version() -> &'static str {
+    FRONTEND_ASSET_VERSION
+        .get_or_init(|| {
+            let candidate_paths = [
+                std::env::var("FRONTEND_WASM_PATH").ok().map(PathBuf::from),
+                std::env::var("SSG_OUT_DIR")
+                    .ok()
+                    .map(|d| PathBuf::from(d).join("epochalquant_frontend_bg.wasm")),
+                Some(PathBuf::from("../web-dist/epochalquant_frontend_bg.wasm")),
+                Some(PathBuf::from("web-dist/epochalquant_frontend_bg.wasm")),
+            ];
+            for path in candidate_paths.into_iter().flatten() {
+                if let Ok(bytes) = fs::read(&path) {
+                    let mut hasher = Sha256::new();
+                    hasher.update(&bytes);
+                    let digest = hasher.finalize();
+                    let hex_digest = hex::encode(digest);
+                    let version = format!("wasm-{}", &hex_digest[..16]);
+                    eprintln!(
+                        "[ssg] derived FRONTEND_ASSET_VERSION={} from {} ({} bytes)",
+                        version,
+                        path.display(),
+                        bytes.len()
+                    );
+                    return version;
+                }
+            }
+            eprintln!(
+                "[ssg] WARN: WASM bundle not found; using fallback FRONTEND_ASSET_VERSION={}",
+                FRONTEND_ASSET_VERSION_FALLBACK
+            );
+            FRONTEND_ASSET_VERSION_FALLBACK.to_string()
+        })
+        .as_str()
+}
 
 fn site_url() -> String {
     std::env::var("EPOCHALQUANT_SITE_URL")
@@ -44,6 +88,8 @@ fn absolute_url(base: &str, path: &str) -> String {
 }
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    dotenvy::dotenv().ok();
+
     let out_dir = PathBuf::from(std::env::var("SSG_OUT_DIR").unwrap_or_else(|_| "../web-dist".into()));
     fs::create_dir_all(&out_dir)?;
 
@@ -67,6 +113,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     render_register_success(default_lang, "register/success", &out_dir)?;
     render_affiliate(default_lang, "affiliate", &out_dir)?;
     render_profile(default_lang, "profile", &out_dir)?;
+    // Without dedicated SSG output for these pages the SPA fallback served the
+    // root redirect HTML, which has an inline script that bounces unknown
+    // paths to "/{lang}/" — that's why /broker-api-guide briefly flashed and
+    // then jumped back to the homepage.
+    render_broker_api_guide(default_lang, "broker-api-guide", &out_dir)?;
+    render_beginner_guide(default_lang, "beginner-guide", &out_dir)?;
+    render_copy_trading(default_lang, "copy-trading", &out_dir)?;
 
     for lang in available_languages() {
         let lang_path = lang.as_path();
@@ -89,6 +142,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         render_register_success(*lang, &format!("{}/register/success", lang_path), &out_dir)?;
         render_affiliate(*lang, &format!("{}/affiliate", lang_path), &out_dir)?;
         render_profile(*lang, &format!("{}/profile", lang_path), &out_dir)?;
+        render_broker_api_guide(*lang, &format!("{}/broker-api-guide", lang_path), &out_dir)?;
+        render_beginner_guide(*lang, &format!("{}/beginner-guide", lang_path), &out_dir)?;
+        render_copy_trading(*lang, &format!("{}/copy-trading", lang_path), &out_dir)?;
     }
 
     write_sitemap(&out_dir, &blog_posts)?;
@@ -236,6 +292,45 @@ fn render_profile(lang: Language, relative_path: &str, out_dir: &Path) -> Result
     write_page(out_dir, relative_path, &doc)
 }
 
+fn render_broker_api_guide(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}/broker-api-guide", lang.as_path());
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
+    dom.rebuild_in_place();
+    let body = render_ssg(&mut dom);
+    let seo = broker_api_guide_seo(lang);
+    let doc = render_document(lang, &seo, &body, None);
+    write_page(out_dir, relative_path, &doc)
+}
+
+fn render_beginner_guide(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}/beginner-guide", lang.as_path());
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
+    dom.rebuild_in_place();
+    let body = render_ssg(&mut dom);
+    let seo = beginner_guide_seo(lang);
+    let doc = render_document(lang, &seo, &body, None);
+    write_page(out_dir, relative_path, &doc)
+}
+
+fn render_copy_trading(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}/copy-trading", lang.as_path());
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
+    dom.rebuild_in_place();
+    let body = render_ssg(&mut dom);
+    let seo = copy_trading_seo(lang);
+    let doc = render_document(lang, &seo, &body, None);
+    write_page(out_dir, relative_path, &doc)
+}
+
 fn render_ssg(dom: &mut VirtualDom) -> String {
     let mut renderer = dioxus_ssr::Renderer::new();
     renderer.pre_render = true;
@@ -279,12 +374,14 @@ fn render_document(
     let site_root = site_url();
     let image = seo.image.clone().unwrap_or_else(|| OG_IMAGE.to_string());
     let schema_block = schema.unwrap_or_else(|| organization_schema(lang));
+    // `CRITICAL_BOOT_CSS` and `MOBILE_FIXES_CSS` stay inline: they're small (~2 KB combined)
+    // and load-bearing for the first paint (color scheme, body background, layout reset).
+    // The five large stylesheets — bootstrap (192 KB), font-awesome (31 KB), style (25 KB),
+    // responsive (2 KB), landing (93 KB) — together inlined ~340 KB into every page's HTML,
+    // duplicated across 18 SSG outputs and re-downloaded on every navigation. Linking them
+    // externally lets the browser cache them across the entire SPA and serve them
+    // pre-compressed (Brotli-11) from disk via the backend's `precompressed_br()` config.
     let critical_boot_css = CRITICAL_BOOT_CSS;
-    let bootstrap_css = BOOTSTRAP_CSS;
-    let font_awesome_css = FONT_AWESOME_CSS;
-    let style_css = STYLE_CSS;
-    let responsive_css = RESPONSIVE_CSS;
-    let landing_css = LANDING_CSS;
     let mobile_fixes_css = MOBILE_FIXES_CSS;
 
     use std::fmt::Write;
@@ -340,15 +437,61 @@ fn render_document(
         escape_attr(&seo.description)
     );
     let _ = writeln!(&mut doc, "    <meta name=\"twitter:image\" content=\"{}\">", image);
+    // Asset-version is the single source of truth for cache-busting `/epochalquant_frontend.js`
+    // and `/epochalquant_frontend_bg.wasm`. bootstrap.js reads this meta tag and uses the same
+    // version for its dynamic `import()`, so the preloaded URLs below match the runtime fetch
+    // exactly (otherwise the browser would download each asset twice).
+    let _ = writeln!(
+        &mut doc,
+        "    <meta name=\"eq-asset-version\" content=\"{}\">",
+        frontend_asset_version()
+    );
+    // Kick off the WASM/JS fetch in parallel with bootstrap.js parsing instead of waiting for
+    // the dynamic `import()` chain inside bootstrap.js to discover them. Saves ~1–2s on LCP.
+    let _ = writeln!(
+        &mut doc,
+        "    <link rel=\"modulepreload\" href=\"/epochalquant_frontend.js?v={}\">",
+        frontend_asset_version()
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <link rel=\"preload\" as=\"fetch\" type=\"application/wasm\" href=\"/epochalquant_frontend_bg.wasm?v={}\" crossorigin>",
+        frontend_asset_version()
+    );
+    // The hero `LiveCandleGraph` fetches Binance klines as soon as WASM hydrates; warming
+    // the TLS connection while WASM downloads removes that handshake from the critical path.
+    let _ = writeln!(&mut doc, "    <link rel=\"preconnect\" href=\"https://api.binance.com\" crossorigin>");
+    let _ = writeln!(&mut doc, "    <link rel=\"dns-prefetch\" href=\"https://api.binance.com\">");
     let _ = writeln!(&mut doc, "    <script type=\"application/ld+json\">");
     let _ = writeln!(&mut doc, "{}", schema_block);
     let _ = writeln!(&mut doc, "    </script>");
+
+    // Critical boot CSS stays inline so FCP doesn't wait on a network round-trip. It only
+    // contains the body background + color scheme + a tiny layout reset (~600 bytes).
     let _ = writeln!(&mut doc, "    <style>{}</style>", critical_boot_css);
-    let _ = writeln!(&mut doc, "    <style>{}</style>", bootstrap_css);
-    let _ = writeln!(&mut doc, "    <style>{}</style>", font_awesome_css);
-    let _ = writeln!(&mut doc, "    <style>{}</style>", style_css);
-    let _ = writeln!(&mut doc, "    <style>{}</style>", responsive_css);
-    let _ = writeln!(&mut doc, "    <style>{}</style>", landing_css);
+
+    // External stylesheets. Order matters: bootstrap is the base, then overrides cascade in.
+    // The cache-bust query lets the backend serve them with `Cache-Control: immutable` so
+    // repeat visits and intra-SPA navigations are zero-byte hits. `<link rel="stylesheet">`
+    // is high-priority render-blocking by default, so the browser fetches all five in
+    // parallel during HTML parsing — typically completing well before the WASM blob does.
+    for href in [
+        "bootstrap.css",
+        "font-awesome.min.css",
+        "style.css",
+        "responsive.css",
+        "landing.css",
+    ] {
+        let _ = writeln!(
+            &mut doc,
+            "    <link rel=\"stylesheet\" href=\"/css/{}?v={}\">",
+            href, frontend_asset_version()
+        );
+    }
+
+    // `MOBILE_FIXES_CSS` is the last cascade layer and lives as a string constant in
+    // `app.rs` next to the components it overrides — easier to maintain inline than to
+    // split into a tracked .css file. Stays inline.
     let _ = writeln!(&mut doc, "    <style>{}</style>", mobile_fixes_css);
     let _ = writeln!(&mut doc, "</head>");
     let _ = writeln!(&mut doc, "<body>");
@@ -358,12 +501,12 @@ fn render_document(
     let _ = writeln!(
         &mut doc,
         "    <script src=\"/static/bootstrap_pre.js?v={}\"></script>",
-        FRONTEND_ASSET_VERSION
+        frontend_asset_version()
     );
     let _ = writeln!(
         &mut doc,
         "    <script type=\"module\" src=\"/static/bootstrap.js?v={}\"></script>",
-        FRONTEND_ASSET_VERSION
+        frontend_asset_version()
     );
     let _ = writeln!(&mut doc, "</body>");
     let _ = writeln!(&mut doc, "</html>");
@@ -397,11 +540,26 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
             alt_url
         );
     }
-    // Inline language-detection redirect runs before <body> is parsed, so the
-    // browser never paints a wrong-language SSR or fires entrance animations
-    // on a page that's about to be replaced.
+    // Inline language-detection runs before <body> is parsed so the browser
+    // never paints a wrong-language SSR or fires entrance animations on a
+    // page that's about to be replaced.
+    //
+    // We rewrite the URL with `history.replaceState` instead of doing a full
+    // `window.location.replace` — the latter triggers a second HTTP request
+    // and that's what users were perceiving as a "double load". With
+    // `replaceState` the browser keeps the current document; the WASM router
+    // mounted by bootstrap.js below sees the localized URL on first read and
+    // matches the right route directly.
+    //
+    // IMPORTANT: this file is also served as the SPA fallback for any path
+    // that doesn't have a pre-rendered HTML file. The path guard makes us
+    // only rewrite `/` here — bootstrap_pre.js handles any deeper
+    // un-prefixed path, and the production backend already redirects them
+    // server-side (see backend/src/lang_redirect.rs).
     let _ = writeln!(&mut doc, "    <script>");
     let _ = writeln!(&mut doc, "      (function() {{");
+    let _ = writeln!(&mut doc, "        var pathname = (window.location && window.location.pathname) || '/';");
+    let _ = writeln!(&mut doc, "        if (pathname !== '/' && pathname !== '/index.html') return;");
     let _ = writeln!(&mut doc, "        var langs = [];");
     let _ = writeln!(&mut doc, "        try {{ if (Array.isArray(navigator.languages)) langs = langs.concat(navigator.languages); }} catch (e) {{}}");
     let _ = writeln!(&mut doc, "        try {{ if (navigator.language) langs.push(navigator.language); }} catch (e) {{}}");
@@ -412,7 +570,10 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     let _ = writeln!(&mut doc, "          if (l === 'es' || l === 'es-es' || l === 'es_mx') {{ target = '/es/'; break; }}");
     let _ = writeln!(&mut doc, "          if (l === 'en-us' || l === 'en' || l === 'en_gb' || l === 'en-au') {{ target = '/en-us/'; break; }}");
     let _ = writeln!(&mut doc, "        }}");
-    let _ = writeln!(&mut doc, "        window.location.replace(target);");
+    let _ = writeln!(&mut doc, "        if (target !== pathname) {{");
+    let _ = writeln!(&mut doc, "          var next = target + (window.location.search || '') + (window.location.hash || '');");
+    let _ = writeln!(&mut doc, "          try {{ window.history.replaceState(window.history.state, '', next); }} catch (e) {{ window.location.replace(next); }}");
+    let _ = writeln!(&mut doc, "        }}");
     let _ = writeln!(&mut doc, "      }})();");
     let _ = writeln!(&mut doc, "    </script>");
     let _ = writeln!(&mut doc, "    <style>");
@@ -428,6 +589,23 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     let _ = writeln!(&mut doc, "        <p>Choose a language: <a href=\"/en-us/\">English</a> &middot; <a href=\"/pt-br/\">Portugu&ecirc;s</a> &middot; <a href=\"/es/\">Espa&ntilde;ol</a></p>");
     let _ = writeln!(&mut doc, "      </div>");
     let _ = writeln!(&mut doc, "    </noscript>");
+    // SPA bootstrap so any path that hits this file as fallback (i.e. paths
+    // that don't have a pre-rendered HTML on disk) can still mount the
+    // client-side router and render the requested route. The redirect script
+    // above no-ops for non-root paths, so this only runs for those fallback
+    // hits — at "/" the redirect fires before bootstrap matters.
+    let _ = writeln!(&mut doc, "    <div id=\"main\" data-eq-ssr-root></div>");
+    let _ = writeln!(&mut doc, "    <div id=\"eq-client-root\" data-eq-client-root></div>");
+    let _ = writeln!(
+        &mut doc,
+        "    <script src=\"/static/bootstrap_pre.js?v={}\"></script>",
+        frontend_asset_version()
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <script type=\"module\" src=\"/static/bootstrap.js?v={}\"></script>",
+        frontend_asset_version()
+    );
     let _ = writeln!(&mut doc, "</body>");
     let _ = writeln!(&mut doc, "</html>");
 
@@ -461,6 +639,9 @@ fn write_sitemap(out_dir: &Path, posts: &[epochalquant_frontend::pages::blog::Bl
         "freebies",
         "affiliate",
         "profile",
+        "broker-api-guide",
+        "beginner-guide",
+        "copy-trading",
     ];
 
     let mut body = String::new();
