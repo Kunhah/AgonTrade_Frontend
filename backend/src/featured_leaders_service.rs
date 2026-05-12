@@ -77,8 +77,19 @@ impl FeaturedLeadersService {
     pub async fn new_from_env() -> Self {
         let contact_points =
             env::var("CASSANDRA_CONTACT_POINTS").unwrap_or_else(|_| "127.0.0.1:9042".to_string());
-        let keyspace =
-            env::var("CASSANDRA_KEYSPACE").unwrap_or_else(|_| "epochalquant".to_string());
+        // Featured-leaders data is written by the bot worker and lives in
+        // the bot's Cassandra keyspace (default: epochalquant). The general
+        // CASSANDRA_KEYSPACE env on the Frontend may be set to a different
+        // auth-scoped keyspace (e.g. epochalquant_auth) used by wallet /
+        // email / business-leads services — reading from that keyspace
+        // gives us an empty auto-created table and the dashboard shows
+        // "Coming soon" forever. Use FEATURED_LEADERS_KEYSPACE to override
+        // independently; default to the bot's keyspace.
+        let keyspace = env::var("FEATURED_LEADERS_KEYSPACE")
+            .unwrap_or_else(|_| "epochalquant".to_string());
+        tracing::info!(
+            "FeaturedLeadersService: using keyspace = {keyspace} (override with FEATURED_LEADERS_KEYSPACE)"
+        );
         let cache_ttl_secs = env::var("FEATURED_LEADERS_CACHE_TTL_SECS")
             .ok()
             .and_then(|v| v.parse::<u64>().ok())
