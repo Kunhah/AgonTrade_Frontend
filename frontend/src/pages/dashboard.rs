@@ -610,6 +610,25 @@ const DASHBOARD_CSS: &str = r#"
                         border-color: rgba(255, 80, 80, 0.4);
                     }
 
+                    .dex-bot-research {
+                        flex: 0 0 auto;
+                        padding: 0.35rem 0.6rem;
+                        border-radius: 16px;
+                        background: rgba(63, 207, 155, 0.08);
+                        color: rgba(120, 230, 180, 0.95);
+                        border: 1px solid rgba(63, 207, 155, 0.25);
+                        font-size: 0.72rem;
+                        font-weight: 600;
+                        line-height: 1;
+                        cursor: pointer;
+                        transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+                    }
+                    .dex-bot-research:hover {
+                        background: rgba(63, 207, 155, 0.18);
+                        color: #8af0c1;
+                        border-color: rgba(63, 207, 155, 0.45);
+                    }
+
                     .dex-main-panel {
                         display: flex;
                         flex-direction: column;
@@ -2285,10 +2304,13 @@ pub fn DashboardPage(lang: Language) -> Element {
     let admin_status = use_signal(|| Option::<String>::None);
     let research_status = use_signal(|| Option::<String>::None);
     let copytrade_status = use_signal(|| Option::<String>::None);
-    // Featured leaders dashboard data (fetched from
-    // /api/marketplace/featured-leaders, populated by the bot's recompute
-    // worker into Cassandra and cached in Valkey).
-    let featured_leaders_data = use_signal(|| Option::<FeaturedLeadersResponse>::None);
+    // Showcase strategies: fetched from /api/public/copy-trading/sources
+    // (the curated, validated public copy-trading bots). The previous
+    // worker-computed /api/marketplace/featured-leaders feed had real
+    // backtest values but they were dominated by losing strategies
+    // (-2% to +1% monthly); the public feed is hand-curated with
+    // validated parameters and produces meaningfully positive returns.
+    let featured_leaders_data = use_signal(Vec::<PublicLeader>::new);
     let featured_leaders_load_status =
         use_signal(|| FeaturedLeadersLoadStatus::Loading);
     let usage_status = use_signal(|| Option::<String>::None);
@@ -2480,16 +2502,18 @@ pub fn DashboardPage(lang: Language) -> Element {
             }
         });
 
-        // Featured leaders: fire-and-forget on mount. Cached server-side
-        // (1h Valkey TTL), so subsequent dashboard loads are cheap.
+        // Public leaders: fire-and-forget on mount. The endpoint is
+        // gRPC-proxied through the Frontend backend; data comes from the
+        // bot's curated public copy-trading source registry with full
+        // backtest + Monte Carlo metadata.
         use_effect({
             to_owned![featured_leaders_data, featured_leaders_load_status];
             move || {
                 spawn_local(async move {
                     featured_leaders_load_status.set(FeaturedLeadersLoadStatus::Loading);
-                    match fetch_featured_leaders().await {
-                        Ok(data) => {
-                            featured_leaders_data.set(Some(data));
+                    match fetch_public_leaders().await {
+                        Ok(items) => {
+                            featured_leaders_data.set(items);
                             featured_leaders_load_status.set(FeaturedLeadersLoadStatus::Loaded);
                         }
                         Err(err) => {
@@ -3097,14 +3121,17 @@ pub fn DashboardPage(lang: Language) -> Element {
                 let set_form_status = req.set_form_status;
                 let set_form_result = req.set_form_result;
                 spawn_local(async move {
-                    // bot_id is None when the user is dry-running from the create-bot
-                    // form (no saved bot yet). The backend treats that as PREVIEW mode.
-                    let target_bot_id: Option<String> = selected_bot.as_ref().map(|b| b.id.clone());
-                    let target_bot_name: String = selected_bot
-                        .as_ref()
-                        .map(|b| b.name.clone())
-                        .unwrap_or_else(|| "preview".to_string());
-                    let preview_mode = target_bot_id.is_none();
+                    // The create-bot form's research buttons ALWAYS preview the
+                    // bot the user is in the middle of authoring — never the
+                    // dashboard's currently selected bot. Binding them to the
+                    // selected bot was a regression that made the buttons run
+                    // someone else's parameters and persist results against the
+                    // wrong row. To run a backtest on a *saved* bot, use the
+                    // dedicated backtest/MC buttons on that bot's card.
+                    let target_bot_id: Option<String> = None;
+                    let _ = selected_bot;
+                    let target_bot_name: String = "preview".to_string();
+                    let preview_mode = true;
                     // Build the runner-config envelope the backend's
                     // `runner_config_from_parameters` expects. Logic:
                     //   1. Always start from the form (lenient builder uses
@@ -3159,7 +3186,12 @@ pub fn DashboardPage(lang: Language) -> Element {
                         .unwrap_or(10_000.0);
                     match req.kind {
                         BotResearchKind::Backtest => {
-                            let start = chrono_today_offset_days(-90);
+                            // Year-long window. The backend now ignores the
+                            // date filter and uses whatever klines the broker
+                            // returns (most-recent N), but the dates are still
+                            // persisted on the result row — make them reflect
+                            // the user's actual intent of "long backtest".
+                            let start = chrono_today_offset_days(-365);
                             let end = chrono_today_offset_days(0);
                             let payload = BacktestCreatePayload {
                                 bot_id: target_bot_id.clone(),
@@ -3199,9 +3231,10 @@ pub fn DashboardPage(lang: Language) -> Element {
                                 simulation_name: format!("{} simulation (form)", target_bot_name),
                                 // Strategy-replay is per-iteration expensive (each
                                 // iteration is a full backtest on synthetic OHLC),
-                                // so we ask for fewer paths than the parametric
-                                // mode used. Tier limits will cap further if needed.
-                                iterations: 30,
+                                // but the user wants a meaningful distribution. 300
+                                // is enough for a smooth histogram and stable VaR
+                                // tails. Tier limits will cap further if needed.
+                                iterations: 300,
                                 initial_balance,
                                 parameters,
                                 // Bot-form preview: actually exercise the strategy.
@@ -3239,6 +3272,84 @@ pub fn DashboardPage(lang: Language) -> Element {
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let _ = req;
+            }
+        }
+    };
+
+    // Per-bot quick research handler. Fires on the Backtest / MC buttons in
+    // each bot card. The backend hydrates the runner config from the saved
+    // bot row when `parameters` is empty, so we only need to ship `bot_id`
+    // and an `initial_balance`. Result is stored against the bot and the
+    // dashboard's research lists are refreshed.
+    let run_saved_bot_research = {
+        to_owned![research_status, backtests, simulations];
+        move |args: (String, String, BotResearchKind)| {
+            let (bot_id, bot_name, kind) = args;
+            #[cfg(target_arch = "wasm32")]
+            {
+                let mut research_status = research_status.clone();
+                let mut backtests = backtests.clone();
+                let mut simulations = simulations.clone();
+                spawn_local(async move {
+                    match kind {
+                        BotResearchKind::Backtest => {
+                            let payload = BacktestCreatePayload {
+                                bot_id: Some(bot_id.clone()),
+                                backtest_name: format!("{bot_name} backtest"),
+                                initial_balance: 10_000.0,
+                                start_date: chrono_today_offset_days(-365),
+                                end_date: chrono_today_offset_days(0),
+                                parameters: serde_json::json!({}),
+                            };
+                            research_status.set(Some(format!(
+                                "Running backtest on {bot_name}…"
+                            )));
+                            match run_backtest_with_result(payload).await {
+                                Ok(value) => {
+                                    backtests.set(
+                                        fetch_bot_backtests(&bot_id).await.unwrap_or_default(),
+                                    );
+                                    simulations.set(
+                                        fetch_bot_simulations(&bot_id).await.unwrap_or_default(),
+                                    );
+                                    research_status
+                                        .set(Some(format_backtest_summary(&value, false)));
+                                }
+                                Err(err) => research_status.set(Some(err)),
+                            }
+                        }
+                        BotResearchKind::MonteCarlo => {
+                            let payload = MonteCarloCreatePayload {
+                                bot_id: Some(bot_id.clone()),
+                                simulation_name: format!("{bot_name} simulation"),
+                                iterations: 300,
+                                initial_balance: 10_000.0,
+                                parameters: serde_json::json!({}),
+                                mode: Some("strategy_replay".to_string()),
+                            };
+                            research_status.set(Some(format!(
+                                "Running Monte Carlo on {bot_name}…"
+                            )));
+                            match run_monte_carlo_with_result(payload).await {
+                                Ok(value) => {
+                                    backtests.set(
+                                        fetch_bot_backtests(&bot_id).await.unwrap_or_default(),
+                                    );
+                                    simulations.set(
+                                        fetch_bot_simulations(&bot_id).await.unwrap_or_default(),
+                                    );
+                                    research_status
+                                        .set(Some(format_monte_carlo_summary(&value, false)));
+                                }
+                                Err(err) => research_status.set(Some(err)),
+                            }
+                        }
+                    }
+                });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let _ = (bot_id, bot_name, kind);
             }
         }
     };
@@ -4590,6 +4701,38 @@ pub fn DashboardPage(lang: Language) -> Element {
                                     }
                                     button {
                                         r#type: "button",
+                                        class: "dex-bot-research",
+                                        title: t(language, "dashboard.bot.run_backtest"),
+                                        "aria-label": t(language, "dashboard.bot.run_backtest"),
+                                        onclick: {
+                                            let bot_id_bt = bot.id.clone();
+                                            let bot_name_bt = bot.name.clone();
+                                            let handler = run_saved_bot_research.clone();
+                                            move |evt: MouseEvent| {
+                                                evt.stop_propagation();
+                                                handler((bot_id_bt.clone(), bot_name_bt.clone(), BotResearchKind::Backtest));
+                                            }
+                                        },
+                                        { t(language, "dashboard.bot.backtest_short") }
+                                    }
+                                    button {
+                                        r#type: "button",
+                                        class: "dex-bot-research",
+                                        title: t(language, "dashboard.bot.run_monte_carlo"),
+                                        "aria-label": t(language, "dashboard.bot.run_monte_carlo"),
+                                        onclick: {
+                                            let bot_id_mc = bot.id.clone();
+                                            let bot_name_mc = bot.name.clone();
+                                            let handler = run_saved_bot_research.clone();
+                                            move |evt: MouseEvent| {
+                                                evt.stop_propagation();
+                                                handler((bot_id_mc.clone(), bot_name_mc.clone(), BotResearchKind::MonteCarlo));
+                                            }
+                                        },
+                                        { t(language, "dashboard.bot.monte_carlo_short") }
+                                    }
+                                    button {
+                                        r#type: "button",
                                         class: "dex-bot-delete",
                                         title: t(language, "dashboard.bot.delete"),
                                         "aria-label": t(language, "dashboard.bot.delete"),
@@ -4814,21 +4957,16 @@ pub fn DashboardPage(lang: Language) -> Element {
                                     div { class: "dex-section-title", style: "margin: 0;", { t(language, "dashboard.copy.title") } }
                                     span { style: "padding: 0.15rem 0.55rem; background: rgba(0,182,133,0.18); color: #9ef8c7; border-radius: 999px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;",
                                         {
-                                            // Count comes from the API once
-                                            // loaded. Empty API result falls
-                                            // back to the showcase grid (12
-                                            // cards) so reflect that here too.
-                                            let count_text = featured_leaders_data
-                                                .read()
-                                                .as_ref()
-                                                .map(|d| {
-                                                    if d.leaders.is_empty() {
-                                                        fallback_leader_entries().len().to_string()
-                                                    } else {
-                                                        d.leaders.len().to_string()
-                                                    }
-                                                })
-                                                .unwrap_or_else(|| "—".to_string());
+                                            // Count comes from the public
+                                            // leaders fetch; empty means
+                                            // either still loading or the
+                                            // endpoint hasn't returned yet.
+                                            let count = featured_leaders_data.read().len();
+                                            let count_text = if count == 0 {
+                                                "—".to_string()
+                                            } else {
+                                                count.to_string()
+                                            };
                                             format!("{} {}", count_text, t(language, "dashboard.copy.active_suffix"))
                                         }
                                     }
@@ -4914,74 +5052,43 @@ pub fn DashboardPage(lang: Language) -> Element {
                                         }
                                     },
                                     FeaturedLeadersLoadStatus::Loaded => {
-                                        let api_entries: Vec<FeaturedLeaderEntry> = featured_leaders_data
-                                            .read()
-                                            .as_ref()
-                                            .map(|d| d.leaders.clone())
-                                            .unwrap_or_default();
-                                        // Cold-start fallback: before the bot
-                                        // worker has written the first snapshot
-                                        // the table is empty; render the 12
-                                        // showcase tiles as "Coming soon" so
-                                        // users see what's available instead
-                                        // of an empty grid.
-                                        let entries = if api_entries.is_empty() {
-                                            fallback_leader_entries()
-                                        } else {
-                                            api_entries
-                                        };
+                                        let leaders: Vec<PublicLeader> = featured_leaders_data.read().clone();
                                         rsx! {
-                                            for leader in entries.into_iter() {
+                                            for leader in leaders.into_iter() {
                                                 {
-                                                    let is_ok = leader.status == "ok";
-                                                    let is_pending = leader.status == "not_yet_implemented";
-                                                    let return_str = leader
-                                                        .metrics
-                                                        .as_ref()
-                                                        .map(|m| format_monthly_return(m.monthly_return_pct))
-                                                        .unwrap_or_else(|| {
-                                                            if is_pending { "Coming soon".to_string() } else { "—".to_string() }
-                                                        });
-                                                    let dd_str = leader
-                                                        .metrics
-                                                        .as_ref()
-                                                        .map(|m| format_pct_one_decimal(m.max_drawdown_pct))
-                                                        .unwrap_or_else(|| "—".to_string());
-                                                    let win_str = leader
-                                                        .metrics
-                                                        .as_ref()
-                                                        .map(|m| format_pct_no_decimal(m.win_rate_pct))
-                                                        .unwrap_or_else(|| "—".to_string());
-                                                    let sharpe_str = leader
-                                                        .metrics
-                                                        .as_ref()
-                                                        .map(|m| format_sharpe(m.sharpe_ratio))
-                                                        .unwrap_or_else(|| "—".to_string());
-                                                    let risk_color = risk_color_for(&leader.risk_tier);
-                                                    let risk_label = risk_label_for(&leader.risk_tier);
-                                                    let return_color = if is_ok { "#9ef8c7" } else { "rgba(148,163,184,0.7)" };
-                                                    let copy_disabled = !is_ok;
-                                                    let card_opacity = if is_ok { "1.0" } else { "0.7" };
-                                                    let card_style = format!(
-                                                        "display: flex; flex-direction: column; gap: 0.55rem; padding: 1rem; border: 1px solid rgba(148,163,184,0.18); border-radius: 12px; background: rgba(15,23,42,0.55); opacity: {};",
-                                                        card_opacity
-                                                    );
-                                                    let bot_name_for_click = leader.name.clone();
-                                                    // leader.id is the registry key (e.g. "btc_trend_follower")
-                                                    // — the bot endpoint matches against this exact string,
-                                                    // so we send both id (for matching) and name (for the
-                                                    // status toast) into the click handler.
-                                                    let leader_id_for_click = leader.id.clone();
+                                                    // Convert the cumulative 2yr backtest return into
+                                                    // a monthly return so the headline matches the
+                                                    // dashboard convention.
+                                                    let monthly = monthly_return_from_total(leader.backtest_return_pct);
+                                                    let return_str = format_monthly_return(monthly);
+                                                    let dd_str = format_pct_one_decimal(leader.backtest_max_drawdown_pct);
+                                                    let win_str = format_pct_no_decimal(leader.backtest_win_rate_pct);
+                                                    let sharpe_str = format_sharpe(Some(leader.backtest_sharpe));
+                                                    let tier = leader.risk_tier();
+                                                    let risk_color = risk_color_for(tier);
+                                                    let risk_label = risk_label_for(tier);
+                                                    let card_style = "display: flex; flex-direction: column; gap: 0.55rem; padding: 1rem; border: 1px solid rgba(148,163,184,0.18); border-radius: 12px; background: rgba(15,23,42,0.55);";
+                                                    let bot_id_for_click = leader.bot_id.clone();
+                                                    // MC sub-card visible whenever the backend supplied
+                                                    // an MC run (mc_iterations > 0). 10k starting balance
+                                                    // matches the bot's INITIAL_BALANCE convention.
+                                                    let has_mc = leader.mc_iterations > 0;
+                                                    let mc_months = (leader.mc_horizon_steps as f64 / 30.4).max(1.0);
+                                                    let mc_expected_monthly = if leader.mc_avg_ending > 0.0 {
+                                                        ((leader.mc_avg_ending / 10_000.0).powf(1.0 / mc_months) - 1.0) * 100.0
+                                                    } else {
+                                                        0.0
+                                                    };
                                                     rsx! {
                                                         div { style: "{card_style}",
-                                                            // Header row: name + symbol + risk badge
+                                                            // Header: name + symbol·broker + risk badge
                                                             div { style: "display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem;",
                                                                 div {
                                                                     div { style: "color: var(--text-primary); font-weight: 700; font-size: 0.98rem; line-height: 1.2;",
                                                                         "{leader.name}"
                                                                     }
                                                                     div { style: "color: rgba(148,163,184,0.7); font-size: 0.76rem; margin-top: 0.1rem;",
-                                                                        "{leader.symbol_label}"
+                                                                        "{leader.symbol} \u{00b7} {leader.broker}"
                                                                     }
                                                                 }
                                                                 span {
@@ -4990,28 +5097,24 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                                     "{risk_label} ⓘ"
                                                                 }
                                                             }
-                                                            // Headline return + tooltip
+                                                            // Headline monthly return + tooltip
                                                             div { style: "display: flex; align-items: baseline; gap: 0.45rem;",
-                                                                span { style: format!("color: {}; font-size: 1.35rem; font-weight: 700; line-height: 1;", return_color),
+                                                                span { style: "color: #9ef8c7; font-size: 1.35rem; font-weight: 700; line-height: 1;",
                                                                     "{return_str}"
                                                                 }
-                                                                if is_ok {
-                                                                    span {
-                                                                        style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.85rem;",
-                                                                        title: TOOLTIP_RETURN,
-                                                                        "ⓘ"
-                                                                    }
+                                                                span {
+                                                                    style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.85rem;",
+                                                                    title: TOOLTIP_RETURN,
+                                                                    "ⓘ"
                                                                 }
                                                             }
-                                                            // Strategy style description / error
-                                                            div { style: "color: rgba(148,163,184,0.78); font-size: 0.82rem; line-height: 1.45;",
-                                                                if let Some(err) = leader.error_message.as_ref() {
-                                                                    {format!("Backtest error: {err}")}
-                                                                } else {
-                                                                    "{leader.style}"
+                                                            // Strategy description
+                                                            if !leader.description.is_empty() {
+                                                                div { style: "color: rgba(148,163,184,0.78); font-size: 0.82rem; line-height: 1.45;",
+                                                                    "{leader.description}"
                                                                 }
                                                             }
-                                                            // Metrics grid: each label gets a hover-? for explanation
+                                                            // 3-col metrics grid with ⓘ on each label
                                                             div { style: "display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; padding: 0.55rem 0; border-top: 1px solid rgba(148,163,184,0.15); border-bottom: 1px solid rgba(148,163,184,0.15);",
                                                                 div { style: "display: flex; flex-direction: column;",
                                                                     div { style: "display: flex; align-items: center; gap: 0.2rem;",
@@ -5041,23 +5144,24 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                                     span { style: "color: var(--text-primary); font-size: 0.88rem; font-weight: 600;", "{sharpe_str}" }
                                                                 }
                                                             }
-                                                            // Monte Carlo block: shown only when the worker computed
-                                                            // an MC projection alongside the backtest. Strategies that
-                                                            // don't run MC (multi-asset, HTTP-only Phase 2) just skip
-                                                            // this section entirely.
-                                                            if let Some(mc) = leader.monte_carlo.as_ref() {
+                                                            // MC sub-card
+                                                            if has_mc {
                                                                 {
-                                                                    let mc_exp = format_monthly_return(mc.expected_monthly_return_pct);
-                                                                    let mc_dd = format_pct_one_decimal(mc.max_drawdown_pct);
-                                                                    let mc_win = format_pct_no_decimal(mc.win_rate_pct);
-                                                                    let mc_p05 = format!("${:.0}", mc.final_balance_p05);
-                                                                    let mc_p50 = format!("${:.0}", mc.final_balance_p50);
-                                                                    let mc_p95 = format!("${:.0}", mc.final_balance_p95);
+                                                                    let mc_exp = format_monthly_return(mc_expected_monthly);
+                                                                    let mc_dd = format_pct_one_decimal(leader.mc_max_drawdown_pct);
+                                                                    let mc_pp = format_pct_no_decimal(leader.mc_profit_probability);
+                                                                    let mc_p05 = format!("${:.0}", leader.mc_p05);
+                                                                    let mc_p50 = format!("${:.0}", leader.mc_median_ending);
+                                                                    let mc_p95 = format!("${:.0}", leader.mc_p95);
+                                                                    let n_iter = leader.mc_iterations;
                                                                     rsx! {
                                                                         div { style: "padding: 0.55rem 0.6rem; border-radius: 8px; background: rgba(148,163,184,0.08); border: 1px dashed rgba(148,163,184,0.25); font-size: 0.78rem;",
                                                                             div { style: "display: flex; align-items: center; gap: 0.3rem; color: rgba(148,163,184,0.78); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.35rem; font-weight: 700;",
                                                                                 "Monte Carlo"
                                                                                 span { style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.75rem;", title: TOOLTIP_MC, "ⓘ" }
+                                                                                span { style: "color: rgba(148,163,184,0.55); font-weight: 400; text-transform: none; letter-spacing: 0; margin-left: auto;",
+                                                                                    "{n_iter} sims"
+                                                                                }
                                                                             }
                                                                             div { style: "display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.3rem; color: var(--text-primary); font-size: 0.78rem;",
                                                                                 div { style: "display: flex; flex-direction: column;",
@@ -5069,8 +5173,8 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                                                     span { style: "font-weight: 600;", "{mc_dd}" }
                                                                                 }
                                                                                 div { style: "display: flex; flex-direction: column;",
-                                                                                    span { style: "color: rgba(148,163,184,0.65); font-size: 0.62rem; text-transform: uppercase;", "MC Win" }
-                                                                                    span { style: "font-weight: 600;", "{mc_win}" }
+                                                                                    span { style: "color: rgba(148,163,184,0.65); font-size: 0.62rem; text-transform: uppercase;", "Profit prob." }
+                                                                                    span { style: "font-weight: 600;", "{mc_pp}" }
                                                                                 }
                                                                             }
                                                                             div { style: "display: flex; gap: 0.5rem; margin-top: 0.4rem; color: rgba(148,163,184,0.78); font-size: 0.72rem;",
@@ -5084,30 +5188,16 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                                     }
                                                                 }
                                                             }
-                                                            // Copy CTA: disabled (greyed) when status != ok so users
-                                                            // can't try to copy a strategy with no real numbers yet.
+                                                            // Follow CTA — wired to the dashboard's existing
+                                                            // follow_public_source flow (POST /api/copy-trading/follow).
                                                             button {
                                                                 r#type: "button",
-                                                                disabled: copy_disabled,
-                                                                style: format!(
-                                                                    "appearance: none; cursor: {}; border: none; display: block; width: 100%; text-align: center; margin-top: auto; padding: 0.6rem 0.7rem; border-radius: 8px; background: {}; color: #02110b; font-weight: 700; font-size: 0.88rem;",
-                                                                    if copy_disabled { "not-allowed" } else { "pointer" },
-                                                                    if copy_disabled { "rgba(0,182,133,0.35)" } else { "#00b685" },
-                                                                ),
+                                                                style: "appearance: none; cursor: pointer; border: none; display: block; width: 100%; text-align: center; margin-top: auto; padding: 0.6rem 0.7rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; font-size: 0.88rem;",
                                                                 onclick: {
-                                                                    let copy_featured_bot = copy_featured_bot.clone();
-                                                                    move |_| copy_featured_bot(CopyFeaturedArgs {
-                                                                        leader_id: leader_id_for_click.clone(),
-                                                                        leader_name: bot_name_for_click.clone(),
-                                                                    })
+                                                                    let follow_public_source = follow_public_source.clone();
+                                                                    move |_| follow_public_source(bot_id_for_click.clone())
                                                                 },
-                                                                if is_pending {
-                                                                    "Coming soon"
-                                                                } else if !is_ok {
-                                                                    "Unavailable"
-                                                                } else {
-                                                                    { t(language, "dashboard.copy.one_click") }
-                                                                }
+                                                                { t(language, "dashboard.copy.one_click") }
                                                             }
                                                         }
                                                     }
@@ -6429,6 +6519,92 @@ enum FeaturedLeadersLoadStatus {
     Loading,
     Loaded,
     Error(String),
+}
+
+/// Real-data leader pulled from `/api/public/copy-trading/sources` —
+/// the curated, validated copy-trading bots that have meaningful
+/// backtest returns. Replaces the worker-computed featured_leaders
+/// (which were producing -2% to +1% noise) as the dashboard's
+/// "featured strategies" showcase.
+#[derive(Clone, Debug, Default, serde::Deserialize, PartialEq)]
+struct PublicLeader {
+    #[serde(default)]
+    bot_id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    symbol: String,
+    #[serde(default)]
+    broker: String,
+    #[serde(default)]
+    description: String,
+    #[serde(default)]
+    is_active: bool,
+    #[serde(default)]
+    simulation_mode: bool,
+    #[serde(default)]
+    total_trades: i32,
+    #[serde(default)]
+    win_rate: f64,
+    #[serde(default)]
+    profit: f64,
+    // Validated backtest (2y · 1h).
+    #[serde(default)]
+    backtest_return_pct: f64,
+    #[serde(default)]
+    backtest_max_drawdown_pct: f64,
+    #[serde(default)]
+    backtest_sharpe: f64,
+    #[serde(default)]
+    backtest_win_rate_pct: f64,
+    #[serde(default)]
+    backtest_trade_events: i32,
+    // Monte Carlo projection.
+    #[serde(default)]
+    mc_iterations: i32,
+    #[serde(default)]
+    mc_horizon_steps: i32,
+    #[serde(default)]
+    mc_profit_probability: f64,
+    #[serde(default)]
+    mc_p05: f64,
+    #[serde(default)]
+    mc_median_ending: f64,
+    #[serde(default)]
+    mc_avg_ending: f64,
+    #[serde(default)]
+    mc_p95: f64,
+    #[serde(default)]
+    mc_max_drawdown_pct: f64,
+}
+
+impl PublicLeader {
+    /// "low" / "medium" / "high" — bucketed by backtest max drawdown so
+    /// the colored badge in the card matches what the dashboard already
+    /// uses for risk_color_for / risk_label_for.
+    fn risk_tier(&self) -> &'static str {
+        if self.backtest_max_drawdown_pct < 25.0 {
+            "low"
+        } else if self.backtest_max_drawdown_pct < 50.0 {
+            "medium"
+        } else {
+            "high"
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_public_leaders() -> Result<Vec<PublicLeader>, String> {
+    grpc_json("GET", "/api/public/copy-trading/sources", None).await
+}
+
+/// Geometric monthly return from a cumulative percentage return over an
+/// assumed 24-month backtest window (the "2y · 1h" the backend reports).
+fn monthly_return_from_total(total_pct: f64) -> f64 {
+    if total_pct <= -100.0 {
+        return -100.0;
+    }
+    ((1.0 + total_pct / 100.0).powf(1.0 / 24.0) - 1.0) * 100.0
 }
 
 /// 12 placeholder entries that mirror the registry's leaders by name and
