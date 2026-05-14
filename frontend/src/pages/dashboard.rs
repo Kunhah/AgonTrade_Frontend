@@ -5041,6 +5041,49 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                                     span { style: "color: var(--text-primary); font-size: 0.88rem; font-weight: 600;", "{sharpe_str}" }
                                                                 }
                                                             }
+                                                            // Monte Carlo block: shown only when the worker computed
+                                                            // an MC projection alongside the backtest. Strategies that
+                                                            // don't run MC (multi-asset, HTTP-only Phase 2) just skip
+                                                            // this section entirely.
+                                                            if let Some(mc) = leader.monte_carlo.as_ref() {
+                                                                {
+                                                                    let mc_exp = format_monthly_return(mc.expected_monthly_return_pct);
+                                                                    let mc_dd = format_pct_one_decimal(mc.max_drawdown_pct);
+                                                                    let mc_win = format_pct_no_decimal(mc.win_rate_pct);
+                                                                    let mc_p05 = format!("${:.0}", mc.final_balance_p05);
+                                                                    let mc_p50 = format!("${:.0}", mc.final_balance_p50);
+                                                                    let mc_p95 = format!("${:.0}", mc.final_balance_p95);
+                                                                    rsx! {
+                                                                        div { style: "padding: 0.55rem 0.6rem; border-radius: 8px; background: rgba(148,163,184,0.08); border: 1px dashed rgba(148,163,184,0.25); font-size: 0.78rem;",
+                                                                            div { style: "display: flex; align-items: center; gap: 0.3rem; color: rgba(148,163,184,0.78); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.35rem; font-weight: 700;",
+                                                                                "Monte Carlo"
+                                                                                span { style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.75rem;", title: TOOLTIP_MC, "ⓘ" }
+                                                                            }
+                                                                            div { style: "display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.3rem; color: var(--text-primary); font-size: 0.78rem;",
+                                                                                div { style: "display: flex; flex-direction: column;",
+                                                                                    span { style: "color: rgba(148,163,184,0.65); font-size: 0.62rem; text-transform: uppercase;", "Exp / mo" }
+                                                                                    span { style: "font-weight: 600;", "{mc_exp}" }
+                                                                                }
+                                                                                div { style: "display: flex; flex-direction: column;",
+                                                                                    span { style: "color: rgba(148,163,184,0.65); font-size: 0.62rem; text-transform: uppercase;", "MC DD" }
+                                                                                    span { style: "font-weight: 600;", "{mc_dd}" }
+                                                                                }
+                                                                                div { style: "display: flex; flex-direction: column;",
+                                                                                    span { style: "color: rgba(148,163,184,0.65); font-size: 0.62rem; text-transform: uppercase;", "MC Win" }
+                                                                                    span { style: "font-weight: 600;", "{mc_win}" }
+                                                                                }
+                                                                            }
+                                                                            div { style: "display: flex; gap: 0.5rem; margin-top: 0.4rem; color: rgba(148,163,184,0.78); font-size: 0.72rem;",
+                                                                                span { "p05 " span { style: "color: var(--text-primary); font-weight: 600;", "{mc_p05}" } }
+                                                                                span { style: "color: rgba(148,163,184,0.45);", "·" }
+                                                                                span { "p50 " span { style: "color: var(--text-primary); font-weight: 600;", "{mc_p50}" } }
+                                                                                span { style: "color: rgba(148,163,184,0.45);", "·" }
+                                                                                span { "p95 " span { style: "color: var(--text-primary); font-weight: 600;", "{mc_p95}" } }
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                }
+                                                            }
                                                             // Copy CTA: disabled (greyed) when status != ok so users
                                                             // can't try to copy a strategy with no real numbers yet.
                                                             button {
@@ -6339,6 +6382,11 @@ struct FeaturedLeaderEntry {
     pub status: String,
     pub error_message: Option<String>,
     pub metrics: Option<FeaturedLeaderMetrics>,
+    /// Monte Carlo projection summary, if the bot worker ran MC for
+    /// this strategy. Independent of `metrics` — a "Coming soon" row can
+    /// still have MC populated if MC was run on a parameter sweep.
+    #[serde(default)]
+    pub monte_carlo: Option<FeaturedLeaderMonteCarlo>,
     #[allow(dead_code)]
     pub computed_at: Option<String>,
 }
@@ -6355,6 +6403,20 @@ struct FeaturedLeaderMetrics {
     pub backtest_window_start: Option<String>,
     #[allow(dead_code)]
     pub backtest_window_end: Option<String>,
+}
+
+#[derive(Clone, Debug, serde::Deserialize)]
+struct FeaturedLeaderMonteCarlo {
+    #[allow(dead_code)]
+    pub iterations: i32,
+    pub expected_monthly_return_pct: f64,
+    pub max_drawdown_pct: f64,
+    pub win_rate_pct: f64,
+    #[allow(dead_code)]
+    pub sharpe_ratio: Option<f64>,
+    pub final_balance_p05: f64,
+    pub final_balance_p50: f64,
+    pub final_balance_p95: f64,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -6392,6 +6454,7 @@ fn fallback_leader_entries() -> Vec<FeaturedLeaderEntry> {
             status: "not_yet_implemented".to_string(),
             error_message: None,
             metrics: None,
+            monte_carlo: None,
             computed_at: None,
         }
     }
@@ -6458,6 +6521,7 @@ const TOOLTIP_DD: &str = "Max drawdown: the worst peak-to-trough loss the strate
 const TOOLTIP_WIN: &str = "Percent of trades that closed profitable. High win rate ≠ profitable — mean-reversion strategies often win often but lose big when wrong.";
 const TOOLTIP_SHARPE: &str = "Return per unit of risk (annualized). >1 decent, >2 strong, >3 exceptional. \"—\" means too few trades to compute.";
 const TOOLTIP_RISK: &str = "Color-coded volatility bucket: green = low, yellow = medium, red = high.";
+const TOOLTIP_MC: &str = "Monte Carlo projection: hundreds of simulated paths over the same window, calibrated from historical volatility. p05/p50/p95 = pessimistic / median / optimistic final-balance percentiles. Complements the single-path backtest above with a forward-looking distribution.";
 
 #[allow(dead_code)]
 struct FeaturedLeader {

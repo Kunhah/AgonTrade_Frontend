@@ -47,6 +47,11 @@ pub struct FeaturedLeaderEntry {
     pub status: String,
     pub error_message: Option<String>,
     pub metrics: Option<FeaturedLeaderMetrics>,
+    /// Monte Carlo projection summary, present when the bot worker ran
+    /// MC alongside the historical backtest. Always None when status !=
+    /// "ok", and None for strategies that don't run MC (e.g. live-HTTP
+    /// Phase 2 strategies, multi-asset paths).
+    pub monte_carlo: Option<FeaturedLeaderMonteCarlo>,
     pub computed_at: Option<DateTime<Utc>>,
 }
 
@@ -59,6 +64,18 @@ pub struct FeaturedLeaderMetrics {
     pub total_trades: i32,
     pub backtest_window_start: Option<DateTime<Utc>>,
     pub backtest_window_end: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FeaturedLeaderMonteCarlo {
+    pub iterations: i32,
+    pub expected_monthly_return_pct: f64,
+    pub max_drawdown_pct: f64,
+    pub win_rate_pct: f64,
+    pub sharpe_ratio: Option<f64>,
+    pub final_balance_p05: f64,
+    pub final_balance_p50: f64,
+    pub final_balance_p95: f64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -208,23 +225,35 @@ impl FeaturedLeadersService {
 }
 
 /// One row of `featured_leader_metrics` as read back from Cassandra.
-type RowTuple = (
-    String,         // leader_id
-    String,         // name
-    String,         // symbol_label
-    String,         // style
-    String,         // risk_tier
-    Option<f64>,    // monthly_return_pct
-    Option<f64>,    // max_drawdown_pct
-    Option<f64>,    // win_rate_pct
-    Option<f64>,    // sharpe_ratio
-    Option<i32>,    // total_trades
-    Option<DateTime<Utc>>, // backtest_window_start
-    Option<DateTime<Utc>>, // backtest_window_end
-    String,         // status
-    Option<String>, // error_message
-    DateTime<Utc>,  // computed_at
-);
+/// Cassandra-side row shape. Uses derive(DeserializeRow) because the
+/// 24-column footprint exceeds scylla's tuple DeserializeRow impl arity
+/// (16). Field names must match the SELECT column list exactly.
+#[derive(scylla::DeserializeRow)]
+struct CassandraRow {
+    leader_id: String,
+    name: String,
+    symbol_label: String,
+    style: String,
+    risk_tier: String,
+    monthly_return_pct: Option<f64>,
+    max_drawdown_pct: Option<f64>,
+    win_rate_pct: Option<f64>,
+    sharpe_ratio: Option<f64>,
+    total_trades: Option<i32>,
+    backtest_window_start: Option<DateTime<Utc>>,
+    backtest_window_end: Option<DateTime<Utc>>,
+    status: String,
+    error_message: Option<String>,
+    computed_at: DateTime<Utc>,
+    mc_iterations: Option<i32>,
+    mc_expected_monthly_return_pct: Option<f64>,
+    mc_max_drawdown_pct: Option<f64>,
+    mc_win_rate_pct: Option<f64>,
+    mc_sharpe_ratio: Option<f64>,
+    mc_final_balance_p05: Option<f64>,
+    mc_final_balance_p50: Option<f64>,
+    mc_final_balance_p95: Option<f64>,
+}
 
 async fn read_from_cassandra(
     session: &Session,
@@ -233,7 +262,10 @@ async fn read_from_cassandra(
         "SELECT leader_id, name, symbol_label, style, risk_tier, \
          monthly_return_pct, max_drawdown_pct, win_rate_pct, sharpe_ratio, \
          total_trades, backtest_window_start, backtest_window_end, \
-         status, error_message, computed_at \
+         status, error_message, computed_at, \
+         mc_iterations, mc_expected_monthly_return_pct, mc_max_drawdown_pct, \
+         mc_win_rate_pct, mc_sharpe_ratio, \
+         mc_final_balance_p05, mc_final_balance_p50, mc_final_balance_p95 \
          FROM featured_leader_metrics WHERE snapshot = ?"
             .to_string(),
     );
@@ -248,15 +280,16 @@ async fn read_from_cassandra(
         .into_rows_result()
         .map_err(|e| FeaturedLeadersError::Database(e.to_string()))?;
     let iter = rows
-        .rows::<RowTuple>()
+        .rows::<CassandraRow>()
         .map_err(|e| FeaturedLeadersError::Database(e.to_string()))?;
 
     let mut leaders = Vec::new();
     let mut latest: Option<DateTime<Utc>> = None;
     for row in iter {
         let row = row.map_err(|e| FeaturedLeadersError::Database(e.to_string()))?;
+        let computed_at = row.computed_at;
         leaders.push(row_to_entry(&row));
-        latest = Some(latest.map_or(row.14, |prev| prev.max(row.14)));
+        latest = Some(latest.map_or(computed_at, |prev| prev.max(computed_at)));
     }
 
     Ok(FeaturedLeadersResponse {
@@ -265,40 +298,22 @@ async fn read_from_cassandra(
     })
 }
 
-fn row_to_entry(row: &RowTuple) -> FeaturedLeaderEntry {
-    let (
-        leader_id,
-        name,
-        symbol_label,
-        style,
-        risk_tier,
-        monthly_return_pct,
-        max_drawdown_pct,
-        win_rate_pct,
-        sharpe_ratio,
-        total_trades,
-        backtest_window_start,
-        backtest_window_end,
-        status,
-        error_message,
-        computed_at,
-    ) = row;
-
-    let metrics = if status == "ok" {
+fn row_to_entry(row: &CassandraRow) -> FeaturedLeaderEntry {
+    let metrics = if row.status == "ok" {
         match (
-            monthly_return_pct,
-            max_drawdown_pct,
-            win_rate_pct,
-            total_trades,
+            row.monthly_return_pct,
+            row.max_drawdown_pct,
+            row.win_rate_pct,
+            row.total_trades,
         ) {
             (Some(mret), Some(dd), Some(wr), Some(n)) => Some(FeaturedLeaderMetrics {
-                monthly_return_pct: *mret,
-                max_drawdown_pct: *dd,
-                win_rate_pct: *wr,
-                sharpe_ratio: *sharpe_ratio,
-                total_trades: *n,
-                backtest_window_start: *backtest_window_start,
-                backtest_window_end: *backtest_window_end,
+                monthly_return_pct: mret,
+                max_drawdown_pct: dd,
+                win_rate_pct: wr,
+                sharpe_ratio: row.sharpe_ratio,
+                total_trades: n,
+                backtest_window_start: row.backtest_window_start,
+                backtest_window_end: row.backtest_window_end,
             }),
             _ => None,
         }
@@ -306,16 +321,44 @@ fn row_to_entry(row: &RowTuple) -> FeaturedLeaderEntry {
         None
     };
 
+    // MC summary present only when all required MC columns are populated.
+    // Strategies that don't run MC (multi-asset, HTTP-only) write None for
+    // these columns, and we surface that as a None on the entry.
+    let monte_carlo = match (
+        row.mc_iterations,
+        row.mc_expected_monthly_return_pct,
+        row.mc_max_drawdown_pct,
+        row.mc_win_rate_pct,
+        row.mc_final_balance_p05,
+        row.mc_final_balance_p50,
+        row.mc_final_balance_p95,
+    ) {
+        (Some(it), Some(em), Some(dd), Some(wr), Some(p05), Some(p50), Some(p95)) => {
+            Some(FeaturedLeaderMonteCarlo {
+                iterations: it,
+                expected_monthly_return_pct: em,
+                max_drawdown_pct: dd,
+                win_rate_pct: wr,
+                sharpe_ratio: row.mc_sharpe_ratio,
+                final_balance_p05: p05,
+                final_balance_p50: p50,
+                final_balance_p95: p95,
+            })
+        }
+        _ => None,
+    };
+
     FeaturedLeaderEntry {
-        id: leader_id.clone(),
-        name: name.clone(),
-        symbol_label: symbol_label.clone(),
-        style: style.clone(),
-        risk_tier: risk_tier.clone(),
-        status: status.clone(),
-        error_message: error_message.clone(),
+        id: row.leader_id.clone(),
+        name: row.name.clone(),
+        symbol_label: row.symbol_label.clone(),
+        style: row.style.clone(),
+        risk_tier: row.risk_tier.clone(),
+        status: row.status.clone(),
+        error_message: row.error_message.clone(),
         metrics,
-        computed_at: Some(*computed_at),
+        monte_carlo,
+        computed_at: Some(row.computed_at),
     }
 }
 
@@ -359,11 +402,35 @@ async fn build_session(
                 status text, \
                 error_message text, \
                 computed_at timestamp, \
+                mc_iterations int, \
+                mc_expected_monthly_return_pct double, \
+                mc_max_drawdown_pct double, \
+                mc_win_rate_pct double, \
+                mc_sharpe_ratio double, \
+                mc_final_balance_p05 double, \
+                mc_final_balance_p50 double, \
+                mc_final_balance_p95 double, \
                 PRIMARY KEY (snapshot, leader_id)\
             ) WITH CLUSTERING ORDER BY (leader_id ASC)",
             &[],
         )
         .await;
+    // Idempotent ALTER ADD COLUMN for deployments where the table predates
+    // Monte Carlo support (the bot also runs these; whoever wins, the other
+    // gets a harmless "already exists" error which we swallow).
+    for (column, ty) in [
+        ("mc_iterations", "int"),
+        ("mc_expected_monthly_return_pct", "double"),
+        ("mc_max_drawdown_pct", "double"),
+        ("mc_win_rate_pct", "double"),
+        ("mc_sharpe_ratio", "double"),
+        ("mc_final_balance_p05", "double"),
+        ("mc_final_balance_p50", "double"),
+        ("mc_final_balance_p95", "double"),
+    ] {
+        let alter = format!("ALTER TABLE featured_leader_metrics ADD {column} {ty}");
+        let _ = session.query_unpaged(alter, &[]).await;
+    }
     Ok(session)
 }
 
@@ -371,24 +438,32 @@ async fn build_session(
 mod tests {
     use super::*;
 
-    fn sample_row(status: &str, has_metrics: bool) -> RowTuple {
-        (
-            "btc_trend_follower".into(),
-            "BTC Trend Follower".into(),
-            "BTCUSDT spot".into(),
-            "1h EMA crossover with ATR stop".into(),
-            "medium".into(),
-            if has_metrics { Some(6.5) } else { None },
-            if has_metrics { Some(11.0) } else { None },
-            if has_metrics { Some(51.0) } else { None },
-            if has_metrics { Some(1.7) } else { None },
-            if has_metrics { Some(420) } else { None },
-            None,
-            None,
-            status.into(),
-            None,
-            Utc::now(),
-        )
+    fn sample_row(status: &str, has_metrics: bool) -> CassandraRow {
+        CassandraRow {
+            leader_id: "btc_trend_follower".into(),
+            name: "BTC Trend Follower".into(),
+            symbol_label: "BTCUSDT spot".into(),
+            style: "1h EMA crossover with ATR stop".into(),
+            risk_tier: "medium".into(),
+            monthly_return_pct: if has_metrics { Some(6.5) } else { None },
+            max_drawdown_pct: if has_metrics { Some(11.0) } else { None },
+            win_rate_pct: if has_metrics { Some(51.0) } else { None },
+            sharpe_ratio: if has_metrics { Some(1.7) } else { None },
+            total_trades: if has_metrics { Some(420) } else { None },
+            backtest_window_start: None,
+            backtest_window_end: None,
+            status: status.into(),
+            error_message: None,
+            computed_at: Utc::now(),
+            mc_iterations: None,
+            mc_expected_monthly_return_pct: None,
+            mc_max_drawdown_pct: None,
+            mc_win_rate_pct: None,
+            mc_sharpe_ratio: None,
+            mc_final_balance_p05: None,
+            mc_final_balance_p50: None,
+            mc_final_balance_p95: None,
+        }
     }
 
     #[test]
@@ -402,9 +477,6 @@ mod tests {
 
     #[test]
     fn not_yet_implemented_rows_have_no_metrics() {
-        // Phase 0 writes status = "not_yet_implemented" with all metric
-        // columns NULL. The endpoint must surface this so the dashboard can
-        // render "Coming soon".
         let entry = row_to_entry(&sample_row("not_yet_implemented", false));
         assert_eq!(entry.status, "not_yet_implemented");
         assert!(entry.metrics.is_none());
@@ -412,12 +484,41 @@ mod tests {
 
     #[test]
     fn ok_rows_with_partial_metrics_drop_to_none() {
-        // If the worker writes status = "ok" but somehow misses a required
-        // numeric, treat metrics as absent rather than serving partial junk.
         let mut row = sample_row("ok", true);
-        row.5 = None; // monthly_return_pct missing
+        row.monthly_return_pct = None;
         let entry = row_to_entry(&row);
         assert!(entry.metrics.is_none());
+    }
+
+    #[test]
+    fn mc_summary_present_when_all_required_fields_populated() {
+        let mut row = sample_row("ok", true);
+        row.mc_iterations = Some(500);
+        row.mc_expected_monthly_return_pct = Some(2.3);
+        row.mc_max_drawdown_pct = Some(15.0);
+        row.mc_win_rate_pct = Some(58.0);
+        row.mc_sharpe_ratio = Some(0.9);
+        row.mc_final_balance_p05 = Some(8_500.0);
+        row.mc_final_balance_p50 = Some(11_200.0);
+        row.mc_final_balance_p95 = Some(14_800.0);
+        let entry = row_to_entry(&row);
+        let mc = entry.monte_carlo.expect("MC present");
+        assert_eq!(mc.iterations, 500);
+        assert!((mc.expected_monthly_return_pct - 2.3).abs() < 1e-9);
+    }
+
+    #[test]
+    fn mc_summary_none_when_any_required_mc_field_missing() {
+        let mut row = sample_row("ok", true);
+        row.mc_iterations = Some(500);
+        // missing expected_monthly_return_pct
+        row.mc_max_drawdown_pct = Some(15.0);
+        row.mc_win_rate_pct = Some(58.0);
+        row.mc_final_balance_p05 = Some(8_500.0);
+        row.mc_final_balance_p50 = Some(11_200.0);
+        row.mc_final_balance_p95 = Some(14_800.0);
+        let entry = row_to_entry(&row);
+        assert!(entry.monte_carlo.is_none());
     }
 
     #[test]
