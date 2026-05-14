@@ -220,8 +220,8 @@ pub fn reset_password_seo(lang: Language) -> SeoContent {
 
 pub fn broker_api_guide_seo(lang: Language) -> SeoContent {
     SeoContent {
-        title: "Connect your exchange (API keys) | EpochalQuant".to_string(),
-        description: "Step-by-step guide to creating read+trade API keys on Binance, Coinbase, Kraken, KuCoin, OKX, Bybit, and on-chain wallets — without ever giving up withdrawal access.".to_string(),
+        title: t(lang, "meta.broker_api_guide.title").to_string(),
+        description: t(lang, "meta.broker_api_guide.description").to_string(),
         path: page_path(lang, "broker-api-guide"),
         image: Some("/images/TradingUpscaled.jpeg".to_string()),
         locale: lang.hreflang().to_string(),
