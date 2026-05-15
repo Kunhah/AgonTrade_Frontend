@@ -559,74 +559,137 @@ const DASHBOARD_CSS: &str = r#"
                     }
 
                     .dex-bot-actions {
-                        display: flex;
+                        display: grid;
+                        grid-template-columns: minmax(0, 1fr) auto auto auto;
                         align-items: stretch;
-                        gap: 0.4rem;
+                        gap: 0.3rem;
+                    }
+
+                    .dex-bot-action-btn {
+                        display: inline-flex;
+                        align-items: center;
+                        justify-content: center;
+                        gap: 0.35rem;
+                        padding: 0.45rem 0.55rem;
+                        min-height: 34px;
+                        min-width: 0;
+                        border-radius: 10px;
+                        font-size: 0.74rem;
+                        font-weight: 700;
+                        letter-spacing: 0.02em;
+                        line-height: 1;
+                        cursor: pointer;
+                        white-space: nowrap;
+                        overflow: hidden;
+                        text-overflow: ellipsis;
+                        transition: background 140ms ease, color 140ms ease,
+                                    border-color 140ms ease, box-shadow 140ms ease,
+                                    transform 90ms ease;
+                    }
+
+                    .dex-bot-action-btn.is-icon {
+                        width: 34px;
+                        padding: 0;
+                    }
+
+                    .dex-bot-action-btn:hover {
+                        transform: translateY(-1px);
+                    }
+
+                    .dex-bot-action-btn:active {
+                        transform: translateY(0);
+                    }
+
+                    .dex-bot-action-btn:focus-visible {
+                        outline: 2px solid rgba(0, 200, 150, 0.55);
+                        outline-offset: 2px;
+                    }
+
+                    .dex-bot-action-btn i {
+                        font-size: 0.78rem;
+                        opacity: 0.95;
                     }
 
                     .dex-bot-toggle {
-                        flex: 1 1 auto;
-                        padding: 0.5rem 0.8rem;
-                        border-radius: 16px;
-                        border: none;
-                        font-size: 0.76rem;
-                        font-weight: 700;
-                        cursor: pointer;
-                        transition: opacity 120ms ease;
+                        border: 1px solid transparent;
                     }
 
                     .dex-bot-toggle.start {
-                        background: rgba(0, 200, 150, 0.15);
-                        color: #00c896;
-                        border: 1px solid rgba(0, 200, 150, 0.3);
+                        background: linear-gradient(180deg, rgba(0, 200, 150, 0.22), rgba(0, 200, 150, 0.12));
+                        color: #00e6a8;
+                        border-color: rgba(0, 200, 150, 0.42);
+                        box-shadow: inset 0 1px 0 rgba(255,255,255,0.06);
+                    }
+
+                    .dex-bot-toggle.start:hover {
+                        background: linear-gradient(180deg, rgba(0, 200, 150, 0.32), rgba(0, 200, 150, 0.18));
+                        color: #5cf2c4;
+                        border-color: rgba(0, 200, 150, 0.6);
+                        box-shadow: 0 4px 14px rgba(0, 200, 150, 0.18),
+                                    inset 0 1px 0 rgba(255,255,255,0.08);
                     }
 
                     .dex-bot-toggle.stop {
-                        background: rgba(255, 80, 80, 0.12);
-                        color: #ff7070;
-                        border: 1px solid rgba(255, 80, 80, 0.25);
-                    }
-
-                    .dex-bot-delete {
-                        flex: 0 0 auto;
-                        width: 34px;
-                        padding: 0;
-                        border-radius: 16px;
-                        background: rgba(255, 80, 80, 0.06);
-                        color: rgba(255, 112, 112, 0.85);
-                        border: 1px solid rgba(255, 80, 80, 0.18);
-                        font-size: 0.85rem;
-                        font-weight: 700;
-                        line-height: 1;
-                        cursor: pointer;
-                        display: grid;
-                        place-items: center;
-                        transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
-                    }
-
-                    .dex-bot-delete:hover {
-                        background: rgba(255, 80, 80, 0.18);
+                        background: linear-gradient(180deg, rgba(255, 80, 80, 0.2), rgba(255, 80, 80, 0.1));
                         color: #ff8a8a;
                         border-color: rgba(255, 80, 80, 0.4);
+                        box-shadow: inset 0 1px 0 rgba(255,255,255,0.05);
+                    }
+
+                    .dex-bot-toggle.stop:hover {
+                        background: linear-gradient(180deg, rgba(255, 80, 80, 0.3), rgba(255, 80, 80, 0.16));
+                        color: #ffa3a3;
+                        border-color: rgba(255, 80, 80, 0.55);
+                        box-shadow: 0 4px 14px rgba(255, 80, 80, 0.2),
+                                    inset 0 1px 0 rgba(255,255,255,0.07);
                     }
 
                     .dex-bot-research {
-                        flex: 0 0 auto;
-                        padding: 0.35rem 0.6rem;
-                        border-radius: 16px;
                         background: rgba(63, 207, 155, 0.08);
-                        color: rgba(120, 230, 180, 0.95);
-                        border: 1px solid rgba(63, 207, 155, 0.25);
-                        font-size: 0.72rem;
-                        font-weight: 600;
-                        line-height: 1;
-                        cursor: pointer;
-                        transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+                        color: rgba(140, 235, 195, 0.95);
+                        border: 1px solid rgba(63, 207, 155, 0.28);
                     }
+
                     .dex-bot-research:hover {
-                        background: rgba(63, 207, 155, 0.18);
-                        color: #8af0c1;
-                        border-color: rgba(63, 207, 155, 0.45);
+                        background: rgba(63, 207, 155, 0.2);
+                        color: #aef5d2;
+                        border-color: rgba(63, 207, 155, 0.5);
+                        box-shadow: 0 4px 14px rgba(63, 207, 155, 0.12);
+                    }
+
+                    .dex-bot-research.montecarlo {
+                        background: rgba(140, 130, 255, 0.08);
+                        color: rgba(190, 180, 255, 0.95);
+                        border: 1px solid rgba(140, 130, 255, 0.28);
+                    }
+
+                    .dex-bot-research.montecarlo:hover {
+                        background: rgba(140, 130, 255, 0.2);
+                        color: #d3ccff;
+                        border-color: rgba(140, 130, 255, 0.5);
+                        box-shadow: 0 4px 14px rgba(140, 130, 255, 0.14);
+                    }
+
+                    .dex-bot-delete {
+                        background: rgba(255, 80, 80, 0.06);
+                        color: rgba(255, 132, 132, 0.9);
+                        border: 1px solid rgba(255, 80, 80, 0.22);
+                    }
+
+                    .dex-bot-delete:hover {
+                        background: rgba(255, 80, 80, 0.22);
+                        color: #ff9b9b;
+                        border-color: rgba(255, 80, 80, 0.5);
+                        box-shadow: 0 4px 14px rgba(255, 80, 80, 0.18);
+                    }
+
+                    @media (max-width: 480px) {
+                        .dex-bot-action-btn {
+                            min-height: 38px;
+                        }
+                        .dex-bot-action-btn.is-icon {
+                            width: 38px;
+                        }
                     }
 
                     .dex-main-panel {
@@ -4634,10 +4697,8 @@ pub fn DashboardPage(lang: Language) -> Element {
                                 class: if is_sel { "dex-bot-card is-selected" } else if bot.is_active { "dex-bot-card is-active-bot" } else { "dex-bot-card" },
                                 onclick: {
                                     let mut sel = selected_bot_id.clone();
-                                    let mut tab = active_bot_tab.clone();
                                     move |_| {
                                         sel.set(Some(bot_id_click.clone()));
-                                        tab.set("chart".to_string());
                                     }
                                 },
                                 div { class: "dex-bot-card-top",
@@ -4688,20 +4749,22 @@ pub fn DashboardPage(lang: Language) -> Element {
                                 div { class: "dex-bot-actions",
                                     button {
                                         r#type: "button",
-                                        class: if bot.is_active { "dex-bot-toggle stop" } else { "dex-bot-toggle start" },
+                                        class: if bot.is_active { "dex-bot-action-btn dex-bot-toggle stop" } else { "dex-bot-action-btn dex-bot-toggle start" },
+                                        title: if bot.is_active { t(language, "dashboard.bot.toggle.stop") } else { t(language, "dashboard.bot.toggle.start") },
                                         onclick: {
                                             let bot_id_toggle = bot.id.clone();
                                             let is_active = bot.is_active;
-                                            move |evt| {
+                                            move |evt: MouseEvent| {
                                                 evt.stop_propagation();
                                                 on_toggle_bot((bot_id_toggle.clone(), !is_active));
                                             }
                                         },
-                                        { if bot.is_active { t(language, "dashboard.bot.toggle.stop") } else { t(language, "dashboard.bot.toggle.start") } }
+                                        i { class: if bot.is_active { "fas fa-stop" } else { "fas fa-play" } }
+                                        span { { if bot.is_active { t(language, "dashboard.bot.toggle.stop") } else { t(language, "dashboard.bot.toggle.start") } } }
                                     }
                                     button {
                                         r#type: "button",
-                                        class: "dex-bot-research",
+                                        class: "dex-bot-action-btn dex-bot-research is-icon",
                                         title: t(language, "dashboard.bot.run_backtest"),
                                         "aria-label": t(language, "dashboard.bot.run_backtest"),
                                         onclick: {
@@ -4713,11 +4776,11 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                 handler((bot_id_bt.clone(), bot_name_bt.clone(), BotResearchKind::Backtest));
                                             }
                                         },
-                                        { t(language, "dashboard.bot.backtest_short") }
+                                        i { class: "fas fa-chart-line" }
                                     }
                                     button {
                                         r#type: "button",
-                                        class: "dex-bot-research",
+                                        class: "dex-bot-action-btn dex-bot-research montecarlo is-icon",
                                         title: t(language, "dashboard.bot.run_monte_carlo"),
                                         "aria-label": t(language, "dashboard.bot.run_monte_carlo"),
                                         onclick: {
@@ -4729,11 +4792,11 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                 handler((bot_id_mc.clone(), bot_name_mc.clone(), BotResearchKind::MonteCarlo));
                                             }
                                         },
-                                        { t(language, "dashboard.bot.monte_carlo_short") }
+                                        i { class: "fas fa-dice" }
                                     }
                                     button {
                                         r#type: "button",
-                                        class: "dex-bot-delete",
+                                        class: "dex-bot-action-btn dex-bot-delete is-icon",
                                         title: t(language, "dashboard.bot.delete"),
                                         "aria-label": t(language, "dashboard.bot.delete"),
                                         onclick: {
@@ -4743,7 +4806,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                 on_delete_bot(bot_id_delete.clone());
                                             }
                                         },
-                                        "✕"
+                                        i { class: "fas fa-trash-can" }
                                     }
                                 }
                             }
@@ -6544,9 +6607,13 @@ struct PublicLeader {
     simulation_mode: bool,
     #[serde(default)]
     total_trades: i32,
-    #[serde(default)]
+    // win_rate and profit come back as JSON strings from the backend's
+    // rust_decimal serializer ("0", "62.5"), not numbers — accept either
+    // so we don't fail the whole response with "invalid type: string '0',
+    // expected f64".
+    #[serde(default, deserialize_with = "deserialize_decimal_to_f64")]
     win_rate: f64,
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_decimal_to_f64")]
     profit: f64,
     // Validated backtest (2y · 1h).
     #[serde(default)]
@@ -6596,6 +6663,24 @@ impl PublicLeader {
 #[cfg(target_arch = "wasm32")]
 async fn fetch_public_leaders() -> Result<Vec<PublicLeader>, String> {
     grpc_json("GET", "/api/public/copy-trading/sources", None).await
+}
+
+/// rust_decimal serializes via Display (string) by default; the backend
+/// returns win_rate / profit as JSON strings rather than numbers.
+/// Accept null, number, or string so the dashboard fetch doesn't fail
+/// with "invalid type: string '0', expected f64". Mirrors the helper
+/// already used by /copy-trading.
+fn deserialize_decimal_to_f64<'de, D>(deserializer: D) -> Result<f64, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(match value {
+        serde_json::Value::Null => 0.0,
+        serde_json::Value::Number(n) => n.as_f64().unwrap_or(0.0),
+        serde_json::Value::String(s) => s.parse().unwrap_or(0.0),
+        _ => 0.0,
+    })
 }
 
 /// Geometric monthly return from a cumulative percentage return over an
