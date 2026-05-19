@@ -865,6 +865,13 @@ fn indicator_chip(
 fn price_bounds(data: &[Candle], start: f64, end: f64) -> (f64, f64) {
     let s = start.floor().max(0.0) as usize;
     let e = (end.ceil() as usize).min(data.len());
+    // Guard against s > e which panics on the slice. Happens when the
+    // dashboard auto-selects a freshly-created bot whose kline data
+    // hasn't loaded yet but the chart still has a stale viewport from
+    // the previous bot (start/end pointing past the new empty data).
+    if s >= e {
+        return (0.0, 1.0);
+    }
     let mut lo = f64::MAX;
     let mut hi = f64::MIN;
     for c in &data[s..e] {
@@ -881,12 +888,20 @@ fn price_bounds(data: &[Candle], start: f64, end: f64) -> (f64, f64) {
 fn visible_volume_max(data: &[Candle], start: f64, end: f64) -> f64 {
     let s = start.floor().max(0.0) as usize;
     let e = (end.ceil() as usize).min(data.len());
+    // Same guard as price_bounds — avoid s > e slice panic when the bot
+    // selection changes faster than the kline data loads.
+    if s >= e {
+        return 1e-9;
+    }
     data[s..e].iter().map(|c| c.volume).fold(1e-9, f64::max)
 }
 
 fn visible_extreme(data: &[Candle], start: f64, end: f64, high: bool) -> f64 {
     let s = start.floor().max(0.0) as usize;
     let e = (end.ceil() as usize).min(data.len());
+    if s >= e {
+        return if high { f64::MIN } else { f64::MAX };
+    }
     if high {
         data[s..e].iter().map(|c| c.high).fold(f64::MIN, f64::max)
     } else {
