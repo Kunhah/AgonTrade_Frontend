@@ -1221,6 +1221,59 @@ const DASHBOARD_CSS: &str = r#"
                         background: linear-gradient(90deg, rgba(0, 200, 150, 0.45), rgba(77, 208, 225, 0.9));
                     }
 
+                    /* Research tab action buttons — compact pill style with a
+                     * tinted background instead of the saturated trade-button
+                     * gradient. Same width pattern as `.dex-workspace-tab` so
+                     * they don't visually compete with the metrics. */
+                    .dex-research-action {
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 0.45rem;
+                        padding: 0.45rem 0.95rem;
+                        border-radius: 10px;
+                        font-size: 0.82rem;
+                        font-weight: 600;
+                        letter-spacing: 0.01em;
+                        cursor: pointer;
+                        transition: background 140ms ease, color 140ms ease,
+                                    border-color 140ms ease, transform 90ms ease;
+                    }
+                    .dex-research-action i {
+                        font-size: 0.78rem;
+                        opacity: 0.85;
+                    }
+                    .dex-research-action:hover {
+                        transform: translateY(-1px);
+                    }
+                    .dex-research-action:active {
+                        transform: translateY(0);
+                    }
+                    .dex-research-action.backtest {
+                        background: rgba(0, 200, 150, 0.08);
+                        color: rgba(140, 235, 195, 0.95);
+                        border: 1px solid rgba(0, 200, 150, 0.28);
+                    }
+                    .dex-research-action.backtest:hover {
+                        background: rgba(0, 200, 150, 0.16);
+                        color: #aef5d2;
+                        border-color: rgba(0, 200, 150, 0.5);
+                    }
+                    .dex-research-action.montecarlo {
+                        background: rgba(140, 130, 255, 0.08);
+                        color: rgba(190, 180, 255, 0.95);
+                        border: 1px solid rgba(140, 130, 255, 0.28);
+                    }
+                    .dex-research-action.montecarlo:hover {
+                        background: rgba(140, 130, 255, 0.18);
+                        color: #d3ccff;
+                        border-color: rgba(140, 130, 255, 0.5);
+                    }
+                    .dex-research-action:disabled {
+                        cursor: not-allowed;
+                        opacity: 0.5;
+                        transform: none;
+                    }
+
                     .dex-workspace {
                         background:
                             radial-gradient(circle at top right, rgba(0, 200, 150, 0.05), transparent 28%),
@@ -2981,9 +3034,23 @@ pub fn DashboardPage(lang: Language) -> Element {
                     .iter()
                     .map(|b| b.id.clone())
                     .collect();
+                console::log_1(
+                    &format!(
+                        "[follow_public_source] click — source_bot_id={source_bot_id}, pre-follow bot count={}",
+                        known_bot_ids.len()
+                    )
+                    .into(),
+                );
                 spawn_local(async move {
-                    match follow_copy_source(&source_bot_id).await {
+                    let api_result = follow_copy_source(&source_bot_id).await;
+                    match api_result {
                         Ok(message) => {
+                            console::log_1(
+                                &format!(
+                                    "[follow_public_source] follow_copy_source OK for {source_bot_id} → {message}"
+                                )
+                                .into(),
+                            );
                             status.set(Some(message));
                             if let Ok(next) = fetch_copy_sources().await {
                                 sources.set(next);
@@ -2993,18 +3060,64 @@ pub fn DashboardPage(lang: Language) -> Element {
                             // page reload. Previously the panel kept
                             // showing the cached selection and users had
                             // to F5 to see the new bot.
-                            if let Ok(updated) = fetch_bots().await {
-                                let new_bot_id = updated
-                                    .iter()
-                                    .find(|b| !known_bot_ids.contains(&b.id))
-                                    .map(|b| b.id.clone());
-                                bots.set(updated);
-                                if let Some(id) = new_bot_id {
-                                    selected_bot_id.set(Some(id));
+                            match fetch_bots().await {
+                                Ok(updated) => {
+                                    let post_ids: Vec<&str> =
+                                        updated.iter().map(|b| b.id.as_str()).collect();
+                                    let new_bots: Vec<&Bot> = updated
+                                        .iter()
+                                        .filter(|b| !known_bot_ids.contains(&b.id))
+                                        .collect();
+                                    console::log_1(
+                                        &format!(
+                                            "[follow_public_source] fetch_bots OK — count {} → {}, ids={post_ids:?}, new_bots={:?}",
+                                            known_bot_ids.len(),
+                                            updated.len(),
+                                            new_bots
+                                                .iter()
+                                                .map(|b| (b.id.as_str(), b.name.as_str()))
+                                                .collect::<Vec<_>>(),
+                                        )
+                                        .into(),
+                                    );
+                                    let new_bot_id = new_bots.first().map(|b| b.id.clone());
+                                    bots.set(updated);
+                                    if let Some(id) = new_bot_id {
+                                        console::log_1(
+                                            &format!(
+                                                "[follow_public_source] auto-selecting new bot id={id}"
+                                            )
+                                            .into(),
+                                        );
+                                        selected_bot_id.set(Some(id));
+                                    } else {
+                                        console::warn_1(
+                                            &format!(
+                                                "[follow_public_source] no new bot id found after follow of {source_bot_id} — server may have returned a duplicate or assigned to the same existing bot"
+                                            )
+                                            .into(),
+                                        );
+                                    }
+                                }
+                                Err(e) => {
+                                    console::warn_1(
+                                        &format!(
+                                            "[follow_public_source] fetch_bots failed after follow: {e}"
+                                        )
+                                        .into(),
+                                    );
                                 }
                             }
                         }
-                        Err(err) => status.set(Some(err)),
+                        Err(err) => {
+                            console::warn_1(
+                                &format!(
+                                    "[follow_public_source] follow_copy_source FAILED for {source_bot_id}: {err}"
+                                )
+                                .into(),
+                            );
+                            status.set(Some(err));
+                        }
                     }
                 });
             }
@@ -5499,7 +5612,22 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                                 style: "appearance: none; cursor: pointer; border: none; display: block; width: 100%; text-align: center; margin-top: auto; padding: 0.6rem 0.7rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; font-size: 0.88rem;",
                                                                 onclick: {
                                                                     let follow_public_source = follow_public_source.clone();
-                                                                    move |_| follow_public_source(bot_id_for_click.clone())
+                                                                    let bot_id_capture = bot_id_for_click.clone();
+                                                                    let bot_name_capture = leader.name.clone();
+                                                                    move |_| {
+                                                                        // Log at click time so DevTools shows which bot
+                                                                        // the user actually pressed — if this differs from
+                                                                        // what follow_public_source then sends, the closure
+                                                                        // capture was stale (a Dioxus re-render issue).
+                                                                        #[cfg(target_arch = "wasm32")]
+                                                                        web_sys::console::log_1(
+                                                                            &format!(
+                                                                                "[follow card click] bot_id={bot_id_capture}, name={bot_name_capture}"
+                                                                            )
+                                                                            .into(),
+                                                                        );
+                                                                        follow_public_source(bot_id_capture.clone());
+                                                                    }
                                                                 },
                                                                 { t(language, "dashboard.copy.one_click") }
                                                             }
@@ -6064,6 +6192,33 @@ pub fn DashboardPage(lang: Language) -> Element {
     } else if bot_tab_key == "research" {
         let latest_backtest = backtests.read().first().cloned();
         let latest_simulation = simulations.read().first().cloned();
+        // ── Result rendering precedence ──────────────────────────────
+        // 1. last_saved_research_result (the just-clicked POST response,
+        //    includes all realism fields)
+        // 2. latest persisted run (BacktestRun / MonteCarloRun, from
+        //    `fetch_bot_*`) round-tripped through serde to feed the
+        //    shared renderer
+        // Showing both produced a duplicate where the persisted version
+        // had a subset of the fresh fields and looked broken next to it.
+        // Hoisted above `rsx!` because rsx doesn't accept free `let`s.
+        let fresh = last_saved_research_result.read().clone();
+        let fresh_for_current_bot = fresh.as_ref().filter(|(id, _, _)| {
+            selected_bot.as_ref().map(|b| b.id.as_str()) == Some(id.as_str())
+        }).cloned();
+        let backtest_value = if let Some((_, BotResearchKind::Backtest, v)) =
+            &fresh_for_current_bot
+        {
+            Some(v.clone())
+        } else {
+            latest_backtest.as_ref().and_then(|r| serde_json::to_value(r).ok())
+        };
+        let mc_value = if let Some((_, BotResearchKind::MonteCarlo, v)) =
+            &fresh_for_current_bot
+        {
+            Some(v.clone())
+        } else {
+            latest_simulation.as_ref().and_then(|r| serde_json::to_value(r).ok())
+        };
         rsx! {
             div { class: "dex-indicator-panel",
                 div { class: "dex-section-title", { t(language, "dashboard.research.lab_title") } }
@@ -6180,53 +6335,42 @@ pub fn DashboardPage(lang: Language) -> Element {
                             div { style: "color: rgba(148,163,184,0.55); font-size: 0.72rem; margin-top: 0.22rem;", "This exposes the full runner template, including all bot, indicator, ML, backtest, and Monte Carlo fields from the historical config." }
                         }
                     }
-                    div { style: "display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.95rem;" ,
-                        button { r#type: "button", class: "dex-trade-btn buy", onclick: run_research_backtest, { t(language, "dashboard.research.run_backtest") } }
-                        button { r#type: "button", class: "dex-trade-btn", style: "background: linear-gradient(135deg, #4dd0e1, #00acc1); color: #04161b;", onclick: run_research_simulation, { t(language, "dashboard.research.run_monte_carlo") } }
+                    div { style: "display: flex; gap: 0.55rem; flex-wrap: wrap; margin-top: 0.95rem;" ,
+                        button {
+                            r#type: "button",
+                            class: "dex-research-action backtest",
+                            onclick: run_research_backtest,
+                            i { class: "fas fa-chart-line" }
+                            span { { t(language, "dashboard.research.run_backtest") } }
+                        }
+                        button {
+                            r#type: "button",
+                            class: "dex-research-action montecarlo",
+                            onclick: run_research_simulation,
+                            i { class: "fas fa-dice" }
+                            span { { t(language, "dashboard.research.run_monte_carlo") } }
+                        }
                     }
                 }
                 if let Some(status) = research_status.read().clone() {
                     div { style: "color: rgba(148,163,184,0.72); font-size: 0.82rem; margin-bottom: 0.8rem;", "{status}" }
                 }
-                // Rich card from the most-recent saved-bot research click.
-                // Same component the create-bot form uses, so the user gets
-                // the full SVG charts (histogram / box plot / win-loss bars)
-                // — not just the bare metric strip. Filtered to the currently
-                // selected bot so we don't show stale results from another bot.
-                if let Some((rich_bot_id, rich_kind, rich_value)) = last_saved_research_result.read().clone() {
-                    if selected_bot.as_ref().map(|b| b.id.clone()) == Some(rich_bot_id) {
-                        div { style: "margin-bottom: 0.9rem;",
-                            { match rich_kind {
-                                BotResearchKind::Backtest => crate::components::bot_form::render_backtest_result_card(&rich_value),
-                                BotResearchKind::MonteCarlo => crate::components::bot_form::render_monte_carlo_result_card(&rich_value),
-                            } }
-                        }
-                    }
-                }
-                if latest_backtest.is_none() && latest_simulation.is_none() {
+                // Result cards use the hoisted `backtest_value` / `mc_value`
+                // (precedence: fresh click → latest persisted run). Set up
+                // outside the `rsx!` block because rsx doesn't accept free
+                // `let` statements.
+                if backtest_value.is_none() && mc_value.is_none() {
                     div { class: "dex-empty-state",
                         div { class: "dex-empty-icon", { t(language, "dashboard.research.lab_title") } }
                         span { { t(language, "dashboard.research.no_results") } }
                     }
                 } else {
-                    // Fused with the create-bot form: same rich SVG-charted
-                    // card renders the latest persisted backtest / Monte
-                    // Carlo. Each typed struct is round-tripped through serde
-                    // back to a Value so the shared component (which reads
-                    // the raw `/api/...` response shape) can consume it
-                    // without a parallel converter. The metric-strip-only
-                    // version that used to live here is gone — one component
-                    // everywhere.
                     div { class: "dex-research-grid",
-                        if let Some(run) = latest_backtest {
-                            if let Ok(value) = serde_json::to_value(&run) {
-                                { crate::components::bot_form::render_backtest_result_card(&value) }
-                            }
+                        if let Some(v) = backtest_value {
+                            { crate::components::bot_form::render_backtest_result_card(&v) }
                         }
-                        if let Some(run) = latest_simulation {
-                            if let Ok(value) = serde_json::to_value(&run) {
-                                { crate::components::bot_form::render_monte_carlo_result_card(&value) }
-                            }
+                        if let Some(v) = mc_value {
+                            { crate::components::bot_form::render_monte_carlo_result_card(&v) }
                         }
                     }
                     if !backtests.read().is_empty() {
