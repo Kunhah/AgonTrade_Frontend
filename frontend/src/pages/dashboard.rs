@@ -560,21 +560,26 @@ const DASHBOARD_CSS: &str = r#"
 
                     .dex-bot-actions {
                         display: grid;
-                        grid-template-columns: minmax(0, 1fr) auto auto auto;
+                        /* Two rows × two columns so every button has room for
+                         * an icon + label. Row 1: primary actions (Start/Stop
+                         * and Delete). Row 2: research (Backtest and Monte
+                         * Carlo). Icon-only buttons were unreadable. */
+                        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+                        grid-auto-rows: 1fr;
                         align-items: stretch;
-                        gap: 0.3rem;
+                        gap: 0.4rem;
                     }
 
                     .dex-bot-action-btn {
                         display: inline-flex;
                         align-items: center;
                         justify-content: center;
-                        gap: 0.35rem;
-                        padding: 0.45rem 0.55rem;
-                        min-height: 34px;
+                        gap: 0.45rem;
+                        padding: 0.6rem 0.7rem;
+                        min-height: 40px;
                         min-width: 0;
                         border-radius: 10px;
-                        font-size: 0.74rem;
+                        font-size: 0.82rem;
                         font-weight: 700;
                         letter-spacing: 0.02em;
                         line-height: 1;
@@ -587,9 +592,12 @@ const DASHBOARD_CSS: &str = r#"
                                     transform 90ms ease;
                     }
 
+                    /* `is-icon` is retained for legacy callers, but inside the
+                     * new 2-row layout we want full-width labelled buttons —
+                     * override the prior fixed width so labels show up. */
                     .dex-bot-action-btn.is-icon {
-                        width: 34px;
-                        padding: 0;
+                        width: auto;
+                        padding: 0.6rem 0.7rem;
                     }
 
                     .dex-bot-action-btn:hover {
@@ -685,11 +693,74 @@ const DASHBOARD_CSS: &str = r#"
 
                     @media (max-width: 480px) {
                         .dex-bot-action-btn {
-                            min-height: 38px;
+                            min-height: 42px;
+                            font-size: 0.86rem;
                         }
-                        .dex-bot-action-btn.is-icon {
-                            width: 38px;
-                        }
+                    }
+
+                    /* Spinner used inside a running Backtest/MC button and in
+                     * the sidebar's research banner. Matches the bot-form
+                     * spinner sizing for visual consistency. */
+                    .dex-bot-spinner {
+                        display: inline-block;
+                        width: 0.95em;
+                        height: 0.95em;
+                        margin-right: 0.45rem;
+                        vertical-align: -0.15em;
+                        border: 2px solid rgba(255, 255, 255, 0.25);
+                        border-top-color: #3fcf9b;
+                        border-radius: 50%;
+                        animation: dex-bot-spin 0.7s linear infinite;
+                    }
+                    @keyframes dex-bot-spin { to { transform: rotate(360deg); } }
+
+                    .dex-research-banner {
+                        display: flex;
+                        align-items: center;
+                        gap: 0.5rem;
+                        padding: 0.55rem 0.7rem;
+                        border-radius: 10px;
+                        font-size: 0.8rem;
+                        line-height: 1.35;
+                        border: 1px solid transparent;
+                    }
+                    .dex-research-banner.is-info {
+                        background: rgba(59, 130, 246, 0.12);
+                        color: #bfdbfe;
+                        border-color: rgba(59, 130, 246, 0.35);
+                    }
+                    .dex-research-banner.is-success {
+                        background: rgba(34, 197, 94, 0.12);
+                        color: #bbf7d0;
+                        border-color: rgba(34, 197, 94, 0.35);
+                    }
+                    .dex-research-banner.is-error {
+                        background: rgba(239, 68, 68, 0.12);
+                        color: #fecaca;
+                        border-color: rgba(239, 68, 68, 0.4);
+                    }
+                    .dex-research-banner-msg {
+                        flex: 1 1 auto;
+                        min-width: 0;
+                        overflow-wrap: anywhere;
+                    }
+                    .dex-research-banner-close {
+                        flex: 0 0 auto;
+                        width: 22px;
+                        height: 22px;
+                        padding: 0;
+                        border: none;
+                        background: transparent;
+                        color: inherit;
+                        opacity: 0.65;
+                        cursor: pointer;
+                        font-size: 0.85rem;
+                        line-height: 1;
+                        border-radius: 4px;
+                    }
+                    .dex-research-banner-close:hover {
+                        opacity: 1;
+                        background: rgba(255, 255, 255, 0.08);
                     }
 
                     .dex-main-panel {
@@ -2067,7 +2138,7 @@ struct CopySource {
     profit: f64,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 struct HistogramBucket {
     #[serde(default)]
     start: f64,
@@ -2077,7 +2148,7 @@ struct HistogramBucket {
     count: u32,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 struct BacktestRun {
     #[serde(default)]
     id: String,
@@ -2110,7 +2181,7 @@ struct BacktestRun {
     created_at: String,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 struct MonteCarloRun {
     #[serde(default)]
     id: String,
@@ -2351,6 +2422,20 @@ pub fn DashboardPage(lang: Language) -> Element {
     let admin_overview = use_signal(AdminOverview::default);
 
     let selected_bot_id = use_signal(|| Option::<String>::None);
+    // Per-bot research progress. When `Some((bot_id, kind))` the sidebar shows
+    // a spinner inside that specific button and disables both research
+    // buttons on the card. `saved_bot_research_status` carries the last
+    // "running" / "done" / "error" message so the user sees feedback at the
+    // top of the sidebar even before scrolling to the research tab.
+    let saved_bot_research_in_flight =
+        use_signal(|| Option::<(String, BotResearchKind)>::None);
+    let saved_bot_research_status = use_signal(|| Option::<(String, StatusKind)>::None);
+    // Most-recent saved-bot research response (raw JSON from the backend),
+    // tagged with the bot it ran against and the kind. Rendered at the top of
+    // the Research tab via the same rich card the create-bot form uses, so
+    // the user sees the full SVG-charted result immediately after clicking.
+    let last_saved_research_result =
+        use_signal(|| Option::<(String, BotResearchKind, serde_json::Value)>::None);
     let loading = use_signal(|| false);
     let show_create_bot = use_signal(|| false);
     let show_allowance = use_signal(|| false);
@@ -2367,6 +2452,15 @@ pub fn DashboardPage(lang: Language) -> Element {
     let admin_status = use_signal(|| Option::<String>::None);
     let research_status = use_signal(|| Option::<String>::None);
     let copytrade_status = use_signal(|| Option::<String>::None);
+    // ML panel state. `ml_status` is the most recent /ml/status payload
+    // (Value rather than a typed struct so we don't have to mirror every
+    // backend field), `ml_backtest` is the most recent /ml/backtest report,
+    // and `ml_message` is the inline status line for both train + backtest
+    // actions.
+    let ml_status_data = use_signal(|| Option::<serde_json::Value>::None);
+    let ml_backtest_data = use_signal(|| Option::<serde_json::Value>::None);
+    let ml_message = use_signal(|| Option::<String>::None);
+    let ml_busy = use_signal(|| false);
     // Showcase strategies: fetched from /api/public/copy-trading/sources
     // (the curated, validated public copy-trading bots). The previous
     // worker-computed /api/marketplace/featured-leaders feed had real
@@ -2869,18 +2963,45 @@ pub fn DashboardPage(lang: Language) -> Element {
         }
     };
     let follow_public_source = {
-        to_owned![copytrade_status, copy_sources];
+        to_owned![copytrade_status, copy_sources, bots, selected_bot_id];
         move |source_bot_id: String| {
             #[cfg(target_arch = "wasm32")]
             {
                 let mut status = copytrade_status.clone();
                 let mut sources = copy_sources.clone();
+                let mut bots = bots.clone();
+                let mut selected_bot_id = selected_bot_id.clone();
+                // Snapshot the pre-follow bot ids so we can find the newly-
+                // created copy bot and auto-select it. Without this, the
+                // dashboard panel keeps showing whatever was selected
+                // before the click — which looks to the user like every
+                // click loads the same bot.
+                let known_bot_ids: std::collections::HashSet<String> = bots
+                    .read()
+                    .iter()
+                    .map(|b| b.id.clone())
+                    .collect();
                 spawn_local(async move {
                     match follow_copy_source(&source_bot_id).await {
                         Ok(message) => {
                             status.set(Some(message));
                             if let Ok(next) = fetch_copy_sources().await {
                                 sources.set(next);
+                            }
+                            // Refetch bots and auto-select the newest one
+                            // so the dashboard panel updates without a
+                            // page reload. Previously the panel kept
+                            // showing the cached selection and users had
+                            // to F5 to see the new bot.
+                            if let Ok(updated) = fetch_bots().await {
+                                let new_bot_id = updated
+                                    .iter()
+                                    .find(|b| !known_bot_ids.contains(&b.id))
+                                    .map(|b| b.id.clone());
+                                bots.set(updated);
+                                if let Some(id) = new_bot_id {
+                                    selected_bot_id.set(Some(id));
+                                }
                             }
                         }
                         Err(err) => status.set(Some(err)),
@@ -3345,16 +3466,56 @@ pub fn DashboardPage(lang: Language) -> Element {
     // and an `initial_balance`. Result is stored against the bot and the
     // dashboard's research lists are refreshed.
     let run_saved_bot_research = {
-        to_owned![research_status, backtests, simulations];
+        to_owned![
+            research_status,
+            backtests,
+            simulations,
+            saved_bot_research_in_flight,
+            saved_bot_research_status,
+            last_saved_research_result,
+            selected_bot_id,
+            active_bot_tab
+        ];
         move |args: (String, String, BotResearchKind)| {
             let (bot_id, bot_name, kind) = args;
             #[cfg(target_arch = "wasm32")]
             {
+                // Ignore re-clicks while a run is in flight.
+                if saved_bot_research_in_flight.read().is_some() {
+                    return;
+                }
+                // Auto-select the bot and switch to its Research tab so the
+                // user is looking at the place where the new result will
+                // appear. Without this, clicking the button on a bot the
+                // user is NOT viewing produced silent no-feedback runs.
+                {
+                    let mut sel = selected_bot_id.clone();
+                    let mut tab = active_bot_tab.clone();
+                    sel.set(Some(bot_id.clone()));
+                    tab.set("research".to_string());
+                }
                 let mut research_status = research_status.clone();
                 let mut backtests = backtests.clone();
                 let mut simulations = simulations.clone();
+                let mut in_flight = saved_bot_research_in_flight.clone();
+                let mut status_banner = saved_bot_research_status.clone();
+                let mut rich_result = last_saved_research_result.clone();
+                // Clear the previous rich card while the new one is computed,
+                // so the user never sees a stale chart next to the spinner.
+                rich_result.set(None);
+                in_flight.set(Some((bot_id.clone(), kind.clone())));
+                let running_msg = match kind {
+                    BotResearchKind::Backtest => {
+                        format!("Running backtest on {bot_name}… (~5-30s)")
+                    }
+                    BotResearchKind::MonteCarlo => format!(
+                        "Running Monte Carlo on {bot_name}… (300 iterations, ~30-90s)"
+                    ),
+                };
+                status_banner.set(Some((running_msg.clone(), StatusKind::Info)));
+                research_status.set(Some(running_msg));
                 spawn_local(async move {
-                    match kind {
+                    let result_status = match kind {
                         BotResearchKind::Backtest => {
                             let payload = BacktestCreatePayload {
                                 bot_id: Some(bot_id.clone()),
@@ -3364,9 +3525,6 @@ pub fn DashboardPage(lang: Language) -> Element {
                                 end_date: chrono_today_offset_days(0),
                                 parameters: serde_json::json!({}),
                             };
-                            research_status.set(Some(format!(
-                                "Running backtest on {bot_name}…"
-                            )));
                             match run_backtest_with_result(payload).await {
                                 Ok(value) => {
                                     backtests.set(
@@ -3375,10 +3533,19 @@ pub fn DashboardPage(lang: Language) -> Element {
                                     simulations.set(
                                         fetch_bot_simulations(&bot_id).await.unwrap_or_default(),
                                     );
-                                    research_status
-                                        .set(Some(format_backtest_summary(&value, false)));
+                                    let summary = format_backtest_summary(&value, false);
+                                    research_status.set(Some(summary.clone()));
+                                    rich_result.set(Some((
+                                        bot_id.clone(),
+                                        BotResearchKind::Backtest,
+                                        value,
+                                    )));
+                                    (summary, StatusKind::Success)
                                 }
-                                Err(err) => research_status.set(Some(err)),
+                                Err(err) => {
+                                    research_status.set(Some(err.clone()));
+                                    (err, StatusKind::Error)
+                                }
                             }
                         }
                         BotResearchKind::MonteCarlo => {
@@ -3390,9 +3557,6 @@ pub fn DashboardPage(lang: Language) -> Element {
                                 parameters: serde_json::json!({}),
                                 mode: Some("strategy_replay".to_string()),
                             };
-                            research_status.set(Some(format!(
-                                "Running Monte Carlo on {bot_name}…"
-                            )));
                             match run_monte_carlo_with_result(payload).await {
                                 Ok(value) => {
                                     backtests.set(
@@ -3401,13 +3565,24 @@ pub fn DashboardPage(lang: Language) -> Element {
                                     simulations.set(
                                         fetch_bot_simulations(&bot_id).await.unwrap_or_default(),
                                     );
-                                    research_status
-                                        .set(Some(format_monte_carlo_summary(&value, false)));
+                                    let summary = format_monte_carlo_summary(&value, false);
+                                    research_status.set(Some(summary.clone()));
+                                    rich_result.set(Some((
+                                        bot_id.clone(),
+                                        BotResearchKind::MonteCarlo,
+                                        value,
+                                    )));
+                                    (summary, StatusKind::Success)
                                 }
-                                Err(err) => research_status.set(Some(err)),
+                                Err(err) => {
+                                    research_status.set(Some(err.clone()));
+                                    (err, StatusKind::Error)
+                                }
                             }
                         }
-                    }
+                    };
+                    status_banner.set(Some(result_status));
+                    in_flight.set(None);
                 });
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -4662,6 +4837,39 @@ pub fn DashboardPage(lang: Language) -> Element {
                     span { class: "dex-create-subtitle", { t(language, "dashboard.sidebar.launch_new_strategy") } }
                 }
             }
+            // Per-bot research progress banner. Shown while a backtest/MC is
+            // in flight (Info), or for ~the next render after it finishes
+            // (Success / Error). Color follows StatusKind: blue / green / red.
+            if let Some((msg, kind)) = saved_bot_research_status.read().clone() {
+                {
+                    let in_flight = saved_bot_research_in_flight.read().is_some();
+                    let kind_class = match kind {
+                        StatusKind::Info => "is-info",
+                        StatusKind::Success => "is-success",
+                        StatusKind::Error => "is-error",
+                    };
+                    rsx! {
+                        div { class: format!("dex-research-banner {}", kind_class),
+                            if in_flight {
+                                span { class: "dex-bot-spinner", aria_hidden: "true" }
+                            }
+                            span { class: "dex-research-banner-msg", "{msg}" }
+                            if !in_flight {
+                                button {
+                                    r#type: "button",
+                                    class: "dex-research-banner-close",
+                                    "aria-label": t(language, "common.close"),
+                                    onclick: {
+                                        let mut status_banner = saved_bot_research_status.clone();
+                                        move |_| status_banner.set(None)
+                                    },
+                                    "✕"
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if *loading.read() {
                 div { style: "color: rgba(148,163,184,0.6); font-size: 0.83rem; text-align: center; padding: 0.5rem;", { t(language, "dashboard.sidebar.loading") } }
             } else if bots.read().is_empty() {
@@ -4747,6 +4955,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                     }
                                 }
                                 div { class: "dex-bot-actions",
+                                    // Row 1: primary state (start/stop) and delete.
                                     button {
                                         r#type: "button",
                                         class: if bot.is_active { "dex-bot-action-btn dex-bot-toggle stop" } else { "dex-bot-action-btn dex-bot-toggle start" },
@@ -4764,39 +4973,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                     }
                                     button {
                                         r#type: "button",
-                                        class: "dex-bot-action-btn dex-bot-research is-icon",
-                                        title: t(language, "dashboard.bot.run_backtest"),
-                                        "aria-label": t(language, "dashboard.bot.run_backtest"),
-                                        onclick: {
-                                            let bot_id_bt = bot.id.clone();
-                                            let bot_name_bt = bot.name.clone();
-                                            let handler = run_saved_bot_research.clone();
-                                            move |evt: MouseEvent| {
-                                                evt.stop_propagation();
-                                                handler((bot_id_bt.clone(), bot_name_bt.clone(), BotResearchKind::Backtest));
-                                            }
-                                        },
-                                        i { class: "fas fa-chart-line" }
-                                    }
-                                    button {
-                                        r#type: "button",
-                                        class: "dex-bot-action-btn dex-bot-research montecarlo is-icon",
-                                        title: t(language, "dashboard.bot.run_monte_carlo"),
-                                        "aria-label": t(language, "dashboard.bot.run_monte_carlo"),
-                                        onclick: {
-                                            let bot_id_mc = bot.id.clone();
-                                            let bot_name_mc = bot.name.clone();
-                                            let handler = run_saved_bot_research.clone();
-                                            move |evt: MouseEvent| {
-                                                evt.stop_propagation();
-                                                handler((bot_id_mc.clone(), bot_name_mc.clone(), BotResearchKind::MonteCarlo));
-                                            }
-                                        },
-                                        i { class: "fas fa-dice" }
-                                    }
-                                    button {
-                                        r#type: "button",
-                                        class: "dex-bot-action-btn dex-bot-delete is-icon",
+                                        class: "dex-bot-action-btn dex-bot-delete",
                                         title: t(language, "dashboard.bot.delete"),
                                         "aria-label": t(language, "dashboard.bot.delete"),
                                         onclick: {
@@ -4807,6 +4984,70 @@ pub fn DashboardPage(lang: Language) -> Element {
                                             }
                                         },
                                         i { class: "fas fa-trash-can" }
+                                        span { { t(language, "dashboard.bot.delete") } }
+                                    }
+                                    // Row 2: research actions. Show a spinner
+                                    // inside whichever button is in-flight
+                                    // and disable both while either runs.
+                                    {
+                                        let in_flight = saved_bot_research_in_flight.read().clone();
+                                        let any_running = in_flight.is_some();
+                                        let bt_running = matches!(
+                                            in_flight.as_ref(),
+                                            Some((id, BotResearchKind::Backtest)) if id == &bot.id
+                                        );
+                                        let mc_running = matches!(
+                                            in_flight.as_ref(),
+                                            Some((id, BotResearchKind::MonteCarlo)) if id == &bot.id
+                                        );
+                                        rsx! {
+                                            button {
+                                                r#type: "button",
+                                                class: "dex-bot-action-btn dex-bot-research",
+                                                disabled: any_running,
+                                                title: t(language, "dashboard.bot.run_backtest"),
+                                                "aria-label": t(language, "dashboard.bot.run_backtest"),
+                                                onclick: {
+                                                    let bot_id_bt = bot.id.clone();
+                                                    let bot_name_bt = bot.name.clone();
+                                                    let handler = run_saved_bot_research.clone();
+                                                    move |evt: MouseEvent| {
+                                                        evt.stop_propagation();
+                                                        handler((bot_id_bt.clone(), bot_name_bt.clone(), BotResearchKind::Backtest));
+                                                    }
+                                                },
+                                                if bt_running {
+                                                    span { class: "dex-bot-spinner", aria_hidden: "true" }
+                                                    span { { t(language, "dashboard.bot.running") } }
+                                                } else {
+                                                    i { class: "fas fa-chart-line" }
+                                                    span { { t(language, "dashboard.bot.backtest_short") } }
+                                                }
+                                            }
+                                            button {
+                                                r#type: "button",
+                                                class: "dex-bot-action-btn dex-bot-research montecarlo",
+                                                disabled: any_running,
+                                                title: t(language, "dashboard.bot.run_monte_carlo"),
+                                                "aria-label": t(language, "dashboard.bot.run_monte_carlo"),
+                                                onclick: {
+                                                    let bot_id_mc = bot.id.clone();
+                                                    let bot_name_mc = bot.name.clone();
+                                                    let handler = run_saved_bot_research.clone();
+                                                    move |evt: MouseEvent| {
+                                                        evt.stop_propagation();
+                                                        handler((bot_id_mc.clone(), bot_name_mc.clone(), BotResearchKind::MonteCarlo));
+                                                    }
+                                                },
+                                                if mc_running {
+                                                    span { class: "dex-bot-spinner", aria_hidden: "true" }
+                                                    span { { t(language, "dashboard.bot.running") } }
+                                                } else {
+                                                    i { class: "fas fa-dice" }
+                                                    span { { t(language, "dashboard.bot.monte_carlo_short") } }
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -5823,16 +6064,6 @@ pub fn DashboardPage(lang: Language) -> Element {
     } else if bot_tab_key == "research" {
         let latest_backtest = backtests.read().first().cloned();
         let latest_simulation = simulations.read().first().cloned();
-        let histogram_max = latest_simulation
-            .as_ref()
-            .and_then(|run| {
-                run.outcome_histogram
-                    .iter()
-                    .map(|bucket| bucket.count)
-                    .max()
-            })
-            .unwrap_or(1)
-            .max(1);
         rsx! {
             div { class: "dex-indicator-panel",
                 div { class: "dex-section-title", { t(language, "dashboard.research.lab_title") } }
@@ -5957,121 +6188,44 @@ pub fn DashboardPage(lang: Language) -> Element {
                 if let Some(status) = research_status.read().clone() {
                     div { style: "color: rgba(148,163,184,0.72); font-size: 0.82rem; margin-bottom: 0.8rem;", "{status}" }
                 }
+                // Rich card from the most-recent saved-bot research click.
+                // Same component the create-bot form uses, so the user gets
+                // the full SVG charts (histogram / box plot / win-loss bars)
+                // — not just the bare metric strip. Filtered to the currently
+                // selected bot so we don't show stale results from another bot.
+                if let Some((rich_bot_id, rich_kind, rich_value)) = last_saved_research_result.read().clone() {
+                    if selected_bot.as_ref().map(|b| b.id.clone()) == Some(rich_bot_id) {
+                        div { style: "margin-bottom: 0.9rem;",
+                            { match rich_kind {
+                                BotResearchKind::Backtest => crate::components::bot_form::render_backtest_result_card(&rich_value),
+                                BotResearchKind::MonteCarlo => crate::components::bot_form::render_monte_carlo_result_card(&rich_value),
+                            } }
+                        }
+                    }
+                }
                 if latest_backtest.is_none() && latest_simulation.is_none() {
                     div { class: "dex-empty-state",
                         div { class: "dex-empty-icon", { t(language, "dashboard.research.lab_title") } }
                         span { { t(language, "dashboard.research.no_results") } }
                     }
                 } else {
+                    // Fused with the create-bot form: same rich SVG-charted
+                    // card renders the latest persisted backtest / Monte
+                    // Carlo. Each typed struct is round-tripped through serde
+                    // back to a Value so the shared component (which reads
+                    // the raw `/api/...` response shape) can consume it
+                    // without a parallel converter. The metric-strip-only
+                    // version that used to live here is gone — one component
+                    // everywhere.
                     div { class: "dex-research-grid",
                         if let Some(run) = latest_backtest {
-                            div { class: "dex-research-card",
-                                div { style: "display: flex; justify-content: space-between; gap: 0.75rem; align-items: start;" ,
-                                    div {
-                                        div { style: "color: #f8fafc; font-weight: 800; font-size: 1.02rem;", "Latest Backtest" }
-                                        div { style: "color: rgba(148,163,184,0.66); font-size: 0.78rem; margin-top: 0.22rem;", {run.backtest_name.clone()} }
-                                    }
-                                    div { style: "color: rgba(148,163,184,0.62); font-size: 0.76rem;", {short_timestamp(&run.created_at)} }
-                                }
-                                div { style: if run.profit_loss >= 0.0 { "color: #00c896; font-size: 1.5rem; font-weight: 800; margin-top: 0.85rem;" } else { "color: #ff7070; font-size: 1.5rem; font-weight: 800; margin-top: 0.85rem;" },
-                                    {signed_currency(run.profit_loss)}
-                                }
-                                div { style: "color: rgba(148,163,184,0.74); font-size: 0.82rem; margin-top: 0.35rem;", {run.summary.clone()} }
-                                div { class: "dex-research-metrics",
-                                    div { class: "dex-research-metric",
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.72rem; text-transform: uppercase;", "Ending Balance" }
-                                        div { style: "color: #f8fafc; font-weight: 700; margin-top: 0.22rem;", {currency(run.final_balance)} }
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.75rem; margin-top: 0.28rem;", "Where the strategy finished after replaying the selected period." }
-                                    }
-                                    div { class: "dex-research-metric",
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.72rem; text-transform: uppercase;", "Return" }
-                                        div { style: if run.return_pct >= 0.0 { "color: #00c896; font-weight: 700; margin-top: 0.22rem;" } else { "color: #ff7070; font-weight: 700; margin-top: 0.22rem;" }, {signed_percent(run.return_pct)} }
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.75rem; margin-top: 0.28rem;", "Net performance relative to the starting balance." }
-                                    }
-                                    div { class: "dex-research-metric",
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.72rem; text-transform: uppercase;", "Win Rate" }
-                                        div { style: "color: #f8fafc; font-weight: 700; margin-top: 0.22rem;", {percent_from_ratio(run.win_rate)} }
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.75rem; margin-top: 0.28rem;", "Share of completed trades that closed profitably." }
-                                    }
-                                    div { class: "dex-research-metric",
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.72rem; text-transform: uppercase;", "Max Drawdown" }
-                                        div { style: "color: #f8fafc; font-weight: 700; margin-top: 0.22rem;", {percent_from_ratio(run.max_drawdown)} }
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.75rem; margin-top: 0.28rem;", "Largest peak-to-trough drop seen during the test." }
-                                    }
-                                    div { class: "dex-research-metric",
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.72rem; text-transform: uppercase;", "Sharpe Ratio" }
-                                        div { style: "color: #f8fafc; font-weight: 700; margin-top: 0.22rem;", {optional_decimal(run.sharpe_ratio)} }
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.75rem; margin-top: 0.28rem;", "Higher means better return per unit of volatility." }
-                                    }
-                                    div { class: "dex-research-metric",
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.72rem; text-transform: uppercase;", "Trade Count" }
-                                        div { style: "color: #f8fafc; font-weight: 700; margin-top: 0.22rem;", {format!("{} events / {} completed", run.total_trades, run.round_trips)} }
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.75rem; margin-top: 0.28rem;", "Trading activity generated by the strategy over the test window." }
-                                    }
-                                }
+                            if let Ok(value) = serde_json::to_value(&run) {
+                                { crate::components::bot_form::render_backtest_result_card(&value) }
                             }
                         }
                         if let Some(run) = latest_simulation {
-                            div { class: "dex-research-card",
-                                div { style: "display: flex; justify-content: space-between; gap: 0.75rem; align-items: start;" ,
-                                    div {
-                                        div { style: "color: #f8fafc; font-weight: 800; font-size: 1.02rem;", "Latest Monte Carlo" }
-                                        div { style: "color: rgba(148,163,184,0.66); font-size: 0.78rem; margin-top: 0.22rem;", {run.simulation_name.clone()} }
-                                    }
-                                    div { style: "color: rgba(148,163,184,0.62); font-size: 0.76rem;", {short_timestamp(&run.created_at)} }
-                                }
-                                div { style: "color: #f8fafc; font-size: 1.5rem; font-weight: 800; margin-top: 0.85rem;", {currency(run.final_balance_avg)} }
-                                div { style: "color: rgba(148,163,184,0.74); font-size: 0.82rem; margin-top: 0.35rem;", {run.summary.clone()} }
-                                div { class: "dex-research-metrics",
-                                    div { class: "dex-research-metric",
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.72rem; text-transform: uppercase;", "Median Outcome" }
-                                        div { style: "color: #f8fafc; font-weight: 700; margin-top: 0.22rem;", {optional_currency(run.final_balance_p50)} }
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.75rem; margin-top: 0.28rem;", "The middle simulation result, less distorted by extreme runs." }
-                                    }
-                                    div { class: "dex-research-metric",
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.72rem; text-transform: uppercase;", "5% to 95% Range" }
-                                        div { style: "color: #f8fafc; font-weight: 700; margin-top: 0.22rem;", {format!("{} to {}", optional_currency(run.final_balance_p05), optional_currency(run.final_balance_p95))} }
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.75rem; margin-top: 0.28rem;", "Typical spread of outcomes after removing the most extreme tails." }
-                                    }
-                                    div { class: "dex-research-metric",
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.72rem; text-transform: uppercase;", "Profit Probability" }
-                                        div { style: "color: #00c896; font-weight: 700; margin-top: 0.22rem;", {percent_from_ratio(run.win_rate)} }
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.75rem; margin-top: 0.28rem;", "Share of simulations that ended above the starting balance." }
-                                    }
-                                    div { class: "dex-research-metric",
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.72rem; text-transform: uppercase;", "Loss Probability" }
-                                        div { style: "color: #ff7070; font-weight: 700; margin-top: 0.22rem;", {percent_from_ratio(run.loss_rate)} }
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.75rem; margin-top: 0.28rem;", "Share of simulations that ended below the starting balance." }
-                                    }
-                                    div { class: "dex-research-metric",
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.72rem; text-transform: uppercase;", "Calibrated Mu / Sigma" }
-                                        div { style: "color: #f8fafc; font-weight: 700; margin-top: 0.22rem;", {format!("{} / {}", optional_decimal(run.calibrated_mu), optional_decimal(run.calibrated_sigma))} }
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.75rem; margin-top: 0.28rem;", "Average return step and volatility inferred from historical data." }
-                                    }
-                                    div { class: "dex-research-metric",
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.72rem; text-transform: uppercase;", "Worst Drawdown" }
-                                        div { style: "color: #f8fafc; font-weight: 700; margin-top: 0.22rem;", {percent_from_ratio(run.max_drawdown)} }
-                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.75rem; margin-top: 0.28rem;", "Deepest decline observed across the simulated paths." }
-                                    }
-                                }
-                                if !run.outcome_histogram.is_empty() {
-                                    div { style: "color: #f8fafc; font-weight: 700; margin-top: 1rem;", "Outcome Distribution" }
-                                    div { style: "color: rgba(148,163,184,0.62); font-size: 0.76rem; margin-top: 0.22rem;", "Each bar shows how many simulations ended in that balance range." }
-                                    div { class: "dex-research-bars",
-                                        for bucket in run.outcome_histogram.iter() {
-                                            div { class: "dex-research-bar",
-                                                div { style: "color: rgba(148,163,184,0.78); font-size: 0.72rem; font-family: 'IBM Plex Mono', monospace;", {histogram_range(bucket)} }
-                                                div { style: "background: rgba(148,163,184,0.14); border-radius: 999px; overflow: hidden;",
-                                                    div {
-                                                        class: "dex-research-fill",
-                                                        style: format!("width: {:.2}%;", (bucket.count as f64 / histogram_max as f64) * 100.0),
-                                                    }
-                                                }
-                                                div { style: "color: #f8fafc; font-size: 0.74rem; text-align: right;", "{bucket.count}" }
-                                            }
-                                        }
-                                    }
-                                }
+                            if let Ok(value) = serde_json::to_value(&run) {
+                                { crate::components::bot_form::render_monte_carlo_result_card(&value) }
                             }
                         }
                     }
@@ -6108,6 +6262,438 @@ pub fn DashboardPage(lang: Language) -> Element {
                                             div { style: "color: #f8fafc; font-weight: 700;", {currency(run.final_balance_avg)} }
                                             div { style: "color: rgba(148,163,184,0.64); font-size: 0.74rem;", {format!("win {}", percent_from_ratio(run.win_rate))} }
                                         }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    } else if bot_tab_key == "ml" {
+        let bot_id_for_ml = selected_bot
+            .as_ref()
+            .map(|b| b.id.clone())
+            .unwrap_or_default();
+        let mut ml_status_signal = ml_status_data.clone();
+        let mut ml_backtest_signal = ml_backtest_data.clone();
+        let mut ml_msg = ml_message.clone();
+        let mut ml_busy_signal = ml_busy.clone();
+
+        let refresh_status = {
+            let bot_id = bot_id_for_ml.clone();
+            let status_sig = ml_status_signal.clone();
+            let mut msg = ml_msg.clone();
+            move |_| {
+                if bot_id.is_empty() {
+                    msg.set(Some("Select a bot first.".to_string()));
+                    return;
+                }
+                msg.set(Some("Loading status…".to_string()));
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let url = format!("/api/bots/{}/ml/status", bot_id);
+                    let mut status_sig = status_sig.clone();
+                    let mut msg = msg.clone();
+                    spawn(async move {
+                        match grpc_json::<serde_json::Value>("GET", &url, None).await {
+                            Ok(value) => {
+                                status_sig.set(Some(value));
+                                msg.set(None);
+                            }
+                            Err(err) => msg.set(Some(format!("Status failed: {}", err))),
+                        }
+                    });
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let _ = status_sig.clone();
+                }
+            }
+        };
+
+        let train_now = {
+            let bot_id = bot_id_for_ml.clone();
+            let status_sig = ml_status_signal.clone();
+            let mut msg = ml_msg.clone();
+            let mut busy = ml_busy_signal.clone();
+            move |_| {
+                if bot_id.is_empty() {
+                    msg.set(Some("Select a bot first.".to_string()));
+                    return;
+                }
+                busy.set(true);
+                msg.set(Some("Training model…".to_string()));
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let train_url = format!("/api/bots/{}/ml/train", bot_id);
+                    let status_url = format!("/api/bots/{}/ml/status", bot_id);
+                    let mut status_sig = status_sig.clone();
+                    let mut msg = msg.clone();
+                    let mut busy = busy.clone();
+                    spawn(async move {
+                        match grpc_text("POST", &train_url, Some("{}".to_string())).await {
+                            Ok(_) => {
+                                match grpc_json::<serde_json::Value>("GET", &status_url, None).await {
+                                    Ok(value) => {
+                                        status_sig.set(Some(value));
+                                        msg.set(Some("Training complete.".to_string()));
+                                    }
+                                    Err(err) => msg.set(Some(format!(
+                                        "Trained but status refresh failed: {}",
+                                        err
+                                    ))),
+                                }
+                            }
+                            Err(err) => msg.set(Some(format!("Training failed: {}", err))),
+                        }
+                        busy.set(false);
+                    });
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let _ = status_sig.clone();
+                    busy.set(false);
+                }
+            }
+        };
+
+        let run_backtest = {
+            let bot_id = bot_id_for_ml.clone();
+            let backtest_sig = ml_backtest_signal.clone();
+            let mut msg = ml_msg.clone();
+            let mut busy = ml_busy_signal.clone();
+            move |_| {
+                if bot_id.is_empty() {
+                    msg.set(Some("Select a bot first.".to_string()));
+                    return;
+                }
+                busy.set(true);
+                msg.set(Some("Running ML train/test backtest…".to_string()));
+                #[cfg(target_arch = "wasm32")]
+                {
+                    let url = format!("/api/bots/{}/ml/backtest", bot_id);
+                    let mut backtest_sig = backtest_sig.clone();
+                    let mut msg = msg.clone();
+                    let mut busy = busy.clone();
+                    spawn(async move {
+                        let body = serde_json::json!({"train_fraction": 0.7}).to_string();
+                        match grpc_json::<serde_json::Value>("POST", &url, Some(body)).await {
+                            Ok(value) => {
+                                backtest_sig.set(Some(value));
+                                msg.set(Some("Backtest complete.".to_string()));
+                            }
+                            Err(err) => msg.set(Some(format!("Backtest failed: {}", err))),
+                        }
+                        busy.set(false);
+                    });
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                {
+                    let _ = backtest_sig.clone();
+                    busy.set(false);
+                }
+            }
+        };
+
+        let status_value = ml_status_signal.read().clone();
+        let backtest_value = ml_backtest_signal.read().clone();
+        let busy_now = *ml_busy_signal.read();
+        let message_now = ml_msg.read().clone();
+
+        rsx! {
+            div { class: "dex-indicator-panel",
+                div { class: "dex-section-title", "Machine Learning" }
+                p { style: "color: rgba(148,163,184,0.7); margin: 0 0 0.85rem; font-size: 0.85rem;",
+                    "Train an MLP model on this bot's historical candles and use its predictions as an additional buy/sell signal. Only enabled when this bot's `indicator_config.ml_config.enabled = true`."
+                }
+
+                div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.85rem;",
+                    button {
+                        r#type: "button",
+                        class: "btn btn-outline-custom",
+                        disabled: busy_now,
+                        onclick: refresh_status,
+                        i { class: "fas fa-sync", style: "margin-right: 0.4rem;" }
+                        "Refresh status"
+                    }
+                    button {
+                        r#type: "button",
+                        class: "btn btn-primary-custom",
+                        disabled: busy_now,
+                        onclick: train_now,
+                        i { class: "fas fa-bolt", style: "margin-right: 0.4rem;" }
+                        if busy_now { "Working…" } else { "Train model now" }
+                    }
+                    button {
+                        r#type: "button",
+                        class: "btn btn-outline-custom",
+                        disabled: busy_now,
+                        onclick: run_backtest,
+                        i { class: "fas fa-vial", style: "margin-right: 0.4rem;" }
+                        "Train/test backtest"
+                    }
+                }
+
+                if let Some(msg) = message_now {
+                    div { class: "dex-trade-status", style: "margin-bottom: 0.7rem;", "{msg}" }
+                }
+
+                if let Some(status) = status_value {
+                    {
+                        let model_type = status.get("model_type").and_then(|v| v.as_str()).unwrap_or("—").to_string();
+                        let model_persisted = status.get("model_persisted").and_then(|v| v.as_bool()).unwrap_or(false);
+                        let ml_enabled = status.get("ml_enabled").and_then(|v| v.as_bool()).unwrap_or(false);
+                        let sample_size = status.get("sample_size").and_then(|v| v.as_u64()).unwrap_or(0);
+                        let prediction = status.get("prediction").and_then(|v| v.as_f64());
+                        let threshold = status.get("threshold").and_then(|v| v.as_f64());
+                        let direction = status.get("direction").and_then(|v| v.as_str()).unwrap_or("—").to_string();
+                        let candle_pat = status.get("candle_pattern").and_then(|v| v.as_str()).unwrap_or("—").to_string();
+                        let metrics = status.get("train_metrics").cloned();
+                        let importance = status
+                            .get("feature_importance")
+                            .and_then(|v| v.as_array())
+                            .cloned()
+                            .unwrap_or_default();
+                        rsx! {
+                            div { class: "dex-research-card", style: "margin-bottom: 0.85rem;",
+                                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.75rem;",
+                                    div {
+                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.74rem;", "Status" }
+                                        div { style: "color: #f8fafc; font-weight: 700;",
+                                            if !ml_enabled { "Disabled" }
+                                            else if model_persisted { "Loaded from DB" }
+                                            else { "Trained on the fly" }
+                                        }
+                                    }
+                                    div {
+                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.74rem;", "Model" }
+                                        div { style: "color: #f8fafc; font-weight: 700;", "{model_type}" }
+                                    }
+                                    div {
+                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.74rem;", "Candles loaded" }
+                                        div { style: "color: #f8fafc; font-weight: 700;", "{sample_size}" }
+                                    }
+                                    div {
+                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.74rem;", "Last candle pattern" }
+                                        div { style: "color: #f8fafc; font-weight: 700;", "{candle_pat}" }
+                                    }
+                                    div {
+                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.74rem;", "Live prediction" }
+                                        div {
+                                            style: "color: #f8fafc; font-weight: 700;",
+                                            { match prediction { Some(p) => format!("{:+.4}%", p * 100.0), None => "—".to_string() } }
+                                        }
+                                    }
+                                    div {
+                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.74rem;", "Threshold" }
+                                        div { style: "color: #f8fafc; font-weight: 700;",
+                                            { match threshold { Some(t) => format!("±{:.3}%", t * 100.0), None => "—".to_string() } }
+                                        }
+                                    }
+                                    div {
+                                        div { style: "color: rgba(148,163,184,0.62); font-size: 0.74rem;", "Signal" }
+                                        div { style: "color: #f8fafc; font-weight: 700;", "{direction}" }
+                                    }
+                                }
+                            }
+
+                            if let Some(metrics) = metrics {
+                                {
+                                    let final_train_loss = metrics.get("final_train_loss").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                    let final_val_loss = metrics.get("final_val_loss").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                    let val_mae = metrics.get("val_mae").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                    let val_r2 = metrics.get("val_r2").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                    let val_da = metrics.get("val_directional_accuracy").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                    let train_samples = metrics.get("train_samples").and_then(|v| v.as_u64()).unwrap_or(0);
+                                    let val_samples = metrics.get("val_samples").and_then(|v| v.as_u64()).unwrap_or(0);
+                                    let folds = metrics
+                                        .get("walk_forward_folds")
+                                        .and_then(|v| v.as_array())
+                                        .cloned()
+                                        .unwrap_or_default();
+                                    rsx! {
+                                        div { class: "dex-research-card", style: "margin-bottom: 0.85rem;",
+                                            div { style: "color: #f8fafc; font-weight: 800; margin-bottom: 0.55rem;", "Training metrics" }
+                                            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.6rem;",
+                                                div {
+                                                    div { style: "color: rgba(148,163,184,0.62); font-size: 0.74rem;", "Train loss (MSE)" }
+                                                    div { style: "color: #f8fafc; font-weight: 700;", "{final_train_loss:.6}" }
+                                                }
+                                                div {
+                                                    div { style: "color: rgba(148,163,184,0.62); font-size: 0.74rem;", "Val loss (MSE)" }
+                                                    div { style: "color: #f8fafc; font-weight: 700;", "{final_val_loss:.6}" }
+                                                }
+                                                div {
+                                                    div { style: "color: rgba(148,163,184,0.62); font-size: 0.74rem;", "Val MAE" }
+                                                    div { style: "color: #f8fafc; font-weight: 700;", "{val_mae:.6}" }
+                                                }
+                                                div {
+                                                    div { style: "color: rgba(148,163,184,0.62); font-size: 0.74rem;", "Val R²" }
+                                                    div { style: "color: #f8fafc; font-weight: 700;", "{val_r2:+.4}" }
+                                                }
+                                                div {
+                                                    div { style: "color: rgba(148,163,184,0.62); font-size: 0.74rem;", "Val directional acc." }
+                                                    div { style: "color: #f8fafc; font-weight: 700;", "{val_da*100.0:.1}%" }
+                                                }
+                                                div {
+                                                    div { style: "color: rgba(148,163,184,0.62); font-size: 0.74rem;", "Train / val samples" }
+                                                    div { style: "color: #f8fafc; font-weight: 700;", "{train_samples} / {val_samples}" }
+                                                }
+                                            }
+                                            if !folds.is_empty() {
+                                                div { style: "margin-top: 0.7rem;",
+                                                    div { style: "color: rgba(148,163,184,0.62); font-size: 0.74rem; margin-bottom: 0.3rem;", "Walk-forward folds" }
+                                                    table { style: "width: 100%; font-size: 0.78rem; color: #cbd5e1; border-collapse: collapse;",
+                                                        thead {
+                                                            tr {
+                                                                th { style: "text-align: left; padding: 0.25rem 0.4rem; color: rgba(148,163,184,0.6);", "#" }
+                                                                th { style: "text-align: left; padding: 0.25rem 0.4rem; color: rgba(148,163,184,0.6);", "Train n" }
+                                                                th { style: "text-align: left; padding: 0.25rem 0.4rem; color: rgba(148,163,184,0.6);", "Val n" }
+                                                                th { style: "text-align: left; padding: 0.25rem 0.4rem; color: rgba(148,163,184,0.6);", "Val loss" }
+                                                                th { style: "text-align: left; padding: 0.25rem 0.4rem; color: rgba(148,163,184,0.6);", "Dir. acc." }
+                                                            }
+                                                        }
+                                                        tbody {
+                                                            for fold in folds.iter() {
+                                                                tr {
+                                                                    td { style: "padding: 0.2rem 0.4rem;", { fold.get("fold").and_then(|v| v.as_u64()).map(|v| v.to_string()).unwrap_or_default() } }
+                                                                    td { style: "padding: 0.2rem 0.4rem;", { fold.get("train_samples").and_then(|v| v.as_u64()).map(|v| v.to_string()).unwrap_or_default() } }
+                                                                    td { style: "padding: 0.2rem 0.4rem;", { fold.get("val_samples").and_then(|v| v.as_u64()).map(|v| v.to_string()).unwrap_or_default() } }
+                                                                    td { style: "padding: 0.2rem 0.4rem;", { fold.get("val_loss").and_then(|v| v.as_f64()).map(|v| format!("{:.6}", v)).unwrap_or_default() } }
+                                                                    td { style: "padding: 0.2rem 0.4rem;", { fold.get("val_directional_accuracy").and_then(|v| v.as_f64()).map(|v| format!("{:.1}%", v * 100.0)).unwrap_or_default() } }
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if !importance.is_empty() {
+                                {
+                                    let max_imp = importance
+                                        .iter()
+                                        .filter_map(|v| v.get("importance").and_then(|x| x.as_f64()))
+                                        .fold(0.0_f64, f64::max)
+                                        .max(1e-12);
+                                    rsx! {
+                                        div { class: "dex-research-card", style: "margin-bottom: 0.85rem;",
+                                            div { style: "color: #f8fafc; font-weight: 800; margin-bottom: 0.55rem;", "Feature importance (permutation)" }
+                                            for entry in importance.iter().take(8) {
+                                                {
+                                                    let name = entry.get("feature").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                                                    let imp = entry.get("importance").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                                    let pct = (imp / max_imp * 100.0).clamp(0.0, 100.0);
+                                                    rsx! {
+                                                        div { style: "display: flex; align-items: center; gap: 0.6rem; margin-bottom: 0.3rem;",
+                                                            div { style: "min-width: 110px; color: #cbd5e1; font-size: 0.8rem;", "{name}" }
+                                                            div { style: "flex: 1; background: rgba(148,163,184,0.18); height: 8px; border-radius: 4px; overflow: hidden;",
+                                                                div { style: "height: 100%; width: {pct}%; background: linear-gradient(90deg, #00b685, #00c896);" }
+                                                            }
+                                                            div { style: "min-width: 80px; text-align: right; color: rgba(148,163,184,0.75); font-size: 0.75rem; font-family: 'IBM Plex Mono', monospace;", "{imp:.6}" }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    div { style: "color: rgba(148,163,184,0.62); font-size: 0.85rem;",
+                        "Click \"Refresh status\" to load this bot's ML state."
+                    }
+                }
+
+                if let Some(report) = backtest_value {
+                    {
+                        let baseline = report.get("report").and_then(|r| r.get("baseline")).cloned();
+                        let ml_enabled = report.get("report").and_then(|r| r.get("ml_enabled")).cloned();
+                        let uplift = report
+                            .get("report")
+                            .and_then(|r| r.get("uplift_return_pct"))
+                            .and_then(|v| v.as_f64())
+                            .unwrap_or(0.0);
+                        let train_candles = report
+                            .get("report")
+                            .and_then(|r| r.get("train_candles"))
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0);
+                        let test_candles = report
+                            .get("report")
+                            .and_then(|r| r.get("test_candles"))
+                            .and_then(|v| v.as_u64())
+                            .unwrap_or(0);
+                        let model_kind = report
+                            .get("report")
+                            .and_then(|r| r.get("model_kind"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("—")
+                            .to_string();
+                        let baseline_ret = baseline
+                            .as_ref()
+                            .and_then(|b| b.get("return_pct").and_then(|v| v.as_f64()))
+                            .unwrap_or(0.0);
+                        let ml_ret = ml_enabled
+                            .as_ref()
+                            .and_then(|b| b.get("return_pct").and_then(|v| v.as_f64()))
+                            .unwrap_or(0.0);
+                        let baseline_trades = baseline
+                            .as_ref()
+                            .and_then(|b| b.get("total_trades").and_then(|v| v.as_u64()))
+                            .unwrap_or(0);
+                        let ml_trades = ml_enabled
+                            .as_ref()
+                            .and_then(|b| b.get("total_trades").and_then(|v| v.as_u64()))
+                            .unwrap_or(0);
+                        let baseline_dd = baseline
+                            .as_ref()
+                            .and_then(|b| b.get("max_drawdown").and_then(|v| v.as_f64()))
+                            .unwrap_or(0.0);
+                        let ml_dd = ml_enabled
+                            .as_ref()
+                            .and_then(|b| b.get("max_drawdown").and_then(|v| v.as_f64()))
+                            .unwrap_or(0.0);
+                        rsx! {
+                            div { class: "dex-research-card",
+                                div { style: "color: #f8fafc; font-weight: 800; margin-bottom: 0.55rem;", "Train/test ML backtest" }
+                                div { style: "color: rgba(148,163,184,0.65); font-size: 0.78rem; margin-bottom: 0.55rem;",
+                                    "Model {model_kind} · trained on {train_candles} candles, scored on {test_candles}."
+                                }
+                                table { style: "width: 100%; font-size: 0.85rem; color: #cbd5e1; border-collapse: collapse;",
+                                    thead {
+                                        tr {
+                                            th { style: "text-align: left; padding: 0.25rem 0.4rem; color: rgba(148,163,184,0.6);", "" }
+                                            th { style: "text-align: right; padding: 0.25rem 0.4rem; color: rgba(148,163,184,0.6);", "Return %" }
+                                            th { style: "text-align: right; padding: 0.25rem 0.4rem; color: rgba(148,163,184,0.6);", "Trades" }
+                                            th { style: "text-align: right; padding: 0.25rem 0.4rem; color: rgba(148,163,184,0.6);", "Max DD" }
+                                        }
+                                    }
+                                    tbody {
+                                        tr {
+                                            td { style: "padding: 0.25rem 0.4rem;", "Baseline (no ML)" }
+                                            td { style: "padding: 0.25rem 0.4rem; text-align: right; font-family: 'IBM Plex Mono', monospace;", "{baseline_ret:+.2}" }
+                                            td { style: "padding: 0.25rem 0.4rem; text-align: right; font-family: 'IBM Plex Mono', monospace;", "{baseline_trades}" }
+                                            td { style: "padding: 0.25rem 0.4rem; text-align: right; font-family: 'IBM Plex Mono', monospace;", "{baseline_dd:.2}" }
+                                        }
+                                        tr {
+                                            td { style: "padding: 0.25rem 0.4rem;", "With ML" }
+                                            td { style: "padding: 0.25rem 0.4rem; text-align: right; font-family: 'IBM Plex Mono', monospace;", "{ml_ret:+.2}" }
+                                            td { style: "padding: 0.25rem 0.4rem; text-align: right; font-family: 'IBM Plex Mono', monospace;", "{ml_trades}" }
+                                            td { style: "padding: 0.25rem 0.4rem; text-align: right; font-family: 'IBM Plex Mono', monospace;", "{ml_dd:.2}" }
+                                        }
+                                    }
+                                }
+                                div { style: "margin-top: 0.6rem; color: #f8fafc; font-weight: 700;",
+                                    "ML uplift: " span {
+                                        style: if uplift >= 0.0 { "color: #00c896;" } else { "color: #ff7070;" },
+                                        "{uplift:+.2}%"
                                     }
                                 }
                             }
@@ -6427,6 +7013,12 @@ pub fn DashboardPage(lang: Language) -> Element {
                                 class: if bot_tab_key == "research" { "dex-tab-btn active" } else { "dex-tab-btn" },
                                 onclick: move |_| active_bot_tab.set("research".to_string()),
                                 { t(language, "dashboard.tab.research") }
+                            }
+                            button {
+                                r#type: "button",
+                                class: if bot_tab_key == "ml" { "dex-tab-btn active" } else { "dex-tab-btn" },
+                                onclick: move |_| active_bot_tab.set("ml".to_string()),
+                                "ML"
                             }
                             button {
                                 r#type: "button",
@@ -8167,13 +8759,41 @@ fn format_backtest_summary(value: &serde_json::Value, preview: bool) -> String {
     let trades = value.get("total_trades").and_then(|v| v.as_u64()).unwrap_or(0);
     let win = value.get("win_rate").and_then(|v| v.as_f64()).unwrap_or(0.0) * 100.0;
     let max_dd = value.get("max_drawdown").and_then(|v| v.as_f64()).unwrap_or(0.0) * 100.0;
+    let initial = value.get("initial_balance").and_then(|v| v.as_f64()).unwrap_or(10_000.0);
+    let candles = value
+        .get("candles")
+        .or_else(|| value.get("kline_count"))
+        .and_then(|v| v.as_u64());
+    let timeframe = value
+        .get("timeframe")
+        .and_then(|v| v.as_str())
+        .unwrap_or("1h");
+    // Estimate the backtest window in months from candle count × interval.
+    // 1h ≈ 730 candles/month, 5m ≈ 8640/month, etc. Fall back to "2y" only
+    // for display if no candle metadata reaches the response.
+    let interval_minutes: f64 = match timeframe {
+        "1m" => 1.0,  "5m" => 5.0,  "15m" => 15.0, "30m" => 30.0,
+        "1h" => 60.0, "2h" => 120.0, "4h" => 240.0, "12h" => 720.0,
+        "1d" => 1440.0, "1w" => 10080.0,
+        _ => 60.0,
+    };
+    let months = match candles {
+        Some(n) if interval_minutes > 0.0 => (n as f64 * interval_minutes / 60.0 / 24.0 / 30.4).max(0.1),
+        _ => 24.0,
+    };
+    // Compound monthly return from total ret.
+    let monthly = if ret > -100.0 {
+        ((1.0 + ret / 100.0).powf(1.0 / months) - 1.0) * 100.0
+    } else {
+        0.0
+    };
     let prefix = if preview {
         "Preview backtest (not saved):"
     } else {
         "Backtest saved:"
     };
     format!(
-        "{prefix} P&L {pl:+.2}, return {ret:+.2}%, {trades} trades, win rate {win:.1}%, max drawdown {max_dd:.1}%."
+        "{prefix} {months:.1}-month window, ${initial:.0} initial \u{00b7} P&L {pl:+.2} ({ret:+.2}% total, {monthly:+.2}%/mo) \u{00b7} {trades} trades \u{00b7} win {win:.1}% \u{00b7} max DD {max_dd:.1}%."
     )
 }
 
@@ -8183,13 +8803,21 @@ fn format_monte_carlo_summary(value: &serde_json::Value, preview: bool) -> Strin
     let win = value.get("win_rate").and_then(|v| v.as_f64()).unwrap_or(0.0) * 100.0;
     let max_dd = value.get("max_drawdown").and_then(|v| v.as_f64()).unwrap_or(0.0) * 100.0;
     let iters = value.get("iterations").and_then(|v| v.as_u64()).unwrap_or(0);
+    let horizon = value.get("horizon_steps").and_then(|v| v.as_u64()).unwrap_or(0);
+    // MC `horizon_steps` are daily by default, so divide by 30.4 for months.
+    let months = (horizon as f64 / 30.4).max(0.1);
+    let monthly = if initial > 0.0 && avg > 0.0 {
+        ((avg / initial).powf(1.0 / months) - 1.0) * 100.0
+    } else {
+        0.0
+    };
     let prefix = if preview {
         "Preview Monte Carlo (not saved):"
     } else {
         "Monte Carlo saved:"
     };
     format!(
-        "{prefix} {iters} iterations, avg final {avg:.2} from {initial:.2}, win rate {win:.1}%, max drawdown {max_dd:.1}%."
+        "{prefix} {iters} simulations \u{00d7} {horizon}-day horizon ({months:.1} months) \u{00b7} avg final {avg:.0} from {initial:.0} ({monthly:+.2}%/mo) \u{00b7} win {win:.1}% \u{00b7} max DD {max_dd:.1}%."
     )
 }
 
