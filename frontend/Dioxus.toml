@@ -1,0 +1,22 @@
+[application]
+name = "EpochalQuant"
+asset_dir = "../static"
+out_dir = "dist"
+# Min Android API level. 24 = Android 7.0. Matches ANDROID_API_LEVEL the
+# NDK wrapper script uses (scripts/android-aarch64-clang.sh).
+android_min_sdk_version = 24
+
+[web.app]
+title = "EpochalQuant"
+
+[web.watcher]
+watch_path = ["src"]
+
+[bundle]
+identifier = "io.epochalquant.app"
+publisher = "EpochalQuant"
+short_description = "EpochalQuant client"
+long_description = """
+EpochalQuant Dioxus client.
+"""
+category = "Finance"

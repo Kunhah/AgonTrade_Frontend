@@ -259,6 +259,45 @@ pub struct PublicCopySourceCard {
     pub win_rate: f64,
     #[serde(default, deserialize_with = "deserialize_decimal_to_f64")]
     pub profit: f64,
+    // ── Validated backtest stats (2y · 1h · $10k initial, realistic fees) ─
+    #[serde(default)]
+    pub backtest_return_pct: f64,
+    /// Compound monthly return derived over 24 months.
+    #[serde(default)]
+    pub backtest_monthly_return_pct: f64,
+    #[serde(default)]
+    pub backtest_max_drawdown_pct: f64,
+    #[serde(default)]
+    pub backtest_sharpe: f64,
+    #[serde(default)]
+    pub backtest_win_rate_pct: f64,
+    #[serde(default)]
+    pub backtest_trade_events: i32,
+    // ── Monte Carlo projection ─────────────────────────────────────────────
+    #[serde(default)]
+    pub mc_iterations: i32,
+    #[serde(default)]
+    pub mc_horizon_steps: i32,
+    #[serde(default)]
+    pub mc_profit_probability: f64,
+    #[serde(default)]
+    pub mc_p05: f64,
+    #[serde(default)]
+    pub mc_median_ending: f64,
+    #[serde(default)]
+    pub mc_avg_ending: f64,
+    #[serde(default)]
+    pub mc_p95: f64,
+    #[serde(default)]
+    pub mc_std_dev: f64,
+    #[serde(default)]
+    pub mc_best: f64,
+    #[serde(default)]
+    pub mc_worst: f64,
+    #[serde(default)]
+    pub mc_max_drawdown_pct: f64,
+    #[serde(default)]
+    pub mc_sharpe: f64,
 }
 
 fn deserialize_decimal_to_f64<'de, D>(deserializer: D) -> Result<f64, D::Error>
@@ -441,10 +480,62 @@ pub fn CopyTradingFormCard() -> Element {
                                 div { style: "font-weight: 800; margin-bottom: 0.2rem;", "{source.name}" }
                                 div { style: "color: rgba(148,163,184,0.78); font-size: 0.82rem; margin-bottom: 0.45rem;", "{source.symbol} \u{00b7} {source.broker}" }
                                 div { style: "color: var(--text-muted); font-size: 0.82rem; line-height: 1.45; margin-bottom: 0.55rem;", "{source.description}" }
-                                div { style: "display: flex; gap: 0.45rem; flex-wrap: wrap; font-size: 0.75rem;",
-                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.win_rate\")} {source.win_rate:.1}%" }
-                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.trades\")} {source.total_trades}" }
-                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.profit\")} ${source.profit:.2}" }
+                                // Section 1: live activity (this bot's live trading record).
+                                // Hidden when total_trades == 0 to keep the card uncluttered.
+                                if source.total_trades > 0 {
+                                    div { style: "color: rgba(148,163,184,0.6); font-size: 0.66rem; letter-spacing: 0.05em; text-transform: uppercase; margin-bottom: 0.25rem;", { t(language, "strategy_forms.copy.section.live") } }
+                                    div { style: "display: flex; gap: 0.4rem; flex-wrap: wrap; font-size: 0.75rem; margin-bottom: 0.55rem;",
+                                        span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.win_rate\")} {source.win_rate:.1}%" }
+                                        span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.trades\")} {source.total_trades}" }
+                                        span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.profit\")} ${source.profit:.2}" }
+                                    }
+                                }
+                                // Section 2: validated backtest (2y on 1h candles).
+                                // Always shown — every cataloged seed has positive stats here.
+                                div { style: "color: rgba(148,163,184,0.6); font-size: 0.66rem; letter-spacing: 0.05em; text-transform: uppercase; margin-bottom: 0.25rem;", { t(language, "strategy_forms.copy.section.backtest") } }
+                                div { style: "display: flex; gap: 0.4rem; flex-wrap: wrap; font-size: 0.75rem; margin-bottom: 0.55rem;",
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(74,222,128,0.18); color: #cffadc; font-weight: 700;", "{t(language, \"strategy_forms.copy.monthly_return\")} {source.backtest_monthly_return_pct:+.2}%" }
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(74,222,128,0.10); color: #cffadc;", "{t(language, \"strategy_forms.copy.return_2y\")} {source.backtest_return_pct:+.1}%" }
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(248,180,100,0.16); color: rgba(248,180,100,1);", "{t(language, \"strategy_forms.copy.max_dd\")} {source.backtest_max_drawdown_pct:.1}%" }
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.sharpe\")} {source.backtest_sharpe:.2}" }
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.win_rate\")} {source.backtest_win_rate_pct:.1}%" }
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.bt_trades\")} {source.backtest_trade_events}" }
+                                }
+                                // Section 3: Monte Carlo forward-looking. Colour the
+                                // profit-probability chip green ≥50%, amber 35-50%,
+                                // red <35% so users see at-a-glance whether the
+                                // forward edge is robust.
+                                div { style: "color: rgba(148,163,184,0.6); font-size: 0.66rem; letter-spacing: 0.05em; text-transform: uppercase; margin-bottom: 0.25rem;", { t(language, "strategy_forms.copy.section.monte_carlo") } }
+                                div { style: "display: flex; gap: 0.4rem; flex-wrap: wrap; font-size: 0.75rem; margin-bottom: 0.55rem;",
+                                    {
+                                        let pp = source.mc_profit_probability;
+                                        let (bg, fg) = if pp >= 50.0 {
+                                            ("rgba(74,222,128,0.18)", "#cffadc")
+                                        } else if pp >= 35.0 {
+                                            ("rgba(248,180,100,0.18)", "rgba(248,180,100,1)")
+                                        } else {
+                                            ("rgba(248,113,113,0.20)", "rgba(252,165,165,1)")
+                                        };
+                                        rsx! {
+                                            span {
+                                                style: format!("padding: 0.2rem 0.5rem; border-radius: 999px; background: {}; color: {};", bg, fg),
+                                                "{t(language, \"strategy_forms.copy.mc_profit_prob\")} {pp:.0}%"
+                                            }
+                                        }
+                                    }
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.mc_median\")} ${source.mc_median_ending:.0}" }
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.mc_avg\")} ${source.mc_avg_ending:.0}" }
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.mc_p05\")} ${source.mc_p05:.0}" }
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.mc_p95\")} ${source.mc_p95:.0}" }
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.mc_worst\")} ${source.mc_worst:.0}" }
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(255,255,255,0.06);", "{t(language, \"strategy_forms.copy.mc_best\")} ${source.mc_best:.0}" }
+                                    span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(248,180,100,0.16); color: rgba(248,180,100,1);", "{t(language, \"strategy_forms.copy.max_dd\")} {source.mc_max_drawdown_pct:.1}%" }
+                                }
+                                div { style: "font-size: 0.66rem; color: rgba(148,163,184,0.55); margin-top: -0.3rem; margin-bottom: 0.4rem;",
+                                    "{t(language, \"strategy_forms.copy.mc_caption\")} {source.mc_iterations} \u{00d7} {source.mc_horizon_steps}"
+                                }
+                                // Sim/live badge — visually distinct from the metric chips.
+                                div { style: "display: flex; gap: 0.4rem; flex-wrap: wrap; font-size: 0.7rem;",
                                     if source.simulation_mode {
                                         span { style: "padding: 0.2rem 0.5rem; border-radius: 999px; background: rgba(96,165,250,0.18); color: #cfe0ff;", { t(language, "strategy_forms.copy.sim") } }
                                     } else {

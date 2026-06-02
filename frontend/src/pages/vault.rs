@@ -4101,6 +4101,46 @@ pub fn VaultPage(lang: Language) -> Element {
                 if managed_selected_user_id.read().is_empty() {
                     p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Select a user from the table above to load their settings here." }
                 }
+                // One-click preset for sales-assisted Enterprise upgrades.
+                // Fills tier + billing_model + payment defaults +
+                // performance_fee_bps + an enterprise_config skeleton in
+                // one go so the admin only has to confirm + Save. The
+                // values mirror what `billing_profile_for_tier(6)` does
+                // server-side, so a Save right after pressing this is
+                // already coherent.
+                if !managed_selected_user_id.read().is_empty() {
+                    div { style: "margin-bottom: 0.75rem; padding: 0.55rem 0.75rem; border-radius: 12px; background: rgba(120,198,162,0.08); border: 1px solid rgba(120,198,162,0.28); display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap;",
+                        span { style: "color: var(--text-muted); font-size: 0.85rem;",
+                            "Enterprise preset — fills tier, billing model, payment defaults, performance fee, and an enterprise_config skeleton in one click. Review before saving."
+                        }
+                        button {
+                            r#type: "button",
+                            class: "btn btn-outline-custom",
+                            style: "padding: 0.35rem 0.8rem; font-size: 0.85rem;",
+                            onclick: move |_| {
+                                managed_tier_edit.set("enterprise".to_string());
+                                managed_billing_model_edit.set("enterprise_custom".to_string());
+                                managed_payment_mode_edit.set("manual".to_string());
+                                managed_default_payment_method_edit.set("card".to_string());
+                                managed_allowed_payment_methods_edit.set(
+                                    r#"["card","pix","crypto","bank_transfer"]"#.to_string(),
+                                );
+                                managed_performance_fee_bps_edit.set("0".to_string());
+                                // Only seed the JSON skeleton when the
+                                // admin hasn't already filled it in;
+                                // otherwise we'd clobber their tweaks.
+                                let current = managed_enterprise_config_edit.read().trim().to_string();
+                                if current.is_empty() || current == "null" || current == "{}" {
+                                    managed_enterprise_config_edit.set(
+                                        "{\n  \"custom_infra\": true,\n  \"private_rpc\": true,\n  \"dedicated_execution\": true,\n  \"hybrid_billing\": true,\n  \"performance_fee_bps_min\": 500,\n  \"performance_fee_bps_max\": 1500\n}".to_string()
+                                    );
+                                }
+                                managed_user_dirty.set(true);
+                            },
+                            "Apply Enterprise preset"
+                        }
+                    }
+                }
                 div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; align-items: end;",
                     div {
                         label { style: "color: var(--text-muted); font-size: 0.85rem;", "Username" }

@@ -54,9 +54,12 @@ struct PublicLeader {
     win_rate: f64,
     #[serde(default, deserialize_with = "deserialize_decimal_to_f64")]
     profit: f64,
-    // Validated backtest stats (2y · 1h, realistic fees).
+    // Validated backtest stats (2y · 1h · $10k initial, realistic fees).
     #[serde(default)]
     backtest_return_pct: f64,
+    /// Compound monthly return over 24 months.
+    #[serde(default)]
+    backtest_monthly_return_pct: f64,
     #[serde(default)]
     backtest_max_drawdown_pct: f64,
     #[serde(default)]
@@ -90,6 +93,28 @@ struct PublicLeader {
     mc_max_drawdown_pct: f64,
     #[serde(default)]
     mc_sharpe: f64,
+    // Walk-forward robustness (honest cross-segment validation).
+    #[serde(default)]
+    wf_robustness_score: f64,
+    #[serde(default)]
+    wf_verdict: String,
+    #[serde(default)]
+    wf_positive_periods: u8,
+    #[serde(default)]
+    wf_total_periods: u8,
+    // Regime filter status.
+    #[serde(default)]
+    regime_filter_enabled: bool,
+    #[serde(default)]
+    regime_hysteresis_days: Option<u32>,
+    #[serde(default)]
+    regime_trade_bull_trending: Option<bool>,
+    #[serde(default)]
+    regime_trade_bear_trending: Option<bool>,
+    #[serde(default)]
+    regime_trade_choppy_low_vol: Option<bool>,
+    #[serde(default)]
+    regime_trade_choppy_high_vol: Option<bool>,
 }
 
 fn deserialize_decimal_to_f64<'de, D>(deserializer: D) -> Result<f64, D::Error>
@@ -354,6 +379,68 @@ fn format_sharpe(s: f64) -> String {
     }
 }
 
+/// Reduce a trading pair to its base coin for human copy: "SOLUSDT" -> "SOL".
+/// Mirrors the implementation in `pages/dashboard.rs`.
+fn humanize_coin(symbol: &str) -> String {
+    let token = symbol
+        .split_whitespace()
+        .next()
+        .unwrap_or(symbol)
+        .to_uppercase();
+    for quote in ["USDT", "USDC", "BUSD", "TUSD", "USD", "PERP"] {
+        if let Some(base) = token.strip_suffix(quote) {
+            if base.len() >= 2 {
+                return base.to_string();
+            }
+        }
+    }
+    if token.is_empty() {
+        "this market".to_string()
+    } else {
+        token
+    }
+}
+
+/// The backend `description` is a dense, jargon-heavy paragraph (walk-forward
+/// holdouts, GPU-sweep provenance, stat clauses). The numbers already appear in
+/// the structured Backtest/MC panels, so for the human-facing "Strategy" line
+/// we collapse it to a single plain-English sentence keyed off the strategy
+/// type and coin, plus an optional risk-preset pill tag. Mirrors
+/// `pages/dashboard.rs::humanize_strategy_summary`.
+fn humanize_strategy_summary(description: &str, symbol: &str) -> (String, Option<String>) {
+    let lower = description.to_lowercase();
+    let coin = humanize_coin(symbol);
+    let sentence = if lower.contains("mean reversion") || lower.contains("mean-reversion") {
+        format!("Automatically trades {coin}, buying dips and selling rebounds.")
+    } else if lower.contains("trend follow") || lower.contains("trend-follow") {
+        format!("Automatically trades {coin}, riding sustained price trends.")
+    } else if lower.contains("adaptive") {
+        format!("Automatically trades {coin}, adapting to changing market conditions.")
+    } else {
+        format!("Automatically trades {coin} with a tuned automated strategy.")
+    };
+    (sentence, extract_preset_tag(description))
+}
+
+/// Pull a short "… preset" qualifier out of the description so it can render as
+/// a pill next to the plain sentence (e.g. "Best-DD preset", "lowest-edge
+/// preset in the catalog"). Returns None when the description names no preset.
+fn extract_preset_tag(description: &str) -> Option<String> {
+    for raw in description.split(". ") {
+        let clause = raw.trim().trim_end_matches('.').trim();
+        if clause.to_lowercase().contains("preset") {
+            let candidate = clause.rsplit(" — ").next().unwrap_or(clause).trim();
+            let chosen = if candidate.to_lowercase().contains("preset") {
+                candidate
+            } else {
+                clause
+            };
+            return Some(chosen.to_string());
+        }
+    }
+    None
+}
+
 #[component]
 fn LeaderCard(leader: PublicLeader, beginner_on: bool, on_follow: EventHandler<MouseEvent>) -> Element {
     let band = leader.risk_band();
@@ -367,9 +454,16 @@ fn LeaderCard(leader: PublicLeader, beginner_on: bool, on_follow: EventHandler<M
     // monthly. Convert geometrically so the two pages line up.
     let monthly_return = monthly_return_from_total(leader.backtest_return_pct);
     let return_str = format_monthly_return(monthly_return);
+    let total_return_str = if leader.backtest_return_pct >= 0.0 {
+        format!("+{:.1}%", leader.backtest_return_pct)
+    } else {
+        format!("{:.1}%", leader.backtest_return_pct)
+    };
     let dd_str = format_pct_one_decimal(leader.backtest_max_drawdown_pct);
     let win_str = format_pct_no_decimal(leader.backtest_win_rate_pct);
     let sharpe_str = format_sharpe(leader.backtest_sharpe);
+    let trade_events = leader.backtest_trade_events;
+    let (strategy_summary, strategy_tag) = humanize_strategy_summary(&leader.description, &leader.symbol);
 
     // MC sub-card is shown whenever the backend supplied an MC run.
     // Heuristic: iterations > 0 (zero-defaulted serde when MC is absent).
@@ -408,40 +502,72 @@ fn LeaderCard(leader: PublicLeader, beginner_on: bool, on_follow: EventHandler<M
                     "ⓘ"
                 }
             }
-            // Strategy description
-            if !leader.description.is_empty() {
-                div { style: "color: rgba(148,163,184,0.78); font-size: 0.82rem; line-height: 1.45;",
-                    "{leader.description}"
+            // Strategy summary (parsed: stat clauses stripped, trailing
+            // qualifier rendered as a pill tag).
+            if !strategy_summary.is_empty() || strategy_tag.is_some() {
+                div { style: "display: flex; flex-direction: column; gap: 0.35rem;",
+                    div { style: "color: rgba(148,163,184,0.6); font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700;",
+                        "Strategy"
+                    }
+                    if !strategy_summary.is_empty() {
+                        div { style: "color: rgba(203,213,225,0.92); font-size: 0.82rem; line-height: 1.45;",
+                            "{strategy_summary}"
+                        }
+                    }
+                    if let Some(tag) = strategy_tag.as_ref() {
+                        div {
+                            span { style: "display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; background: rgba(59, 130, 246, 0.12); border: 1px solid rgba(59, 130, 246, 0.32); color: #93c5fd; font-size: 0.7rem; font-weight: 600;",
+                                "{tag}"
+                            }
+                        }
+                    }
                 }
             }
-            // 3-col metrics grid with ⓘ on each label
-            div { style: "display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; padding: 0.55rem 0; border-top: 1px solid rgba(148,163,184,0.15); border-bottom: 1px solid rgba(148,163,184,0.15);",
-                div { style: "display: flex; flex-direction: column;",
-                    div { style: "display: flex; align-items: center; gap: 0.2rem;",
-                        span { style: "color: rgba(148,163,184,0.6); font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em;",
-                            "DD máx."
-                        }
-                        span { style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.7rem;", title: TOOLTIP_DD, "ⓘ" }
+            // Backtest panel: 3-col grid + a footer row for total return and
+            // trade-event count (so the cumulative 2y figure and sample size
+            // stay visible alongside the per-month headline).
+            div { style: "padding: 0.55rem 0.6rem; border-radius: 8px; background: rgba(148,163,184,0.06); border: 1px solid rgba(148,163,184,0.15); font-size: 0.78rem;",
+                div { style: "display: flex; align-items: center; gap: 0.3rem; color: rgba(148,163,184,0.78); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.4rem; font-weight: 700;",
+                    "Backtest"
+                    span { style: "color: rgba(148,163,184,0.55); font-weight: 400; text-transform: none; letter-spacing: 0;",
+                        "2y · 1h"
                     }
-                    span { style: "color: var(--text-primary); font-size: 0.88rem; font-weight: 600;", "{dd_str}" }
                 }
-                div { style: "display: flex; flex-direction: column;",
-                    div { style: "display: flex; align-items: center; gap: 0.2rem;",
-                        span { style: "color: rgba(148,163,184,0.6); font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em;",
-                            "Win"
+                div { style: "display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem;",
+                    div { style: "display: flex; flex-direction: column;",
+                        div { style: "display: flex; align-items: center; gap: 0.2rem;",
+                            span { style: "color: rgba(148,163,184,0.6); font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em;",
+                                "DD máx."
+                            }
+                            span { style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.7rem;", title: TOOLTIP_DD, "ⓘ" }
                         }
-                        span { style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.7rem;", title: TOOLTIP_WIN, "ⓘ" }
+                        span { style: "color: var(--text-primary); font-size: 0.88rem; font-weight: 600;", "{dd_str}" }
                     }
-                    span { style: "color: var(--text-primary); font-size: 0.88rem; font-weight: 600;", "{win_str}" }
+                    div { style: "display: flex; flex-direction: column;",
+                        div { style: "display: flex; align-items: center; gap: 0.2rem;",
+                            span { style: "color: rgba(148,163,184,0.6); font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em;",
+                                "Win"
+                            }
+                            span { style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.7rem;", title: TOOLTIP_WIN, "ⓘ" }
+                        }
+                        span { style: "color: var(--text-primary); font-size: 0.88rem; font-weight: 600;", "{win_str}" }
+                    }
+                    div { style: "display: flex; flex-direction: column;",
+                        div { style: "display: flex; align-items: center; gap: 0.2rem;",
+                            span { style: "color: rgba(148,163,184,0.6); font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em;",
+                                "Sharpe"
+                            }
+                            span { style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.7rem;", title: TOOLTIP_SHARPE, "ⓘ" }
+                        }
+                        span { style: "color: var(--text-primary); font-size: 0.88rem; font-weight: 600;", "{sharpe_str}" }
+                    }
                 }
-                div { style: "display: flex; flex-direction: column;",
-                    div { style: "display: flex; align-items: center; gap: 0.2rem;",
-                        span { style: "color: rgba(148,163,184,0.6); font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em;",
-                            "Sharpe"
-                        }
-                        span { style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.7rem;", title: TOOLTIP_SHARPE, "ⓘ" }
+                div { style: "display: flex; gap: 0.5rem; margin-top: 0.4rem; color: rgba(148,163,184,0.78); font-size: 0.72rem;",
+                    span { "Total " span { style: "color: var(--text-primary); font-weight: 600;", "{total_return_str}" } }
+                    if trade_events > 0 {
+                        span { style: "color: rgba(148,163,184,0.45);", "·" }
+                        span { span { style: "color: var(--text-primary); font-weight: 600;", "{trade_events}" } " trades" }
                     }
-                    span { style: "color: var(--text-primary); font-size: 0.88rem; font-weight: 600;", "{sharpe_str}" }
                 }
             }
             // Monte Carlo sub-card (dashed border, matches the dashboard).
@@ -454,7 +580,10 @@ fn LeaderCard(leader: PublicLeader, beginner_on: bool, on_follow: EventHandler<M
                     let mc_p05 = format!("${:.0}", leader.mc_p05);
                     let mc_p50 = format!("${:.0}", leader.mc_median_ending);
                     let mc_p95 = format!("${:.0}", leader.mc_p95);
+                    let mc_worst = format!("${:.0}", leader.mc_worst);
+                    let mc_best = format!("${:.0}", leader.mc_best);
                     let n_iter = leader.mc_iterations;
+                    let has_range = leader.mc_best > 0.0 || leader.mc_worst > 0.0;
                     rsx! {
                         div { style: "padding: 0.55rem 0.6rem; border-radius: 8px; background: rgba(148,163,184,0.08); border: 1px dashed rgba(148,163,184,0.25); font-size: 0.78rem;",
                             div { style: "display: flex; align-items: center; gap: 0.3rem; color: rgba(148,163,184,0.78); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.35rem; font-weight: 700;",
@@ -484,6 +613,99 @@ fn LeaderCard(leader: PublicLeader, beginner_on: bool, on_follow: EventHandler<M
                                 span { "p50 " span { style: "color: var(--text-primary); font-weight: 600;", "{mc_p50}" } }
                                 span { style: "color: rgba(148,163,184,0.45);", "·" }
                                 span { "p95 " span { style: "color: var(--text-primary); font-weight: 600;", "{mc_p95}" } }
+                            }
+                            if has_range {
+                                div { style: "color: rgba(148,163,184,0.65); font-size: 0.7rem; margin-top: 0.25rem;",
+                                    "Range "
+                                    span { style: "color: rgba(252,165,165,0.85); font-weight: 600;", "{mc_worst}" }
+                                    " — "
+                                    span { style: "color: rgba(158,248,199,0.85); font-weight: 600;", "{mc_best}" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            // Walk-forward robustness — honest cross-segment validation.
+            // Shown when `wf_total_periods > 0`; otherwise we skip the row
+            // rather than display a fake/zero verdict.
+            if leader.wf_total_periods > 0 {
+                {
+                    let score = leader.wf_robustness_score;
+                    let verdict = leader.wf_verdict.clone();
+                    let (vcol, vbg) = match verdict.as_str() {
+                        "ROBUST"   => ("#9ef8c7", "rgba(34, 197, 94, 0.10)"),
+                        "MARGINAL" => ("#fde68a", "rgba(251, 191, 36, 0.10)"),
+                        "FRAGILE"  => ("#fca5a5", "rgba(239, 68, 68, 0.10)"),
+                        _          => ("#cbd5e1", "rgba(148, 163, 184, 0.10)"),
+                    };
+                    let pos = leader.wf_positive_periods;
+                    let tot = leader.wf_total_periods;
+                    rsx! {
+                        div { style: format!("padding: 0.5rem 0.6rem; border-radius: 8px; background: {}; border: 1px solid {}; font-size: 0.78rem;", vbg, vcol),
+                            div { style: "display: flex; align-items: center; justify-content: space-between; gap: 0.4rem;",
+                                div { style: "display: flex; align-items: center; gap: 0.35rem;",
+                                    span { style: "color: rgba(148,163,184,0.78); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700;",
+                                        "Robustness"
+                                    }
+                                    span {
+                                        style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.75rem;",
+                                        title: "Walk-forward test: same config split across 6 contiguous historical chunks. Shows how many chunks were profitable. FRAGILE = edge depended on a lucky window. ROBUST = edge held across most chunks. This is the most honest signal of whether the strategy generalizes.",
+                                        "ⓘ"
+                                    }
+                                }
+                                span { style: format!("color: {}; font-weight: 700; font-size: 0.82rem;", vcol),
+                                    "{verdict} · {score:.0}/100"
+                                }
+                            }
+                            div { style: "color: var(--text-primary); font-size: 0.78rem; margin-top: 0.25rem;",
+                                "{pos}/{tot} historical chunks were profitable"
+                            }
+                        }
+                    }
+                }
+            } else {
+                div { style: "padding: 0.45rem 0.6rem; border-radius: 8px; background: rgba(148,163,184,0.05); border: 1px dashed rgba(148,163,184,0.2); font-size: 0.76rem; color: rgba(148,163,184,0.7);",
+                    "Robustness: not yet measured for this strategy."
+                }
+            }
+            // Adaptive (regime-switching) badge — surfaces that this seed
+            // only trades during specific market regimes, with a list of
+            // which regimes are active.
+            if leader.regime_filter_enabled {
+                {
+                    let bull = leader.regime_trade_bull_trending.unwrap_or(false);
+                    let bear = leader.regime_trade_bear_trending.unwrap_or(false);
+                    let lo   = leader.regime_trade_choppy_low_vol.unwrap_or(false);
+                    let hi   = leader.regime_trade_choppy_high_vol.unwrap_or(false);
+                    let mut active: Vec<&str> = Vec::new();
+                    if bull { active.push("bull"); }
+                    if bear { active.push("bear"); }
+                    if lo   { active.push("calm chop"); }
+                    if hi   { active.push("volatile chop"); }
+                    let active_label = if active.is_empty() {
+                        "no regimes active".to_string()
+                    } else {
+                        active.join(", ")
+                    };
+                    let hyst = leader.regime_hysteresis_days.unwrap_or(7);
+                    rsx! {
+                        div { style: "padding: 0.5rem 0.6rem; border-radius: 8px; background: linear-gradient(135deg, rgba(34, 197, 94, 0.10), rgba(59, 130, 246, 0.10)); border: 1px solid rgba(59, 130, 246, 0.35); font-size: 0.78rem;",
+                            div { style: "display: flex; align-items: center; gap: 0.35rem;",
+                                span { style: "color: #93c5fd; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700;",
+                                    "🔄 Adaptive"
+                                }
+                                span {
+                                    style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.75rem;",
+                                    title: "This bot classifies the market each day (bull / bear / chop) and only trades during the listed regimes. It holds cash in other regimes. Capital preservation is part of the design.",
+                                    "ⓘ"
+                                }
+                            }
+                            div { style: "color: var(--text-primary); font-size: 0.78rem; margin-top: 0.2rem;",
+                                "Trades only in: " span { style: "font-weight: 600;", "{active_label}" }
+                            }
+                            div { style: "color: rgba(148,163,184,0.72); font-size: 0.72rem; margin-top: 0.18rem;",
+                                "{hyst}-day confirmation before switching · holds cash otherwise"
                             }
                         }
                     }
@@ -602,5 +824,58 @@ fn FollowDialog(handle: String, beginner_on: bool, on_close: EventHandler<MouseE
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{humanize_coin, humanize_strategy_summary};
+
+    #[test]
+    fn adaptive_jargon_collapses_to_plain_sentence_with_preset_tag() {
+        // The dense GPU-sweep wording the user flagged must reduce to one
+        // readable sentence; the numbers live in the structured panels.
+        let (summary, tag) = humanize_strategy_summary(
+            "SOL adaptive bot tuned by the 500k-trial GPU sweep (post-bugfix). Hottest catalog seed — captured the 2024-26 SOL move. 2y backtest (2024-04 → 2026-04): +31.25% / 41.8% DD / Sharpe 0.53. Best-DD preset.",
+            "SOLUSDT",
+        );
+        assert_eq!(
+            summary,
+            "Automatically trades SOL, adapting to changing market conditions."
+        );
+        assert_eq!(tag.as_deref(), Some("Best-DD preset"));
+    }
+
+    #[test]
+    fn mean_reversion_maps_to_plain_sentence_and_lifts_mc_tail_tag() {
+        let (summary, tag) = humanize_strategy_summary(
+            "DOT mean-reversion bot. 2y backtest: +15.5% / 68.8% DD / Sharpe 0.48. Strategy-aware MC 1y: 60% profit probability — lowest-edge preset in the catalog.",
+            "DOTUSDT",
+        );
+        assert_eq!(
+            summary,
+            "Automatically trades DOT, buying dips and selling rebounds."
+        );
+        assert_eq!(tag.as_deref(), Some("lowest-edge preset in the catalog"));
+    }
+
+    #[test]
+    fn no_preset_yields_no_tag() {
+        let (summary, tag) = humanize_strategy_summary(
+            "Trend Follow on LINKUSDT, selected by out-of-sample walk-forward. MC 1y: 76% profit probability.",
+            "LINKUSDT",
+        );
+        assert_eq!(
+            summary,
+            "Automatically trades LINK, riding sustained price trends."
+        );
+        assert!(tag.is_none());
+    }
+
+    #[test]
+    fn coin_extraction_strips_quote_suffix() {
+        assert_eq!(humanize_coin("SOLUSDT"), "SOL");
+        assert_eq!(humanize_coin("BTCUSDT perp"), "BTC");
+        assert_eq!(humanize_coin(""), "this market");
     }
 }

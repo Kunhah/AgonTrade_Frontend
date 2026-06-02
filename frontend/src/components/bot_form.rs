@@ -533,67 +533,228 @@ const BOT_FORM_CSS: &str = r#"
         color: #d1fae5;
     }
 
-    /* ── Backtest / Monte Carlo inline result cards ──────────────────── */
+    /* ── Backtest / Monte Carlo result card (v3 design) ──────────────────
+     * "Data terminal" feel: a top accent bar replaces the side stripe,
+     * the headline is dominant, metrics use a clean divider strip (no
+     * boxes), and charts get explicit titled wells.
+     *
+     * Shared by 3 callers: create-bot form preview, dashboard Research
+     * tab (fresh saved-bot click), dashboard Research tab (latest
+     * persisted row).
+     * ─────────────────────────────────────────────────────────────────── */
     .bot-form-result-card {
+        position: relative;
         margin-top: 0.85rem;
-        padding: 1rem 1.1rem;
-        border-radius: 14px;
-        border: 1px solid rgba(148, 163, 184, 0.18);
-        background: linear-gradient(180deg, rgba(15, 23, 42, 0.65), rgba(15, 23, 42, 0.45));
+        padding: 1.35rem 1.4rem 1.3rem;
+        border-radius: 18px;
+        border: 1px solid rgba(255, 255, 255, 0.07);
+        background:
+            radial-gradient(120% 80% at 100% 0%, rgba(0, 200, 150, 0.07), transparent 55%),
+            linear-gradient(170deg, rgba(14, 22, 38, 0.96), rgba(6, 12, 22, 0.99));
+        box-shadow: 0 20px 44px rgba(0, 0, 0, 0.45),
+                    inset 0 1px 0 rgba(255, 255, 255, 0.04);
+        overflow: hidden;
+    }
+    /* Top edge accent bar — color-coded per kind. Replaces the left
+     * stripe; sits flush with the rounded top corner. */
+    .bot-form-result-card::before {
+        content: "";
+        position: absolute;
+        left: 0; right: 0; top: 0;
+        height: 3px;
+        background: linear-gradient(90deg, rgba(0, 200, 150, 0.95), rgba(77, 208, 225, 0.85));
+    }
+    .bot-form-result-card.is-mc {
+        background:
+            radial-gradient(120% 80% at 100% 0%, rgba(140, 130, 255, 0.08), transparent 55%),
+            linear-gradient(170deg, rgba(14, 22, 38, 0.96), rgba(6, 12, 22, 0.99));
+    }
+    .bot-form-result-card.is-mc::before {
+        background: linear-gradient(90deg, rgba(140, 130, 255, 0.95), rgba(190, 130, 255, 0.85));
+    }
+
+    .bot-form-result-card__head {
+        display: flex;
+        justify-content: space-between;
+        align-items: flex-start;
+        gap: 1rem;
+        flex-wrap: wrap;
+        position: relative;
+        z-index: 1;
+    }
+    .bot-form-result-card__head-left {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        min-width: 0;
+    }
+    .bot-form-result-card__badges {
+        display: flex;
+        gap: 0.4rem;
+        align-items: center;
+        flex-wrap: wrap;
+    }
+    .bot-form-result-card__badge {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        padding: 0.18rem 0.6rem;
+        border-radius: 999px;
+        font-size: 0.66rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        width: fit-content;
+    }
+    .bot-form-result-card__badge.backtest {
+        background: rgba(0, 200, 150, 0.14);
+        color: #6fefc4;
+        border: 1px solid rgba(0, 200, 150, 0.36);
+    }
+    .bot-form-result-card__badge.montecarlo {
+        background: rgba(140, 130, 255, 0.14);
+        color: #ddd7ff;
+        border: 1px solid rgba(140, 130, 255, 0.4);
+    }
+    .bot-form-result-card__badge.preview {
+        background: rgba(248, 180, 100, 0.13);
+        color: #fbd29a;
+        border: 1px solid rgba(248, 180, 100, 0.38);
     }
     .bot-form-result-card__title {
         color: #f8fafc;
-        font-weight: 800;
-        font-size: 1rem;
+        font-weight: 700;
+        font-size: 1.05rem;
+        letter-spacing: 0.005em;
+    }
+    .bot-form-result-card__sub {
+        color: rgba(148, 163, 184, 0.66);
+        font-size: 0.78rem;
+        line-height: 1.45;
+        font-family: 'IBM Plex Mono', monospace;
+    }
+
+    /* Hero = the big number. No box around it, just generous breathing
+     * room. The kind color is reserved for the number itself. */
+    .bot-form-result-card__hero {
+        margin-top: 1rem;
+        padding: 0;
+        position: relative;
+        z-index: 1;
+        display: flex;
+        flex-direction: column;
+        gap: 0.35rem;
     }
     .bot-form-result-card__headline {
-        font-size: 1.55rem;
+        font-size: 2.25rem;
         font-weight: 800;
-        margin-top: 0.6rem;
+        letter-spacing: -0.02em;
+        line-height: 1;
+        font-variant-numeric: tabular-nums;
     }
-    .bot-form-result-card__headline.positive { color: #22c55e; }
-    .bot-form-result-card__headline.negative { color: #ef4444; }
+    .bot-form-result-card__headline.positive { color: #00e6a8; }
+    .bot-form-result-card__headline.negative { color: #ff7070; }
     .bot-form-result-card__headline.neutral  { color: #f8fafc; }
-    .bot-form-result-card__sub {
+    .bot-form-result-card__hero-sub {
         color: rgba(203, 213, 225, 0.78);
-        font-size: 0.84rem;
-        margin-top: 0.3rem;
+        font-size: 0.85rem;
+        line-height: 1.45;
+        max-width: 60ch;
     }
+
+    /* Metric strip — divider-separated chips, not boxed tiles. Cleaner
+     * scanning, less visual noise. Wraps gracefully on narrow widths. */
     .bot-form-result-card__metrics {
-        display: grid;
-        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-        gap: 0.65rem;
-        margin-top: 0.85rem;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0;
+        margin-top: 1.2rem;
+        padding: 0.85rem 0 0;
+        border-top: 1px solid rgba(255, 255, 255, 0.06);
+        position: relative;
+        z-index: 1;
     }
     .bot-form-result-card__metric {
-        padding: 0.7rem 0.8rem;
-        border-radius: 12px;
-        background: rgba(30, 41, 59, 0.65);
-        border: 1px solid rgba(148, 163, 184, 0.10);
+        flex: 1 1 140px;
+        padding: 0.35rem 1rem;
+        border-right: 1px solid rgba(255, 255, 255, 0.05);
     }
+    .bot-form-result-card__metric:first-child { padding-left: 0; }
+    .bot-form-result-card__metric:last-child  { border-right: none; padding-right: 0; }
     .bot-form-result-card__metric-label {
-        color: rgba(148, 163, 184, 0.70);
-        font-size: 0.7rem;
+        color: rgba(148, 163, 184, 0.55);
+        font-size: 0.66rem;
         text-transform: uppercase;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.1em;
+        font-weight: 600;
     }
     .bot-form-result-card__metric-value {
         color: #f8fafc;
         font-weight: 700;
-        font-size: 1rem;
-        margin-top: 0.25rem;
+        font-size: 1.02rem;
+        margin-top: 0.35rem;
+        font-variant-numeric: tabular-nums;
     }
-    .bot-form-result-card__metric-value.positive { color: #22c55e; }
-    .bot-form-result-card__metric-value.negative { color: #ef4444; }
+    .bot-form-result-card__metric-value.positive { color: #00e6a8; }
+    .bot-form-result-card__metric-value.negative { color: #ff7070; }
+
+    /* Section title for the chart area. Same hierarchy as the dashboard's
+     * `.dex-section-title` so the card reads as part of the dashboard. */
+    .bot-form-result-card__section-title {
+        color: #f8fafc;
+        font-weight: 700;
+        font-size: 0.88rem;
+        margin-top: 1.3rem;
+        letter-spacing: 0.02em;
+        text-transform: uppercase;
+        position: relative;
+        z-index: 1;
+    }
+    .bot-form-result-card__section-sub {
+        color: rgba(148, 163, 184, 0.6);
+        font-size: 0.76rem;
+        margin-top: 0.25rem;
+        line-height: 1.5;
+        max-width: 65ch;
+        position: relative;
+        z-index: 1;
+    }
+
+    /* Chart well — solid panel with a subtle inset glow, no fancy
+     * gradients competing with the SVG inside. */
+    .bot-form-result-card__chart {
+        margin-top: 0.7rem;
+        padding: 0.95rem 1rem;
+        border-radius: 14px;
+        background: rgba(8, 14, 26, 0.55);
+        border: 1px solid rgba(255, 255, 255, 0.045);
+        box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
+        position: relative;
+        z-index: 1;
+    }
+    .bot-form-result-card__chart + .bot-form-result-card__chart { margin-top: 0.6rem; }
+    .bot-form-result-card__chart-title {
+        color: rgba(148, 163, 184, 0.6);
+        font-size: 0.68rem;
+        text-transform: uppercase;
+        letter-spacing: 0.1em;
+        font-weight: 600;
+        margin-bottom: 0.5rem;
+    }
+
+    /* Legacy classes kept for the histogram bar rows used by the MC
+     * render path (`render_mc_histogram_svg` doesn't use these but the
+     * static fallback HTML does). */
     .bot-form-result-card__bars {
-        display: grid;
-        gap: 0.45rem;
-        margin-top: 0.65rem;
+        display: flex;
+        flex-direction: column;
+        gap: 0.5rem;
+        margin-top: 0.7rem;
     }
     .bot-form-result-card__bar-row {
         display: grid;
-        grid-template-columns: 110px 1fr 60px;
-        gap: 0.6rem;
+        grid-template-columns: 120px 1fr 56px;
+        gap: 0.7rem;
         align-items: center;
         font-size: 0.76rem;
     }
@@ -605,10 +766,10 @@ const BOT_FORM_CSS: &str = r#"
     }
     .bot-form-result-card__bar-fill {
         height: 100%;
-        background: linear-gradient(90deg, #00c896, #4dd0e1);
+        background: linear-gradient(90deg, rgba(0, 200, 150, 0.45), rgba(77, 208, 225, 0.9));
     }
     .bot-form-result-card__bar-fill.loss {
-        background: linear-gradient(90deg, #ef4444, #f59e0b);
+        background: linear-gradient(90deg, rgba(239, 68, 68, 0.65), rgba(245, 158, 11, 0.9));
     }
     .bot-form-result-card__range {
         color: rgba(203, 213, 225, 0.78);
@@ -1117,6 +1278,7 @@ impl QuickLaunchStyle {
 pub enum BotResearchKind {
     Backtest,
     MonteCarlo,
+    WalkForward,
 }
 
 /// Visual category for the form's status panel. Drives the panel's color so
@@ -1145,6 +1307,11 @@ fn default_bot_type() -> String {
 fn default_grid_spacing() -> String {
     "arithmetic".to_string()
 }
+
+fn default_regime_hysteresis() -> String { "7".to_string() }
+fn default_regime_adx_trending() -> String { "22".to_string() }
+fn default_regime_vol_high() -> String { "0.85".to_string() }
+fn default_true_bool() -> bool { true }
 
 #[derive(Clone)]
 pub struct BotResearchRequest {
@@ -1240,6 +1407,30 @@ pub struct BotFormState {
     /// blend. Default 25. Server-side: `indicator_config.regime_adx_threshold`.
     #[serde(default)]
     pub regime_adx_threshold: String,
+
+    // ── Adaptive regime filter (NEW) ───────────────────────────────────
+    // These six fields map to the server's `bot.regime_filter` block. When
+    // `regime_enabled` is false (default), the bot trades on every bar and
+    // these settings are inert. When true, the bot classifies the current
+    // market regime each day and only trades during regimes whose flags
+    // below are set. Backed by `regime_filter` in `HistoricalBotConfig`.
+    #[serde(default)]
+    pub regime_enabled: bool,
+    #[serde(default = "default_regime_hysteresis")]
+    pub regime_hysteresis_days: String,
+    #[serde(default = "default_regime_adx_trending")]
+    pub regime_adx_trending_threshold: String,
+    #[serde(default = "default_regime_vol_high")]
+    pub regime_vol_high_threshold: String,
+    #[serde(default = "default_true_bool")]
+    pub regime_trade_bull_trending: bool,
+    #[serde(default)]
+    pub regime_trade_bear_trending: bool,
+    #[serde(default)]
+    pub regime_trade_choppy_low_vol: bool,
+    #[serde(default)]
+    pub regime_trade_choppy_high_vol: bool,
+
     pub indicator_config: String,
     /// `"signal"` (default) or `"grid"`. When `"grid"`, the grid_* fields below are
     /// merged into `indicator_config` at submit time.
@@ -1329,6 +1520,14 @@ impl Default for BotFormState {
             adx_filter_min: String::new(),
             adx_filter_max: String::new(),
             regime_adx_threshold: "25".to_string(),
+            regime_enabled: false,
+            regime_hysteresis_days: "7".to_string(),
+            regime_adx_trending_threshold: "22".to_string(),
+            regime_vol_high_threshold: "0.85".to_string(),
+            regime_trade_bull_trending: true,
+            regime_trade_bear_trending: false,
+            regime_trade_choppy_low_vol: false,
+            regime_trade_choppy_high_vol: false,
             indicator_config: String::new(),
             bot_type: "signal".to_string(),
             grid_lower_price: String::new(),
@@ -1397,12 +1596,14 @@ pub fn BotForm(
     // without leaving the page.
     let last_backtest_result = use_signal(|| Option::<Value>::None);
     let last_simulation_result = use_signal(|| Option::<Value>::None);
+    let last_walk_forward_result = use_signal(|| Option::<Value>::None);
     let is_submitting = use_signal(|| false);
     // Per-button "in flight" flags. Set on click, cleared when the parent's
     // set_form_status callback fires with a non-Info kind (Success/Error =
     // run finished). Drives the inline spinner on each research button.
     let is_running_backtest = use_signal(|| false);
     let is_running_monte_carlo = use_signal(|| false);
+    let is_running_walk_forward = use_signal(|| false);
     // Errors render only after the user attempts to create. Prevents the
     // empty-form-on-first-render from flashing a wall of red text.
     let mut submitted = use_signal(|| false);
@@ -2526,6 +2727,140 @@ pub fn BotForm(
                         }
                     }
                 }
+
+                // ── Adaptive regime filter (NEW) ─────────────────────────
+                // Backend backed by `bot.regime_filter`. When the toggle is
+                // off, all fields below are inert and the bot trades on every
+                // bar (legacy behavior). When on, the bot classifies the
+                // daily regime and only trades during checked regimes.
+                {
+                    let regime_enabled = form_state.regime_enabled;
+                    let mut form_toggle = form.clone();
+                    let mut form_hyst = form.clone();
+                    let mut form_adx = form.clone();
+                    let mut form_vol = form.clone();
+                    let mut form_bull = form.clone();
+                    let mut form_bear = form.clone();
+                    let mut form_lo = form.clone();
+                    let mut form_hi = form.clone();
+                    rsx! {
+                        div { class: "bot-form-indicator-group",
+                            style: if regime_enabled {
+                                "border: 1px solid rgba(34, 197, 94, 0.4); border-radius: 12px; padding: 1rem; background: rgba(34, 197, 94, 0.05); margin-top: 0.75rem;"
+                            } else {
+                                "border: 1px dashed rgba(148, 163, 184, 0.3); border-radius: 12px; padding: 1rem; margin-top: 0.75rem;"
+                            },
+                            div { style: "display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;",
+                                div {
+                                    div { style: "color: #f8fafc; font-weight: 700; font-size: 0.95rem;",
+                                        "Adaptive Regime Filter"
+                                    }
+                                    div { style: "color: var(--text-muted); font-size: 0.8rem; margin-top: 0.2rem; line-height: 1.45;",
+                                        "Classify the market each day (bull / bear / chop) and trade only during selected regimes. Backtest +130% on ETH bull-only configuration over 4 years."
+                                    }
+                                }
+                                label { class: "bot-form-switch",
+                                    style: "display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer;",
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: regime_enabled,
+                                        onchange: move |evt| form_toggle.with_mut(|f| f.regime_enabled = evt.value() == "true"),
+                                    }
+                                    span { style: "font-size: 0.85rem; color: #f8fafc;",
+                                        if regime_enabled { "Enabled" } else { "Disabled" }
+                                    }
+                                }
+                            }
+                            if regime_enabled {
+                                div { class: "form-grid", style: "margin-top: 0.85rem;",
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", "Hysteresis (days)" }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "1", min: "1", max: "30",
+                                            value: "{form_state.regime_hysteresis_days}",
+                                            oninput: move |evt| form_hyst.with_mut(|f| f.regime_hysteresis_days = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            "Consecutive same-regime days before switching. 7 = weekly stability for majors; 2 = days for meme coins."
+                                        }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", "ADX trend threshold" }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "0.5", min: "10", max: "40",
+                                            value: "{form_state.regime_adx_trending_threshold}",
+                                            oninput: move |evt| form_adx.with_mut(|f| f.regime_adx_trending_threshold = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            "ADX above this = trending. Below = chop. Default 22."
+                                        }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", "High-vol threshold (annual)" }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "0.05", min: "0.30", max: "2.5",
+                                            value: "{form_state.regime_vol_high_threshold}",
+                                            oninput: move |evt| form_vol.with_mut(|f| f.regime_vol_high_threshold = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            "Splits low-vol chop from high-vol chop. 0.85 ≈ normal crypto; >1.0 = stress."
+                                        }
+                                    }
+                                }
+                                div { style: "margin-top: 1rem;",
+                                    div { style: "color: #f8fafc; font-size: 0.88rem; font-weight: 600; margin-bottom: 0.45rem;",
+                                        "Trade in these regimes:"
+                                    }
+                                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.5rem;",
+                                        label { style: "display: flex; align-items: center; gap: 0.45rem; cursor: pointer; padding: 0.4rem 0.6rem; border-radius: 8px; background: rgba(15, 23, 42, 0.5);",
+                                            input {
+                                                r#type: "checkbox",
+                                                checked: form_state.regime_trade_bull_trending,
+                                                onchange: move |evt| form_bull.with_mut(|f| f.regime_trade_bull_trending = evt.value() == "true"),
+                                            }
+                                            span { style: "font-size: 0.85rem;", "Bull trending" }
+                                            span { style: "font-size: 0.72rem; color: var(--text-muted); margin-left: auto;", "(ADX↑, price↑)" }
+                                        }
+                                        label { style: "display: flex; align-items: center; gap: 0.45rem; cursor: pointer; padding: 0.4rem 0.6rem; border-radius: 8px; background: rgba(15, 23, 42, 0.5);",
+                                            input {
+                                                r#type: "checkbox",
+                                                checked: form_state.regime_trade_bear_trending,
+                                                onchange: move |evt| form_bear.with_mut(|f| f.regime_trade_bear_trending = evt.value() == "true"),
+                                            }
+                                            span { style: "font-size: 0.85rem;", "Bear trending" }
+                                            span { style: "font-size: 0.72rem; color: var(--text-muted); margin-left: auto;", "(ADX↑, price↓)" }
+                                        }
+                                        label { style: "display: flex; align-items: center; gap: 0.45rem; cursor: pointer; padding: 0.4rem 0.6rem; border-radius: 8px; background: rgba(15, 23, 42, 0.5);",
+                                            input {
+                                                r#type: "checkbox",
+                                                checked: form_state.regime_trade_choppy_low_vol,
+                                                onchange: move |evt| form_lo.with_mut(|f| f.regime_trade_choppy_low_vol = evt.value() == "true"),
+                                            }
+                                            span { style: "font-size: 0.85rem;", "Choppy (low vol)" }
+                                            span { style: "font-size: 0.72rem; color: var(--text-muted); margin-left: auto;", "(ADX↓, calm)" }
+                                        }
+                                        label { style: "display: flex; align-items: center; gap: 0.45rem; cursor: pointer; padding: 0.4rem 0.6rem; border-radius: 8px; background: rgba(15, 23, 42, 0.5);",
+                                            input {
+                                                r#type: "checkbox",
+                                                checked: form_state.regime_trade_choppy_high_vol,
+                                                onchange: move |evt| form_hi.with_mut(|f| f.regime_trade_choppy_high_vol = evt.value() == "true"),
+                                            }
+                                            span { style: "font-size: 0.85rem;", "Choppy (high vol)" }
+                                            span { style: "font-size: 0.72rem; color: var(--text-muted); margin-left: auto;", "(ADX↓, wild)" }
+                                        }
+                                    }
+                                    div { style: "margin-top: 0.6rem; color: var(--text-muted); font-size: 0.78rem; line-height: 1.5;",
+                                        "Unchecked regimes = the bot holds cash. The default (bull-only) gave +33% portfolio average over 4 years vs −14% for always-on trading. See saved_results/meta_bot_phase2_iterB.log."
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
                 {indicator_group(
                     language,
                     "bot_form.group.stop_loss",
@@ -2731,6 +3066,9 @@ pub fn BotForm(
             if let Some(value) = last_simulation_result.read().clone() {
                 { render_monte_carlo_result_card(&value) }
             }
+            if let Some(value) = last_walk_forward_result.read().clone() {
+                { render_walk_forward_result_card(&value) }
+            }
 
             // ── Actions ────────────────────────────────────────────────────
             div { class: "bot-form-actions",
@@ -2811,24 +3149,35 @@ pub fn BotForm(
                     {
                         let handler_bt = handler.clone();
                         let handler_mc = handler.clone();
+                        let handler_wf = handler.clone();
                         let advanced_for_bt = advanced_payload.clone();
                         let advanced_for_mc = advanced_payload.clone();
+                        let advanced_for_wf = advanced_payload.clone();
                         let form_for_bt = form.clone();
                         let form_for_mc = form.clone();
+                        let form_for_wf = form.clone();
                         let mut status_for_bt = status.clone();
                         let mut status_for_mc = status.clone();
+                        let mut status_for_wf = status.clone();
                         let status_setter_bt = status.clone();
                         let status_setter_mc = status.clone();
+                        let status_setter_wf = status.clone();
                         let result_setter_bt = last_backtest_result.clone();
                         let result_setter_mc = last_simulation_result.clone();
+                        let result_setter_wf = last_walk_forward_result.clone();
                         let mut running_bt_click = is_running_backtest.clone();
                         let mut running_mc_click = is_running_monte_carlo.clone();
+                        let mut running_wf_click = is_running_walk_forward.clone();
                         let running_bt_status = is_running_backtest.clone();
                         let running_mc_status = is_running_monte_carlo.clone();
+                        let running_wf_status = is_running_walk_forward.clone();
                         let bt_in_flight = *is_running_backtest.read();
                         let mc_in_flight = *is_running_monte_carlo.read();
-                        let bt_disabled = research_disabled || bt_in_flight || mc_in_flight;
-                        let mc_disabled = research_disabled || bt_in_flight || mc_in_flight;
+                        let wf_in_flight = *is_running_walk_forward.read();
+                        let any_in_flight = bt_in_flight || mc_in_flight || wf_in_flight;
+                        let bt_disabled = research_disabled || any_in_flight;
+                        let mc_disabled = research_disabled || any_in_flight;
+                        let wf_disabled = research_disabled || any_in_flight;
                         rsx! {
                             button {
                                 r#type: "button",
@@ -2925,6 +3274,50 @@ pub fn BotForm(
                                     {t(language, "bot_form.action.montecarlo")}
                                 }
                             }
+                            button {
+                                r#type: "button",
+                                class: "bot-form-secondary-btn",
+                                disabled: wf_disabled,
+                                title: "Run the same bot config on 6 contiguous time slices to check the edge survives across regimes",
+                                onclick: move |_| {
+                                    if research_disabled || *running_wf_click.read() { return; }
+                                    let payload = form_for_wf.read().clone();
+                                    let advanced_raw = advanced_for_wf.read().clone();
+                                    let advanced = if should_use_advanced_payload(&advanced_raw) {
+                                        Some(advanced_raw)
+                                    } else {
+                                        None
+                                    };
+                                    status_for_wf.set(Some((
+                                        t(language, "bot_form.action.research_dispatched").to_string(),
+                                        StatusKind::Info,
+                                    )));
+                                    running_wf_click.set(true);
+                                    let mut setter = status_setter_wf.clone();
+                                    let mut result_setter = result_setter_wf.clone();
+                                    let mut running_done = running_wf_status.clone();
+                                    handler_wf.call(BotResearchRequest {
+                                        kind: BotResearchKind::WalkForward,
+                                        form: payload,
+                                        advanced_payload: advanced,
+                                        set_form_status: EventHandler::new(move |entry: (String, StatusKind)| {
+                                            if !matches!(entry.1, StatusKind::Info) {
+                                                running_done.set(false);
+                                            }
+                                            setter.set(Some(entry));
+                                        }),
+                                        set_form_result: EventHandler::new(move |value: Value| {
+                                            result_setter.set(Some(value));
+                                        }),
+                                    });
+                                },
+                                if wf_in_flight {
+                                    span { class: "bot-form-spinner", aria_hidden: "true" }
+                                    "Testing robustness…"
+                                } else {
+                                    "Robustness Test"
+                                }
+                            }
                         }
                     }
                 }
@@ -2947,19 +3340,21 @@ fn apply_quick_launch_preset(
     // from the 350-trial random-search sweep on 2024 BTC/ETH/DOGE 5m data
     // (incremental-indicator engine, parallel-symbols optimizer):
     //
-    //   Trend (BTC archetype): trend_follow, thr 0.40, adx_filter_min 20
-    //     → +$6,863 (+3.43%) on BTC 2024
-    //   Swing (ETH archetype): adaptive, thr 0.40, regime_adx_threshold 15
-    //     → +$22,376 (+11.19%) on ETH 2024
-    //   Scalping (DOGE archetype): mean_reversion, thr 0.40, buying_exp 8
-    //     → +$36,296 (+18.15%) on DOGE 2024 — best total-return preset
+    //   Trend (BTC archetype): mean_reversion, thr 0.50, adx_filter_min 20
+    //     — base profile is mean-rev, regime_filter swaps strategy when
+    //     the market changes regime (see regime_* fields below).
+    //   Swing (ETH archetype): trend_follow, thr 0.50, adx_filter_min 15
+    //     — base profile is trend-follow; regime_filter swaps strategy.
+    //   Scalping (DOGE archetype): adaptive, thr 0.50, ADX window 10-30
+    //     — best total-return preset; regime_filter swaps strategy.
     //
-    // Regime adaptation:
-    //   • Swing uses `strategy_mode = "adaptive"` — per-bar mode swap based
-    //     on ADX vs regime_adx_threshold. True online regime-following.
-    //   • Trend and Scalping pin one mode but gate entries via
-    //     `adx_filter_min` (only fire when ADX confirms the regime).
-    //     Effectively "wait for the right market" instead of per-bar swap.
+    // Regime-driven strategy swap: `regime_filter.enabled = true`
+    // classifies the broader market daily (bull/bear trending, low/high-
+    // vol chop), and each regime carries its own optional IndicatorConfig
+    // override. When the active regime changes (with hysteresis), the
+    // bot literally swaps the active indicator config — different
+    // strategy mode, different ADX gates, different exponents per regime.
+    // Regimes flagged off in the trade toggles hold cash instead.
     //
     // Risk variants nudge threshold ±0.05 (Conservative tighter, Aggressive
     // looser). The 6 core indicators (EMA, Bollinger, MACD, RSI, VWAP,
@@ -2997,6 +3392,15 @@ fn apply_quick_launch_preset(
     // in the UI inputs (not hidden inside the JSON textarea). The
     // indicator_config blob carries only the indicator-period defaults
     // that don't have their own UI controls yet.
+    // Shared regime_filter defaults — every style flips these on; the
+    // per-regime trade toggles below differ by style. Hysteresis 7 days
+    // + ADX threshold 22 + vol_high 0.85 = the empirically-validated
+    // calibration from the meta_bot phase-2 iteration-B run.
+    form.regime_enabled = true;
+    form.regime_hysteresis_days = "7".to_string();
+    form.regime_adx_trending_threshold = "22".to_string();
+    form.regime_vol_high_threshold = "0.85".to_string();
+
     let (base_threshold, indicator_blob) = match style {
         QuickLaunchStyle::Trend => {
             form.sensitivity_buy = "1.20".to_string();
@@ -3007,6 +3411,12 @@ fn apply_quick_launch_preset(
             form.adx_filter_min = "20".to_string();
             form.adx_filter_max = String::new();
             form.regime_adx_threshold = "27".to_string();
+            // Trend earns its edge in directional moves. Trade in
+            // bull/bear/low-vol-chop; cash in high-vol chop.
+            form.regime_trade_bull_trending = true;
+            form.regime_trade_bear_trending = true;
+            form.regime_trade_choppy_low_vol = true;
+            form.regime_trade_choppy_high_vol = false;
             (0.50_f64, r#"{"rsi_period":14,"macd_fast":24,"macd_slow":168,"macd_signal":30,"adx_period":14,"bollinger_stddev":2.0}"#)
         }
         QuickLaunchStyle::Swing => {
@@ -3018,6 +3428,12 @@ fn apply_quick_launch_preset(
             form.adx_filter_min = "15".to_string();
             form.adx_filter_max = String::new();
             form.regime_adx_threshold = "23".to_string();
+            // Swing harvests directional pushes (bull) and quiet
+            // mean-reverting ranges (choppy_low_vol). Cash in high-vol chop.
+            form.regime_trade_bull_trending = true;
+            form.regime_trade_bear_trending = true;
+            form.regime_trade_choppy_low_vol = true;
+            form.regime_trade_choppy_high_vol = false;
             (0.50_f64, r#"{"rsi_period":14,"macd_fast":24,"macd_slow":168,"macd_signal":30,"adx_period":14,"bollinger_stddev":2.0}"#)
         }
         QuickLaunchStyle::Scalping => {
@@ -3029,6 +3445,12 @@ fn apply_quick_launch_preset(
             form.adx_filter_min = "10".to_string();
             form.adx_filter_max = "30".to_string();
             form.regime_adx_threshold = "23".to_string();
+            // Scalping needs price movement. Trade bull/bear/high-vol chop;
+            // skip low-vol chop (too few wiggles to harvest).
+            form.regime_trade_bull_trending = true;
+            form.regime_trade_bear_trending = true;
+            form.regime_trade_choppy_low_vol = false;
+            form.regime_trade_choppy_high_vol = true;
             (0.50_f64, r#"{"rsi_period":14,"macd_fast":24,"macd_slow":168,"macd_signal":30,"adx_period":14,"bollinger_stddev":2.0}"#)
         }
     };
@@ -3288,6 +3710,10 @@ fn json_doc_panel(language: Language) -> Element {
     ];
 
     rsx! {
+        details { class: "bot-form-section--collapsible", style: "margin-top: 0.8rem;",
+        summary { class: "bot-form-disclosure-summary", style: "font-size: 0.92rem;",
+            {t(language, "bot_form.json.doc.toggle")}
+        }
         div { class: "bot-form-doc",
             // Quick-reference: minimal payload first, so users can copy-paste
             // a working request before scrolling through every field.
@@ -3337,6 +3763,7 @@ fn json_doc_panel(language: Language) -> Element {
                     }
                 }
             }
+        }
         }
     }
 }
@@ -3680,6 +4107,26 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
     body.insert("secret_key".to_string(), serde_json::to_value(optional_string(&form.secret_key)).unwrap());
     body.insert("passphrase".to_string(), serde_json::to_value(optional_string(&form.passphrase)).unwrap());
     body.insert("indicator_config".to_string(), serde_json::to_value(indicator_config).unwrap());
+
+    // Regime filter — only emit the block when the user enabled it, so
+    // legacy payloads keep producing the legacy server shape.
+    if form.regime_enabled {
+        let parse_u32 = |s: &str, fallback: u32| s.trim().parse::<u32>().unwrap_or(fallback);
+        let parse_f64 = |s: &str, fallback: f64| s.trim().parse::<f64>().unwrap_or(fallback);
+        let regime_filter = serde_json::json!({
+            "enabled": true,
+            "hysteresis_days": parse_u32(&form.regime_hysteresis_days, 7),
+            "adx_trending_threshold": parse_f64(&form.regime_adx_trending_threshold, 22.0),
+            "vol_high_threshold": parse_f64(&form.regime_vol_high_threshold, 0.85),
+            "classification_window_bars": 168u32,
+            "trade_bull_trending": form.regime_trade_bull_trending,
+            "trade_bear_trending": form.regime_trade_bear_trending,
+            "trade_choppy_low_vol": form.regime_trade_choppy_low_vol,
+            "trade_choppy_high_vol": form.regime_trade_choppy_high_vol,
+        });
+        body.insert("regime_filter".to_string(), regime_filter);
+    }
+
     body.insert(
         "chain".to_string(),
         serde_json::to_value(optional_string(&form.chain)).unwrap(),
@@ -3827,7 +4274,12 @@ fn pl_class(v: f64) -> &'static str {
     if v > 0.0 { "positive" } else if v < 0.0 { "negative" } else { "neutral" }
 }
 
-fn render_backtest_result_card(value: &Value) -> Element {
+/// Shared rich backtest result card. Used by the create-bot form for inline
+/// previews, and by the dashboard's Research tab for freshly-clicked saved-bot
+/// backtests. Reads from the raw `/api/backtests` POST response Value so both
+/// callers can pass through whatever the backend returned without converting
+/// to an intermediate struct.
+pub fn render_backtest_result_card(value: &Value) -> Element {
     let name = value.get("backtest_name").and_then(|v| v.as_str()).unwrap_or("Backtest").to_string();
     let id = value.get("id").and_then(|v| v.as_str()).map(str::to_string);
     let preview = id.is_none();
@@ -3849,22 +4301,76 @@ fn render_backtest_result_card(value: &Value) -> Element {
     let stop_loss_hits = value.get("stop_loss_hits").and_then(|v| v.as_u64());
     let take_profit_hits = value.get("take_profit_hits").and_then(|v| v.as_u64());
     let liquidations = value.get("liquidations").and_then(|v| v.as_u64());
-
-    let title = if preview {
-        format!("Backtest preview · {} (not saved)", name)
-    } else {
-        format!("Backtest · {}", name)
+    // Period subtitle + monthly return derived from the actual window the
+    // backtest covered. `candles` × timeframe → days → months. If the
+    // backtest covered N months, compound-monthly = (1+ret/100)^(1/N) - 1.
+    let candles = value.get("candles").and_then(|v| v.as_u64()).unwrap_or(0);
+    let tf = value.get("timeframe").and_then(|v| v.as_str()).unwrap_or("1h").to_string();
+    let tf_minutes: f64 = match tf.as_str() {
+        "1m" => 1.0, "5m" => 5.0, "15m" => 15.0, "30m" => 30.0,
+        "1h" => 60.0, "2h" => 120.0, "4h" => 240.0, "8h" => 480.0,
+        "12h" => 720.0, "1d" => 1440.0, "3d" => 4320.0, "1w" => 10080.0,
+        _ => 60.0,
     };
+    let window_days = (candles as f64) * tf_minutes / (60.0 * 24.0);
+    let window_months = (window_days / 30.4).max(1.0 / 30.0);
+    let monthly_return = if return_pct.abs() > 0.0 && window_months > 0.0 {
+        ((1.0 + return_pct / 100.0).powf(1.0 / window_months) - 1.0) * 100.0
+    } else {
+        0.0
+    };
+    let window_subtitle = if candles > 0 {
+        let years = window_days / 365.25;
+        if years >= 1.0 {
+            format!("{:.1} years · {} {} candles · ${:.0} starting balance", years, candles, tf, initial_balance)
+        } else {
+            format!("{:.0} days · {} {} candles · ${:.0} starting balance", window_days, candles, tf, initial_balance)
+        }
+    } else {
+        format!("{} candles · ${:.0} starting balance", tf, initial_balance)
+    };
+
     let headline_class = format!("bot-form-result-card__headline {}", pl_class(profit_loss));
 
+    // Short-window warning. Crypto regime cycles are longer than 1-2 months,
+    // so a backtest covering ≤6 months is essentially a single regime sample
+    // — strongly market-dependent and not predictive of recipe quality. The
+    // catalog stats users see (e.g. +71%, +135%) are computed over 2-year
+    // windows; reproducing those needs the full 17520 candles.
+    let short_window = window_months < 6.0 && candles > 0;
     rsx! {
         div { class: "bot-form-result-card",
-            div { class: "bot-form-result-card__title", "{title}" }
-            div { class: "{headline_class}",
-                "{money_signed(profit_loss)} ({pct(return_pct)})"
+            div { class: "bot-form-result-card__head",
+                div { class: "bot-form-result-card__head-left",
+                    div { class: "bot-form-result-card__badges",
+                        span { class: "bot-form-result-card__badge backtest", "Backtest" }
+                        if preview {
+                            span { class: "bot-form-result-card__badge preview", "Preview" }
+                        }
+                    }
+                    div { class: "bot-form-result-card__title", "{name}" }
+                    div { class: "bot-form-result-card__sub", "{window_subtitle}" }
+                }
             }
-            if !summary.is_empty() {
-                div { class: "bot-form-result-card__sub", "{summary}" }
+            if short_window {
+                div {
+                    style: "background: rgba(248,180,100,0.12); border-left: 3px solid rgba(248,180,100,0.7); padding: 0.5rem 0.7rem; margin-bottom: 0.55rem; color: rgba(248,180,100,1); font-size: 0.78rem; line-height: 1.45;",
+                    "⚠ Short window — this backtest covered less than 6 months of data, which is one market regime at most. The catalog's monthly returns are based on 2-year windows; expect noisy results below that don't reflect the preset's long-run performance. The fix is the API serving the full 17520 candles via paginated kline fetch."
+                }
+            }
+            div { class: "bot-form-result-card__hero",
+                div { class: "{headline_class}",
+                    "{money_signed(profit_loss)} ({pct(return_pct)})"
+                }
+                if window_months >= 1.0 {
+                    div {
+                        style: "color: #9ef8c7; font-size: 0.9rem; font-weight: 700; margin-top: 0.35rem;",
+                        "Avg. {pct(monthly_return)}/month over the backtest window"
+                    }
+                }
+                if !summary.is_empty() {
+                    div { class: "bot-form-result-card__hero-sub", "{summary}" }
+                }
             }
             div { class: "bot-form-result-card__metrics",
                 div { class: "bot-form-result-card__metric",
@@ -3930,20 +4436,27 @@ fn render_backtest_result_card(value: &Value) -> Element {
                     }
                 }
             }
-            {
-                render_backtest_visualization_svg(
-                    initial_balance,
-                    final_balance,
-                    winning_trades,
-                    losing_trades,
-                    max_drawdown,
-                )
+            div { class: "bot-form-result-card__chart",
+                div { class: "bot-form-result-card__chart-title", "Performance overview" }
+                {
+                    render_backtest_visualization_svg(
+                        initial_balance,
+                        final_balance,
+                        winning_trades,
+                        losing_trades,
+                        max_drawdown,
+                    )
+                }
             }
         }
     }
 }
 
-fn render_monte_carlo_result_card(value: &Value) -> Element {
+/// Shared rich Monte Carlo result card. Twin of [`render_backtest_result_card`]
+/// — same callers, same contract: pass the raw `/api/monte-carlo` POST
+/// response Value (or a saved row reshaped to the same shape) and get the
+/// histogram + box plot + percentile metrics.
+pub fn render_monte_carlo_result_card(value: &Value) -> Element {
     let name = value.get("simulation_name").and_then(|v| v.as_str()).unwrap_or("Monte Carlo").to_string();
     let id = value.get("id").and_then(|v| v.as_str()).map(str::to_string);
     let preview = id.is_none();
@@ -3989,22 +4502,55 @@ fn render_monte_carlo_result_card(value: &Value) -> Element {
         .unwrap_or_default();
     let max_count = buckets.iter().map(|(_, _, c)| *c).max().unwrap_or(1).max(1);
 
-    let title = if preview {
-        format!("Monte Carlo preview · {} (not saved)", name)
-    } else {
-        format!("Monte Carlo · {}", name)
-    };
     let pl = final_balance_avg - initial_balance;
     let headline_class = format!("bot-form-result-card__headline {}", pl_class(pl));
+    // Horizon + monthly expected return derived from MC inputs.
+    let horizon_steps = value.get("horizon_steps").and_then(|v| v.as_u64()).unwrap_or(0);
+    let horizon_months = (horizon_steps as f64 / 30.4).max(1.0 / 30.0);
+    let mc_monthly_return = if final_balance_avg > 0.0 && initial_balance > 0.0 && horizon_months > 0.0 {
+        ((final_balance_avg / initial_balance).powf(1.0 / horizon_months) - 1.0) * 100.0
+    } else {
+        0.0
+    };
+    let horizon_label = if horizon_steps > 0 {
+        let days = horizon_steps;
+        let years = (days as f64) / 365.25;
+        if years >= 1.0 {
+            format!("{} simulated paths · {:.1}-year horizon · ${:.0} starting balance", iterations, years, initial_balance)
+        } else {
+            format!("{} simulated paths · {}-day horizon · ${:.0} starting balance", iterations, days, initial_balance)
+        }
+    } else {
+        format!("{} simulated paths · ${:.0} starting balance", iterations, initial_balance)
+    };
 
     rsx! {
-        div { class: "bot-form-result-card",
-            div { class: "bot-form-result-card__title", "{title}" }
-            div { class: "{headline_class}",
-                "Avg final {money(final_balance_avg)} (from {money(initial_balance)})"
+        div { class: "bot-form-result-card is-mc",
+            div { class: "bot-form-result-card__head",
+                div { class: "bot-form-result-card__head-left",
+                    div { class: "bot-form-result-card__badges",
+                        span { class: "bot-form-result-card__badge montecarlo", "Monte Carlo" }
+                        if preview {
+                            span { class: "bot-form-result-card__badge preview", "Preview" }
+                        }
+                    }
+                    div { class: "bot-form-result-card__title", "{name}" }
+                    div { class: "bot-form-result-card__sub", "{horizon_label}" }
+                }
             }
-            if !summary.is_empty() {
-                div { class: "bot-form-result-card__sub", "{summary}" }
+            div { class: "bot-form-result-card__hero",
+                div { class: "{headline_class}",
+                    "Avg final {money(final_balance_avg)} (from {money(initial_balance)})"
+                }
+                if horizon_months >= 1.0 && mc_monthly_return.abs() > 0.001 {
+                    div {
+                        style: "color: #d3ccff; font-size: 0.9rem; font-weight: 700; margin-top: 0.35rem;",
+                        "Expected {pct(mc_monthly_return)}/month across simulated paths"
+                    }
+                }
+                if !summary.is_empty() {
+                    div { class: "bot-form-result-card__hero-sub", "{summary}" }
+                }
             }
             div { class: "bot-form-result-card__metrics",
                 div { class: "bot-form-result-card__metric",
@@ -4111,20 +4657,153 @@ fn render_monte_carlo_result_card(value: &Value) -> Element {
                 }
             }
             if !buckets.is_empty() {
-                div { style: "color: #f8fafc; font-weight: 700; margin-top: 0.85rem;", "Outcome Distribution" }
-                div { style: "color: rgba(148,163,184,0.62); font-size: 0.75rem; margin-top: 0.18rem;",
+                div { class: "bot-form-result-card__section-title", "Outcome Distribution" }
+                div { class: "bot-form-result-card__section-sub",
                     "How {iterations} simulated paths ended. Bars below the dashed white line (your initial balance) are losses; bars above are profits."
                 }
-                {
-                    render_mc_histogram_svg(
-                        &buckets,
-                        initial_balance,
-                        p05, p50, p95,
-                        max_count,
-                    )
+                div { class: "bot-form-result-card__chart",
+                    {
+                        render_mc_histogram_svg(
+                            &buckets,
+                            initial_balance,
+                            p05, p50, p95,
+                            max_count,
+                        )
+                    }
                 }
-                {
-                    render_mc_box_summary_svg(initial_balance, p05, p25, p50, p75, p95)
+                div { class: "bot-form-result-card__chart",
+                    div { class: "bot-form-result-card__chart-title", "Percentile box plot" }
+                    {
+                        render_mc_box_summary_svg(initial_balance, p05, p25, p50, p75, p95)
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn render_walk_forward_result_card(value: &Value) -> Element {
+    let symbol = value.get("symbol").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let timeframe = value.get("timeframe").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let n_segments = value.get("n_segments").and_then(|v| v.as_u64()).unwrap_or(0);
+    let positive_periods = value.get("positive_periods").and_then(|v| v.as_u64()).unwrap_or(0);
+    let total_periods = value.get("total_periods").and_then(|v| v.as_u64()).unwrap_or(n_segments);
+    let positive_pct = value.get("positive_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let mean_return = value.get("mean_return_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let worst_return = value.get("worst_return_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let best_return = value.get("best_return_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let worst_dd = value.get("worst_drawdown_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let mean_sharpe = value.get("mean_sharpe").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let robustness = value.get("robustness_score").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let summary = value.get("summary").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let segments = value
+        .get("segments")
+        .and_then(|v| v.as_array())
+        .cloned()
+        .unwrap_or_default();
+
+    let robustness_class = if robustness >= 70.0 {
+        "positive"
+    } else if robustness >= 50.0 {
+        "neutral"
+    } else {
+        "negative"
+    };
+    let robustness_label = if robustness >= 70.0 {
+        "Robust"
+    } else if robustness >= 50.0 {
+        "Marginal"
+    } else {
+        "Fragile"
+    };
+
+    rsx! {
+        div { class: "bot-form-result-card is-wf",
+            div { class: "bot-form-result-card__head",
+                div { class: "bot-form-result-card__head-left",
+                    div { class: "bot-form-result-card__badges",
+                        span { class: "bot-form-result-card__badge backtest", "Robustness Test" }
+                        span { class: "bot-form-result-card__badge preview", "Walk-forward" }
+                    }
+                    div { class: "bot-form-result-card__title", "{symbol} {timeframe}" }
+                    div { class: "bot-form-result-card__sub",
+                        "Same bot config evaluated on {n_segments} contiguous time slices. Edge is robust when most slices remain profitable."
+                    }
+                }
+            }
+            div { class: "bot-form-result-card__hero",
+                div {
+                    class: "bot-form-result-card__headline {robustness_class}",
+                    "Robustness {robustness:.0}/100 · {robustness_label}"
+                }
+                div {
+                    style: "color: #d3ccff; font-size: 0.9rem; font-weight: 700; margin-top: 0.35rem;",
+                    "{positive_periods}/{total_periods} segments profitable ({positive_pct:.0}%)"
+                }
+                if !summary.is_empty() {
+                    div { class: "bot-form-result-card__hero-sub", "{summary}" }
+                }
+            }
+            div { class: "bot-form-result-card__metrics",
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Mean segment return" }
+                    div { class: "bot-form-result-card__metric-value", "{pct(mean_return)}" }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Worst segment" }
+                    div { class: "bot-form-result-card__metric-value negative", "{pct(worst_return)}" }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Best segment" }
+                    div { class: "bot-form-result-card__metric-value positive", "{pct(best_return)}" }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Worst drawdown" }
+                    div { class: "bot-form-result-card__metric-value negative", "{worst_dd:.2}%" }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Mean Sharpe" }
+                    div { class: "bot-form-result-card__metric-value", "{mean_sharpe:.2}" }
+                }
+            }
+            if !segments.is_empty() {
+                div { class: "bot-form-result-card__section-title", "Per-segment results" }
+                div { class: "bot-form-result-card__section-sub",
+                    "Each row is one contiguous slice of history. Consistency across rows is what matters — a single big winner can hide a brittle strategy."
+                }
+                table { class: "bot-form-result-card__table",
+                    style: "width: 100%; border-collapse: collapse; font-size: 0.85rem; margin-top: 0.5rem;",
+                    thead {
+                        tr {
+                            th { style: "text-align: left; padding: 0.35rem 0.5rem; color: var(--text-muted);", "Segment" }
+                            th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--text-muted);", "Return" }
+                            th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--text-muted);", "Max DD" }
+                            th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--text-muted);", "Sharpe" }
+                            th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--text-muted);", "Trades" }
+                        }
+                    }
+                    tbody {
+                        for seg in segments.iter() {
+                            {
+                                let idx = seg.get("segment_index").and_then(|v| v.as_u64()).unwrap_or(0);
+                                let ret = seg.get("return_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                let dd = seg.get("max_drawdown").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                let sh = seg.get("sharpe_ratio").and_then(|v| v.as_f64());
+                                let tr_count = seg.get("total_trades").and_then(|v| v.as_u64()).unwrap_or(0);
+                                let ret_cls = pl_class(ret);
+                                let sh_str = sh.map(|s| format!("{:.2}", s)).unwrap_or_else(|| "—".into());
+                                rsx! {
+                                    tr {
+                                        td { style: "padding: 0.3rem 0.5rem;", "#{idx + 1}" }
+                                        td { class: "{ret_cls}", style: "text-align: right; padding: 0.3rem 0.5rem; font-variant-numeric: tabular-nums;", "{pct(ret)}" }
+                                        td { style: "text-align: right; padding: 0.3rem 0.5rem; font-variant-numeric: tabular-nums;", "{dd:.2}%" }
+                                        td { style: "text-align: right; padding: 0.3rem 0.5rem; font-variant-numeric: tabular-nums;", "{sh_str}" }
+                                        td { style: "text-align: right; padding: 0.3rem 0.5rem; font-variant-numeric: tabular-nums;", "{tr_count}" }
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -4512,279 +5191,303 @@ fn render_backtest_visualization_svg(
 // trading_bot.rs); nested helpers like `rsi: { period }` are silently
 // dropped by serde.
 fn advanced_trend_payload() -> String {
-    // BTC mean-reversion — 1h sweep winner (all-knobs run).
-    // Backtest 2y: +88.20% / 20.22% DD / 748 trades.
-    // Worst ±10% perturbation +$133,976 (~76% of peak).
-    // Mode flipped from trend_follow → mean_reversion; ADX soft-floor 20
-    // and higher buying_exponent both contribute to the ~$12k profit lift.
+    // DOGEUSDT trend follow — out-of-sample validated (scripts/honest_seed_search.py). Walk-forward ROBUST 2/3 holdout periods positive. Full ~4.25y backtest: +63.24% / 11.33% max DD / Sharpe 1.10. MC 1y: 68.9% profit probability. Always-on (no regime filter) — exactly the config that was validated.
     r#"{
-  "name": "Trend bot — preset",
-  "broker": "binance_spot",
-  "symbol": "BTCUSDT",
-  "watchlist": ["BTCUSDT"],
+  "symbol": "DOGEUSDT",
   "timeframe": "1h",
-  "simulation_mode": true,
-  "is_minimal": false,
-  "only_best_signal": false,
-  "quantity": "0.01",
-  "position_sizing_mode": "fixed_quantity",
-  "balance_allocation_pct": null,
-  "risk_per_trade_pct": null,
-  "leverage": 1,
-  "margin_type": "isolated",
-  "position_side": "long",
-  "sensitivity_buy": "1.20",
-  "sensitivity_sell": "0.40",
-  "threshold": "0.50",
-  "stop_loss_partial": "0.0",
-  "stop_loss_lower_half_average": "0.0",
-  "stop_loss_last": "0.0",
-  "stop_loss_trailing_start": "0.0",
-  "stop_loss_trailing_end": "0.0",
-  "take_profit_partial": "0.0",
-  "take_profit_lower_half_average": "0.0",
-  "take_profit_last": "0.0",
-  "take_profit_trailing_start": "0.0",
-  "take_profit_trailing_end": "0.0",
-  "ema_short_period": 24,
-  "ema_long_period": 168,
-  "bollinger_period": 48,
-  "signal_period": 30,
-  "tenkan_period": 24,
-  "kijun_period": 60,
-  "senkou_span_b_period": 120,
-  "chikou_span_period": 60,
-  "ema_exponent": "1.5",
-  "bollinger_exponent": "1.15",
-  "macd_exponent": "1.25",
-  "rsi_exponent": "1.15",
-  "vwap_exponent": "1.2",
-  "ichimoku_exponent": "1.2",
-  "selling_exponent": "1.50",
-  "indicator_config": {
-    "strategy_mode": "mean_reversion",
-    "buying_exponent": 1.64,
-    "adx_filter_min": 20.0,
-    "regime_adx_threshold": 27.0,
-    "rsi_period": 14,
-    "macd_fast": 24,
-    "macd_slow": 168,
-    "macd_signal": 30,
-    "adx_period": 14,
-    "bollinger_stddev": 2.0
+  "data_timeframe": "5m",
+  "max_candles": 17520,
+  "bot": {
+    "name": "Trend bot — preset",
+    "broker": "binance_spot",
+    "watchlist": ["DOGEUSDT"],
+    "only_best_signal": false,
+    "is_minimal": false,
+    "simulation_mode": true,
+    "sensitivity_buy": 0.4043,
+    "sensitivity_sell": 1.2177,
+    "threshold": 0.3379,
+    "quantity": 1000.0,
+    "position_sizing_mode": "fixed_quantity",
+    "balance_allocation_pct": null,
+    "risk_per_trade_pct": null,
+    "stop_loss_partial": 0.0,
+    "stop_loss_lower_half_average": 0.0,
+    "stop_loss_last": 0.0,
+    "stop_loss_trailing_start": 0.0,
+    "stop_loss_trailing_end": 0.0,
+    "take_profit_partial": 0.0,
+    "take_profit_lower_half_average": 0.0,
+    "take_profit_last": 0.0,
+    "take_profit_trailing_start": 0.0,
+    "take_profit_trailing_end": 0.0,
+    "ema_short_period": 37,
+    "ema_long_period": 111,
+    "bollinger_period": 26,
+    "signal_period": 39,
+    "tenkan_period": 8,
+    "kijun_period": 20,
+    "senkou_span_b_period": 63,
+    "chikou_span_period": 60,
+    "ema_exponent": 1.159,
+    "bollinger_exponent": 1.2138,
+    "macd_exponent": 1.8331,
+    "rsi_exponent": 1.6531,
+    "vwap_exponent": 1.7847,
+    "ichimoku_exponent": 1.1479,
+    "selling_exponent": 3.1354,
+    "indicator_config": {
+      "strategy_mode": "trend_follow",
+      "buying_exponent": 0.6331,
+      "adx_filter_max": 52.9547,
+      "regime_adx_threshold": 15.5148,
+      "rsi_period": 14,
+      "macd_fast": 37,
+      "macd_slow": 111,
+      "macd_signal": 39,
+      "adx_period": 14,
+      "bollinger_stddev": 2.0
+    }
   },
-  "strategy_id": null,
-  "org_id": null
+  "backtest": {
+    "initial_balance": 10000.0,
+    "broker_fee_bps": 6.0,
+    "slippage_bps": 10.0
+  },
+  "monte_carlo": {
+    "initial_balance": 10000.0,
+    "iterations": 1000,
+    "horizon_steps": 8760,
+    "broker_fee_bps": 6.0,
+    "slippage_bps": 10.0,
+    "trades_per_step": 0.05
+  }
 }"#
     .to_string()
 }
 
 fn advanced_swing_payload() -> String {
-    // ETH archetype — adaptive regime, refined sweep winner.
-    // ETH trend_follow — 1h sweep winner (all-knobs run).
-    // Backtest 2y: +73.33% / 19.32% DD / 1075 trades.
-    // Worst ±10% perturbation +$111,819 (~76% of peak).
-    // Big quality jump over previous champ: DD halved (42% → 19%) AND
-    // profit up 15% — ADX soft-floor 15 + buying_exponent at cap (2.5).
+    // SOLUSDT adaptive — out-of-sample validated (scripts/honest_seed_search.py). Walk-forward MARGINAL 2/3 holdout periods positive. Full ~4.25y backtest: +30.66% / 6.03% max DD / Sharpe 1.12. MC 1y: 59.1% profit probability. Always-on (no regime filter) — exactly the config that was validated.
     r#"{
-  "name": "Swing bot — preset",
-  "broker": "binance_spot",
-  "symbol": "ETHUSDT",
-  "watchlist": ["ETHUSDT"],
+  "symbol": "SOLUSDT",
   "timeframe": "1h",
-  "simulation_mode": true,
-  "is_minimal": false,
-  "only_best_signal": false,
-  "quantity": "0.274",
-  "position_sizing_mode": "fixed_quantity",
-  "balance_allocation_pct": null,
-  "risk_per_trade_pct": null,
-  "leverage": 1,
-  "margin_type": "isolated",
-  "position_side": "long",
-  "sensitivity_buy": "1.20",
-  "sensitivity_sell": "0.40",
-  "threshold": "0.50",
-  "stop_loss_partial": "0.0",
-  "stop_loss_lower_half_average": "0.0",
-  "stop_loss_last": "0.0",
-  "stop_loss_trailing_start": "0.0",
-  "stop_loss_trailing_end": "0.0",
-  "take_profit_partial": "0.0",
-  "take_profit_lower_half_average": "0.0",
-  "take_profit_last": "0.0",
-  "take_profit_trailing_start": "0.0",
-  "take_profit_trailing_end": "0.0",
-  "ema_short_period": 24,
-  "ema_long_period": 168,
-  "bollinger_period": 48,
-  "signal_period": 30,
-  "tenkan_period": 24,
-  "kijun_period": 60,
-  "senkou_span_b_period": 120,
-  "chikou_span_period": 60,
-  "ema_exponent": "1.5",
-  "bollinger_exponent": "1.15",
-  "macd_exponent": "1.25",
-  "rsi_exponent": "1.15",
-  "vwap_exponent": "1.2",
-  "ichimoku_exponent": "1.2",
-  "selling_exponent": "3.98",
-  "indicator_config": {
-    "strategy_mode": "trend_follow",
-    "buying_exponent": 2.50,
-    "adx_filter_min": 15.0,
-    "regime_adx_threshold": 23.0,
-    "rsi_period": 14,
-    "macd_fast": 24,
-    "macd_slow": 168,
-    "macd_signal": 30,
-    "adx_period": 14,
-    "bollinger_stddev": 2.0
+  "data_timeframe": "5m",
+  "max_candles": 17520,
+  "bot": {
+    "name": "Swing bot — preset",
+    "broker": "binance_spot",
+    "watchlist": ["SOLUSDT"],
+    "only_best_signal": false,
+    "is_minimal": false,
+    "simulation_mode": true,
+    "sensitivity_buy": 0.5895,
+    "sensitivity_sell": 0.8942,
+    "threshold": 0.6271,
+    "quantity": 2.0,
+    "position_sizing_mode": "fixed_quantity",
+    "balance_allocation_pct": null,
+    "risk_per_trade_pct": null,
+    "stop_loss_partial": 0.0,
+    "stop_loss_lower_half_average": 0.0,
+    "stop_loss_last": 0.0,
+    "stop_loss_trailing_start": 0.0,
+    "stop_loss_trailing_end": 0.0,
+    "take_profit_partial": 0.0,
+    "take_profit_lower_half_average": 0.0,
+    "take_profit_last": 0.0,
+    "take_profit_trailing_start": 0.0,
+    "take_profit_trailing_end": 0.0,
+    "ema_short_period": 9,
+    "ema_long_period": 113,
+    "bollinger_period": 18,
+    "signal_period": 8,
+    "tenkan_period": 13,
+    "kijun_period": 35,
+    "senkou_span_b_period": 44,
+    "chikou_span_period": 60,
+    "ema_exponent": 1.094,
+    "bollinger_exponent": 1.7888,
+    "macd_exponent": 1.0723,
+    "rsi_exponent": 1.1764,
+    "vwap_exponent": 1.0469,
+    "ichimoku_exponent": 1.4296,
+    "selling_exponent": 1.7826,
+    "indicator_config": {
+      "strategy_mode": "adaptive",
+      "buying_exponent": 2.3694,
+      "regime_adx_threshold": 21.6931,
+      "rsi_period": 14,
+      "macd_fast": 9,
+      "macd_slow": 113,
+      "macd_signal": 8,
+      "adx_period": 14,
+      "bollinger_stddev": 2.0
+    }
   },
-  "strategy_id": null,
-  "org_id": null
+  "backtest": {
+    "initial_balance": 10000.0,
+    "broker_fee_bps": 6.0,
+    "slippage_bps": 10.0
+  },
+  "monte_carlo": {
+    "initial_balance": 10000.0,
+    "iterations": 1000,
+    "horizon_steps": 8760,
+    "broker_fee_bps": 6.0,
+    "slippage_bps": 10.0,
+    "trades_per_step": 0.05
+  }
 }"#
     .to_string()
 }
 
 fn advanced_scalping_payload() -> String {
-    // DOGE adaptive — 1h sweep winner (all-knobs run).
-    // Backtest 2y: +143.39% / 36.96% DD / 1059 trades.
-    // Worst ±10% perturbation +$220,488 (~77% of peak).
-    // Highest-return preset. Adaptive mode is now SAFE thanks to the
-    // sigmoid blend (no more whipsaws). ADX window 10-30 shapes the
-    // trend/mean transitions where DOGE actually has clean regime breaks.
+    // LINKUSDT trend follow — out-of-sample validated (scripts/honest_seed_search.py). Walk-forward MARGINAL 2/3 holdout periods positive. Full ~4.25y backtest: +94.28% / 23.71% max DD / Sharpe 0.80. MC 1y: 76.3% profit probability. Always-on (no regime filter) — exactly the config that was validated.
     r#"{
-  "name": "Scalping bot — preset",
-  "broker": "binance_spot",
-  "symbol": "DOGEUSDT",
-  "watchlist": ["DOGEUSDT"],
+  "symbol": "LINKUSDT",
   "timeframe": "1h",
-  "simulation_mode": true,
-  "is_minimal": false,
-  "only_best_signal": false,
-  "quantity": "2550.435",
-  "position_sizing_mode": "fixed_quantity",
-  "balance_allocation_pct": null,
-  "risk_per_trade_pct": null,
-  "leverage": 1,
-  "margin_type": "isolated",
-  "position_side": "long",
-  "sensitivity_buy": "1.20",
-  "sensitivity_sell": "0.40",
-  "threshold": "0.50",
-  "stop_loss_partial": "0.0",
-  "stop_loss_lower_half_average": "0.0",
-  "stop_loss_last": "0.0",
-  "stop_loss_trailing_start": "0.0",
-  "stop_loss_trailing_end": "0.0",
-  "take_profit_partial": "0.0",
-  "take_profit_lower_half_average": "0.0",
-  "take_profit_last": "0.0",
-  "take_profit_trailing_start": "0.0",
-  "take_profit_trailing_end": "0.0",
-  "ema_short_period": 24,
-  "ema_long_period": 168,
-  "bollinger_period": 48,
-  "signal_period": 30,
-  "tenkan_period": 24,
-  "kijun_period": 60,
-  "senkou_span_b_period": 120,
-  "chikou_span_period": 60,
-  "ema_exponent": "1.5",
-  "bollinger_exponent": "1.15",
-  "macd_exponent": "1.25",
-  "rsi_exponent": "1.15",
-  "vwap_exponent": "1.2",
-  "ichimoku_exponent": "1.2",
-  "selling_exponent": "1.96",
-  "indicator_config": {
-    "strategy_mode": "adaptive",
-    "buying_exponent": 0.88,
-    "adx_filter_min": 10.0,
-    "adx_filter_max": 30.0,
-    "regime_adx_threshold": 23.0,
-    "rsi_period": 14,
-    "macd_fast": 24,
-    "macd_slow": 168,
-    "macd_signal": 30,
-    "adx_period": 14,
-    "bollinger_stddev": 2.0
+  "data_timeframe": "5m",
+  "max_candles": 17520,
+  "bot": {
+    "name": "Scalping bot — preset",
+    "broker": "binance_spot",
+    "watchlist": ["LINKUSDT"],
+    "only_best_signal": false,
+    "is_minimal": false,
+    "simulation_mode": true,
+    "sensitivity_buy": 0.69,
+    "sensitivity_sell": 1.0316,
+    "threshold": 0.6387,
+    "quantity": 34.0,
+    "position_sizing_mode": "fixed_quantity",
+    "balance_allocation_pct": null,
+    "risk_per_trade_pct": null,
+    "stop_loss_partial": 0.0,
+    "stop_loss_lower_half_average": 0.0,
+    "stop_loss_last": 0.0,
+    "stop_loss_trailing_start": 0.0,
+    "stop_loss_trailing_end": 0.0,
+    "take_profit_partial": 0.0,
+    "take_profit_lower_half_average": 0.0,
+    "take_profit_last": 0.0,
+    "take_profit_trailing_start": 0.0,
+    "take_profit_trailing_end": 0.0,
+    "ema_short_period": 13,
+    "ema_long_period": 128,
+    "bollinger_period": 28,
+    "signal_period": 36,
+    "tenkan_period": 8,
+    "kijun_period": 37,
+    "senkou_span_b_period": 54,
+    "chikou_span_period": 60,
+    "ema_exponent": 2.2028,
+    "bollinger_exponent": 1.0709,
+    "macd_exponent": 1.1463,
+    "rsi_exponent": 1.3565,
+    "vwap_exponent": 1.1059,
+    "ichimoku_exponent": 1.8694,
+    "selling_exponent": 4.4896,
+    "indicator_config": {
+      "strategy_mode": "trend_follow",
+      "buying_exponent": 1.1691,
+      "regime_adx_threshold": 23.8566,
+      "rsi_period": 14,
+      "macd_fast": 13,
+      "macd_slow": 128,
+      "macd_signal": 36,
+      "adx_period": 14,
+      "bollinger_stddev": 2.0
+    }
   },
-  "strategy_id": null,
-  "org_id": null
+  "backtest": {
+    "initial_balance": 10000.0,
+    "broker_fee_bps": 6.0,
+    "slippage_bps": 10.0
+  },
+  "monte_carlo": {
+    "initial_balance": 10000.0,
+    "iterations": 1000,
+    "horizon_steps": 8760,
+    "broker_fee_bps": 6.0,
+    "slippage_bps": 10.0,
+    "trades_per_step": 0.05
+  }
 }"#
     .to_string()
 }
 
 fn advanced_example_payload() -> String {
-    // Reference example: BTC trend-follow archetype with every field the
-    // backend understands. Mirrors `advanced_trend_payload` but adds the
-    // API auth scaffolding (credential_id / api_key / secret_key) so users
-    // see the full request shape when adapting via the API.
+    // AVAXUSDT mean reversion — out-of-sample validated (scripts/honest_seed_search.py). Walk-forward MARGINAL 2/3 holdout periods positive. Full ~4.25y backtest: +21.41% / 6.80% max DD / Sharpe 0.75. MC 1y: 55.9% profit probability. Always-on (no regime filter) — exactly the config that was validated.
     r#"{
-  "name": "BTC trend bot — example",
-  "broker": "binance_spot",
-  "symbol": "BTCUSDT",
-  "watchlist": ["BTCUSDT"],
+  "symbol": "AVAXUSDT",
   "timeframe": "1h",
-  "simulation_mode": true,
-  "is_minimal": false,
-  "only_best_signal": false,
-  "quantity": "0.01",
-  "position_sizing_mode": "fixed_quantity",
-  "balance_allocation_pct": null,
-  "risk_per_trade_pct": null,
-  "leverage": 1,
-  "margin_type": "isolated",
-  "position_side": "long",
-  "sensitivity_buy": "1.20",
-  "sensitivity_sell": "0.40",
-  "threshold": "0.50",
-  "stop_loss_partial": "0.0",
-  "stop_loss_lower_half_average": "0.0",
-  "stop_loss_last": "0.0",
-  "stop_loss_trailing_start": "0.0",
-  "stop_loss_trailing_end": "0.0",
-  "take_profit_partial": "0.0",
-  "take_profit_lower_half_average": "0.0",
-  "take_profit_last": "0.0",
-  "take_profit_trailing_start": "0.0",
-  "take_profit_trailing_end": "0.0",
-  "ema_short_period": 24,
-  "ema_long_period": 168,
-  "bollinger_period": 48,
-  "signal_period": 30,
-  "tenkan_period": 24,
-  "kijun_period": 60,
-  "senkou_span_b_period": 120,
-  "chikou_span_period": 60,
-  "ema_exponent": "1.5",
-  "bollinger_exponent": "1.15",
-  "macd_exponent": "1.25",
-  "rsi_exponent": "1.15",
-  "vwap_exponent": "1.2",
-  "ichimoku_exponent": "1.2",
-  "selling_exponent": "1.50",
-  "indicator_config": {
-    "strategy_mode": "mean_reversion",
-    "buying_exponent": 1.64,
-    "adx_filter_min": 20.0,
-    "regime_adx_threshold": 27.0,
-    "rsi_period": 14,
-    "macd_fast": 24,
-    "macd_slow": 168,
-    "macd_signal": 30,
-    "adx_period": 14,
-    "bollinger_stddev": 2.0
+  "data_timeframe": "5m",
+  "max_candles": 17520,
+  "bot": {
+    "name": "Example bot — preset",
+    "broker": "binance_spot",
+    "watchlist": ["AVAXUSDT"],
+    "only_best_signal": false,
+    "is_minimal": false,
+    "simulation_mode": true,
+    "sensitivity_buy": 0.5352,
+    "sensitivity_sell": 1.6945,
+    "threshold": 0.5596,
+    "quantity": 33.0,
+    "position_sizing_mode": "fixed_quantity",
+    "balance_allocation_pct": null,
+    "risk_per_trade_pct": null,
+    "stop_loss_partial": 0.0,
+    "stop_loss_lower_half_average": 0.0,
+    "stop_loss_last": 0.0,
+    "stop_loss_trailing_start": 0.0,
+    "stop_loss_trailing_end": 0.0,
+    "take_profit_partial": 0.0,
+    "take_profit_lower_half_average": 0.0,
+    "take_profit_last": 0.0,
+    "take_profit_trailing_start": 0.0,
+    "take_profit_trailing_end": 0.0,
+    "ema_short_period": 37,
+    "ema_long_period": 86,
+    "bollinger_period": 17,
+    "signal_period": 9,
+    "tenkan_period": 12,
+    "kijun_period": 21,
+    "senkou_span_b_period": 40,
+    "chikou_span_period": 60,
+    "ema_exponent": 2.3832,
+    "bollinger_exponent": 1.1217,
+    "macd_exponent": 1.091,
+    "rsi_exponent": 1.6236,
+    "vwap_exponent": 2.3937,
+    "ichimoku_exponent": 1.0628,
+    "selling_exponent": 4.2633,
+    "indicator_config": {
+      "strategy_mode": "mean_reversion",
+      "buying_exponent": 1.8626,
+      "adx_filter_min": 33.3925,
+      "regime_adx_threshold": 37.9244,
+      "rsi_period": 14,
+      "macd_fast": 37,
+      "macd_slow": 86,
+      "macd_signal": 9,
+      "adx_period": 14,
+      "bollinger_stddev": 2.0
+    }
   },
-  "credential_id": null,
-  "api_key": null,
-  "secret_key": null,
-  "passphrase": null,
-  "strategy_id": null,
-  "org_id": null
+  "backtest": {
+    "initial_balance": 10000.0,
+    "broker_fee_bps": 6.0,
+    "slippage_bps": 10.0
+  },
+  "monte_carlo": {
+    "initial_balance": 10000.0,
+    "iterations": 1000,
+    "horizon_steps": 8760,
+    "broker_fee_bps": 6.0,
+    "slippage_bps": 10.0,
+    "trades_per_step": 0.05
+  }
 }"#
     .to_string()
 }

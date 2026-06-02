@@ -12,7 +12,14 @@ use epochalquant_frontend::app::App;
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 use dioxus_web::{launch::launch_cfg, Config, WebHistory};
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
+// dx enables both `desktop` (workspace default) and `mobile` simultaneously on
+// Android builds, so the desktop path must explicitly bow out on mobile OSes.
+// Without this guard we end up with two `fn main` and two `use launch`.
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    feature = "desktop",
+    not(any(target_os = "android", target_os = "ios"))
+))]
 use dioxus_desktop::launch::launch;
 
 #[cfg(all(
@@ -20,7 +27,7 @@ use dioxus_desktop::launch::launch;
     feature = "mobile",
     any(target_os = "android", target_os = "ios")
 ))]
-use dioxus_mobile::launch::launch;
+use dioxus_desktop::launch::launch;
 
 #[cfg(all(not(target_arch = "wasm32"), feature = "web", not(feature = "desktop"), not(feature = "mobile")))]
 fn main() {
@@ -49,7 +56,11 @@ fn main() {
     launch_cfg(App, cfg);
 }
 
-#[cfg(all(not(target_arch = "wasm32"), feature = "desktop"))]
+#[cfg(all(
+    not(target_arch = "wasm32"),
+    feature = "desktop",
+    not(any(target_os = "android", target_os = "ios"))
+))]
 fn main() {
     // Use the desktop renderer for native builds. Bail out early if no display server is available
     // to avoid a runtime panic from the GTK/Wry stack.

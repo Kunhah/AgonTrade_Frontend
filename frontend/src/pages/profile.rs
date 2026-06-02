@@ -26,6 +26,9 @@ enum DisplayPricingRegion {
     ColombiaCop,
     ChileClp,
     ArgentinaUsd,
+    CanadaCad,
+    EurozoneEur,
+    AustraliaAud,
 }
 
 fn format_minor_units(
@@ -88,7 +91,59 @@ fn format_region_amount(amount: f64, region: DisplayPricingRegion) -> String {
             let cents = (amount * 100.0).round() as i64;
             format!("US$ {}", format_minor_units(cents, ',', '.', 2))
         }
+        DisplayPricingRegion::CanadaCad => {
+            let cents = (amount * 100.0).round() as i64;
+            format!("CA$ {}", format_minor_units(cents, ',', '.', 2))
+        }
+        DisplayPricingRegion::EurozoneEur => {
+            let cents = (amount * 100.0).round() as i64;
+            format!("€{}", format_minor_units(cents, '.', ',', 2))
+        }
+        DisplayPricingRegion::AustraliaAud => {
+            let cents = (amount * 100.0).round() as i64;
+            format!("A$ {}", format_minor_units(cents, ',', '.', 2))
+        }
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn locale_country(locale: &str) -> &str {
+    locale.rsplit(|c| c == '-' || c == '_').next().unwrap_or("")
+}
+
+#[cfg(target_arch = "wasm32")]
+fn is_eurozone_country(code: &str) -> bool {
+    // Eurozone (EU members using EUR) + Andorra, Monaco, San Marino,
+    // Vatican, Montenegro, Kosovo (de facto EUR). Mirrors the backend
+    // region_from_country_code in stripe_payment.rs.
+    matches!(
+        code,
+        "at" | "be"
+            | "hr"
+            | "cy"
+            | "ee"
+            | "fi"
+            | "fr"
+            | "de"
+            | "gr"
+            | "ie"
+            | "it"
+            | "lv"
+            | "lt"
+            | "lu"
+            | "mt"
+            | "nl"
+            | "pt"
+            | "sk"
+            | "si"
+            | "es"
+            | "ad"
+            | "mc"
+            | "sm"
+            | "va"
+            | "me"
+            | "xk"
+    )
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -193,6 +248,86 @@ fn detect_display_pricing_region() -> DisplayPricingRegion {
         )
     {
         DisplayPricingRegion::ArgentinaUsd
+    } else if locale.ends_with("-ca")
+        || locale.ends_with("_ca")
+        || matches!(
+            timezone.as_str(),
+            "America/Toronto"
+                | "America/Montreal"
+                | "America/Vancouver"
+                | "America/Edmonton"
+                | "America/Winnipeg"
+                | "America/Halifax"
+                | "America/St_Johns"
+                | "America/Regina"
+                | "America/Whitehorse"
+                | "America/Yellowknife"
+                | "America/Iqaluit"
+                | "America/Moncton"
+                | "America/Goose_Bay"
+                | "America/Glace_Bay"
+                | "America/Thunder_Bay"
+                | "America/Atikokan"
+                | "America/Dawson"
+                | "America/Dawson_Creek"
+                | "America/Fort_Nelson"
+                | "America/Creston"
+                | "America/Blanc-Sablon"
+                | "America/Swift_Current"
+                | "America/Cambridge_Bay"
+                | "America/Inuvik"
+        )
+    {
+        DisplayPricingRegion::CanadaCad
+    } else if locale.ends_with("-au")
+        || locale.ends_with("_au")
+        || matches!(
+            timezone.as_str(),
+            "Australia/Sydney"
+                | "Australia/Melbourne"
+                | "Australia/Brisbane"
+                | "Australia/Perth"
+                | "Australia/Adelaide"
+                | "Australia/Hobart"
+                | "Australia/Darwin"
+                | "Australia/Currie"
+                | "Australia/Broken_Hill"
+                | "Australia/Lindeman"
+                | "Australia/Lord_Howe"
+                | "Australia/Eucla"
+        )
+    {
+        DisplayPricingRegion::AustraliaAud
+    } else if is_eurozone_country(locale_country(&locale))
+        || matches!(
+            timezone.as_str(),
+            "Europe/Berlin"
+                | "Europe/Paris"
+                | "Europe/Madrid"
+                | "Europe/Rome"
+                | "Europe/Amsterdam"
+                | "Europe/Brussels"
+                | "Europe/Vienna"
+                | "Europe/Lisbon"
+                | "Europe/Dublin"
+                | "Europe/Helsinki"
+                | "Europe/Athens"
+                | "Europe/Bratislava"
+                | "Europe/Ljubljana"
+                | "Europe/Tallinn"
+                | "Europe/Riga"
+                | "Europe/Vilnius"
+                | "Europe/Luxembourg"
+                | "Europe/Malta"
+                | "Europe/Andorra"
+                | "Europe/Monaco"
+                | "Europe/Podgorica"
+                | "Atlantic/Madeira"
+                | "Atlantic/Azores"
+                | "Atlantic/Canary"
+        )
+    {
+        DisplayPricingRegion::EurozoneEur
     } else {
         DisplayPricingRegion::GlobalUsd
     }
@@ -386,7 +521,6 @@ pub fn ProfilePage(lang: Language) -> Element {
                 "pro" => plan.monthly_price = "R$ 247,70/mês",
                 "advanced" => plan.monthly_price = "R$ 497,70/mês",
                 "vip" => plan.monthly_price = "R$ 847,70/mês",
-                "fund" => plan.monthly_price = "R$ 1.497,70/mês",
                 _ => {}
             }
         }
@@ -397,7 +531,6 @@ pub fn ProfilePage(lang: Language) -> Element {
                 "pro" => plan.monthly_price = "MX$ 997.00/mo",
                 "advanced" => plan.monthly_price = "MX$ 1,997.00/mo",
                 "vip" => plan.monthly_price = "MX$ 3,497.00/mo",
-                "fund" => plan.monthly_price = "MX$ 5,997.00/mo",
                 _ => {}
             }
         }
@@ -408,7 +541,6 @@ pub fn ProfilePage(lang: Language) -> Element {
                 "pro" => plan.monthly_price = "COP$ 247.700/mo",
                 "advanced" => plan.monthly_price = "COP$ 497.700/mo",
                 "vip" => plan.monthly_price = "COP$ 847.700/mo",
-                "fund" => plan.monthly_price = "COP$ 1.497.700/mo",
                 _ => {}
             }
         }
@@ -419,7 +551,6 @@ pub fn ProfilePage(lang: Language) -> Element {
                 "pro" => plan.monthly_price = "CLP$ 47.997/mo",
                 "advanced" => plan.monthly_price = "CLP$ 96.997/mo",
                 "vip" => plan.monthly_price = "CLP$ 164.997/mo",
-                "fund" => plan.monthly_price = "CLP$ 289.997/mo",
                 _ => {}
             }
         }
@@ -430,7 +561,36 @@ pub fn ProfilePage(lang: Language) -> Element {
                 "pro" => plan.monthly_price = "US$ 47.70/mo",
                 "advanced" => plan.monthly_price = "US$ 97.70/mo",
                 "vip" => plan.monthly_price = "US$ 167.70/mo",
-                "fund" => plan.monthly_price = "US$ 287.70/mo",
+                _ => {}
+            }
+        }
+    } else if matches!(current_pricing_region, DisplayPricingRegion::CanadaCad) {
+        for plan in plans.iter_mut() {
+            match plan.id {
+                "basic" => plan.monthly_price = "CA$ 27.70/mo",
+                "pro" => plan.monthly_price = "CA$ 77.70/mo",
+                "advanced" => plan.monthly_price = "CA$ 147.70/mo",
+                "vip" => plan.monthly_price = "CA$ 277.70/mo",
+                _ => {}
+            }
+        }
+    } else if matches!(current_pricing_region, DisplayPricingRegion::EurozoneEur) {
+        for plan in plans.iter_mut() {
+            match plan.id {
+                "basic" => plan.monthly_price = "€27,70/mo",
+                "pro" => plan.monthly_price = "€77,70/mo",
+                "advanced" => plan.monthly_price = "€147,70/mo",
+                "vip" => plan.monthly_price = "€277,00/mo",
+                _ => {}
+            }
+        }
+    } else if matches!(current_pricing_region, DisplayPricingRegion::AustraliaAud) {
+        for plan in plans.iter_mut() {
+            match plan.id {
+                "basic" => plan.monthly_price = "A$ 27.70/mo",
+                "pro" => plan.monthly_price = "A$ 77.70/mo",
+                "advanced" => plan.monthly_price = "A$ 147.70/mo",
+                "vip" => plan.monthly_price = "A$ 277.70/mo",
                 _ => {}
             }
         }
@@ -1762,7 +1922,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                         p { style: "margin: 0 0 1rem; color: var(--text-muted);",
                             { t(language, "profile.section.affiliate.body") }
                         }
-                        Link { class: "btn btn-primary-custom", to: Route::AffiliateRoute { lang: language }, { t(language, "profile.section.affiliate.cta") } }
+                        { affiliate_program_cta(language) }
                     }
                 }
             }
@@ -3090,14 +3250,12 @@ fn upgrade_plans() -> Vec<UpgradePlan> {
             tier_value: 4,
             featured: false,
         },
-        UpgradePlan {
-            id: "fund",
-            name: "Fund",
-            monthly_price: "$477.70/mo",
-            summary: "Fund-level trading capacity with highest allowance and support. Monthly trading volume: $800,000.",
-            tier_value: 5,
-            featured: false,
-        },
+        // Fund (tier 5) is intentionally NOT listed as a self-serve
+        // upgrade option. It still exists as a backend tier and gets
+        // every Business workspace feature (the dashboard gate is
+        // `tier >= 5`, so Fund accounts see the same panels as
+        // Enterprise). Provisioning is sales-assisted or done by an
+        // operator — same path the user takes for Enterprise.
         UpgradePlan {
             id: "enterprise",
             name: "Enterprise",
@@ -3143,13 +3301,6 @@ fn display_upgrade_price(
                 format_region_amount(8646.54 / 12.0, pricing_region)
             )
         }
-        ("fund", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 15.276,54/ano".to_string(),
-        ("fund", "annual_installments", DisplayPricingRegion::BrazilBrl) => {
-            format!(
-                "{}/mês",
-                format_region_amount(15276.54 / 12.0, pricing_region)
-            )
-        }
         ("basic", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 4,049.40/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::MexicoMxn) => {
             format!(
@@ -3176,13 +3327,6 @@ fn display_upgrade_price(
             format!(
                 "{}/mo",
                 format_region_amount(35669.40 / 12.0, pricing_region)
-            )
-        }
-        ("fund", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 61,169.40/yr".to_string(),
-        ("fund", "annual_installments", DisplayPricingRegion::MexicoMxn) => {
-            format!(
-                "{}/mo",
-                format_region_amount(61169.40 / 12.0, pricing_region)
             )
         }
         ("basic", "annual", DisplayPricingRegion::ColombiaCop) => "COP$ 996.540/yr".to_string(),
@@ -3215,13 +3359,6 @@ fn display_upgrade_price(
                 format_region_amount(8646540.0 / 12.0, pricing_region)
             )
         }
-        ("fund", "annual", DisplayPricingRegion::ColombiaCop) => "COP$ 15.276.540/yr".to_string(),
-        ("fund", "annual_installments", DisplayPricingRegion::ColombiaCop) => {
-            format!(
-                "{}/mo",
-                format_region_amount(15276540.0 / 12.0, pricing_region)
-            )
-        }
         ("basic", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 193.769/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::ChileClp) => {
             format!(
@@ -3250,13 +3387,6 @@ fn display_upgrade_price(
                 format_region_amount(1682969.0 / 12.0, pricing_region)
             )
         }
-        ("fund", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 2.957.969/yr".to_string(),
-        ("fund", "annual_installments", DisplayPricingRegion::ChileClp) => {
-            format!(
-                "{}/mo",
-                format_region_amount(2957969.0 / 12.0, pricing_region)
-            )
-        }
         ("basic", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 180.54/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::ArgentinaUsd) => {
             format!("{}/mo", format_region_amount(180.54 / 12.0, pricing_region))
@@ -3276,12 +3406,53 @@ fn display_upgrade_price(
                 format_region_amount(1710.54 / 12.0, pricing_region)
             )
         }
-        ("fund", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 2,934.54/yr".to_string(),
-        ("fund", "annual_installments", DisplayPricingRegion::ArgentinaUsd) => {
-            format!(
-                "{}/mo",
-                format_region_amount(2934.54 / 12.0, pricing_region)
-            )
+        ("basic", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 277.70/yr".to_string(),
+        ("basic", "annual_installments", DisplayPricingRegion::CanadaCad) => {
+            format!("{}/mo", format_region_amount(277.70 / 12.0, pricing_region))
+        }
+        ("pro", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 777.70/yr".to_string(),
+        ("pro", "annual_installments", DisplayPricingRegion::CanadaCad) => {
+            format!("{}/mo", format_region_amount(777.70 / 12.0, pricing_region))
+        }
+        ("advanced", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 1,477.70/yr".to_string(),
+        ("advanced", "annual_installments", DisplayPricingRegion::CanadaCad) => {
+            format!("{}/mo", format_region_amount(1477.70 / 12.0, pricing_region))
+        }
+        ("vip", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 2,777.70/yr".to_string(),
+        ("vip", "annual_installments", DisplayPricingRegion::CanadaCad) => {
+            format!("{}/mo", format_region_amount(2777.70 / 12.0, pricing_region))
+        }
+        ("basic", "annual", DisplayPricingRegion::EurozoneEur) => "€277,70/yr".to_string(),
+        ("basic", "annual_installments", DisplayPricingRegion::EurozoneEur) => {
+            format!("{}/mo", format_region_amount(277.70 / 12.0, pricing_region))
+        }
+        ("pro", "annual", DisplayPricingRegion::EurozoneEur) => "€777,70/yr".to_string(),
+        ("pro", "annual_installments", DisplayPricingRegion::EurozoneEur) => {
+            format!("{}/mo", format_region_amount(777.70 / 12.0, pricing_region))
+        }
+        ("advanced", "annual", DisplayPricingRegion::EurozoneEur) => "€1.477,70/yr".to_string(),
+        ("advanced", "annual_installments", DisplayPricingRegion::EurozoneEur) => {
+            format!("{}/mo", format_region_amount(1477.70 / 12.0, pricing_region))
+        }
+        ("vip", "annual", DisplayPricingRegion::EurozoneEur) => "€2.777,70/yr".to_string(),
+        ("vip", "annual_installments", DisplayPricingRegion::EurozoneEur) => {
+            format!("{}/mo", format_region_amount(2777.70 / 12.0, pricing_region))
+        }
+        ("basic", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 277.70/yr".to_string(),
+        ("basic", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
+            format!("{}/mo", format_region_amount(277.70 / 12.0, pricing_region))
+        }
+        ("pro", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 777.70/yr".to_string(),
+        ("pro", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
+            format!("{}/mo", format_region_amount(777.70 / 12.0, pricing_region))
+        }
+        ("advanced", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 1,477.70/yr".to_string(),
+        ("advanced", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
+            format!("{}/mo", format_region_amount(1477.70 / 12.0, pricing_region))
+        }
+        ("vip", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 2,777.70/yr".to_string(),
+        ("vip", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
+            format!("{}/mo", format_region_amount(2777.70 / 12.0, pricing_region))
         }
         ("basic", "annual", DisplayPricingRegion::GlobalUsd) => "$282.54/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::GlobalUsd) => {
@@ -3295,10 +3466,6 @@ fn display_upgrade_price(
         }
         ("vip", "annual", DisplayPricingRegion::GlobalUsd) => "$2,832.54/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::GlobalUsd) => "$231.42/mo".to_string(),
-        ("fund", "annual", DisplayPricingRegion::GlobalUsd) => "$4,872.54/yr".to_string(),
-        ("fund", "annual_installments", DisplayPricingRegion::GlobalUsd) => {
-            "$398.08/mo".to_string()
-        }
         _ => plan.monthly_price.to_string(),
     }
 }
@@ -3324,3 +3491,17 @@ fn query_param(name: &str) -> Option<String> {
 fn query_param(_name: &str) -> Option<String> {
     None
 }
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn affiliate_program_cta(language: Language) -> Element {
+    rsx! {
+        Link {
+            class: "btn btn-primary-custom",
+            to: Route::AffiliateRoute { lang: language },
+            { t(language, "profile.section.affiliate.cta") }
+        }
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn affiliate_program_cta(_language: Language) -> Element { rsx!() }

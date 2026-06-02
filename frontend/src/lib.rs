@@ -1,4 +1,5 @@
 pub mod app;
+pub mod branding;
 pub mod components;
 pub mod grpc;
 pub mod i18n;
@@ -22,3 +23,8 @@ pub fn __eq_web_start() {
         .rootname("eq-client-root");
     dioxus_web::launch::launch_cfg(App, cfg);
 }
+
+// dioxus-desktop 0.7.3 already provides `start_app` + JNI trampoline for
+// Android in its `mobile` module (src/mobile.rs), so we don't need an inline
+// shim here. Linking against both would produce duplicate `Java_dev_dioxus_*`
+// symbols.

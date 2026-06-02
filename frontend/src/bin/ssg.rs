@@ -13,8 +13,8 @@ use epochalquant_frontend::{
     pages::blog::get_blog_posts,
     seo::{
         affiliate_seo, analytics_seo, beginner_guide_seo, blog_seo, broker_api_guide_seo,
-        console_seo, copy_trading_seo, dashboard_seo, home_seo, login_seo, profile_seo,
-        register_seo, reset_password_seo, SeoContent,
+        console_seo, copy_trading_seo, dashboard_seo, download_seo, home_seo, login_seo,
+        profile_seo, register_seo, reset_password_seo, SeoContent,
     },
 };
 use serde_json::json;
@@ -120,6 +120,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     render_broker_api_guide(default_lang, "broker-api-guide", &out_dir)?;
     render_beginner_guide(default_lang, "beginner-guide", &out_dir)?;
     render_copy_trading(default_lang, "copy-trading", &out_dir)?;
+    render_download(default_lang, "download", &out_dir)?;
 
     for lang in available_languages() {
         let lang_path = lang.as_path();
@@ -145,6 +146,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         render_broker_api_guide(*lang, &format!("{}/broker-api-guide", lang_path), &out_dir)?;
         render_beginner_guide(*lang, &format!("{}/beginner-guide", lang_path), &out_dir)?;
         render_copy_trading(*lang, &format!("{}/copy-trading", lang_path), &out_dir)?;
+        render_download(*lang, &format!("{}/download", lang_path), &out_dir)?;
     }
 
     write_sitemap(&out_dir, &blog_posts)?;
@@ -305,6 +307,19 @@ fn render_broker_api_guide(lang: Language, relative_path: &str, out_dir: &Path) 
     write_page(out_dir, relative_path, &doc)
 }
 
+fn render_download(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}/download", lang.as_path());
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
+    dom.rebuild_in_place();
+    let body = render_ssg(&mut dom);
+    let seo = download_seo(lang);
+    let doc = render_document(lang, &seo, &body, None);
+    write_page(out_dir, relative_path, &doc)
+}
+
 fn render_beginner_guide(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}/beginner-guide", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
@@ -390,6 +405,16 @@ fn render_document(
     let _ = writeln!(&mut doc, "<!doctype html>");
     let _ = writeln!(&mut doc, "<html lang=\"{}\">", lang.hreflang());
     let _ = writeln!(&mut doc, "<head>");
+    // Google Tag Manager. Placed first inside <head> per GTM install guidance so the
+    // container loads before downstream tags. The matching <noscript> iframe lives
+    // immediately after <body> below.
+    let _ = writeln!(&mut doc, "    <!-- Google Tag Manager -->");
+    let _ = writeln!(&mut doc, "    <script>(function(w,d,s,l,i){{w[l]=w[l]||[];w[l].push({{'gtm.start':");
+    let _ = writeln!(&mut doc, "    new Date().getTime(),event:'gtm.js'}});var f=d.getElementsByTagName(s)[0],");
+    let _ = writeln!(&mut doc, "    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=");
+    let _ = writeln!(&mut doc, "    'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);");
+    let _ = writeln!(&mut doc, "    }})(window,document,'script','dataLayer','GTM-NJ6DC968');</script>");
+    let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager -->");
     let _ = writeln!(&mut doc, "    <meta charset=\"UTF-8\">");
     let _ = writeln!(&mut doc, "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">");
     let _ = writeln!(&mut doc, "    <title>{}</title>", escape_attr(&seo.title));
@@ -495,6 +520,10 @@ fn render_document(
     let _ = writeln!(&mut doc, "    <style>{}</style>", mobile_fixes_css);
     let _ = writeln!(&mut doc, "</head>");
     let _ = writeln!(&mut doc, "<body>");
+    let _ = writeln!(&mut doc, "    <!-- Google Tag Manager (noscript) -->");
+    let _ = writeln!(&mut doc, "    <noscript><iframe src=\"https://www.googletagmanager.com/ns.html?id=GTM-NJ6DC968\"");
+    let _ = writeln!(&mut doc, "    height=\"0\" width=\"0\" style=\"display:none;visibility:hidden\"></iframe></noscript>");
+    let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager (noscript) -->");
     let _ = writeln!(&mut doc, "    <noscript>This application requires JavaScript to run.</noscript>");
     let _ = writeln!(&mut doc, "    <div id=\"main\" data-eq-ssr-root>{}</div>", body);
     let _ = writeln!(&mut doc, "    <div id=\"eq-client-root\" data-eq-client-root></div>");
@@ -525,6 +554,13 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     let _ = writeln!(&mut doc, "<!doctype html>");
     let _ = writeln!(&mut doc, "<html lang=\"en\">");
     let _ = writeln!(&mut doc, "<head>");
+    let _ = writeln!(&mut doc, "    <!-- Google Tag Manager -->");
+    let _ = writeln!(&mut doc, "    <script>(function(w,d,s,l,i){{w[l]=w[l]||[];w[l].push({{'gtm.start':");
+    let _ = writeln!(&mut doc, "    new Date().getTime(),event:'gtm.js'}});var f=d.getElementsByTagName(s)[0],");
+    let _ = writeln!(&mut doc, "    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=");
+    let _ = writeln!(&mut doc, "    'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);");
+    let _ = writeln!(&mut doc, "    }})(window,document,'script','dataLayer','GTM-NJ6DC968');</script>");
+    let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager -->");
     let _ = writeln!(&mut doc, "    <meta charset=\"UTF-8\">");
     let _ = writeln!(&mut doc, "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">");
     let _ = writeln!(&mut doc, "    <title>EpochalQuant Trading</title>");
@@ -584,6 +620,10 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     let _ = writeln!(&mut doc, "    </style>");
     let _ = writeln!(&mut doc, "</head>");
     let _ = writeln!(&mut doc, "<body>");
+    let _ = writeln!(&mut doc, "    <!-- Google Tag Manager (noscript) -->");
+    let _ = writeln!(&mut doc, "    <noscript><iframe src=\"https://www.googletagmanager.com/ns.html?id=GTM-NJ6DC968\"");
+    let _ = writeln!(&mut doc, "    height=\"0\" width=\"0\" style=\"display:none;visibility:hidden\"></iframe></noscript>");
+    let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager (noscript) -->");
     let _ = writeln!(&mut doc, "    <noscript>");
     let _ = writeln!(&mut doc, "      <div class=\"eq-redirect\">");
     let _ = writeln!(&mut doc, "        <p>Choose a language: <a href=\"/en-us/\">English</a> &middot; <a href=\"/pt-br/\">Portugu&ecirc;s</a> &middot; <a href=\"/es/\">Espa&ntilde;ol</a></p>");
@@ -642,6 +682,7 @@ fn write_sitemap(out_dir: &Path, posts: &[epochalquant_frontend::pages::blog::Bl
         "broker-api-guide",
         "beginner-guide",
         "copy-trading",
+        "download",
     ];
 
     let mut body = String::new();

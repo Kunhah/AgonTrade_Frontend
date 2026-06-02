@@ -21,6 +21,7 @@ use web_sys::{
 };
 
 use crate::{
+    branding::Branding,
     components::agent_chat_widget::AgentChatWidget,
     components::cookie_consent::CookieConsentBanner,
     components::mobile_app_prompt::MobileAppPrompt,
@@ -32,16 +33,12 @@ use crate::{
         agent_chat::AgentChatPage,
         vault::VaultPage,
         analytics::AnalyticsPage,
-        affiliate::AffiliatePage,
         affiliate_earnings::AffiliateEarningsPage,
-        reseller::ResellerPage,
         reseller_earnings::ResellerEarningsPage,
-        blog::{BlogPage, BlogPostPage},
-        business::BusinessPage,
-        business_request::BusinessRequestPage,
         dashboard::DashboardPage,
         solana_dashboard::SolanaDashboardPage,
-        freebies::FreebiesPage,
+        evm_dashboard::EvmDashboardPage,
+        options_dashboard::OptionsDashboardPage,
         home::HomePage,
         profile::ProfilePage,
         register::RegisterPage,
@@ -52,13 +49,89 @@ use crate::{
         crypto_checkout::CryptoCheckoutPage,
         marketplace::MarketplacePage,
         backtest::BacktestPage,
-        copy_trading::CopyTradingPage,
-        beginner_guide::BeginnerGuidePage,
-        broker_api_guide::BrokerApiGuidePage,
-        bot_json_guide::BotJsonGuidePage,
     },
     pages::login::LoginPage,
 };
+
+// Web/desktop-only imports: landing pages, blog, content guides, mobile-app
+// download page. Each maps to a Route variant that is also cfg-gated below.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::pages::{
+    affiliate::AffiliatePage,
+    blog::{BlogPage, BlogPostPage},
+    business::BusinessPage,
+    business_request::BusinessRequestPage,
+    freebies::FreebiesPage,
+    reseller::ResellerPage,
+    copy_trading::CopyTradingPage,
+    beginner_guide::BeginnerGuidePage,
+    broker_api_guide::BrokerApiGuidePage,
+    bot_json_guide::BotJsonGuidePage,
+    download::DownloadPage,
+};
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn download_nav_link(language: Language) -> Element {
+    rsx! {
+        Link {
+            class: "nav-link",
+            to: Route::DownloadRoute { lang: language },
+            "Download app"
+        }
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn download_nav_link(_language: Language) -> Element {
+    rsx!()
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn blog_nav_item(language: Language) -> Element {
+    rsx! {
+        li { class: "nav-item",
+            Link { class: "nav-link", to: Route::BlogRoute { lang: language }, { t(language, "nav.blog") } }
+        }
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn blog_nav_item(_language: Language) -> Element { rsx!() }
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn web_only_more_links_a(language: Language) -> Element {
+    rsx! {
+        Link { class: "nav-link", to: Route::BeginnerGuideRoute { lang: language }, "Beginner guide" }
+        Link { class: "nav-link", to: Route::CopyTradingRoute { lang: language }, "Copy trading" }
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn web_only_more_links_a(_language: Language) -> Element { rsx!() }
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn web_only_more_links_b(language: Language) -> Element {
+    rsx! {
+        Link { class: "nav-link", to: Route::BrokerApiGuideRoute { lang: language }, "Broker setup" }
+        Link { class: "nav-link", to: Route::BotJsonGuideRoute { lang: language }, "Bot JSON guide" }
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn web_only_more_links_b(_language: Language) -> Element { rsx!() }
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn web_only_more_links_c(language: Language) -> Element {
+    rsx! {
+        Link { class: "nav-link", to: Route::FreebiesRoute { lang: language }, { t(language, "nav.freebies") } }
+        Link { class: "nav-link", to: Route::AffiliateRoute { lang: language }, { t(language, "nav.affiliate") } }
+        Link { class: "nav-link", to: Route::ResellerRoute { lang: language }, { t(language, "nav.reseller") } }
+        Link { class: "nav-link", to: Route::BusinessRoute { lang: language }, { t(language, "nav.business") } }
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn web_only_more_links_c(_language: Language) -> Element { rsx!() }
 #[cfg(target_arch = "wasm32")]
 use crate::{
     components::auth_panel::logout_and_redirect_home,
@@ -432,9 +505,11 @@ pub enum Route {
     #[route("/")]
     RootRedirect {},
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/blog")]
     BlogAuto {},
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/blog/:slug")]
     BlogPostAuto { slug: String },
 
@@ -443,6 +518,12 @@ pub enum Route {
 
     #[route("/solana")]
     SolanaDashboardAuto {},
+
+    #[route("/evm")]
+    EvmDashboardAuto {},
+
+    #[route("/options")]
+    OptionsDashboardAuto {},
 
     #[route("/analytics")]
     AnalyticsAuto {},
@@ -465,15 +546,18 @@ pub enum Route {
     #[route("/reset-password")]
     ResetPasswordAuto {},
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/freebies")]
     FreebiesAuto {},
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/affiliate")]
     AffiliateAuto {},
 
     #[route("/affiliate/earnings")]
     AffiliateEarningsAuto {},
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/reseller")]
     ResellerAuto {},
 
@@ -483,9 +567,11 @@ pub enum Route {
     #[route("/profile")]
     ProfileAuto {},
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/business")]
     BusinessAuto {},
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/business/request")]
     BusinessRequestAuto {},
 
@@ -501,17 +587,25 @@ pub enum Route {
     #[route("/backtest")]
     BacktestAuto {},
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/copy-trading")]
     CopyTradingAuto {},
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/beginner-guide")]
     BeginnerGuideAuto {},
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/broker-api-guide")]
     BrokerApiGuideAuto {},
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/bot-json-guide")]
     BotJsonGuideAuto {},
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/download")]
+    DownloadAuto {},
 
     #[route("/:lang/analytics")]
     AnalyticsRoute { lang: Language },
@@ -524,6 +618,12 @@ pub enum Route {
 
     #[route("/:lang/solana")]
     SolanaDashboardRoute { lang: Language },
+
+    #[route("/:lang/evm")]
+    EvmDashboardRoute { lang: Language },
+
+    #[route("/:lang/options")]
+    OptionsDashboardRoute { lang: Language },
 
     #[route("/:lang/vault-9f3c7b")]
     VaultRoute { lang: Language },
@@ -540,15 +640,18 @@ pub enum Route {
     #[route("/:lang/reset-password")]
     ResetPasswordRoute { lang: Language },
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/freebies")]
     FreebiesRoute { lang: Language },
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/affiliate")]
     AffiliateRoute { lang: Language },
 
     #[route("/:lang/affiliate/earnings")]
     AffiliateEarningsRoute { lang: Language },
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/reseller")]
     ResellerRoute { lang: Language },
 
@@ -558,9 +661,11 @@ pub enum Route {
     #[route("/:lang/profile")]
     ProfileRoute { lang: Language },
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/business")]
     BusinessRoute { lang: Language },
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/business/request")]
     BusinessRequestRoute { lang: Language },
 
@@ -573,9 +678,11 @@ pub enum Route {
     #[route("/:lang/payment/crypto/:invoice_id")]
     CryptoCheckoutRoute { lang: Language, invoice_id: String },
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/blog")]
     BlogRoute { lang: Language },
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/blog/:slug")]
     BlogPostRoute { lang: Language, slug: String },
 
@@ -585,17 +692,25 @@ pub enum Route {
     #[route("/:lang/backtest")]
     BacktestRoute { lang: Language },
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/copy-trading")]
     CopyTradingRoute { lang: Language },
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/beginner-guide")]
     BeginnerGuideRoute { lang: Language },
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/broker-api-guide")]
     BrokerApiGuideRoute { lang: Language },
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/bot-json-guide")]
     BotJsonGuideRoute { lang: Language },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/download")]
+    DownloadRoute { lang: Language },
 
     #[route("/:lang")]
     HomeRoute { lang: Language },
@@ -654,6 +769,16 @@ fn SolanaDashboardRoute(lang: Language) -> Element {
 }
 
 #[component]
+fn EvmDashboardRoute(lang: Language) -> Element {
+    rsx!( EvmDashboardPage { lang } )
+}
+
+#[component]
+fn OptionsDashboardRoute(lang: Language) -> Element {
+    rsx!( OptionsDashboardPage { lang } )
+}
+
+#[component]
 fn VaultRoute(lang: Language) -> Element {
     rsx!( VaultPage { lang } )
 }
@@ -678,11 +803,13 @@ fn ResetPasswordRoute(lang: Language) -> Element {
     rsx!( ResetPasswordPage { lang } )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn FreebiesRoute(lang: Language) -> Element {
     rsx!( FreebiesPage { lang } )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn AffiliateRoute(lang: Language) -> Element {
     rsx!( AffiliatePage { lang } )
@@ -693,6 +820,7 @@ fn AffiliateEarningsRoute(lang: Language) -> Element {
     rsx!( AffiliateEarningsPage { lang } )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn ResellerRoute(lang: Language) -> Element {
     rsx!( ResellerPage { lang } )
@@ -708,11 +836,13 @@ fn ProfileRoute(lang: Language) -> Element {
     rsx!( ProfilePage { lang } )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BusinessRoute(lang: Language) -> Element {
     rsx!( BusinessPage { lang } )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BusinessRequestRoute(lang: Language) -> Element {
     rsx!( BusinessRequestPage { lang } )
@@ -743,31 +873,43 @@ fn BacktestRoute(lang: Language) -> Element {
     rsx!( BacktestPage { lang } )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn CopyTradingRoute(lang: Language) -> Element {
     rsx!( CopyTradingPage { lang } )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BeginnerGuideRoute(lang: Language) -> Element {
     rsx!( BeginnerGuidePage { lang } )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BrokerApiGuideRoute(lang: Language) -> Element {
     rsx!( BrokerApiGuidePage { lang } )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BotJsonGuideRoute(lang: Language) -> Element {
     rsx!( BotJsonGuidePage { lang } )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn DownloadRoute(lang: Language) -> Element {
+    rsx!( DownloadPage { lang } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BlogRoute(lang: Language) -> Element {
     rsx!( BlogPage { lang } )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BlogPostRoute(lang: Language, slug: String) -> Element {
     rsx!( BlogPostPage { lang, slug } )
@@ -785,6 +927,31 @@ fn AppShell() -> Element {
     let route_language = current_language(&route);
     let language_ctx = use_signal(|| route_language);
     use_context_provider(|| language_ctx.clone());
+
+    // White-label branding signal. Defaults to empty (no override);
+    // populated by a one-shot fetch when the active tenant is known.
+    let branding_ctx = use_signal(Branding::default);
+    use_context_provider(|| branding_ctx.clone());
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut branding_ctx = branding_ctx.clone();
+        use_effect(move || {
+            if let Some(org_id) = crate::branding::active_tenant_org_id() {
+                spawn_local(async move {
+                    match crate::branding::fetch_branding(&org_id).await {
+                        Ok(branding) => branding_ctx.set(branding),
+                        Err(err) => {
+                            // Unknown tenant or backend offline — log
+                            // once and fall back to platform defaults.
+                            web_sys::console::warn_1(&JsValue::from_str(&format!(
+                                "branding fetch failed for tenant {org_id}: {err}"
+                            )));
+                        }
+                    }
+                });
+            }
+        });
+    }
     {
         let mut language_ctx = language_ctx.clone();
         use_effect(move || {
@@ -881,13 +1048,37 @@ fn AppShell() -> Element {
         }
     };
 
+    // Read branding to compute the nav-brand override + the global
+    // CSS variable patch. The signal is read inside rsx! so the nav
+    // re-renders when the fetch resolves.
+    let branding_snapshot = branding_ctx.read().clone();
+    let brand_name_override = branding_snapshot.brand_name.clone();
+    let brand_logo_override = branding_snapshot.logo_url.clone();
+    let branding_css = branding_snapshot.css_override();
+
     rsx! {
         div { class: "app-root",
+            // White-label CSS variable patch. Rendered only when a
+            // branded tenant is active so unbranded pages cost zero
+            // extra bytes.
+            if let Some(css) = branding_css.as_ref() {
+                style { dangerous_inner_html: "{css}" }
+            }
             nav { class: "navbar navbar-expand-lg fixed-top navbar-compact", id: "mainNav",
                 div { class: "container",
                     Link { class: "navbar-brand", to: Route::HomeRoute { lang: language },
-                        i { class: "fas fa-chart-line" }
-                        span { style: "margin-left: 0.5rem;", { t(language, "brand.name") } }
+                        if let Some(logo) = brand_logo_override.as_ref() {
+                            img {
+                                src: "{logo}",
+                                alt: brand_name_override.clone().unwrap_or_else(|| t(language, "brand.name").to_string()),
+                                style: "height: 1.5rem; width: auto; display: inline-block; vertical-align: middle;",
+                            }
+                        } else {
+                            i { class: "fas fa-chart-line" }
+                        }
+                        span { style: "margin-left: 0.5rem;",
+                            { brand_name_override.unwrap_or_else(|| t(language, "brand.name").to_string()) }
+                        }
                     }
                     button {
                         class: "navbar-toggler",
@@ -925,7 +1116,7 @@ fn AppShell() -> Element {
                             } else {
                                 li { class: "nav-item", Link { class: "nav-link", to: Route::HomeRoute { lang: language }, { t(language, "nav.home") } } }
                             }
-                            li { class: "nav-item", Link { class: "nav-link", to: Route::BlogRoute { lang: language }, { t(language, "nav.blog") } } }
+                            { blog_nav_item(language) }
                             li { class: "nav-item",
                                 if header_user.read().is_some() {
                                     Link { class: "nav-link", to: Route::DashboardRoute { lang: language }, { t(language, "dashboard.title") } }
@@ -933,10 +1124,9 @@ fn AppShell() -> Element {
                                     Link { class: "nav-link", to: Route::LoginRoute { lang: language }, { t(language, "dashboard.title") } }
                                 }
                             }
-                            li { class: "nav-item", Link { class: "nav-link", to: Route::AgentRoute { lang: language }, { t(language, "nav.agent") } } }
                             li { class: "nav-item",
                                 if header_user.read().is_some() {
-                                    Link { class: "nav-link", to: Route::SolanaDashboardRoute { lang: language }, "Solana" }
+                                    Link { class: "nav-link", to: Route::OptionsDashboardRoute { lang: language }, "Options" }
                                 }
                             }
                         }
@@ -945,16 +1135,12 @@ fn AppShell() -> Element {
                                 details { class: "nav-more-menu",
                                     summary { class: "nav-link nav-more-toggle", { t(language, "nav.more") } }
                                     div { class: "nav-more-panel",
-                                        Link { class: "nav-link", to: Route::BeginnerGuideRoute { lang: language }, "Beginner guide" }
-                                        Link { class: "nav-link", to: Route::CopyTradingRoute { lang: language }, "Copy trading" }
+                                        { web_only_more_links_a(language) }
                                         Link { class: "nav-link", to: Route::BacktestRoute { lang: language }, "Backtest" }
-                                        Link { class: "nav-link", to: Route::BrokerApiGuideRoute { lang: language }, "Broker setup" }
-                                        Link { class: "nav-link", to: Route::BotJsonGuideRoute { lang: language }, "Bot JSON guide" }
+                                        { web_only_more_links_b(language) }
+                                        { download_nav_link(language) }
                                         Link { class: "nav-link", to: Route::RegisterRoute { lang: language }, { t(language, "nav.register") } }
-                                        Link { class: "nav-link", to: Route::FreebiesRoute { lang: language }, { t(language, "nav.freebies") } }
-                                        Link { class: "nav-link", to: Route::AffiliateRoute { lang: language }, { t(language, "nav.affiliate") } }
-                                        Link { class: "nav-link", to: Route::ResellerRoute { lang: language }, { t(language, "nav.reseller") } }
-                                        Link { class: "nav-link", to: Route::BusinessRoute { lang: language }, { t(language, "nav.business") } }
+                                        { web_only_more_links_c(language) }
                                         Link { class: "nav-link", to: Route::ProfileRoute { lang: language }, { t(language, "nav.profile") } }
                                     }
                                 }
@@ -1099,10 +1285,6 @@ fn HeaderAccountMenu(props: HeaderAccountMenuProps) -> Element {
                     i { class: "fa fa-line-chart", style: "margin-right: 0.45rem;" }
                     { t(language, "dashboard.title") }
                 }
-                Link { class: "btn btn-outline-custom", style: "justify-content: flex-start; width: 100%;", to: Route::SolanaDashboardRoute { lang: language },
-                    i { class: "fa fa-cube", style: "margin-right: 0.45rem;" }
-                    "Solana"
-                }
                 Link { class: "btn btn-outline-custom", style: "justify-content: flex-start; width: 100%;", to: Route::ProfileRoute { lang: language },
                     i { class: "fa fa-cog", style: "margin-right: 0.45rem;" }
                     "{settings_label}"
@@ -1238,6 +1420,7 @@ fn RootRedirect() -> Element {
     rsx!( div {} )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BlogAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
@@ -1250,6 +1433,7 @@ fn BlogAuto() -> Element {
     rsx!( div {} )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BlogPostAuto(slug: String) -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
@@ -1282,6 +1466,30 @@ fn SolanaDashboardAuto() -> Element {
 
     use_effect(move || {
         navigator.replace(Route::SolanaDashboardRoute { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
+fn EvmDashboardAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::EvmDashboardRoute { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
+fn OptionsDashboardAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::OptionsDashboardRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -1536,6 +1744,7 @@ fn ResetPasswordAuto() -> Element {
     rsx!( div {} )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn FreebiesAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
@@ -1548,6 +1757,7 @@ fn FreebiesAuto() -> Element {
     rsx!( div {} )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn AffiliateAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
@@ -1572,6 +1782,7 @@ fn AffiliateEarningsAuto() -> Element {
     rsx!( div {} )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn ResellerAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
@@ -1608,6 +1819,7 @@ fn ProfileAuto() -> Element {
     rsx!( div {} )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BusinessAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
@@ -1620,6 +1832,7 @@ fn BusinessAuto() -> Element {
     rsx!( div {} )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BusinessRequestAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
@@ -1678,6 +1891,7 @@ fn BacktestAuto() -> Element {
     rsx!( div {} )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn CopyTradingAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
@@ -1688,6 +1902,7 @@ fn CopyTradingAuto() -> Element {
     rsx!( div {} )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BeginnerGuideAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
@@ -1698,6 +1913,7 @@ fn BeginnerGuideAuto() -> Element {
     rsx!( div {} )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BrokerApiGuideAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
@@ -1708,12 +1924,24 @@ fn BrokerApiGuideAuto() -> Element {
     rsx!( div {} )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn BotJsonGuideAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
     let navigator = use_navigator();
     use_effect(move || {
         navigator.replace(Route::BotJsonGuideRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn DownloadAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::DownloadRoute { lang: preferred });
     });
     rsx!( div {} )
 }
@@ -1727,9 +1955,8 @@ mod tests {
     #[test]
     fn parses_known_static_routes() {
         assert!(matches!(Route::from_str("/"), Ok(Route::RootRedirect {})));
-        assert!(matches!(Route::from_str("/blog"), Ok(Route::BlogAuto {})));
-        assert!(matches!(Route::from_str("/blog/example-post"), Ok(Route::BlogPostAuto { slug }) if slug == "example-post"));
         assert!(matches!(Route::from_str("/dashboard"), Ok(Route::DashboardAuto {})));
+        assert!(matches!(Route::from_str("/options"), Ok(Route::OptionsDashboardAuto {})));
         assert!(matches!(Route::from_str("/analytics"), Ok(Route::AnalyticsAuto {})));
         assert!(matches!(Route::from_str("/agent"), Ok(Route::AgentAuto {})));
         assert!(matches!(Route::from_str("/vault-9f3c7b"), Ok(Route::VaultAuto {})));
@@ -1737,19 +1964,25 @@ mod tests {
         assert!(matches!(Route::from_str("/register/success"), Ok(Route::RegisterSuccessAuto {})));
         assert!(matches!(Route::from_str("/login"), Ok(Route::LoginAuto {})));
         assert!(matches!(Route::from_str("/reset-password"), Ok(Route::ResetPasswordAuto {})));
-        assert!(matches!(Route::from_str("/freebies"), Ok(Route::FreebiesAuto {})));
-        assert!(matches!(Route::from_str("/affiliate"), Ok(Route::AffiliateAuto {})));
-        assert!(matches!(Route::from_str("/reseller"), Ok(Route::ResellerAuto {})));
         assert!(matches!(Route::from_str("/profile"), Ok(Route::ProfileAuto {})));
-        assert!(matches!(Route::from_str("/business"), Ok(Route::BusinessAuto {})));
-        assert!(matches!(Route::from_str("/business/request"), Ok(Route::BusinessRequestAuto {})));
         assert!(matches!(Route::from_str("/privacy"), Ok(Route::PrivacyAuto {})));
         assert!(matches!(Route::from_str("/terms"), Ok(Route::TermsAuto {})));
         assert!(matches!(Route::from_str("/backtest"), Ok(Route::BacktestAuto {})));
-        assert!(matches!(Route::from_str("/copy-trading"), Ok(Route::CopyTradingAuto {})));
-        assert!(matches!(Route::from_str("/beginner-guide"), Ok(Route::BeginnerGuideAuto {})));
-        assert!(matches!(Route::from_str("/broker-api-guide"), Ok(Route::BrokerApiGuideAuto {})));
-        assert!(matches!(Route::from_str("/bot-json-guide"), Ok(Route::BotJsonGuideAuto {})));
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        {
+            assert!(matches!(Route::from_str("/blog"), Ok(Route::BlogAuto {})));
+            assert!(matches!(Route::from_str("/blog/example-post"), Ok(Route::BlogPostAuto { slug }) if slug == "example-post"));
+            assert!(matches!(Route::from_str("/freebies"), Ok(Route::FreebiesAuto {})));
+            assert!(matches!(Route::from_str("/affiliate"), Ok(Route::AffiliateAuto {})));
+            assert!(matches!(Route::from_str("/reseller"), Ok(Route::ResellerAuto {})));
+            assert!(matches!(Route::from_str("/business"), Ok(Route::BusinessAuto {})));
+            assert!(matches!(Route::from_str("/business/request"), Ok(Route::BusinessRequestAuto {})));
+            assert!(matches!(Route::from_str("/copy-trading"), Ok(Route::CopyTradingAuto {})));
+            assert!(matches!(Route::from_str("/beginner-guide"), Ok(Route::BeginnerGuideAuto {})));
+            assert!(matches!(Route::from_str("/broker-api-guide"), Ok(Route::BrokerApiGuideAuto {})));
+            assert!(matches!(Route::from_str("/bot-json-guide"), Ok(Route::BotJsonGuideAuto {})));
+            assert!(matches!(Route::from_str("/download"), Ok(Route::DownloadAuto {})));
+        }
     }
 
     #[test]
@@ -1770,6 +2003,7 @@ mod tests {
             Route::from_str("/en-us/vault-9f3c7b"),
             Ok(Route::VaultRoute { lang }) if lang == Language::EnUs
         ));
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         assert!(matches!(
             Route::from_str("/en-us/blog/example-post"),
             Ok(Route::BlogPostRoute { lang, slug }) if lang == Language::EnUs && slug == "example-post"
@@ -1790,14 +2024,17 @@ mod tests {
             Route::from_str("/en-us/reset-password"),
             Ok(Route::ResetPasswordRoute { lang }) if lang == Language::EnUs
         ));
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         assert!(matches!(
             Route::from_str("/en-us/freebies"),
             Ok(Route::FreebiesRoute { lang }) if lang == Language::EnUs
         ));
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         assert!(matches!(
             Route::from_str("/en-us/reseller"),
             Ok(Route::ResellerRoute { lang }) if lang == Language::EnUs
         ));
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         assert!(matches!(
             Route::from_str("/en-us/affiliate"),
             Ok(Route::AffiliateRoute { lang }) if lang == Language::EnUs
@@ -1806,10 +2043,12 @@ mod tests {
             Route::from_str("/en-us/profile"),
             Ok(Route::ProfileRoute { lang }) if lang == Language::EnUs
         ));
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         assert!(matches!(
             Route::from_str("/en-us/business"),
             Ok(Route::BusinessRoute { lang }) if lang == Language::EnUs
         ));
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         assert!(matches!(
             Route::from_str("/en-us/business/request"),
             Ok(Route::BusinessRequestRoute { lang }) if lang == Language::EnUs
@@ -1851,39 +2090,48 @@ fn GlobalStyles() -> Element {
 
 fn current_language(route: &Route) -> Language {
     match route {
+        // Routes available on every target.
         Route::HomeRoute { lang }
         | Route::AnalyticsRoute { lang }
         | Route::AgentRoute { lang }
         | Route::DashboardRoute { lang }
         | Route::SolanaDashboardRoute { lang }
-        | Route::BlogRoute { lang }
-        | Route::BlogPostRoute { lang, .. }
+        | Route::EvmDashboardRoute { lang }
+        | Route::OptionsDashboardRoute { lang }
         | Route::VaultRoute { lang }
         | Route::RegisterRoute { lang }
         | Route::RegisterSuccessRoute { lang }
         | Route::LoginRoute { lang }
         | Route::ResetPasswordRoute { lang }
-        | Route::FreebiesRoute { lang }
-        | Route::AffiliateRoute { lang }
         | Route::AffiliateEarningsRoute { lang }
-        | Route::ResellerRoute { lang }
         | Route::ResellerEarningsRoute { lang }
         | Route::ProfileRoute { lang }
-        | Route::BusinessRoute { lang }
-        | Route::BusinessRequestRoute { lang }
         | Route::PrivacyRoute { lang }
         | Route::TermsRoute { lang }
         | Route::CryptoCheckoutRoute { lang, .. }
         | Route::MarketplaceRoute { lang }
-        | Route::BacktestRoute { lang }
+        | Route::BacktestRoute { lang } => *lang,
+
+        // Web/desktop-only landing-page + content routes.
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::BlogRoute { lang }
+        | Route::BlogPostRoute { lang, .. }
+        | Route::FreebiesRoute { lang }
+        | Route::AffiliateRoute { lang }
+        | Route::ResellerRoute { lang }
+        | Route::BusinessRoute { lang }
+        | Route::BusinessRequestRoute { lang }
         | Route::CopyTradingRoute { lang }
         | Route::BeginnerGuideRoute { lang }
         | Route::BrokerApiGuideRoute { lang }
-        | Route::BotJsonGuideRoute { lang } => *lang,
-        Route::BlogAuto {}
-        | Route::BlogPostAuto { .. }
-        | Route::DashboardAuto {}
+        | Route::BotJsonGuideRoute { lang }
+        | Route::DownloadRoute { lang } => *lang,
+
+        // Auto (no-lang) variants available on every target.
+        Route::DashboardAuto {}
         | Route::SolanaDashboardAuto {}
+        | Route::EvmDashboardAuto {}
+        | Route::OptionsDashboardAuto {}
         | Route::AnalyticsAuto {}
         | Route::AgentAuto {}
         | Route::VaultAuto {}
@@ -1891,22 +2139,29 @@ fn current_language(route: &Route) -> Language {
         | Route::RegisterSuccessAuto {}
         | Route::LoginAuto {}
         | Route::ResetPasswordAuto {}
-        | Route::FreebiesAuto {}
-        | Route::AffiliateAuto {}
         | Route::AffiliateEarningsAuto {}
-        | Route::ResellerAuto {}
         | Route::ResellerEarningsAuto {}
         | Route::ProfileAuto {}
-        | Route::BusinessAuto {}
-        | Route::BusinessRequestAuto {}
         | Route::PrivacyAuto {}
         | Route::TermsAuto {}
         | Route::MarketplaceAuto {}
-        | Route::BacktestAuto {}
+        | Route::BacktestAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
+
+        // Auto variants only present on web/desktop.
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::BlogAuto {}
+        | Route::BlogPostAuto { .. }
+        | Route::FreebiesAuto {}
+        | Route::AffiliateAuto {}
+        | Route::ResellerAuto {}
+        | Route::BusinessAuto {}
+        | Route::BusinessRequestAuto {}
         | Route::CopyTradingAuto {}
         | Route::BeginnerGuideAuto {}
         | Route::BrokerApiGuideAuto {}
-        | Route::BotJsonGuideAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
+        | Route::BotJsonGuideAuto {}
+        | Route::DownloadAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
+
         Route::NotFoundPage { _rest } => {
             if let Some(first) = _rest.first() {
                 language_from_path(first)
@@ -1921,12 +2176,16 @@ fn current_language(route: &Route) -> Language {
 fn route_for_language(route: &Route, language: Language) -> Route {
     match route {
         Route::HomeRoute { .. } | Route::RootRedirect {} => Route::HomeRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::BlogAuto {} | Route::BlogRoute { .. } => Route::BlogRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::BlogPostAuto { slug } | Route::BlogPostRoute { slug, .. } => {
             Route::BlogPostRoute { lang: language, slug: slug.clone() }
         }
         Route::DashboardAuto {} | Route::DashboardRoute { .. } => Route::DashboardRoute { lang: language },
         Route::SolanaDashboardAuto {} | Route::SolanaDashboardRoute { .. } => Route::SolanaDashboardRoute { lang: language },
+        Route::EvmDashboardAuto {} | Route::EvmDashboardRoute { .. } => Route::EvmDashboardRoute { lang: language },
+        Route::OptionsDashboardAuto {} | Route::OptionsDashboardRoute { .. } => Route::OptionsDashboardRoute { lang: language },
         Route::AnalyticsAuto {} | Route::AnalyticsRoute { .. } => Route::AnalyticsRoute { lang: language },
         Route::AgentAuto {} | Route::AgentRoute { .. } => Route::AgentRoute { lang: language },
         Route::VaultAuto {} | Route::VaultRoute { .. } => Route::VaultRoute { lang: language },
@@ -1938,23 +2197,34 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::ResetPasswordAuto {} | Route::ResetPasswordRoute { .. } => {
             Route::ResetPasswordRoute { lang: language }
         }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::FreebiesAuto {} | Route::FreebiesRoute { .. } => Route::FreebiesRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::AffiliateAuto {} | Route::AffiliateRoute { .. } => Route::AffiliateRoute { lang: language },
         Route::AffiliateEarningsAuto {} | Route::AffiliateEarningsRoute { .. } => Route::AffiliateEarningsRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::ResellerAuto {} | Route::ResellerRoute { .. } => Route::ResellerRoute { lang: language },
         Route::ResellerEarningsAuto {} | Route::ResellerEarningsRoute { .. } => Route::ResellerEarningsRoute { lang: language },
         Route::ProfileAuto {} | Route::ProfileRoute { .. } => Route::ProfileRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::BusinessAuto {} | Route::BusinessRoute { .. } => Route::BusinessRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::BusinessRequestAuto {} | Route::BusinessRequestRoute { .. } => Route::BusinessRequestRoute { lang: language },
         Route::PrivacyAuto {} | Route::PrivacyRoute { .. } => Route::PrivacyRoute { lang: language },
         Route::TermsAuto {} | Route::TermsRoute { .. } => Route::TermsRoute { lang: language },
         Route::CryptoCheckoutRoute { invoice_id, .. } => Route::CryptoCheckoutRoute { lang: language, invoice_id: invoice_id.clone() },
         Route::MarketplaceAuto {} | Route::MarketplaceRoute { .. } => Route::MarketplaceRoute { lang: language },
         Route::BacktestAuto {} | Route::BacktestRoute { .. } => Route::BacktestRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::CopyTradingAuto {} | Route::CopyTradingRoute { .. } => Route::CopyTradingRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::BeginnerGuideAuto {} | Route::BeginnerGuideRoute { .. } => Route::BeginnerGuideRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::BrokerApiGuideAuto {} | Route::BrokerApiGuideRoute { .. } => Route::BrokerApiGuideRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::BotJsonGuideAuto {} | Route::BotJsonGuideRoute { .. } => Route::BotJsonGuideRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::DownloadAuto {} | Route::DownloadRoute { .. } => Route::DownloadRoute { lang: language },
         Route::NotFoundPage { .. } => Route::HomeRoute { lang: language },
     }
 }

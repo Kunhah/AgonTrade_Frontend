@@ -43,6 +43,29 @@ mod api_client;
 mod auth;
 mod blog;
 mod bot_user_sync;
+#[allow(dead_code)] // self-contained module; items are used once the Coinbase OAuth route is mounted
+mod coinbase_oauth;
+// Exchange "deep-link connect" guides — one file per exchange so each can be lifted
+// into another project on its own (alongside exchange_connect.rs for the shared types).
+#[allow(dead_code)]
+mod exchange_connect;
+#[allow(dead_code)]
+mod binance_connect;
+#[allow(dead_code)]
+mod bitget_connect;
+#[allow(dead_code)]
+mod bybit_connect;
+#[allow(dead_code)]
+mod coinbase_connect;
+#[allow(dead_code)]
+mod kraken_connect;
+#[allow(dead_code)]
+mod kucoin_connect;
+#[allow(dead_code)]
+mod mexc_connect;
+#[allow(dead_code)]
+mod okx_connect;
+mod exchange_connect_routes;
 mod business_leads;
 mod business_metrics;
 mod contexts;
@@ -527,6 +550,11 @@ async fn main() {
     // Enable logging
     tracing_subscriber::fmt::init();
     println!("🚀 Starting EpochalQuant Backend Server on 0.0.0.0:5000");
+    println!(
+        "🔧 env: EPOCHALQUANT_BACKEND_URL={:?}, EPOCHALQUANT_BACKEND_GRPC_URL={:?}",
+        std::env::var("EPOCHALQUANT_BACKEND_URL").ok(),
+        std::env::var("EPOCHALQUANT_BACKEND_GRPC_URL").ok(),
+    );
 
     // Backend API base URL.
     // The bot HTTP API binds 0.0.0.0:5000 (PORT). 8080 was a stale default
@@ -1198,8 +1226,14 @@ async fn main() {
         .route("/api/backtests", post(proxy_backtest_create))
         .route("/api/backtests/{id}", get(proxy_backtest_get))
         .route("/api/backtests/bot/{bot_id}", get(proxy_backtest_list_bot))
+        // Walk-forward robustness analysis (rolling K-segment OOS test)
+        .route("/api/walk-forward", post(proxy_walk_forward_create))
         // Broker data
         .route("/api/brokers", get(proxy_brokers))
+        .route(
+            "/api/exchanges/{slug}/connect-guide",
+            get(exchange_connect_routes::connect_guide_handler),
+        )
         .route("/api/brokers/symbols", get(proxy_broker_symbols))
         .route("/api/brokers/market-data", get(proxy_broker_market_data))
         .route("/api/brokers/leverage", post(proxy_broker_set_leverage))
@@ -1459,9 +1493,15 @@ async fn main() {
         .layer(cors)
         .layer(middleware::from_fn(csrf_middleware))
         .layer(CompressionLayer::new())
+        // gRPC-Web interception MUST sit outside CompressionLayer so we
+        // don't compress binary protobuf, and outside csrf_middleware
+        // (which already exempts these paths anyway). It hijacks any
+        // request whose path starts with `/epochalquant.bot.` and
+        // forwards it to the bot's gRPC port. See proxy_grpc_web.
+        .layer(middleware::from_fn(grpc_web_intercept_middleware))
         // Language redirect runs as the outermost layer so an un-prefixed
         // SPA path (e.g. `/`, `/dashboard`) gets a 302 to `/{lang}/...` before
-        // the static fallback ever sends an HTML document. Eliminates the
+        // the static fallback ever sends an HTTP document. Eliminates the
         // pre-WASM client-side `window.location.replace` round trip.
         .layer(middleware::from_fn(lang_redirect::middleware));
 
@@ -1502,6 +1542,187 @@ async fn main() {
 // ------------------------------
 // API Proxy Handlers
 // ------------------------------
+
+// Middleware that intercepts gRPC-Web POSTs (path prefix
+// `/epochalquant.bot.`) and reverse-proxies them to the bot's gRPC port
+// (EPOCHALQUANT_BACKEND_GRPC_URL). Implemented as middleware because
+// axum/matchit doesn't allow mixing literal text and a `{capture}`
+// within a single path segment — `/epochalquant.bot.{service}` never
+// matches, so the request used to fall through to the static-file
+// fallback and surface as 405 Allow: GET,HEAD.
+async fn grpc_web_intercept_middleware(
+    req: Request<Body>,
+    next: Next,
+) -> Response {
+    let path = req.uri().path();
+    let method = req.method().clone();
+    if !path.starts_with("/epochalquant.bot.") {
+        tracing::trace!(
+            path = %path,
+            "grpc_intercept: path does not match prefix, passing through"
+        );
+        return next.run(req).await;
+    }
+    tracing::info!(
+        path = %path,
+        method = %method,
+        "grpc_intercept: matched gRPC-Web prefix, taking over"
+    );
+    if method != Method::POST && method != Method::OPTIONS {
+        tracing::warn!(
+            path = %path,
+            method = %method,
+            "grpc_intercept: unexpected method for gRPC-Web; rejecting"
+        );
+        return (StatusCode::METHOD_NOT_ALLOWED, "gRPC-Web requires POST").into_response();
+    }
+
+    // CORS preflight is handled by the outer cors layer; if we get an
+    // OPTIONS here it means the layer order is wrong. Echo a permissive
+    // 204 just in case.
+    if method == Method::OPTIONS {
+        tracing::info!("grpc_intercept: OPTIONS preflight; returning 204");
+        return StatusCode::NO_CONTENT.into_response();
+    }
+
+    let uri = req.uri().clone();
+    let headers = req.headers().clone();
+
+    // Buffer the whole body. gRPC-Web unary RPCs are tiny (a single
+    // protobuf message), so this is cheap. Streaming RPCs would need
+    // bidirectional forwarding — list_bots/list_brokers are unary, so
+    // this covers the dashboard sidebar.
+    let body_bytes = match axum::body::to_bytes(req.into_body(), 16 * 1024 * 1024).await {
+        Ok(b) => b,
+        Err(e) => {
+            tracing::error!(error = %e, "grpc_intercept: failed to read request body");
+            return (StatusCode::BAD_REQUEST, format!("body read error: {}", e))
+                .into_response();
+        }
+    };
+
+    proxy_grpc_web(method, uri, headers, body_bytes).await
+}
+
+async fn proxy_grpc_web(
+    method: Method,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let base = std::env::var("EPOCHALQUANT_BACKEND_GRPC_URL")
+        .unwrap_or_else(|_| {
+            tracing::warn!(
+                "EPOCHALQUANT_BACKEND_GRPC_URL not set; defaulting to http://localhost:5001"
+            );
+            "http://localhost:5001".to_string()
+        });
+    let path_and_query = uri
+        .path_and_query()
+        .map(|p| p.as_str())
+        .unwrap_or(uri.path());
+    let url = format!("{}{}", base.trim_end_matches('/'), path_and_query);
+
+    tracing::info!(
+        upstream_url = %url,
+        method = %method,
+        body_len = body.len(),
+        "proxy_grpc_web: forwarding request"
+    );
+
+    let reqwest_method =
+        match reqwest::Method::from_bytes(method.as_str().as_bytes()) {
+            Ok(m) => m,
+            Err(e) => {
+                tracing::error!(error = %e, "proxy_grpc_web: invalid method");
+                return StatusCode::BAD_REQUEST.into_response();
+            }
+        };
+
+    // Hop-by-hop headers (per RFC 7230 §6.1) plus `host` and
+    // `content-length`, which reqwest will set itself based on the body.
+    const HOP_BY_HOP: &[&str] = &[
+        "host",
+        "content-length",
+        "connection",
+        "keep-alive",
+        "proxy-authenticate",
+        "proxy-authorization",
+        "te",
+        "trailers",
+        "transfer-encoding",
+        "upgrade",
+    ];
+
+    let client = reqwest::Client::new();
+    let mut req = client.request(reqwest_method, &url).body(body.to_vec());
+    let mut forwarded_headers = Vec::new();
+    for (name, value) in headers.iter() {
+        let lower = name.as_str().to_ascii_lowercase();
+        if HOP_BY_HOP.contains(&lower.as_str()) {
+            continue;
+        }
+        req = req.header(name.as_str(), value);
+        forwarded_headers.push(lower);
+    }
+    tracing::debug!(
+        forwarded_headers = ?forwarded_headers,
+        "proxy_grpc_web: header set assembled"
+    );
+
+    let resp = match req.send().await {
+        Ok(r) => r,
+        Err(e) => {
+            tracing::error!(
+                error = %e,
+                upstream_url = %url,
+                is_connect = e.is_connect(),
+                is_timeout = e.is_timeout(),
+                "proxy_grpc_web: upstream connect/send failed"
+            );
+            return (StatusCode::BAD_GATEWAY, format!("upstream error: {}", e))
+                .into_response();
+        }
+    };
+
+    let status = resp.status();
+    let upstream_headers = resp.headers().clone();
+    tracing::info!(
+        upstream_url = %url,
+        upstream_status = %status,
+        upstream_content_type = ?upstream_headers.get("content-type"),
+        upstream_grpc_status = ?upstream_headers.get("grpc-status"),
+        upstream_grpc_message = ?upstream_headers.get("grpc-message"),
+        "proxy_grpc_web: upstream responded"
+    );
+    let bytes = match resp.bytes().await {
+        Ok(b) => b,
+        Err(e) => {
+            tracing::error!(error = %e, "proxy_grpc_web: body read failed");
+            return (StatusCode::BAD_GATEWAY, format!("read error: {}", e))
+                .into_response();
+        }
+    };
+    tracing::debug!(
+        body_len = bytes.len(),
+        "proxy_grpc_web: upstream body buffered"
+    );
+
+    let mut builder = Response::builder().status(status.as_u16());
+    for (name, value) in upstream_headers.iter() {
+        let lower = name.as_str().to_ascii_lowercase();
+        if HOP_BY_HOP.contains(&lower.as_str()) {
+            continue;
+        }
+        builder = builder.header(name.as_str(), value);
+    }
+    builder
+        .body(Body::from(bytes))
+        .unwrap_or_else(|e| {
+            tracing::error!(error = %e, "proxy_grpc_web: response build failed");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        })
+}
 
 async fn frontend_log_handler(Json(payload): Json<FrontendLog>) -> Result<StatusCode, StatusCode> {
     let message = redact_frontend_log_secrets(payload.message.trim());
@@ -3951,6 +4172,35 @@ async fn proxy_backtest_get(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
+// Walk-forward robustness analysis (anchored, rolling K-segment OOS test).
+// Each call fans out into K backtests on the bot service, so it shares the
+// backtests rate-limit bucket there.
+async fn proxy_walk_forward_create(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    tracing::info!(
+        bot_id = ?payload.get("bot_id"),
+        n_segments = ?payload.get("n_segments"),
+        "proxy_walk_forward_create: forwarding to bot service"
+    );
+    match api_client
+        .post_json(&token, "/api/walk-forward", &payload)
+        .await
+    {
+        Ok(v) => {
+            tracing::info!("proxy_walk_forward_create: bot service returned OK");
+            Json(v).into_response()
+        }
+        Err(e) => passthrough_upstream_error("proxy_walk_forward_create", &e),
+    }
+}
+
 async fn proxy_backtest_list_bot(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
@@ -5195,7 +5445,7 @@ fn parse_upstream_error(s: &str) -> (u16, String) {
     (502, s.to_string())
 }
 
-fn extract_auth_token(headers: &HeaderMap) -> Result<String, StatusCode> {
+pub(crate) fn extract_auth_token(headers: &HeaderMap) -> Result<String, StatusCode> {
     if let Some(auth_header) = headers
         .get("authorization")
         .and_then(|header| header.to_str().ok())
@@ -5264,7 +5514,20 @@ async fn csrf_middleware(request: Request<Body>, next: Next) -> Result<Response,
     ) || path.starts_with("/api/auth/confirm/")
         || path.starts_with("/api/auth/google/")
         || path.starts_with("/api/auth/x/");
+    // gRPC-Web POSTs (the WASM client → bot-service path) are not CSRF
+    // targets: they require a CORS preflight (non-simple Content-Type
+    // application/grpc-web+proto), which a forged cross-origin form cannot
+    // perform. Without this exemption the browser's gRPC-Web client — which
+    // does not attach the X-CSRF-Token header — gets a 403 from this gate
+    // before the request can reach the backend's BotService.
+    let is_grpc_web = path.starts_with("/epochalquant.bot.")
+        || request
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .and_then(|value| value.to_str().ok())
+            .is_some_and(|ct| ct.starts_with("application/grpc-web"));
     if exempt_auth_path
+        || is_grpc_web
         || path.starts_with("/api/public/")
         || path.starts_with("/api/affiliate/register")
         || path == "/api/log"

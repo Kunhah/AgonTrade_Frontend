@@ -42,51 +42,45 @@ export class JSOwner {
     [Symbol.dispose](): void;
 }
 
+export function __eq_web_start(): void;
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly main: (a: number, b: number) => number;
     readonly __wbg_jsowner_free: (a: number, b: number) => void;
-    readonly __wbg_intounderlyingsink_free: (a: number, b: number) => void;
-    readonly intounderlyingsink_write: (a: number, b: any) => any;
-    readonly intounderlyingsink_close: (a: number) => any;
-    readonly intounderlyingsink_abort: (a: number, b: any) => any;
+    readonly __eq_web_start: () => void;
     readonly __wbg_intounderlyingbytesource_free: (a: number, b: number) => void;
     readonly intounderlyingbytesource_type: (a: number) => number;
     readonly intounderlyingbytesource_autoAllocateChunkSize: (a: number) => number;
-    readonly intounderlyingbytesource_start: (a: number, b: any) => void;
-    readonly intounderlyingbytesource_pull: (a: number, b: any) => any;
+    readonly intounderlyingbytesource_start: (a: number, b: number) => void;
+    readonly intounderlyingbytesource_pull: (a: number, b: number) => number;
     readonly intounderlyingbytesource_cancel: (a: number) => void;
     readonly __wbg_intounderlyingsource_free: (a: number, b: number) => void;
-    readonly intounderlyingsource_pull: (a: number, b: any) => any;
+    readonly intounderlyingsource_pull: (a: number, b: number) => number;
     readonly intounderlyingsource_cancel: (a: number) => void;
-    readonly wasm_bindgen__closure__destroy__h7218a16166f85145: (a: number, b: number) => void;
-    readonly wasm_bindgen__closure__destroy__h0e5316d8d56eb1da: (a: number, b: number) => void;
-    readonly wasm_bindgen__closure__destroy__ha0e0d70fcfde3d57: (a: number, b: number) => void;
-    readonly wasm_bindgen__closure__destroy__hd49482de462e1c82: (a: number, b: number) => void;
-    readonly wasm_bindgen__closure__destroy__h56d96271c5d12cea: (a: number, b: number) => void;
-    readonly wasm_bindgen__closure__destroy__hfaf0c29be94bc644: (a: number, b: number) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h7071b76cfae0ce7f: (a: number, b: number, c: any, d: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h655a0451d37668c0: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen__convert__closures_____invoke__h1033f5ede64fb2c5: (a: number, b: number, c: any, d: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h0f9e88b373c3f577: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures________invoke__hbe0cf4dcc0b6da43: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h3f9b495013052080: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h3f9b495013052080_5: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h3f9b495013052080_6: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__hc7367fe9450a0d6a: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h0f240d6be4eae362: (a: number, b: number) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h569feec14ca3f256: (a: number, b: number) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h60deda0430e6c299: (a: number, b: number) => void;
-    readonly __wbindgen_malloc: (a: number, b: number) => number;
-    readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;
-    readonly __wbindgen_exn_store: (a: number) => void;
-    readonly __externref_table_alloc: () => number;
-    readonly __wbindgen_externrefs: WebAssembly.Table;
-    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
-    readonly __externref_drop_slice: (a: number, b: number) => void;
-    readonly __externref_table_dealloc: (a: number) => void;
+    readonly __wbg_intounderlyingsink_free: (a: number, b: number) => void;
+    readonly intounderlyingsink_write: (a: number, b: number) => number;
+    readonly intounderlyingsink_close: (a: number) => number;
+    readonly intounderlyingsink_abort: (a: number, b: number) => number;
+    readonly __wasm_bindgen_func_elem_7378: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_8546: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_1173: (a: number, b: number) => void;
+    readonly __wasm_bindgen_func_elem_7446: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_7304: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_7304_9: (a: number, b: number, c: number, d: number) => void;
+    readonly __wasm_bindgen_func_elem_1215: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_1215_4: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_1215_5: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_1215_6: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_1107: (a: number, b: number, c: number) => void;
+    readonly __wasm_bindgen_func_elem_1105: (a: number, b: number) => void;
+    readonly __wbindgen_export: (a: number, b: number) => number;
+    readonly __wbindgen_export2: (a: number, b: number, c: number, d: number) => number;
+    readonly __wbindgen_export3: (a: number) => void;
+    readonly __wbindgen_export4: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_add_to_stack_pointer: (a: number) => number;
     readonly __wbindgen_start: () => void;
 }
 

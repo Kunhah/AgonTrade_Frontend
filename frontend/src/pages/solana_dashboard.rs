@@ -27,6 +27,7 @@ use crate::utils::http::rest_json;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::solana_wallet;
 
+use crate::app::Route;
 use crate::i18n::Language;
 use crate::seo::{apply_seo, dashboard_seo};
 
@@ -46,6 +47,29 @@ const PAGE_CSS: &str = r#"
         color: #93a4b8;
         margin: 0 0 1.5rem 0;
         font-size: 0.95rem;
+    }
+    .sol-tabs {
+        display: inline-flex;
+        gap: 0.25rem;
+        padding: 0.25rem;
+        background: rgba(8,14,26,0.6);
+        border: 1px solid rgba(255,255,255,0.06);
+        border-radius: 12px;
+        margin-bottom: 1.25rem;
+    }
+    .sol-tab {
+        padding: 0.45rem 0.95rem;
+        border-radius: 8px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        color: #93a4b8;
+        text-decoration: none;
+        transition: background 120ms ease, color 120ms ease;
+    }
+    .sol-tab:hover { color: #fff; }
+    .sol-tab-active {
+        background: linear-gradient(135deg, rgba(0,182,133,0.18), rgba(76,217,180,0.12));
+        color: #fff;
     }
     .sol-grid {
         display: grid;
@@ -291,8 +315,38 @@ pub fn SolanaDashboardPage(lang: Language) -> Element {
     rsx! {
         style { dangerous_inner_html: "{PAGE_CSS}" }
         div { class: "sol-shell",
+            nav { class: "sol-tabs", "aria-label": "Chain dashboard",
+                Link { class: "sol-tab sol-tab-active", to: Route::SolanaDashboardRoute { lang }, "Solana" }
+                Link { class: "sol-tab", to: Route::EvmDashboardRoute { lang }, "EVM" }
+            }
             div {
                 h1 { class: "sol-h", "Solana Dashboard" }
+                p { class: "sol-sub",
+                    "AUDD-settled trading vault, fees, risk policy, and public treasury — all on Solana mainnet."
+                }
+            }
+
+            ConfigPanel {}
+            TreasuryPanel {}
+            VaultPanel {}
+            ActionPanel {}
+        }
+    }
+}
+
+/// Embeddable Solana panels for use inside the main user dashboard.
+///
+/// Renders the same panels as [`SolanaDashboardPage`] but drops the
+/// standalone page chrome (cross-chain nav + SEO override) so the content
+/// sits naturally inside a dashboard workspace tab.
+#[component]
+pub fn SolanaDashboardEmbed(lang: Language) -> Element {
+    let _ = lang;
+    rsx! {
+        style { dangerous_inner_html: "{PAGE_CSS}" }
+        div { class: "sol-shell",
+            div {
+                h2 { class: "sol-h", "Solana" }
                 p { class: "sol-sub",
                     "AUDD-settled trading vault, fees, risk policy, and public treasury — all on Solana mainnet."
                 }

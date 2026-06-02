@@ -1,28 +1,48 @@
+// Modules below this comment build for *all* targets (web, desktop, mobile).
+// Anything gated with `#[cfg(not(any(target_os = "android", target_os = "ios")))]`
+// is web/desktop-only — marketing landing pages, blog content, etc.
+
 pub mod home;
 pub mod dashboard;
 pub mod solana_dashboard;
+pub mod evm_dashboard;
+pub mod options_dashboard;
 pub mod analytics;
 pub mod agent_chat;
-pub mod blog;
 pub mod vault;
 pub mod register;
 pub mod register_success;
 pub mod login;
 pub mod reset_password;
-pub mod freebies;
-pub mod affiliate;
 pub mod affiliate_earnings;
-pub mod reseller;
 pub mod reseller_earnings;
 pub mod profile;
-pub mod business;
-pub mod business_request;
 pub mod privacy;
 pub mod terms;
 pub mod crypto_checkout;
 pub mod marketplace;
 pub mod backtest;
-pub mod copy_trading;
+
+// Web/desktop-only: marketing & content pages.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod blog;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod freebies;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod affiliate;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod reseller;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod business;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod business_request;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod beginner_guide;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod broker_api_guide;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod bot_json_guide;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod copy_trading;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod download;

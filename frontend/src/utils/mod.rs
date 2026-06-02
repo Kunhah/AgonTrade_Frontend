@@ -6,3 +6,5 @@ pub mod beginner_mode;
 pub mod auth_refresh;
 #[cfg(target_arch = "wasm32")]
 pub mod solana_wallet;
+#[cfg(target_arch = "wasm32")]
+pub mod evm_wallet;

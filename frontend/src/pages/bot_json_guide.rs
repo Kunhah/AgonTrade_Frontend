@@ -307,12 +307,21 @@ const ML_JSON: &str = r#"{
     "ml_weight": 1.0,
     "ml_config": {
       "enabled": true,
-      "feature_keys": ["rsi", "macd", "adx", "vwap"],
+      "model_type": "mlp",
+      "hidden_layers": [16, 8],
+      "activation": "relu",
+      "feature_keys": ["rsi", "macd_hist", "adx", "vwap", "ema_short", "ema_long", "atr", "momentum"],
       "data_timeframe": "1h",
       "horizon": 6,
-      "epochs": 50,
+      "epochs": 200,
       "batch_size": 64,
-      "prediction_threshold": 0.55,
+      "learning_rate": 0.005,
+      "l2_regularization": 0.0001,
+      "validation_split": 0.2,
+      "early_stop_patience": 15,
+      "walk_forward_folds": 4,
+      "feature_importance": true,
+      "prediction_threshold": 0.002,
       "signal_weight": 1.0
     }
   }

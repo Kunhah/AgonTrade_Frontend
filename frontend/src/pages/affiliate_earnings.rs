@@ -278,11 +278,7 @@ pub fn AffiliateEarningsPage(lang: Language) -> Element {
                         p { class: "affiliate-eyebrow", "Affiliate dashboard" }
                         h1 { class: "affiliate-title", { t(language, "page.title") } }
                         p { class: "affiliate-subtitle", { t(language, "page.subtitle") } }
-                        Link {
-                            class: "btn btn-outline-custom",
-                            to: Route::AffiliateRoute { lang: language },
-                            { t(language, "back") }
-                        }
+                        { back_to_affiliate_link(language) }
                     }
                 }
             }
@@ -694,3 +690,17 @@ async fn request_withdrawal(payload: &serde_json::Value) -> Result<(), String> {
         }
     })
 }
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn back_to_affiliate_link(language: Language) -> Element {
+    rsx! {
+        Link {
+            class: "btn btn-outline-custom",
+            to: Route::AffiliateRoute { lang: language },
+            { t(language, "back") }
+        }
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn back_to_affiliate_link(_language: Language) -> Element { rsx!() }

@@ -48,6 +48,9 @@ enum DisplayPricingRegion {
     ColombiaCop,
     ChileClp,
     ArgentinaUsd,
+    CanadaCad,
+    EurozoneEur,
+    AustraliaAud,
 }
 
 fn format_minor_units(
@@ -106,7 +109,59 @@ fn format_region_amount(amount: f64, region: DisplayPricingRegion) -> String {
             let cents = (amount * 100.0).round() as i64;
             format!("US$ {}", format_minor_units(cents, ',', '.', 2))
         }
+        DisplayPricingRegion::CanadaCad => {
+            let cents = (amount * 100.0).round() as i64;
+            format!("CA$ {}", format_minor_units(cents, ',', '.', 2))
+        }
+        DisplayPricingRegion::EurozoneEur => {
+            let cents = (amount * 100.0).round() as i64;
+            format!("€{}", format_minor_units(cents, '.', ',', 2))
+        }
+        DisplayPricingRegion::AustraliaAud => {
+            let cents = (amount * 100.0).round() as i64;
+            format!("A$ {}", format_minor_units(cents, ',', '.', 2))
+        }
     }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn locale_country(locale: &str) -> &str {
+    locale.rsplit(|c| c == '-' || c == '_').next().unwrap_or("")
+}
+
+#[cfg(target_arch = "wasm32")]
+fn is_eurozone_country(code: &str) -> bool {
+    // Eurozone (EU members using EUR) + Andorra, Monaco, San Marino,
+    // Vatican, Montenegro, Kosovo (de facto EUR). Mirrors the backend
+    // region_from_country_code in stripe_payment.rs.
+    matches!(
+        code,
+        "at" | "be"
+            | "hr"
+            | "cy"
+            | "ee"
+            | "fi"
+            | "fr"
+            | "de"
+            | "gr"
+            | "ie"
+            | "it"
+            | "lv"
+            | "lt"
+            | "lu"
+            | "mt"
+            | "nl"
+            | "pt"
+            | "sk"
+            | "si"
+            | "es"
+            | "ad"
+            | "mc"
+            | "sm"
+            | "va"
+            | "me"
+            | "xk"
+    )
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -211,6 +266,86 @@ fn detect_display_pricing_region() -> DisplayPricingRegion {
         )
     {
         DisplayPricingRegion::ArgentinaUsd
+    } else if locale.ends_with("-ca")
+        || locale.ends_with("_ca")
+        || matches!(
+            timezone.as_str(),
+            "America/Toronto"
+                | "America/Montreal"
+                | "America/Vancouver"
+                | "America/Edmonton"
+                | "America/Winnipeg"
+                | "America/Halifax"
+                | "America/St_Johns"
+                | "America/Regina"
+                | "America/Whitehorse"
+                | "America/Yellowknife"
+                | "America/Iqaluit"
+                | "America/Moncton"
+                | "America/Goose_Bay"
+                | "America/Glace_Bay"
+                | "America/Thunder_Bay"
+                | "America/Atikokan"
+                | "America/Dawson"
+                | "America/Dawson_Creek"
+                | "America/Fort_Nelson"
+                | "America/Creston"
+                | "America/Blanc-Sablon"
+                | "America/Swift_Current"
+                | "America/Cambridge_Bay"
+                | "America/Inuvik"
+        )
+    {
+        DisplayPricingRegion::CanadaCad
+    } else if locale.ends_with("-au")
+        || locale.ends_with("_au")
+        || matches!(
+            timezone.as_str(),
+            "Australia/Sydney"
+                | "Australia/Melbourne"
+                | "Australia/Brisbane"
+                | "Australia/Perth"
+                | "Australia/Adelaide"
+                | "Australia/Hobart"
+                | "Australia/Darwin"
+                | "Australia/Currie"
+                | "Australia/Broken_Hill"
+                | "Australia/Lindeman"
+                | "Australia/Lord_Howe"
+                | "Australia/Eucla"
+        )
+    {
+        DisplayPricingRegion::AustraliaAud
+    } else if is_eurozone_country(locale_country(&locale))
+        || matches!(
+            timezone.as_str(),
+            "Europe/Berlin"
+                | "Europe/Paris"
+                | "Europe/Madrid"
+                | "Europe/Rome"
+                | "Europe/Amsterdam"
+                | "Europe/Brussels"
+                | "Europe/Vienna"
+                | "Europe/Lisbon"
+                | "Europe/Dublin"
+                | "Europe/Helsinki"
+                | "Europe/Athens"
+                | "Europe/Bratislava"
+                | "Europe/Ljubljana"
+                | "Europe/Tallinn"
+                | "Europe/Riga"
+                | "Europe/Vilnius"
+                | "Europe/Luxembourg"
+                | "Europe/Malta"
+                | "Europe/Andorra"
+                | "Europe/Monaco"
+                | "Europe/Podgorica"
+                | "Atlantic/Madeira"
+                | "Atlantic/Azores"
+                | "Atlantic/Canary"
+        )
+    {
+        DisplayPricingRegion::EurozoneEur
     } else {
         DisplayPricingRegion::GlobalUsd
     }
@@ -720,6 +855,96 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_value = Some(167.7);
                     plan.annual_amount = "US$ 1,710.54";
                     plan.yearly_hint = Some("US$ 142.55/mo billed annually");
+                }
+                _ => {}
+            }
+        }
+    } else if matches!(current_pricing_region, DisplayPricingRegion::CanadaCad) {
+        for plan in plans.iter_mut() {
+            match plan.id {
+                "basic" => {
+                    plan.monthly_amount = "CA$ 27.70";
+                    plan.monthly_value = Some(27.7);
+                    plan.annual_amount = "CA$ 277.70";
+                    plan.yearly_hint = Some("CA$ 23.14/mo billed annually");
+                }
+                "pro" => {
+                    plan.monthly_amount = "CA$ 77.70";
+                    plan.monthly_value = Some(77.7);
+                    plan.annual_amount = "CA$ 777.70";
+                    plan.yearly_hint = Some("CA$ 64.81/mo billed annually");
+                }
+                "advanced" => {
+                    plan.monthly_amount = "CA$ 147.70";
+                    plan.monthly_value = Some(147.7);
+                    plan.annual_amount = "CA$ 1,477.70";
+                    plan.yearly_hint = Some("CA$ 123.14/mo billed annually");
+                }
+                "vip" => {
+                    plan.monthly_amount = "CA$ 277.70";
+                    plan.monthly_value = Some(277.7);
+                    plan.annual_amount = "CA$ 2,777.70";
+                    plan.yearly_hint = Some("CA$ 231.48/mo billed annually");
+                }
+                _ => {}
+            }
+        }
+    } else if matches!(current_pricing_region, DisplayPricingRegion::EurozoneEur) {
+        for plan in plans.iter_mut() {
+            match plan.id {
+                "basic" => {
+                    plan.monthly_amount = "€27,70";
+                    plan.monthly_value = Some(27.7);
+                    plan.annual_amount = "€277,70";
+                    plan.yearly_hint = Some("€23,14/mo billed annually");
+                }
+                "pro" => {
+                    plan.monthly_amount = "€77,70";
+                    plan.monthly_value = Some(77.7);
+                    plan.annual_amount = "€777,70";
+                    plan.yearly_hint = Some("€64,81/mo billed annually");
+                }
+                "advanced" => {
+                    plan.monthly_amount = "€147,70";
+                    plan.monthly_value = Some(147.7);
+                    plan.annual_amount = "€1.477,70";
+                    plan.yearly_hint = Some("€123,14/mo billed annually");
+                }
+                "vip" => {
+                    plan.monthly_amount = "€277,00";
+                    plan.monthly_value = Some(277.0);
+                    plan.annual_amount = "€2.777,70";
+                    plan.yearly_hint = Some("€231,48/mo billed annually");
+                }
+                _ => {}
+            }
+        }
+    } else if matches!(current_pricing_region, DisplayPricingRegion::AustraliaAud) {
+        for plan in plans.iter_mut() {
+            match plan.id {
+                "basic" => {
+                    plan.monthly_amount = "A$ 27.70";
+                    plan.monthly_value = Some(27.7);
+                    plan.annual_amount = "A$ 277.70";
+                    plan.yearly_hint = Some("A$ 23.14/mo billed annually");
+                }
+                "pro" => {
+                    plan.monthly_amount = "A$ 77.70";
+                    plan.monthly_value = Some(77.7);
+                    plan.annual_amount = "A$ 777.70";
+                    plan.yearly_hint = Some("A$ 64.81/mo billed annually");
+                }
+                "advanced" => {
+                    plan.monthly_amount = "A$ 147.70";
+                    plan.monthly_value = Some(147.7);
+                    plan.annual_amount = "A$ 1,477.70";
+                    plan.yearly_hint = Some("A$ 123.14/mo billed annually");
+                }
+                "vip" => {
+                    plan.monthly_amount = "A$ 277.70";
+                    plan.monthly_value = Some(277.7);
+                    plan.annual_amount = "A$ 2,777.70";
+                    plan.yearly_hint = Some("A$ 231.48/mo billed annually");
                 }
                 _ => {}
             }

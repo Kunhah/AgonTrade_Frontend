@@ -282,56 +282,120 @@ pub fn BusinessPage(lang: Language) -> Element {
             section { class: "biz-section biz-pricing reveal-on-scroll",
                 div { class: "container",
                     h2 { class: "biz-section-title", { t(language, "business.pricing.title") } }
-                    p { class: "biz-section-lede",
-                        { t(language, "business.pricing.lede") }
+                    p { class: "biz-section-lede", { t(language, "business.pricing.lede") } }
+
+                    // Block A — What's in every Business engagement (real, in-code features)
+                    div { class: "biz-offer-grid biz-reveal",
+                        div { class: "biz-offer-included",
+                            span { class: "biz-eyebrow", { t(language, "business.pricing.included.label") } }
+                            ul { class: "biz-price-list biz-included-list",
+                                li { { t(language, "business.pricing.included.item1") } }
+                                li { { t(language, "business.pricing.included.item2") } }
+                                li { { t(language, "business.pricing.included.item3") } }
+                                li { { t(language, "business.pricing.included.item4") } }
+                                li { { t(language, "business.pricing.included.item5") } }
+                                li { { t(language, "business.pricing.included.item6") } }
+                                li { { t(language, "business.pricing.included.item7") } }
+                                li { { t(language, "business.pricing.included.item8") } }
+                                li { { t(language, "business.pricing.included.item9") } }
+                                li { { t(language, "business.pricing.included.item10") } }
+                                li { { t(language, "business.pricing.included.item11") } }
+                                li { { t(language, "business.pricing.included.item12") } }
+                                li { { t(language, "business.pricing.included.item13") } }
+                                li { { t(language, "business.pricing.included.item14") } }
+                                li { { t(language, "business.pricing.included.item15") } }
+                                li { { t(language, "business.pricing.included.item16") } }
+                            }
+                        }
+                        div { class: "biz-offer-tailored",
+                            span { class: "biz-eyebrow biz-eyebrow-gold", { t(language, "business.pricing.tailored.label") } }
+                            p { class: "biz-offer-note", { t(language, "business.pricing.tailored.note") } }
+                            div { class: "biz-tailored-grid",
+                                div { class: "biz-tailored-card",
+                                    span { class: "biz-tag biz-tag-on", { t(language, "business.pricing.tag.available") } }
+                                    h4 { { t(language, "business.pricing.tailored.item1.title") } }
+                                    p { { t(language, "business.pricing.tailored.item1.body") } }
+                                }
+                                div { class: "biz-tailored-card",
+                                    span { class: "biz-tag biz-tag-on", { t(language, "business.pricing.tag.available") } }
+                                    h4 { { t(language, "business.pricing.tailored.item2.title") } }
+                                    p { { t(language, "business.pricing.tailored.item2.body") } }
+                                }
+                                div { class: "biz-tailored-card",
+                                    span { class: "biz-tag biz-tag-on", { t(language, "business.pricing.tag.available") } }
+                                    h4 { { t(language, "business.pricing.tailored.item3.title") } }
+                                    p { { t(language, "business.pricing.tailored.item3.body") } }
+                                }
+                                div { class: "biz-tailored-card",
+                                    span { class: "biz-tag biz-tag-on", { t(language, "business.pricing.tag.available") } }
+                                    h4 { { t(language, "business.pricing.tailored.item4.title") } }
+                                    p { { t(language, "business.pricing.tailored.item4.body") } }
+                                }
+                                div { class: "biz-tailored-card",
+                                    span { class: "biz-tag biz-tag-on", { t(language, "business.pricing.tag.available") } }
+                                    h4 { { t(language, "business.pricing.tailored.item9.title") } }
+                                    p { { t(language, "business.pricing.tailored.item9.body") } }
+                                }
+                                div { class: "biz-tailored-card",
+                                    span { class: "biz-tag biz-tag-on", { t(language, "business.pricing.tag.available") } }
+                                    h4 { { t(language, "business.pricing.tailored.item10.title") } }
+                                    p { { t(language, "business.pricing.tailored.item10.body") } }
+                                }
+                                // Per-desk risk policies — promoted from Roadmap
+                                // to Available when the desks module shipped.
+                                div { class: "biz-tailored-card",
+                                    span { class: "biz-tag biz-tag-on", { t(language, "business.pricing.tag.available") } }
+                                    h4 { { t(language, "business.pricing.tailored.item7.title") } }
+                                    p { { t(language, "business.pricing.tailored.item7.body") } }
+                                }
+                                // SAML SSO — promoted from Roadmap to Available
+                                // when the handshake + JIT provisioning landed.
+                                div { class: "biz-tailored-card",
+                                    span { class: "biz-tag biz-tag-on", { t(language, "business.pricing.tag.available") } }
+                                    h4 { { t(language, "business.pricing.tailored.item8.title") } }
+                                    p { { t(language, "business.pricing.tailored.item8.body") } }
+                                }
+                                // Production SDKs — TypeScript shipped at
+                                // @epochalquant/sdk; Python + Rust follow.
+                                div { class: "biz-tailored-card",
+                                    span { class: "biz-tag biz-tag-on", { t(language, "business.pricing.tag.available") } }
+                                    h4 { { t(language, "business.pricing.tailored.item6.title") } }
+                                    p { { t(language, "business.pricing.tailored.item6.body") } }
+                                }
+                            }
+                        }
                     }
-                    div { class: "biz-grid biz-grid-4",
-                        div { class: "biz-card biz-price-card biz-reveal",
-                            span { class: "biz-price-label", { t(language, "business.pricing.card1.label") } }
-                            h3 { { t(language, "business.pricing.card1.title") } }
-                            p { { t(language, "business.pricing.card1.body") } }
-                            ul { class: "biz-list",
-                                li { { t(language, "business.pricing.card1.list1") } }
-                                li { { t(language, "business.pricing.card1.list2") } }
-                                li { { t(language, "business.pricing.card1.list3") } }
+
+                    // Block B — How we price (the four cost drivers)
+                    div { class: "biz-drivers biz-reveal", style: "animation-delay: 80ms;",
+                        span { class: "biz-eyebrow", { t(language, "business.pricing.drivers.label") } }
+                        div { class: "biz-drivers-grid",
+                            div { class: "biz-driver-card",
+                                span { class: "biz-driver-step", "01" }
+                                h4 { { t(language, "business.pricing.drivers.item1.title") } }
+                                p { { t(language, "business.pricing.drivers.item1.body") } }
                             }
-                            a { class: "btn btn-outline-custom", href: format!("/{}/business/request", language.as_path()), { t(language, "business.pricing.cta_talk") } }
-                        }
-                        div { class: "biz-card biz-price-card biz-reveal", style: "animation-delay: 60ms;",
-                            span { class: "biz-price-label", { t(language, "business.pricing.card2.label") } }
-                            h3 { { t(language, "business.pricing.card2.title") } }
-                            p { { t(language, "business.pricing.card2.body") } }
-                            ul { class: "biz-list",
-                                li { { t(language, "business.pricing.card2.list1") } }
-                                li { { t(language, "business.pricing.card2.list2") } }
-                                li { { t(language, "business.pricing.card2.list3") } }
+                            div { class: "biz-driver-card",
+                                span { class: "biz-driver-step", "02" }
+                                h4 { { t(language, "business.pricing.drivers.item2.title") } }
+                                p { { t(language, "business.pricing.drivers.item2.body") } }
                             }
-                            a { class: "btn btn-outline-custom", href: format!("/{}/business/request", language.as_path()), { t(language, "business.pricing.cta_talk") } }
-                        }
-                        div { class: "biz-card biz-price-card biz-highlight biz-reveal", style: "animation-delay: 120ms;",
-                            span { class: "biz-price-badge", { t(language, "business.pricing.most_popular") } }
-                            span { class: "biz-price-label", { t(language, "business.pricing.card3.label") } }
-                            h3 { { t(language, "business.pricing.card3.title") } }
-                            p { { t(language, "business.pricing.card3.body") } }
-                            ul { class: "biz-list",
-                                li { { t(language, "business.pricing.card3.list1") } }
-                                li { { t(language, "business.pricing.card3.list2") } }
-                                li { { t(language, "business.pricing.card3.list3") } }
-                                li { { t(language, "business.pricing.card3.list4") } }
+                            div { class: "biz-driver-card",
+                                span { class: "biz-driver-step", "03" }
+                                h4 { { t(language, "business.pricing.drivers.item3.title") } }
+                                p { { t(language, "business.pricing.drivers.item3.body") } }
                             }
-                            a { class: "btn btn-primary-custom", href: format!("/{}/business/request", language.as_path()), { t(language, "business.pricing.card3.cta") } }
-                        }
-                        div { class: "biz-card biz-price-card biz-reveal", style: "animation-delay: 180ms;",
-                            span { class: "biz-price-label", { t(language, "business.pricing.card4.label") } }
-                            h3 { { t(language, "business.pricing.card4.title") } }
-                            p { { t(language, "business.pricing.card4.body") } }
-                            ul { class: "biz-list",
-                                li { { t(language, "business.pricing.card4.list1") } }
-                                li { { t(language, "business.pricing.card4.list2") } }
-                                li { { t(language, "business.pricing.card4.list3") } }
+                            div { class: "biz-driver-card",
+                                span { class: "biz-driver-step", "04" }
+                                h4 { { t(language, "business.pricing.drivers.item4.title") } }
+                                p { { t(language, "business.pricing.drivers.item4.body") } }
                             }
-                            a { class: "btn btn-outline-custom", href: format!("/{}/business/request", language.as_path()), { t(language, "business.pricing.cta_talk") } }
                         }
+                    }
+
+                    div { class: "biz-pricing-final biz-reveal", style: "animation-delay: 160ms;",
+                        p { class: "biz-pricing-note", { t(language, "business.pricing.footnote") } }
+                        a { class: "btn btn-primary-custom", href: format!("/{}/business/request", language.as_path()), { t(language, "business.pricing.cta") } }
                     }
                 }
             }

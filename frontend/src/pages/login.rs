@@ -7,6 +7,7 @@ use serde_json::json;
 
 use crate::components::allowance_approval::AllowanceApprovalCard;
 use crate::components::auth_panel::{AuthPanel, AuthSession};
+use crate::components::sso_login_button::SsoLoginButton;
 use crate::i18n::Language;
 use crate::seo::{apply_seo, login_seo};
 use crate::app::Route;
@@ -91,6 +92,7 @@ pub fn LoginPage(lang: Language) -> Element {
                             referrer: allowance_referrer.read().clone(),
                         }
                     }
+                    SsoLoginButton { lang: language }
                     AuthPanel {
                         lang: language,
                         allow_register: true,

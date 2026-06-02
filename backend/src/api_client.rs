@@ -74,6 +74,11 @@ pub struct TradingBotSummary {
     pub winning_trades: i32,
     pub win_rate: f64,
     pub created_at: DateTime<Utc>,
+    /// Human-readable label of the saved API credential the bot uses (e.g.
+    /// "real binance", "test binance"). `None` for legacy bots that pre-date
+    /// the vault. `#[serde(default)]` keeps the field optional on the wire.
+    #[serde(default)]
+    pub credential_label: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -361,7 +366,11 @@ impl ApiClient {
                 );
                 "http://localhost:5001".to_string()
             });
-        tracing::info!(grpc_base_url = %grpc_base_url, "ApiClient initialized");
+        tracing::info!(
+            grpc_base_url = %grpc_base_url,
+            http_base_url = %base_url,
+            "ApiClient initialized"
+        );
         let internal_admin_secret = std::env::var("BOT_INTERNAL_ADMIN_SECRET")
             .ok()
             .or_else(|| std::env::var("INTERNAL_SYNC_SECRET").ok())
@@ -503,9 +512,17 @@ impl ApiClient {
         body: Option<Vec<u8>>,
         headers: HashMap<String, String>,
     ) -> Result<Value, String> {
+        let method_str = method.to_string();
         let method = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| e.to_string())?;
         let url = format!("{}{}", self.base_url.trim_end_matches('/'), path);
-        let mut request = self.client.request(method, url);
+        tracing::info!(
+            method = %method_str,
+            url = %url,
+            base_url = %self.base_url,
+            body_len = body.as_ref().map(|b| b.len()).unwrap_or(0),
+            "http_json: sending request"
+        );
+        let mut request = self.client.request(method, &url);
         for (key, value) in headers {
             request = request.header(&key, &value);
         }
@@ -516,9 +533,29 @@ impl ApiClient {
                     .body(payload);
             }
         }
-        let response = request.send().await.map_err(|e| e.to_string())?;
+        let response = match request.send().await {
+            Ok(r) => r,
+            Err(e) => {
+                tracing::error!(
+                    method = %method_str,
+                    url = %url,
+                    error = %e,
+                    is_connect = e.is_connect(),
+                    is_timeout = e.is_timeout(),
+                    "http_json: send failed"
+                );
+                return Err(e.to_string());
+            }
+        };
         let status = response.status();
         let text = response.text().await.map_err(|e| e.to_string())?;
+        tracing::info!(
+            method = %method_str,
+            url = %url,
+            status = %status,
+            body_len = text.len(),
+            "http_json: upstream responded"
+        );
         if !status.is_success() {
             let detail = serde_json::from_str::<Value>(&text)
                 .ok()
@@ -677,8 +714,32 @@ impl ApiClient {
 
     // Generic authed endpoints returning Value
     pub async fn get_json(&self, token: &str, path: &str) -> Result<Value, String> {
-        self.grpc_json("GET", path, None, self.auth_headers(token))
-            .await
+        let headers = self.auth_headers(token);
+        match self.grpc_json("GET", path, None, headers.clone()).await {
+            Ok(value) => Ok(value),
+            Err(grpc_err) => {
+                tracing::warn!(
+                    path = %path,
+                    error = %grpc_err,
+                    "get_json: gRPC failed, falling back to HTTP"
+                );
+                match self.http_json("GET", path, None, headers).await {
+                    Ok(value) => {
+                        tracing::info!(path = %path, "get_json: HTTP fallback succeeded");
+                        Ok(value)
+                    }
+                    Err(http_err) => {
+                        tracing::error!(
+                            path = %path,
+                            grpc_error = %grpc_err,
+                            http_error = %http_err,
+                            "get_json: both gRPC and HTTP fallback failed"
+                        );
+                        Err(http_err)
+                    }
+                }
+            }
+        }
     }
 
     pub async fn get_admin_json(&self, token: &str, path: &str) -> Result<Value, String> {
@@ -729,13 +790,15 @@ impl ApiClient {
         path: &str,
         payload: &Value,
     ) -> Result<Value, String> {
-        self.grpc_json(
-            "PUT",
-            path,
-            Some(serde_json::to_vec(payload).map_err(|e| e.to_string())?),
-            self.auth_headers(token),
-        )
-        .await
+        let body = serde_json::to_vec(payload).map_err(|e| e.to_string())?;
+        let headers = self.auth_headers(token);
+        match self
+            .grpc_json("PUT", path, Some(body.clone()), headers.clone())
+            .await
+        {
+            Ok(value) => Ok(value),
+            Err(_) => self.http_json("PUT", path, Some(body), headers).await,
+        }
     }
 
     pub async fn put_admin_json(
@@ -756,8 +819,14 @@ impl ApiClient {
     }
 
     pub async fn delete_json(&self, token: &str, path: &str) -> Result<Value, String> {
-        self.grpc_json("DELETE", path, None, self.auth_headers(token))
+        let headers = self.auth_headers(token);
+        match self
+            .grpc_json("DELETE", path, None, headers.clone())
             .await
+        {
+            Ok(value) => Ok(value),
+            Err(_) => self.http_json("DELETE", path, None, headers).await,
+        }
     }
 
     pub async fn delete_admin_json(&self, token: &str, path: &str) -> Result<Value, String> {

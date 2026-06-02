@@ -1,6 +1,13 @@
 <!doctype html>
 <html lang="en">
 <head>
+    <!-- Google Tag Manager -->
+    <script>(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
+    new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
+    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
+    'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
+    })(window,document,'script','dataLayer','GTM-NJ6DC968');</script>
+    <!-- End Google Tag Manager -->
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>EpochalQuant Trading | Automated Crypto Trading Bots</title>
@@ -125,6 +132,10 @@
     <base href="/">
 </head>
 <body>
+    <!-- Google Tag Manager (noscript) -->
+    <noscript><iframe src="https://www.googletagmanager.com/ns.html?id=GTM-NJ6DC968"
+    height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
+    <!-- End Google Tag Manager (noscript) -->
     <noscript>This application requires JavaScript to run.</noscript>
     <div id="main" data-eq-ssr-root></div>
     <div id="eq-client-root" data-eq-client-root></div>
@@ -134,6 +145,11 @@
          lazily on first sign — zero cost on pages that never touch
          the Solana surface. -->
     <script src="/static/solana_wallet_bridge.js?v=2026-05-07"></script>
+    <!-- EVM wallet bridge. Pure EIP-1193 wrapper for MetaMask, Rabby,
+         Coinbase Wallet, Brave, Frame. No external dependency — talks
+         to `window.ethereum` directly, so it costs nothing on pages
+         that never touch the EVM surface. -->
+    <script src="/static/evm_wallet_bridge.js?v=2026-05-21"></script>
     <script type="module" src="/static/bootstrap.js?v=2026-05-12-wasm-mismatch-fix-v1"></script>
 </body>
 </html>

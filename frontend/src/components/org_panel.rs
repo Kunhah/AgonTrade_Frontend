@@ -454,6 +454,60 @@ pub fn OrgPanel(tier: i32) -> Element {
                     }
                 }
             }
+
+            // Per-org workspace panels. Rendered inside the same Fund/
+            // Enterprise gate as the rest of OrgPanel so retail tiers
+            // never see them. Hidden until an org is selected.
+            if !selected_org_id.read().trim().is_empty() {
+                div { style: "margin-top: 1rem;",
+                    crate::components::org_api_keys_panel::OrgApiKeysPanel {
+                        lang: crate::i18n::Language::EnUs,
+                        org_id: selected_org_id.read().clone(),
+                    }
+                }
+                div { style: "margin-top: 1rem;",
+                    crate::components::org_branding_panel::OrgBrandingPanel {
+                        lang: crate::i18n::Language::EnUs,
+                        org_id: selected_org_id.read().clone(),
+                    }
+                }
+                div { style: "margin-top: 1rem;",
+                    crate::components::org_webhooks_panel::OrgWebhooksPanel {
+                        lang: crate::i18n::Language::EnUs,
+                        org_id: selected_org_id.read().clone(),
+                    }
+                }
+                div { style: "margin-top: 1rem;",
+                    crate::components::org_saml_panel::OrgSamlPanel {
+                        lang: crate::i18n::Language::EnUs,
+                        org_id: selected_org_id.read().clone(),
+                    }
+                }
+                div { style: "margin-top: 1rem;",
+                    crate::components::org_desks_panel::OrgDesksPanel {
+                        lang: crate::i18n::Language::EnUs,
+                        org_id: selected_org_id.read().clone(),
+                    }
+                }
+                div { style: "margin-top: 1rem;",
+                    crate::components::org_caps_panel::OrgCapsPanel {
+                        lang: crate::i18n::Language::EnUs,
+                        org_id: selected_org_id.read().clone(),
+                    }
+                }
+                div { style: "margin-top: 1rem;",
+                    crate::components::org_retention_panel::OrgRetentionPanel {
+                        lang: crate::i18n::Language::EnUs,
+                        org_id: selected_org_id.read().clone(),
+                    }
+                }
+                div { style: "margin-top: 1rem;",
+                    crate::components::org_sla_panel::OrgSlaPanel {
+                        lang: crate::i18n::Language::EnUs,
+                        org_id: selected_org_id.read().clone(),
+                    }
+                }
+            }
         }
     }
 }

@@ -16,3 +16,6 @@ dist
 !.env.example
 !**/.env.example
 Cargo.lock
+
+# Stale pre-restructure web bundle backup (not deployed; Docker rebuilds web-dist)
+web-dist.OLD/

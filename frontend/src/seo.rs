@@ -240,6 +240,17 @@ pub fn beginner_guide_seo(lang: Language) -> SeoContent {
     }
 }
 
+pub fn download_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: "Download EpochalQuant for Android | EpochalQuant".to_string(),
+        description: "Sideload the EpochalQuant Android client (arm64) — early test build of the trading UI as a native app.".to_string(),
+        path: page_path(lang, "download"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("download"),
+    }
+}
+
 pub fn copy_trading_seo(lang: Language) -> SeoContent {
     SeoContent {
         title: "Copy trading | EpochalQuant".to_string(),

@@ -38,6 +38,7 @@ fn live_graph_text(lang: Language, key: &'static str) -> &'static str {
     match lang {
         Language::EnUs => match key {
             "connecting" => "Connecting...",
+            "reconnecting" => "Reconnecting...",
             "fetching" => "Fetching history...",
             "offline" => "Offline preview",
             "error" => "Error",
@@ -48,6 +49,7 @@ fn live_graph_text(lang: Language, key: &'static str) -> &'static str {
         },
         Language::PtBr => match key {
             "connecting" => "Conectando...",
+            "reconnecting" => "Reconectando...",
             "fetching" => "Buscando historico...",
             "offline" => "Previa offline",
             "error" => "Erro",
@@ -58,6 +60,7 @@ fn live_graph_text(lang: Language, key: &'static str) -> &'static str {
         },
         Language::Es => match key {
             "connecting" => "Conectando...",
+            "reconnecting" => "Reconectando...",
             "fetching" => "Cargando historial...",
             "offline" => "Vista previa offline",
             "error" => "Error",
@@ -331,7 +334,7 @@ pub fn LiveCandleGraph(
             if attempted_source.peek().as_deref() == Some(source_key.as_str()) {
                 return;
             }
-            attempted_source.set(Some(source_key));
+            attempted_source.set(Some(source_key.clone()));
 
             if let Some(handle_rc) = ws_handle.read().as_ref() {
                 if let Some(handle) = handle_rc.borrow_mut().take() {
@@ -524,11 +527,19 @@ pub fn LiveCandleGraph(
                                     // whatever the bot WS may have already
                                     // populated — this is the user's "longer
                                     // history" expectation for the dashboard.
-                                    let take = !list.is_empty()
-                                        && (candles.read().is_empty()
-                                            || list.len() > candles.read().len());
+                                    // try_read/try_write guard against the component
+                                    // unmounting during the fetch (rapid bot switching
+                                    // drops the signal, and .read()/.set() on a dropped
+                                    // signal panics and aborts the WASM module).
+                                    let Ok(take) = candles.try_read().map(|c| {
+                                        !list.is_empty() && (c.is_empty() || list.len() > c.len())
+                                    }) else {
+                                        return;
+                                    };
                                     if take {
-                                        candles.set(list);
+                                        if let Ok(mut c) = candles.try_write() {
+                                            *c = list;
+                                        }
                                     }
                                 }
                             }
@@ -539,25 +550,99 @@ pub fn LiveCandleGraph(
                         let mut status = connection_status.clone();
                         async move {
                             TimeoutFuture::new(4000).await;
-                            let status_value = *status.read();
-                            if candles.read().is_empty()
+                            // The 4s wait can outlive this component when bots
+                            // are switched or deleted rapidly, which drops these
+                            // signals. Reading a dropped signal panics with
+                            // Dropped(ValueDroppedError) and aborts the whole WASM
+                            // module, so guard every access with try_read/try_write
+                            // and bail out if the component is already gone.
+                            let Ok(status_value) = status.try_read().map(|s| *s) else {
+                                return;
+                            };
+                            let Ok(is_empty) = candles.try_read().map(|c| c.is_empty()) else {
+                                return;
+                            };
+                            if is_empty
                                 && (status_value == live_graph_text(lang, "connecting") || status_value == live_graph_text(lang, "error"))
                             {
-                                candles.set(mock_live_candles());
-                                status.set(live_graph_text(lang, "offline"));
+                                if let Ok(mut c) = candles.try_write() {
+                                    *c = mock_live_candles();
+                                }
+                                if let Ok(mut s) = status.try_write() {
+                                    *s = live_graph_text(lang, "offline");
+                                }
                             }
                         }
                     });
-                    if let Some(handle) = create_bot_ws(
-                        ws_url.clone(),
-                        candles,
-                        connection_status,
-                        on_bot_snapshot.clone(),
-                        max_candles,
-                    ) {
-                        ws_handle.set(Some(Rc::new(RefCell::new(Some(handle)))));
-                    } else {
-                        connection_status.set(live_graph_text(lang, "error"));
+                    // Bot WS with auto-reconnect. `connect` rebuilds the socket
+                    // and stores the fresh handle; the reconnect callback we
+                    // hand to create_bot_ws re-invokes `connect` after a capped
+                    // linear backoff whenever the socket drops abnormally. The
+                    // existing candles/indicators stay on screen meanwhile, so a
+                    // transient 1006 no longer blanks the chart until reload.
+                    {
+                        let ws_url = ws_url.clone();
+                        let on_bot_snapshot = on_bot_snapshot.clone();
+                        let attempts = Rc::new(Cell::new(0u32));
+                        let connect_ref: Rc<RefCell<Option<Rc<RefCell<dyn FnMut()>>>>> =
+                            Rc::new(RefCell::new(None));
+                        let connect_ref_inner = connect_ref.clone();
+                        let mut ws_handle = ws_handle.clone();
+                        let guard_source_key = source_key.clone();
+                        let guard_attempted = attempted_source.clone();
+                        let connect: Rc<RefCell<dyn FnMut()>> = Rc::new(RefCell::new(move || {
+                            // Bail if the user has since switched bots/sources: a
+                            // stale reconnect must not resurrect the old socket
+                            // and clobber the current bot's handle.
+                            if guard_attempted.peek().as_deref() != Some(guard_source_key.as_str()) {
+                                return;
+                            }
+                            // Build the per-attempt reconnect callback fresh each
+                            // time so it never reuses a consumed closure.
+                            let reconnect_cb: Rc<RefCell<dyn FnMut()>> = {
+                                let attempts = attempts.clone();
+                                let connect_ref = connect_ref_inner.clone();
+                                let mut status = connection_status.clone();
+                                Rc::new(RefCell::new(move || {
+                                    let n = attempts.get().saturating_add(1);
+                                    attempts.set(n);
+                                    if n > 8 {
+                                        status.set(live_graph_text(lang, "offline"));
+                                        log_ws("bot", "reconnect giving up after 8 attempts");
+                                        return;
+                                    }
+                                    status.set(live_graph_text(lang, "reconnecting"));
+                                    let delay = (n * 1000).min(10_000);
+                                    log_ws(
+                                        "bot",
+                                        &format!("reconnect scheduled attempt={} delay_ms={}", n, delay),
+                                    );
+                                    let connect_ref = connect_ref.clone();
+                                    spawn_local(async move {
+                                        TimeoutFuture::new(delay).await;
+                                        if let Some(connect) = connect_ref.borrow().as_ref() {
+                                            let connect = connect.clone();
+                                            (connect.borrow_mut())();
+                                        }
+                                    });
+                                }))
+                            };
+                            if let Some(handle) = create_bot_ws(
+                                ws_url.clone(),
+                                candles,
+                                connection_status,
+                                on_bot_snapshot.clone(),
+                                max_candles,
+                                Some(reconnect_cb),
+                                attempts.clone(),
+                            ) {
+                                ws_handle.set(Some(Rc::new(RefCell::new(Some(handle)))));
+                            } else {
+                                connection_status.set(live_graph_text(lang, "error"));
+                            }
+                        }));
+                        *connect_ref.borrow_mut() = Some(connect.clone());
+                        (connect.borrow_mut())();
                     }
                 }
                 DataSource::Mock => {
@@ -1581,6 +1666,13 @@ fn create_bot_ws(
     mut status: Signal<&'static str>,
     on_bot_snapshot: Option<EventHandler<BotRealtimeSnapshot>>,
     max_candles: usize,
+    // Fires on a non-clean close (e.g. code 1006) so the caller can rebuild the
+    // socket with backoff. The live feed should survive a transient drop
+    // instead of going dark until a page reload.
+    on_disconnect: Option<Rc<RefCell<dyn FnMut()>>>,
+    // Shared retry counter: reset to 0 once the socket opens so a later drop
+    // restarts from the shortest backoff rather than the last (long) delay.
+    reconnect_attempts: Rc<Cell<u32>>,
 ) -> Option<WsHandle> {
     log_ws("bot", &format!("connecting url={}", ws_url));
     let ws = match WebSocket::new(&ws_url) {
@@ -1592,10 +1684,14 @@ fn create_bot_ws(
         }
     };
 
-    let on_open = Closure::wrap(Box::new(move || {
-        status.set("Connected");
-        log_ws("bot", "open");
-    }) as Box<dyn FnMut()>);
+    let on_open = {
+        let reconnect_attempts = reconnect_attempts.clone();
+        Closure::wrap(Box::new(move || {
+            reconnect_attempts.set(0);
+            status.set("Connected");
+            log_ws("bot", "open");
+        }) as Box<dyn FnMut()>)
+    };
     ws.set_onopen(Some(on_open.as_ref().unchecked_ref()));
 
     let on_message = Closure::wrap(Box::new(move |e: MessageEvent| {
@@ -1665,7 +1761,6 @@ fn create_bot_ws(
     ws.set_onerror(Some(on_error.as_ref().unchecked_ref()));
 
     let on_close = Closure::wrap(Box::new(move |evt: CloseEvent| {
-        status.set("Disconnected");
         let reason = evt.reason();
         log_ws(
             "bot",
@@ -1676,6 +1771,19 @@ fn create_bot_ws(
                 if reason.is_empty() { "<empty>" } else { reason.as_str() }
             ),
         );
+        // A clean 1000 close means the source changed or the component is
+        // tearing down (the handle's Drop nulls onclose first, so we only get
+        // here for genuine server/network drops). Anything else — notably the
+        // 1006 abnormal closure — should trigger a reconnect rather than
+        // leaving the chart frozen on the last candle until reload.
+        if evt.code() != 1000 {
+            if let Some(reconnect) = on_disconnect.as_ref() {
+                status.set("Disconnected");
+                (reconnect.borrow_mut())();
+                return;
+            }
+        }
+        status.set("Disconnected");
     }) as Box<dyn FnMut(CloseEvent)>);
     ws.set_onclose(Some(on_close.as_ref().unchecked_ref()));
 
