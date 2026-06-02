@@ -2093,6 +2093,61 @@ pub async fn handle_webhook(
                             .apply_delta(&event.id, &event_month, delta)
                             .await;
                     }
+
+                    // Downgrade access on a FULL refund. Partial refunds keep
+                    // access (service was partly paid for). Subscription refunds
+                    // usually also emit CustomerSubscriptionDeleted (which
+                    // downgrades); this covers one-time/standalone refunds. Set
+                    // tier 0 — idempotent. Email is resolved from checkout
+                    // metadata, then the receipt/billing email.
+                    if charge.refunded {
+                        let email = charge
+                            .metadata
+                            .get("user_email")
+                            .filter(|v| !v.is_empty())
+                            .cloned()
+                            .or_else(|| charge.receipt_email.clone())
+                            .or_else(|| charge.billing_details.email.clone())
+                            .filter(|v| !v.is_empty());
+                        match email {
+                            Some(email) => {
+                                if let Err(err) = auth_service
+                                    .set_subscription_tier_by_email(&email, 0)
+                                    .await
+                                {
+                                    tracing::error!(
+                                        "refund: tier downgrade failed for {} (charge {}): {}",
+                                        email,
+                                        charge.id,
+                                        err
+                                    );
+                                    return Err(StatusCode::INTERNAL_SERVER_ERROR);
+                                }
+                                tracing::info!(
+                                    "refund: downgraded {} to tier 0 (full refund, charge {})",
+                                    email,
+                                    charge.id
+                                );
+                                if let Some(sync) = bot_user_sync.as_ref() {
+                                    if let Err(err) =
+                                        sync.set_subscription_tier_by_email(&email, 0).await
+                                    {
+                                        tracing::error!(
+                                            "refund: bot tier downgrade failed for {} (charge {}): {}",
+                                            email,
+                                            charge.id,
+                                            err
+                                        );
+                                        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+                                    }
+                                }
+                            }
+                            None => tracing::warn!(
+                                "refund: full refund on charge {} but no email found to downgrade; manual review needed",
+                                charge.id
+                            ),
+                        }
+                    }
                 }
             }
             EventType::ChargeDisputeCreated => {

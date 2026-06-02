@@ -77,14 +77,58 @@ fn database_url_needs_pg_env_fallback(database_url: &str) -> bool {
     address.to_socket_addrs().is_err()
 }
 
+/// Apply the Postgres TLS policy from the environment.
+///
+/// `DATABASE_SSLMODE` (disable|allow|prefer|require|verify-ca|verify-full)
+/// overrides the connection string; for verify-ca/verify-full set
+/// `DATABASE_SSL_ROOT_CERT`. Production should use `verify-full` so credential
+/// blobs and PII can't traverse the network in plaintext. Unset → warn (rather
+/// than silently allowing sqlx's `prefer` default) but don't force, so non-TLS
+/// local Postgres still works.
+fn apply_ssl(options: PgConnectOptions) -> PgConnectOptions {
+    use sqlx::postgres::PgSslMode;
+    let mut options = options;
+    match env::var("DATABASE_SSLMODE") {
+        Ok(raw) => {
+            let mode = raw.trim().to_ascii_lowercase();
+            let ssl = match mode.as_str() {
+                "disable" => Some(PgSslMode::Disable),
+                "allow" => Some(PgSslMode::Allow),
+                "prefer" => Some(PgSslMode::Prefer),
+                "require" => Some(PgSslMode::Require),
+                "verify-ca" | "verify_ca" => Some(PgSslMode::VerifyCa),
+                "verify-full" | "verify_full" => Some(PgSslMode::VerifyFull),
+                other => {
+                    eprintln!("⚠️  DATABASE_SSLMODE '{other}' unrecognized; keeping sslmode from connection string");
+                    None
+                }
+            };
+            if let Some(ssl) = ssl {
+                options = options.ssl_mode(ssl);
+            }
+        }
+        Err(_) => {
+            eprintln!("⚠️  DATABASE_SSLMODE not set; Postgres TLS not enforced. Set DATABASE_SSLMODE=verify-full (+ DATABASE_SSL_ROOT_CERT) in production.");
+        }
+    }
+    if let Ok(cert) = env::var("DATABASE_SSL_ROOT_CERT") {
+        if !cert.trim().is_empty() {
+            options = options.ssl_root_cert(cert);
+        }
+    }
+    options
+}
+
 pub async fn connect(
     database_url: &str,
     min_connections: u32,
     max_connections: u32,
 ) -> Result<PgPool, sqlx::Error> {
-    let connect_options = PgConnectOptions::from_str(database_url)?
-        .application_name("epochalquant_frontend")
-        .statement_cache_capacity(1000);
+    let connect_options = apply_ssl(
+        PgConnectOptions::from_str(database_url)?
+            .application_name("epochalquant_frontend")
+            .statement_cache_capacity(1000),
+    );
 
     let pool_builder = PgPoolOptions::new()
         .min_connections(min_connections)
