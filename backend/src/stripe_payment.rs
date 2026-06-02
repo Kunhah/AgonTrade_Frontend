@@ -50,9 +50,20 @@ impl StripeService {
                 if !sk.starts_with("sk_test_placeholder")
                     && !ws.starts_with("whsec_placeholder") =>
             {
+                // Treat a set-but-empty env var as absent. Otherwise a
+                // `REPLIT_DEV_DOMAIN=` in the environment returns Ok("") and
+                // short-circuits the APP_BASE_URL fallback, producing a
+                // base_url of "https://" and Stripe-rejected success/cancel
+                // URLs ("https:///payment/success" -> UrlInvalid).
                 let domain = std::env::var("REPLIT_DEV_DOMAIN")
-                    .or_else(|_| std::env::var("APP_BASE_URL"))
-                    .unwrap_or_else(|_| "localhost:5000".to_string());
+                    .ok()
+                    .filter(|s| !s.trim().is_empty())
+                    .or_else(|| {
+                        std::env::var("APP_BASE_URL")
+                            .ok()
+                            .filter(|s| !s.trim().is_empty())
+                    })
+                    .unwrap_or_else(|| "localhost:5000".to_string());
 
                 let base_url = if domain.starts_with("http") {
                     domain
