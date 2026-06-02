@@ -17,6 +17,12 @@ ENV RUSTUP_TOOLCHAIN=1.88.0
 ENV CARGO_NET_RETRY=10
 ENV CARGO_HTTP_TIMEOUT=60
 
+# Bound compile parallelism to keep peak RAM in check on smaller build hosts
+# (the default job count = nproc can OOM a 16 GiB box during the release build
+# + wasm-pack). Override on bigger hosts: --build-arg CARGO_BUILD_JOBS=8
+ARG CARGO_BUILD_JOBS=4
+ENV CARGO_BUILD_JOBS=${CARGO_BUILD_JOBS}
+
 ARG CARGO_INCREMENTAL=0
 ENV CARGO_INCREMENTAL=${CARGO_INCREMENTAL} \
     CARGO_PROFILE_RELEASE_DEBUG=0 \

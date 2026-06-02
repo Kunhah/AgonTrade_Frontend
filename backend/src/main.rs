@@ -630,12 +630,17 @@ async fn main() {
     crypto_service
         .set_business_metrics(business_metrics_service.clone())
         .await;
-    tokio::spawn(crypto_service.clone().run_confirmation_worker());
     let auth_service = Arc::new(
         AuthService::new_from_env(email_service.clone())
             .await
             .expect("Failed to init auth service"),
     );
+    // Wire tier provisioning BEFORE starting the confirmation worker, so a
+    // crypto payment that confirms immediately still upgrades the customer.
+    crypto_service
+        .set_tier_granters(auth_service.clone(), bot_user_sync.clone())
+        .await;
+    tokio::spawn(crypto_service.clone().run_confirmation_worker());
     let affiliate_service = Arc::new(
         AffiliateService::new_from_env()
             .await

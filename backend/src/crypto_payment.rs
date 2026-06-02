@@ -179,7 +179,10 @@ impl std::fmt::Display for CryptoGatewayError {
     }
 }
 
-#[derive(Debug, Clone)]
+// No `Debug` derive: this holds Arc<RwLock<Option<Arc<AuthService>>>> /
+// BotUserSyncService for tier provisioning, neither of which implements Debug,
+// and the service is never debug-printed. Clone is kept (used to spawn workers).
+#[derive(Clone)]
 pub struct CryptoPaymentService {
     config: Arc<CryptoGatewayConfig>,
     client: Client,
@@ -189,6 +192,28 @@ pub struct CryptoPaymentService {
     scan_cursors: Arc<RwLock<HashMap<String, ScanCursor>>>,
     store: Arc<CryptoPaymentStore>,
     business_metrics: Arc<RwLock<Option<Arc<crate::business_metrics::BusinessMetricsService>>>>,
+    // Tier provisioning on confirmed crypto payment. Without these, a confirmed
+    // crypto invoice records revenue but never grants the customer their tier
+    // (money collected, nothing delivered). Wired at startup via
+    // set_tier_granters(); mirror of the Stripe webhook's grant.
+    auth_service: Arc<RwLock<Option<Arc<AuthService>>>>,
+    bot_user_sync: Arc<RwLock<Option<Arc<crate::bot_user_sync::BotUserSyncService>>>>,
+}
+
+/// Map a tier key (e.g. "basic", "pro") to its numeric tier. Period-independent
+/// and kept in sync with `stripe_payment::get_tier_price`'s tier numbers so the
+/// crypto and Stripe paths grant identical tiers.
+fn tier_number_from_key(tier: &str) -> i32 {
+    match tier.trim().to_ascii_lowercase().as_str() {
+        "free" | "starter" => 0,
+        "basic" => 1,
+        "pro" => 2,
+        "advanced" => 3,
+        "vip" => 4,
+        "fund" => 5,
+        "enterprise" => 6,
+        _ => 0,
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -281,6 +306,8 @@ impl CryptoPaymentService {
             scan_cursors: Arc::new(RwLock::new(scan_cursors)),
             store,
             business_metrics: Arc::new(RwLock::new(None)),
+            auth_service: Arc::new(RwLock::new(None)),
+            bot_user_sync: Arc::new(RwLock::new(None)),
         })
     }
 
@@ -290,6 +317,17 @@ impl CryptoPaymentService {
     ) {
         let mut guard = self.business_metrics.write().await;
         *guard = Some(service);
+    }
+
+    /// Wire the services used to grant a customer's tier when a crypto payment
+    /// confirms. Call once at startup, alongside set_business_metrics.
+    pub async fn set_tier_granters(
+        &self,
+        auth_service: Arc<AuthService>,
+        bot_user_sync: Option<Arc<crate::bot_user_sync::BotUserSyncService>>,
+    ) {
+        *self.auth_service.write().await = Some(auth_service);
+        *self.bot_user_sync.write().await = bot_user_sync;
     }
 
     pub async fn create_intent(
@@ -637,6 +675,75 @@ impl CryptoPaymentService {
                     delta.mrr = monthly_amount;
                     delta.arr = monthly_amount * 12.0;
                     let _ = metrics_service.apply_delta(&event_id, &month, delta).await;
+                }
+
+                // Grant the purchased tier. This is the crypto-path equivalent
+                // of the Stripe webhook's tier provisioning; without it, the
+                // customer pays and is never upgraded. Runs once on the
+                // confirmed transition (whichever fires first: a user status
+                // poll or the background confirmation worker). The underlying
+                // set_subscription_tier_by_email is idempotent.
+                let email = intent
+                    .user_email
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|e| !e.is_empty());
+                let tier_key = intent
+                    .tier_name
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|t| !t.is_empty());
+                match (email, tier_key) {
+                    (Some(email), Some(tier_key)) => {
+                        let tier = tier_number_from_key(tier_key);
+                        let auth = { self.auth_service.read().await.clone() };
+                        match auth {
+                            Some(auth) => match auth
+                                .set_subscription_tier_by_email(email, tier)
+                                .await
+                            {
+                                Ok(_) => {
+                                    tracing::info!(
+                                        "crypto: granted tier {} ({}) to {} (invoice {})",
+                                        tier,
+                                        tier_key,
+                                        email,
+                                        intent.id
+                                    );
+                                    let sync = { self.bot_user_sync.read().await.clone() };
+                                    if let Some(sync) = sync {
+                                        if let Err(err) = sync
+                                            .set_subscription_tier_by_email(email, tier)
+                                            .await
+                                        {
+                                            tracing::error!(
+                                                "crypto: bot tier sync failed for {} (invoice {}): {} — auth tier set, bot mirror out of sync",
+                                                email,
+                                                intent.id,
+                                                err
+                                            );
+                                        }
+                                    }
+                                }
+                                Err(err) => {
+                                    tracing::error!(
+                                        "crypto: tier provisioning FAILED for {} (invoice {}, paid, NOT upgraded): {}",
+                                        email,
+                                        intent.id,
+                                        err
+                                    );
+                                }
+                            },
+                            None => tracing::error!(
+                                "crypto: tier granters not wired; invoice {} confirmed but tier NOT granted",
+                                intent.id
+                            ),
+                        }
+                    }
+                    _ => tracing::warn!(
+                        "crypto: confirmed invoice {} missing user_email/tier_name; no tier granted",
+                        intent.id
+                    ),
                 }
             }
         }
