@@ -21,7 +21,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 use stripe::{
-    BillingPortalSession, CheckoutSession, CheckoutSessionMode, Client, CreateBillingPortalSession,
+    BillingPortalSession, Charge, CheckoutSession, CheckoutSessionMode, Client, CreateBillingPortalSession,
     CreateCheckoutSession, CreateCheckoutSessionDiscounts, CreateCheckoutSessionLineItems,
     CreateCheckoutSessionLineItemsPriceData, CreateCheckoutSessionLineItemsPriceDataRecurring,
     CreateCheckoutSessionLineItemsPriceDataRecurringInterval,
@@ -2165,6 +2165,78 @@ pub async fn handle_webhook(
                         let _ = business_metrics
                             .apply_delta(&event.id, &event_month, delta)
                             .await;
+                    }
+
+                    // A chargeback is a strong revoke signal — downgrade access.
+                    // Dispute objects carry no account email, so resolve it from
+                    // the dispute metadata, else fetch the disputed charge from
+                    // Stripe and read its checkout/receipt/billing email.
+                    let charge_id = dispute.charge.id();
+                    let email = match dispute
+                        .metadata
+                        .get("user_email")
+                        .filter(|v| !v.is_empty())
+                        .cloned()
+                    {
+                        Some(e) => Some(e),
+                        None => match Charge::retrieve(&stripe_service.client, &charge_id, &[]).await
+                        {
+                            Ok(charge) => charge
+                                .metadata
+                                .get("user_email")
+                                .filter(|v| !v.is_empty())
+                                .cloned()
+                                .or_else(|| charge.receipt_email.clone())
+                                .or_else(|| charge.billing_details.email.clone())
+                                .filter(|v| !v.is_empty()),
+                            Err(err) => {
+                                tracing::error!(
+                                    "dispute: failed to retrieve charge {} (dispute {}): {}",
+                                    charge_id,
+                                    dispute.id,
+                                    err
+                                );
+                                None
+                            }
+                        },
+                    };
+                    match email {
+                        Some(email) => {
+                            if let Err(err) = auth_service
+                                .set_subscription_tier_by_email(&email, 0)
+                                .await
+                            {
+                                tracing::error!(
+                                    "dispute: tier downgrade failed for {} (dispute {}): {}",
+                                    email,
+                                    dispute.id,
+                                    err
+                                );
+                                return Err(StatusCode::INTERNAL_SERVER_ERROR);
+                            }
+                            tracing::info!(
+                                "dispute: downgraded {} to tier 0 (chargeback, dispute {})",
+                                email,
+                                dispute.id
+                            );
+                            if let Some(sync) = bot_user_sync.as_ref() {
+                                if let Err(err) =
+                                    sync.set_subscription_tier_by_email(&email, 0).await
+                                {
+                                    tracing::error!(
+                                        "dispute: bot tier downgrade failed for {} (dispute {}): {}",
+                                        email,
+                                        dispute.id,
+                                        err
+                                    );
+                                    return Err(StatusCode::INTERNAL_SERVER_ERROR);
+                                }
+                            }
+                        }
+                        None => tracing::warn!(
+                            "dispute: chargeback on dispute {} but no email found to downgrade; manual review needed",
+                            dispute.id
+                        ),
                     }
                 }
             }
