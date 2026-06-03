@@ -1677,6 +1677,58 @@ impl AuthService {
         Ok(true)
     }
 
+    /// Revoke access (tier 0) while preserving the prior paid tier in
+    /// `restore_tier`, so it can be reinstated if a chargeback is later won.
+    /// Only stashes a positive prior tier, and never overwrites an existing
+    /// pending stash (safe under repeat/duplicate dispute events). Admins are
+    /// never repriced. Returns false if the user doesn't exist or is an admin.
+    pub async fn revoke_tier_preserving_restore(&self, email: &str) -> Result<bool, AuthError> {
+        let user = match self.fetch_user_by_email(email).await? {
+            Some(user) => user,
+            None => return Ok(false),
+        };
+        if is_admin_user(&user) {
+            return Ok(false);
+        }
+        let now = Utc::now();
+        sqlx::query(
+            "UPDATE users SET \
+                restore_tier = CASE WHEN tier > 0 AND restore_tier IS NULL THEN tier ELSE restore_tier END, \
+                tier = 0, is_active = TRUE, updated_at = $1 \
+             WHERE id = $2",
+        )
+        .bind(now)
+        .bind(user.id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(true)
+    }
+
+    /// Reinstate the tier stashed by `revoke_tier_preserving_restore` (e.g. on
+    /// a won chargeback) and clear the stash. Returns the restored tier, or
+    /// None if nothing was pending.
+    pub async fn restore_tier_after_dispute(&self, email: &str) -> Result<Option<i32>, AuthError> {
+        let user = match self.fetch_user_by_email(email).await? {
+            Some(user) => user,
+            None => return Ok(None),
+        };
+        if is_admin_user(&user) {
+            return Ok(None);
+        }
+        let now = Utc::now();
+        let row = sqlx::query(
+            "UPDATE users SET tier = restore_tier, restore_tier = NULL, is_active = TRUE, updated_at = $1 \
+             WHERE id = $2 AND restore_tier IS NOT NULL RETURNING tier",
+        )
+        .bind(now)
+        .bind(user.id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(row.map(|r| r.get::<i32, _>("tier")))
+    }
+
     pub async fn list_users_for_mirror(&self) -> Result<Vec<UserMirrorRecord>, AuthError> {
         let rows = sqlx::query(
             r#"
@@ -2641,6 +2693,9 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS consented_at TIMESTAMPTZ",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS consent_ip TEXT",
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS consent_user_agent TEXT",
+        // Tier to restore if a chargeback is later won. Set when a dispute
+        // revokes access; cleared on restore. NULL when nothing is pending.
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS restore_tier INTEGER",
     ] {
         sqlx::query(statement)
             .execute(pool)

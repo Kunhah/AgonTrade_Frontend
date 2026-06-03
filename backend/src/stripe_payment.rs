@@ -25,7 +25,7 @@ use stripe::{
     CreateCheckoutSession, CreateCheckoutSessionDiscounts, CreateCheckoutSessionLineItems,
     CreateCheckoutSessionLineItemsPriceData, CreateCheckoutSessionLineItemsPriceDataRecurring,
     CreateCheckoutSessionLineItemsPriceDataRecurringInterval,
-    CreateCheckoutSessionSubscriptionData, Currency, Customer, EventObject, EventType,
+    CreateCheckoutSessionSubscriptionData, Currency, Customer, DisputeStatus, EventObject, EventType,
     ListCustomers, ListPromotionCodes, Price, PromotionCode, Subscription, UpdateSubscription,
     Webhook,
 };
@@ -2202,8 +2202,10 @@ pub async fn handle_webhook(
                     };
                     match email {
                         Some(email) => {
+                            // Preserve the prior tier so it can be reinstated if
+                            // the chargeback is later won (charge.dispute.closed).
                             if let Err(err) = auth_service
-                                .set_subscription_tier_by_email(&email, 0)
+                                .revoke_tier_preserving_restore(&email)
                                 .await
                             {
                                 tracing::error!(
@@ -2237,6 +2239,97 @@ pub async fn handle_webhook(
                             "dispute: chargeback on dispute {} but no email found to downgrade; manual review needed",
                             dispute.id
                         ),
+                    }
+                }
+            }
+            EventType::ChargeDisputeClosed => {
+                if let EventObject::Dispute(dispute) = event.data.object {
+                    // Reinstate access only when the chargeback was WON — undo
+                    // the revoke from dispute.created. A lost dispute leaves the
+                    // user at tier 0.
+                    if matches!(dispute.status, DisputeStatus::Won) {
+                        let charge_id = dispute.charge.id();
+                        let email = match dispute
+                            .metadata
+                            .get("user_email")
+                            .filter(|v| !v.is_empty())
+                            .cloned()
+                        {
+                            Some(e) => Some(e),
+                            None => match Charge::retrieve(&stripe_service.client, &charge_id, &[])
+                                .await
+                            {
+                                Ok(charge) => charge
+                                    .metadata
+                                    .get("user_email")
+                                    .filter(|v| !v.is_empty())
+                                    .cloned()
+                                    .or_else(|| charge.receipt_email.clone())
+                                    .or_else(|| charge.billing_details.email.clone())
+                                    .filter(|v| !v.is_empty()),
+                                Err(err) => {
+                                    tracing::error!(
+                                        "dispute won: failed to retrieve charge {} (dispute {}): {}",
+                                        charge_id,
+                                        dispute.id,
+                                        err
+                                    );
+                                    None
+                                }
+                            },
+                        };
+                        match email {
+                            Some(email) => match auth_service
+                                .restore_tier_after_dispute(&email)
+                                .await
+                            {
+                                Ok(Some(tier)) => {
+                                    tracing::info!(
+                                        "dispute won: restored {} to tier {} (dispute {})",
+                                        email,
+                                        tier,
+                                        dispute.id
+                                    );
+                                    if let Some(sync) = bot_user_sync.as_ref() {
+                                        if let Err(err) =
+                                            sync.set_subscription_tier_by_email(&email, tier).await
+                                        {
+                                            tracing::error!(
+                                                "dispute won: bot tier restore failed for {} (dispute {}): {}",
+                                                email,
+                                                dispute.id,
+                                                err
+                                            );
+                                            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+                                        }
+                                    }
+                                }
+                                Ok(None) => tracing::info!(
+                                    "dispute won: nothing pending to restore for {} (dispute {})",
+                                    email,
+                                    dispute.id
+                                ),
+                                Err(err) => {
+                                    tracing::error!(
+                                        "dispute won: tier restore failed for {} (dispute {}): {}",
+                                        email,
+                                        dispute.id,
+                                        err
+                                    );
+                                    return Err(StatusCode::INTERNAL_SERVER_ERROR);
+                                }
+                            },
+                            None => tracing::warn!(
+                                "dispute won: dispute {} but no email found to restore; manual review needed",
+                                dispute.id
+                            ),
+                        }
+                    } else {
+                        tracing::info!(
+                            "dispute closed (status {:?}) for dispute {}; access stays revoked",
+                            dispute.status,
+                            dispute.id
+                        );
                     }
                 }
             }
