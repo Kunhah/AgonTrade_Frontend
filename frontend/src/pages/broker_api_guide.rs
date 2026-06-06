@@ -197,7 +197,7 @@ pub fn BrokerApiGuidePage(lang: Language) -> Element {
                         "{copy.footer_intro} "
                         a { href: format!("/{}/dashboard", language.as_path()), class: "bag-footer-link", "{copy.footer_dashboard_label}" }
                         " {copy.footer_separator} "
-                        a { href: format!("/{}/copy-trading", language.as_path()), class: "bag-footer-link", "{copy.footer_copy_label}" }
+                        a { href: format!("/{}/trading-presets", language.as_path()), class: "bag-footer-link", "{copy.footer_copy_label}" }
                         "."
                     }
                 }
@@ -484,7 +484,7 @@ const PAGE_EN: PageCopy = PageCopy {
     footer_intro: "Done?",
     footer_dashboard_label: "Add your key on the dashboard",
     footer_separator: "·",
-    footer_copy_label: "or pick a leader to copy",
+    footer_copy_label: "or apply a trading preset",
     brokers: &[
         &BINANCE_SPOT_EN,
         &BINANCE_FUTURES_EN,

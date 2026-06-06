@@ -1775,7 +1775,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                         div { style: "font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.08em;", "Step 3" }
                                                         h5 { style: "margin: 0.15rem 0 0; color: var(--text-light);", "Pick your tier" }
                                                     }
-                                                    span { style: "color: var(--text-muted); font-size: 0.88rem;", "All plans include the public copy-trading pool." }
+                                                    span { style: "color: var(--text-muted); font-size: 0.88rem;", "All plans include the public trading presets pool." }
                                                 }
                                                 div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem;" ,
                                                     for plan in plans.clone() {

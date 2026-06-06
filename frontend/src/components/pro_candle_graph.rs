@@ -406,6 +406,13 @@ pub fn ProCandleGraph(
                         move |evt: WheelEvent| {
                             evt.stop_propagation();
                             evt.prevent_default();
+                            // Zooming needs at least MIN_VISIBLE_CANDLES of data; with fewer
+                            // (e.g. the offline preview's empty series) the clamp below would be
+                            // clamp(5.0, 0.0) and f64::clamp panics on min > max, taking the SPA
+                            // down with a BorrowMutError cascade. Nothing to zoom — bail.
+                            if (total_len as f64) < MIN_VISIBLE_CANDLES {
+                                return;
+                            }
                             let Some((svg_x, _)) = svg_point_from_wheel(&evt, height_f) else {
                                 return;
                             };

@@ -1,6 +1,6 @@
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
-use crate::i18n::Language;
+use crate::i18n::{t, Language};
 use crate::utils::navigation::validated_wallet_uri;
 use serde_json;
 use crate::utils::grpc_proxy::grpc_json;
@@ -25,6 +25,7 @@ struct CryptoInvoice {
 
 #[component]
 pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
+    let language = lang;
     let invoice = use_signal(|| Option::<CryptoInvoice>::None);
     let status = use_signal(|| "awaiting_payment".to_string());
     let status_note = use_signal(|| Option::<String>::None);
@@ -57,7 +58,7 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
 
             if !is_safe_invoice_id(&invoice_id) {
                 status.set("invalid_invoice_id".to_string());
-                status_note.set(Some("Invalid invoice identifier format.".to_string()));
+                status_note.set(Some(t(language, "errors.crypto_checkout.invalid_invoice_id").to_string()));
                 failed.set(true);
                 return;
             }
@@ -74,7 +75,7 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
                         continue;
                     }
 
-                    match fetch_status(&invoice_id).await {
+                    match fetch_status(language, &invoice_id).await {
                         Ok((state, reason)) => {
                             status.set(state.clone());
                             status_note.set(reason.clone());
@@ -96,7 +97,11 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
                             }
                         }
                         Err(err) => {
-                            status_note.set(Some(format!("Network error: {}", err)));
+                            status_note.set(Some(format!(
+                                "{} {}",
+                                t(language, "errors.crypto_checkout.network_error"),
+                                err
+                            )));
                         }
                     }
 
@@ -162,7 +167,7 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
                                 } else {
                                     rsx! {
                                         p { class: "text-warning",
-                                            "Wallet link unavailable for this invoice."
+                                            { t(language, "errors.crypto_checkout.wallet_link_unavailable") }
                                         }
                                     }
                                 }
@@ -170,7 +175,7 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
                         }
                     } else {
                         div { class: "glass-card", style: "padding: 24px;",
-                            p { "Payment details are loading or unavailable." }
+                            p { { t(language, "errors.crypto_checkout.details_unavailable") } }
                         }
                     }
 
@@ -180,7 +185,7 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
 
                         if status() == "awaiting_payment" {
                             div { class: "alert alert-info",
-                                "Waiting for payment confirmation..."
+                                { t(language, "errors.crypto_checkout.awaiting_payment") }
                             }
                         }
 
@@ -192,19 +197,19 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
 
                         if confirmed() {
                             div { class: "alert alert-success",
-                                "Payment confirmed. Thank you!"
+                                { t(language, "errors.crypto_checkout.payment_confirmed") }
                             }
                         }
 
                         if failed() {
                             div { class: "alert alert-danger",
-                                "Payment failed. Please try again."
+                                { t(language, "errors.crypto_checkout.payment_failed") }
                             }
                         }
 
                         if expired() {
                             div { class: "alert alert-warning",
-                                "Payment expired. Please create a new invoice."
+                                { t(language, "errors.crypto_checkout.payment_expired") }
                             }
                         }
                     }
@@ -247,9 +252,9 @@ fn get_invoice_from_storage(_invoice_id: &str) -> Option<CryptoInvoice> {
 // API
 // ------------------------
 
-async fn fetch_status(invoice_id: &str) -> Result<(String, Option<String>), String> {
+async fn fetch_status(language: Language, invoice_id: &str) -> Result<(String, Option<String>), String> {
     if !is_safe_invoice_id(invoice_id) {
-        return Err("Invalid invoice identifier format.".to_string());
+        return Err(t(language, "errors.crypto_checkout.invalid_invoice_id").to_string());
     }
 
     let url = format!("/api/payment/crypto/status/{invoice_id}");

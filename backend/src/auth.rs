@@ -36,6 +36,11 @@ pub struct LoginRequest {
     pub email_otp_code: Option<String>,
     pub totp_code: Option<String>,
     pub machine_fingerprint: Option<String>,
+    /// Cloudflare Turnstile token, sent by the frontend once the captcha widget
+    /// is shown (after repeated login failures). Verified server-side when
+    /// present; see [`crate::turnstile`].
+    #[serde(default)]
+    pub cf_turnstile_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -48,6 +53,10 @@ pub struct RegisterRequest {
     pub privacy_accepted: bool,
     pub risk_acknowledged: bool,
     pub consent_language: Option<String>,
+    /// Cloudflare Turnstile token from the registration captcha. Verified
+    /// server-side; see [`crate::turnstile`].
+    #[serde(default)]
+    pub cf_turnstile_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -79,6 +88,10 @@ pub struct TrialActivateRequest {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PasswordResetRequest {
     pub email: String,
+    /// Cloudflare Turnstile token from the password-reset captcha. Verified
+    /// server-side; see [`crate::turnstile`].
+    #[serde(default)]
+    pub cf_turnstile_token: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -564,6 +577,9 @@ impl AuthService {
             return Err(err);
         }
 
+        self.record_subscription_event(user_id, &email, 0, 0, "signup", "signup", None)
+            .await;
+
         Ok(RegisterResponse {
             success: true,
             message: "Account created. Check your email to confirm.".into(),
@@ -984,6 +1000,17 @@ impl AuthService {
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
 
+        self.record_subscription_event(
+            user.id,
+            &email,
+            user.tier.as_i32(),
+            trial_tier_i32,
+            "trial_start",
+            "trial",
+            None,
+        )
+        .await;
+
         if let Err(err) = self
             .email_service
             .send_trial_sequence_email(&email, &user.username, TrialEmailDay::Day0)
@@ -1359,6 +1386,66 @@ impl AuthService {
         })
     }
 
+    /// Like [`Self::get_user_identity`], but additionally binds admin sessions to
+    /// the device they logged in from. If the caller is an admin and BOTH the
+    /// request IP and the machine fingerprint differ from the values captured at
+    /// the admin's last login, the token is treated as invalid — a stolen admin
+    /// JWT replayed from another machine on another network is rejected.
+    ///
+    /// The `ip_changed && fp_changed` rule mirrors the device-change gate already
+    /// enforced during `login()`, and uses the same fail-open-on-missing
+    /// semantics: if either stored value is absent (e.g. a legacy admin that
+    /// never recorded a fingerprint) or the request omits the fingerprint header,
+    /// that half is treated as "unchanged" so we never lock out a legitimate
+    /// admin over missing data. Non-admins are unaffected.
+    pub async fn get_admin_identity_device_bound(
+        &self,
+        token: &str,
+        request_ip: Option<&str>,
+        machine_fingerprint: Option<&str>,
+    ) -> Result<UserIdentity, AuthError> {
+        let claims = validate_access_token(token)?;
+        let user = self
+            .fetch_user(&claims.username)
+            .await?
+            .ok_or(AuthError::InvalidCredentials)?;
+        self.assert_access_token_active(&claims, &user)?;
+        if !user.is_active {
+            return Err(AuthError::InvalidCredentials);
+        }
+        let is_admin = is_admin_user(&user);
+        if is_admin {
+            let normalized_ip = normalize_ip(request_ip.map(str::to_string));
+            let normalized_fp = normalize_fingerprint(machine_fingerprint.map(str::to_string));
+            let ip_changed = user
+                .last_login_ip
+                .as_ref()
+                .zip(normalized_ip.as_ref())
+                .map(|(old, new)| old != new)
+                .unwrap_or(false);
+            let fp_changed = user
+                .last_machine_fingerprint
+                .as_ref()
+                .zip(normalized_fp.as_ref())
+                .map(|(old, new)| old != new)
+                .unwrap_or(false);
+            if ip_changed && fp_changed {
+                tracing::warn!(
+                    user_id = %user.id,
+                    "admin token rejected: request IP and machine fingerprint both changed since last login"
+                );
+                return Err(AuthError::InvalidCredentials);
+            }
+        }
+        Ok(UserIdentity {
+            user_id: user.id,
+            username: user.username,
+            email: user.email,
+            tier: user.tier.as_i32(),
+            is_admin,
+        })
+    }
+
     pub async fn user_has_active_subscription_by_email(
         &self,
         email: &str,
@@ -1618,7 +1705,23 @@ impl AuthService {
         .await;
 
         match result {
-            Ok(_) => Ok(()),
+            Ok(_) => {
+                let from_tier = user.tier.as_i32();
+                if next_tier != from_tier {
+                    let event_type = classify_tier_transition(from_tier, next_tier);
+                    self.record_subscription_event(
+                        user.id,
+                        &next_email,
+                        from_tier,
+                        next_tier,
+                        event_type,
+                        "admin",
+                        None,
+                    )
+                    .await;
+                }
+                Ok(())
+            }
             Err(err) if is_unique_violation(&err) => Err(AuthError::AlreadyExists(
                 "Username or email already exists".into(),
             )),
@@ -1652,10 +1755,49 @@ impl AuthService {
         self.delete_user_by_id(user_id).await
     }
 
+    /// Append a row to `subscription_events`. Best-effort: a failure here is
+    /// logged but never fails the tier change itself, since these events feed
+    /// analytics, not billing.
+    async fn record_subscription_event(
+        &self,
+        user_id: Uuid,
+        email: &str,
+        from_tier: i32,
+        to_tier: i32,
+        event_type: &str,
+        source: &str,
+        billing_period: Option<&str>,
+    ) {
+        let result = sqlx::query(
+            "INSERT INTO subscription_events \
+                (user_id, user_email, event_type, from_tier, to_tier, billing_period, source, occurred_at) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, NOW())",
+        )
+        .bind(user_id)
+        .bind(email)
+        .bind(event_type)
+        .bind(from_tier)
+        .bind(to_tier)
+        .bind(billing_period)
+        .bind(source)
+        .execute(&self.pool)
+        .await;
+        if let Err(err) = result {
+            tracing::warn!(
+                event_type,
+                source,
+                "failed to record subscription_event: {}",
+                err
+            );
+        }
+    }
+
     pub async fn set_subscription_tier_by_email(
         &self,
         email: &str,
         tier: i32,
+        source: &str,
+        billing_period: Option<&str>,
     ) -> Result<bool, AuthError> {
         let user = match self.fetch_user_by_email(email).await? {
             Some(user) => user,
@@ -1666,6 +1808,7 @@ impl AuthService {
                 "Admin users cannot be repriced via subscriptions".into(),
             ));
         }
+        let from_tier = user.tier.as_i32();
         let now = Utc::now();
         sqlx::query("UPDATE users SET tier = $1, is_active = TRUE, updated_at = $2 WHERE id = $3")
             .bind(tier)
@@ -1674,6 +1817,19 @@ impl AuthService {
             .execute(&self.pool)
             .await
             .map_err(|e| AuthError::Database(e.to_string()))?;
+        if !(from_tier == 0 && tier == 0) {
+            let event_type = classify_tier_transition(from_tier, tier);
+            self.record_subscription_event(
+                user.id,
+                email,
+                from_tier,
+                tier,
+                event_type,
+                source,
+                billing_period,
+            )
+            .await;
+        }
         Ok(true)
     }
 
@@ -1690,6 +1846,7 @@ impl AuthService {
         if is_admin_user(&user) {
             return Ok(false);
         }
+        let from_tier = user.tier.as_i32();
         let now = Utc::now();
         sqlx::query(
             "UPDATE users SET \
@@ -1702,6 +1859,12 @@ impl AuthService {
         .execute(&self.pool)
         .await
         .map_err(|e| AuthError::Database(e.to_string()))?;
+        if from_tier > 0 {
+            self.record_subscription_event(
+                user.id, email, from_tier, 0, "cancel", "dispute", None,
+            )
+            .await;
+        }
         Ok(true)
     }
 
@@ -1726,7 +1889,14 @@ impl AuthService {
         .fetch_optional(&self.pool)
         .await
         .map_err(|e| AuthError::Database(e.to_string()))?;
-        Ok(row.map(|r| r.get::<i32, _>("tier")))
+        let restored = row.map(|r| r.get::<i32, _>("tier"));
+        if let Some(tier) = restored {
+            self.record_subscription_event(
+                user.id, email, 0, tier, "reactivate", "dispute", None,
+            )
+            .await;
+        }
+        Ok(restored)
     }
 
     pub async fn list_users_for_mirror(&self) -> Result<Vec<UserMirrorRecord>, AuthError> {
@@ -2847,7 +3017,117 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
             .map_err(|e| AuthError::Database(e.to_string()))?;
     }
 
+    // Append-only log of every subscription/tier transition. This is the
+    // source of truth for admin analytics (churn, new clients, lifetime,
+    // retention) which cannot be reconstructed from the users table alone.
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS subscription_events (
+            id BIGSERIAL PRIMARY KEY,
+            user_id UUID,
+            user_email TEXT,
+            event_type TEXT NOT NULL,
+            from_tier INTEGER,
+            to_tier INTEGER NOT NULL,
+            billing_period TEXT,
+            source TEXT NOT NULL,
+            occurred_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AuthError::Database(e.to_string()))?;
+    for statement in [
+        "CREATE INDEX IF NOT EXISTS subscription_events_user_idx ON subscription_events(user_id)",
+        "CREATE INDEX IF NOT EXISTS subscription_events_occurred_idx ON subscription_events(occurred_at)",
+        "CREATE INDEX IF NOT EXISTS subscription_events_to_tier_idx ON subscription_events(to_tier)",
+    ] {
+        sqlx::query(statement)
+            .execute(pool)
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+    }
+
+    backfill_subscription_events(pool).await?;
+
     Ok(())
+}
+
+/// Seed `subscription_events` from existing data the first time the table is
+/// created, so the analytics dashboard is not empty on day one. Runs only when
+/// the log is empty. Cancels that happened *before* this log existed cannot be
+/// reconstructed, so pre-launch churn/lifetime are approximate; everything
+/// after go-live is exact.
+async fn backfill_subscription_events(pool: &PgPool) -> Result<(), AuthError> {
+    let existing: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM subscription_events")
+        .fetch_one(pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+    if existing > 0 {
+        return Ok(());
+    }
+
+    // A signup event per existing user.
+    sqlx::query(
+        "INSERT INTO subscription_events (user_id, user_email, event_type, from_tier, to_tier, source, occurred_at) \
+         SELECT id, email, 'signup', 0, 0, 'backfill', created_at FROM users",
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AuthError::Database(e.to_string()))?;
+
+    // Real paid transitions from confirmed crypto payments (if that table
+    // exists yet — it is created by a different service).
+    let crypto_exists: Option<String> =
+        sqlx::query_scalar("SELECT to_regclass('public.crypto_payments')::text")
+            .fetch_one(pool)
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+    if crypto_exists.is_some() {
+        sqlx::query(
+            "INSERT INTO subscription_events (user_id, user_email, event_type, from_tier, to_tier, billing_period, source, occurred_at) \
+             SELECT DISTINCT ON (user_id) user_id, user_email, 'subscribe', 0, \
+                    CASE lower(tier_name) \
+                        WHEN 'basic' THEN 1 WHEN 'pro' THEN 2 WHEN 'advanced' THEN 3 \
+                        WHEN 'vip' THEN 4 WHEN 'fund' THEN 5 WHEN 'enterprise' THEN 6 ELSE 0 END, \
+                    billing_period, 'crypto', COALESCE(confirmed_at, created_at) \
+             FROM crypto_payments \
+             WHERE status = 'Confirmed' AND user_id IS NOT NULL \
+             ORDER BY user_id, COALESCE(confirmed_at, created_at) ASC",
+        )
+        .execute(pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+    }
+
+    // Synthetic paid event for any currently-paying user not already covered
+    // above, so the live active-payer count reconciles exactly.
+    sqlx::query(
+        "INSERT INTO subscription_events (user_id, user_email, event_type, from_tier, to_tier, source, occurred_at) \
+         SELECT u.id, u.email, 'subscribe', 0, u.tier, 'backfill', u.updated_at \
+         FROM users u \
+         WHERE u.tier > 0 \
+           AND NOT EXISTS (SELECT 1 FROM subscription_events se WHERE se.user_id = u.id AND se.to_tier > 0)",
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AuthError::Database(e.to_string()))?;
+
+    Ok(())
+}
+
+/// Classify a tier change for the subscription event log. A 0→N move is always
+/// recorded as `subscribe`; the analytics layer distinguishes first-time
+/// subscribers from reactivations by whether the user had an earlier paid event.
+fn classify_tier_transition(from: i32, to: i32) -> &'static str {
+    match (from, to) {
+        (f, 0) if f > 0 => "cancel",
+        (0, t) if t > 0 => "subscribe",
+        (f, t) if t > f => "upgrade",
+        (f, t) if t < f => "downgrade",
+        _ => "renewal",
+    }
 }
 
 fn is_unique_violation(err: &sqlx::Error) -> bool {

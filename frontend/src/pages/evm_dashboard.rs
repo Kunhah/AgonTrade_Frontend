@@ -34,6 +34,8 @@ use crate::utils::http::rest_json;
 
 use crate::app::Route;
 use crate::i18n::Language;
+#[cfg(target_arch = "wasm32")]
+use crate::i18n::t;
 use crate::seo::{apply_seo, dashboard_seo};
 
 const PAGE_CSS: &str = r#"
@@ -344,7 +346,6 @@ fn block_explorer_for(chain_id: u64) -> Option<&'static str> {
 #[component]
 pub fn EvmDashboardPage(lang: Language) -> Element {
     apply_seo(&dashboard_seo(lang));
-    let _ = lang;
 
     rsx! {
         style { dangerous_inner_html: "{PAGE_CSS}" }
@@ -359,8 +360,8 @@ pub fn EvmDashboardPage(lang: Language) -> Element {
 
             ChainsPanel {}
             AnalyticsPanel {}
-            QuotePanel {}
-            ActionPanel {}
+            QuotePanel { lang }
+            ActionPanel { lang }
             HistoryPanel {}
         }
     }
@@ -373,7 +374,6 @@ pub fn EvmDashboardPage(lang: Language) -> Element {
 /// naturally inside a dashboard workspace tab.
 #[component]
 pub fn EvmDashboardEmbed(lang: Language) -> Element {
-    let _ = lang;
     rsx! {
         style { dangerous_inner_html: "{PAGE_CSS}" }
         div { class: "evm-shell",
@@ -386,8 +386,8 @@ pub fn EvmDashboardEmbed(lang: Language) -> Element {
 
             ChainsPanel {}
             AnalyticsPanel {}
-            QuotePanel {}
-            ActionPanel {}
+            QuotePanel { lang }
+            ActionPanel { lang }
             HistoryPanel {}
         }
     }
@@ -533,7 +533,9 @@ fn AnalyticsPanel() -> Element {
 /* ---------------------------- quote panel -------------------------- */
 
 #[component]
-fn QuotePanel() -> Element {
+fn QuotePanel(lang: Language) -> Element {
+    let language = lang;
+    let _ = language;
     let mut chain = use_signal(|| "polygon".to_string());
     let mut from_token = use_signal(String::new);
     let mut to_token = use_signal(String::new);
@@ -569,12 +571,12 @@ fn QuotePanel() -> Element {
             active_quote.set(None);
             explorer_url.set(None);
             if from_v.is_empty() || to_v.is_empty() {
-                last_error.set(Some("Set both token addresses (use 0x… contract addresses).".to_string()));
+                last_error.set(Some(t(language, "errors.evm.set_both_tokens").to_string()));
                 busy.set(false);
                 return;
             }
             if amount_v.is_empty() {
-                last_error.set(Some("Set an amount.".to_string()));
+                last_error.set(Some(t(language, "errors.evm.set_amount").to_string()));
                 busy.set(false);
                 return;
             }
@@ -617,7 +619,7 @@ fn QuotePanel() -> Element {
                     }));
                     last_quote_text.set(Some(summary));
                 }
-                Err(e) => last_error.set(Some(format!("Quote failed: {e}"))),
+                Err(e) => last_error.set(Some(format!("{}: {}", t(language, "errors.evm.quote_failed"), e))),
             }
             busy.set(false);
         });
@@ -643,7 +645,7 @@ fn QuotePanel() -> Element {
             let quote = match active_quote.read().clone() {
                 Some(q) => q,
                 None => {
-                    last_error.set(Some("Get a quote first.".to_string()));
+                    last_error.set(Some(t(language, "errors.evm.get_quote_first").to_string()));
                     return;
                 }
             };
@@ -657,7 +659,7 @@ fn QuotePanel() -> Element {
             let wallet_addr = match evm_wallet::connect().await {
                 Ok(r) => r,
                 Err(e) => {
-                    last_error.set(Some(format!("Wallet not connected: {e}")));
+                    last_error.set(Some(format!("{}: {}", t(language, "errors.evm.wallet_not_connected"), e)));
                     busy.set(false);
                     return;
                 }
@@ -675,8 +677,10 @@ fn QuotePanel() -> Element {
                 match rest_json::<AllowanceResponse>("GET", &allowance_url, None).await {
                     Ok(a) if !allowance_covers(&a.allowance, &quote.amount_in) => {
                         last_error.set(Some(format!(
-                            "Insufficient allowance ({} < {}). Click \"Approve token\" first.",
-                            a.allowance, quote.amount_in
+                            "{} ({} < {}). {}",
+                            t(language, "errors.evm.insufficient_allowance"),
+                            a.allowance, quote.amount_in,
+                            t(language, "errors.evm.click_approve_first")
                         )));
                         last_quote_text.set(None);
                         busy.set(false);
@@ -704,7 +708,7 @@ fn QuotePanel() -> Element {
             let built = match rest_json::<BuildTxResponse>("POST", "/api/evm/build-tx", Some(build_body.to_string())).await {
                 Ok(b) => b,
                 Err(e) => {
-                    last_error.set(Some(format!("Build failed: {e}")));
+                    last_error.set(Some(format!("{}: {}", t(language, "errors.evm.build_failed"), e)));
                     last_quote_text.set(None);
                     busy.set(false);
                     return;
@@ -729,7 +733,7 @@ fn QuotePanel() -> Element {
             if wallet_addr.chain_id != built.chain_id {
                 last_quote_text.set(Some(format!("Switching wallet to chain {}…", built.chain_id)));
                 if let Err(e) = evm_wallet::switch_chain(built.chain_id).await {
-                    last_error.set(Some(format!("Wallet not on the right chain: {e}")));
+                    last_error.set(Some(format!("{}: {}", t(language, "errors.evm.wallet_wrong_chain"), e)));
                     last_quote_text.set(None);
                     busy.set(false);
                     return;
@@ -741,7 +745,7 @@ fn QuotePanel() -> Element {
             let signed = match evm_wallet::sign_and_send(&params).await {
                 Ok(r) => r,
                 Err(e) => {
-                    last_error.set(Some(format!("Sign failed: {e}")));
+                    last_error.set(Some(format!("{}: {}", t(language, "errors.evm.sign_failed"), e)));
                     last_quote_text.set(None);
                     busy.set(false);
                     return;
@@ -831,7 +835,7 @@ fn QuotePanel() -> Element {
         let mut explorer_url = explorer_url;
         spawn_local(async move {
             if !from_v.starts_with("0x") {
-                last_error.set(Some("Set the input token (0x… address) before approving.".to_string()));
+                last_error.set(Some(t(language, "errors.evm.set_input_token_approve").to_string()));
                 return;
             }
             busy.set(true);
@@ -842,7 +846,7 @@ fn QuotePanel() -> Element {
             let wallet_addr = match evm_wallet::connect().await {
                 Ok(r) => r,
                 Err(e) => {
-                    last_error.set(Some(format!("Wallet not connected: {e}")));
+                    last_error.set(Some(format!("{}: {}", t(language, "errors.evm.wallet_not_connected"), e)));
                     busy.set(false);
                     return;
                 }
@@ -857,7 +861,7 @@ fn QuotePanel() -> Element {
             let built = match rest_json::<ApproveUnsignedTx>("POST", "/api/evm/build-approve-tx", Some(body.to_string())).await {
                 Ok(b) => b,
                 Err(e) => {
-                    last_error.set(Some(format!("Approve build failed: {e}")));
+                    last_error.set(Some(format!("{}: {}", t(language, "errors.evm.approve_build_failed"), e)));
                     last_quote_text.set(None);
                     busy.set(false);
                     return;
@@ -867,7 +871,7 @@ fn QuotePanel() -> Element {
             if wallet_addr.chain_id != built.chain_id {
                 last_quote_text.set(Some(format!("Switching wallet to chain {}…", built.chain_id)));
                 if let Err(e) = evm_wallet::switch_chain(built.chain_id).await {
-                    last_error.set(Some(format!("Wallet not on the right chain: {e}")));
+                    last_error.set(Some(format!("{}: {}", t(language, "errors.evm.wallet_wrong_chain"), e)));
                     last_quote_text.set(None);
                     busy.set(false);
                     return;
@@ -888,7 +892,7 @@ fn QuotePanel() -> Element {
             let signed = match evm_wallet::sign_and_send(&params).await {
                 Ok(r) => r,
                 Err(e) => {
-                    last_error.set(Some(format!("Approve sign failed: {e}")));
+                    last_error.set(Some(format!("{}: {}", t(language, "errors.evm.approve_sign_failed"), e)));
                     last_quote_text.set(None);
                     busy.set(false);
                     return;
@@ -1034,7 +1038,9 @@ fn to_hex_wei(decimal: &str) -> Option<String> {
 /* ---------------------------- action panel ------------------------- */
 
 #[component]
-fn ActionPanel() -> Element {
+fn ActionPanel(lang: Language) -> Element {
+    let language = lang;
+    let _ = language;
     let mut address = use_signal(String::new);
     let mut chain_id = use_signal(|| Option::<u64>::None);
     let mut status = use_signal(|| Option::<String>::None);
@@ -1060,7 +1066,7 @@ fn ActionPanel() -> Element {
                     status.set(Some(format!("Connected: {} on chain {}", short_addr(&r.address), r.chain_id)));
                 }
                 Err(e) => {
-                    error.set(Some(format!("Connect failed: {e}")));
+                    error.set(Some(format!("{}: {}", t(language, "errors.evm.connect_failed"), e)));
                     status.set(None);
                 }
             }
@@ -1081,7 +1087,7 @@ fn ActionPanel() -> Element {
             let target_dec: u64 = match target.trim().parse() {
                 Ok(n) => n,
                 Err(_) => {
-                    error.set(Some("Chain id must be a positive number.".to_string()));
+                    error.set(Some(t(language, "errors.evm.chain_id_positive").to_string()));
                     return;
                 }
             };
@@ -1094,7 +1100,7 @@ fn ActionPanel() -> Element {
                     status.set(Some(format!("Now on chain {}", r.chain_id)));
                 }
                 Err(e) => {
-                    error.set(Some(format!("Switch failed: {e}")));
+                    error.set(Some(format!("{}: {}", t(language, "errors.evm.switch_failed"), e)));
                     status.set(None);
                 }
             }

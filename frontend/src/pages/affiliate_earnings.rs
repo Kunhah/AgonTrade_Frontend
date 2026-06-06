@@ -220,11 +220,15 @@ pub fn AffiliateEarningsPage(lang: Language) -> Element {
                 let amount_str = amount_input.read().clone();
                 let amount_cents = parse_amount_cents(&amount_str);
                 let Some(amount_cents) = amount_cents else {
-                    error_message.set(Some("Enter a valid amount.".to_string()));
+                    error_message.set(Some(
+                        crate::i18n::t(language, "errors.affiliate_earnings.invalid_amount")
+                            .to_string(),
+                    ));
                     return;
                 };
                 let m = method.read().clone();
                 let payload = build_payload(
+                    language,
                     amount_cents,
                     &m,
                     wallet_input.read().trim(),
@@ -242,7 +246,7 @@ pub fn AffiliateEarningsPage(lang: Language) -> Element {
                 submitting.set(true);
                 to_owned![balance, history, status_message, error_message, submitting];
                 spawn_local(async move {
-                    match request_withdrawal(&payload).await {
+                    match request_withdrawal(language, &payload).await {
                         Ok(_) => {
                             status_message.set(Some(t(language, "withdraw.success").to_string()));
                             if let Ok(b) = fetch_balance().await {
@@ -259,7 +263,9 @@ pub fn AffiliateEarningsPage(lang: Language) -> Element {
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
-                error_message.set(Some("Web only.".to_string()));
+                error_message.set(Some(
+                    crate::i18n::t(language, "errors.affiliate_earnings.web_only").to_string(),
+                ));
             }
         }
     };
@@ -603,6 +609,7 @@ fn parse_amount_cents(_value: &str) -> Option<i64> {
 
 #[cfg(target_arch = "wasm32")]
 fn build_payload(
+    language: Language,
     amount_cents: i64,
     method: &str,
     wallet: &str,
@@ -617,7 +624,10 @@ fn build_payload(
     match method {
         "crypto" => {
             if wallet.is_empty() {
-                return Err("Wallet address is required.".to_string());
+                return Err(
+                    crate::i18n::t(language, "errors.affiliate_earnings.wallet_required")
+                        .to_string(),
+                );
             }
             payload["wallet_address"] = serde_json::Value::String(wallet.to_string());
             if !network.is_empty() {
@@ -626,11 +636,19 @@ fn build_payload(
         }
         "stripe_connect" => {
             if !stripe.starts_with("acct_") {
-                return Err("Stripe account id must start with 'acct_'.".to_string());
+                return Err(
+                    crate::i18n::t(language, "errors.affiliate_earnings.stripe_account_prefix")
+                        .to_string(),
+                );
             }
             payload["stripe_account_id"] = serde_json::Value::String(stripe.to_string());
         }
-        _ => return Err("Pick a payout method.".to_string()),
+        _ => {
+            return Err(
+                crate::i18n::t(language, "errors.affiliate_earnings.pick_payout_method")
+                    .to_string(),
+            )
+        }
     }
     if !notes.is_empty() {
         payload["notes"] = serde_json::Value::String(notes.to_string());
@@ -640,6 +658,7 @@ fn build_payload(
 
 #[cfg(not(target_arch = "wasm32"))]
 fn build_payload(
+    language: Language,
     _amount_cents: i64,
     _method: &str,
     _wallet: &str,
@@ -647,7 +666,7 @@ fn build_payload(
     _stripe: &str,
     _notes: &str,
 ) -> Result<(), String> {
-    Err("Web only.".to_string())
+    Err(crate::i18n::t(language, "errors.affiliate_earnings.web_only").to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -672,7 +691,10 @@ async fn fetch_downline() -> Result<DownlineResponse, String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn request_withdrawal(payload: &serde_json::Value) -> Result<(), String> {
+async fn request_withdrawal(
+    language: Language,
+    payload: &serde_json::Value,
+) -> Result<(), String> {
     grpc_text(
         "POST",
         "/api/affiliate/payouts/withdraw",
@@ -682,11 +704,11 @@ async fn request_withdrawal(payload: &serde_json::Value) -> Result<(), String> {
     .map(|_| ())
     .map_err(|e| {
         if e.contains("409") {
-            "A pending withdrawal already exists.".to_string()
+            crate::i18n::t(language, "errors.affiliate_earnings.pending_exists").to_string()
         } else if e.contains("400") {
-            "Withdrawal request was rejected. Check the amount and destination.".to_string()
+            crate::i18n::t(language, "errors.affiliate_earnings.rejected").to_string()
         } else {
-            "Withdrawal failed. Try again.".to_string()
+            crate::i18n::t(language, "errors.affiliate_earnings.failed").to_string()
         }
     })
 }

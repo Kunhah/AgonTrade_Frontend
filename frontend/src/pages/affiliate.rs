@@ -4,6 +4,8 @@ use dioxus_router::Link;
 
 use crate::app::Route;
 use crate::i18n::Language;
+#[cfg(target_arch = "wasm32")]
+use crate::i18n::t;
 use crate::seo::{apply_seo, affiliate_seo};
 
 #[cfg(target_arch = "wasm32")]
@@ -307,7 +309,7 @@ pub fn AffiliatePage(lang: Language) -> Element {
                 is_activating.set(true);
                 spawn_local(async move {
                     let parent_opt = if parent.is_empty() { None } else { Some(parent.as_str()) };
-                    match register_affiliate(&code, &user_name, &user_email, parent_opt).await {
+                    match register_affiliate(language, &code, &user_name, &user_email, parent_opt).await {
                         Ok(_) => {
                             status_message.set(Some(affiliate_text(language, "status.activated").to_string()));
                         }
@@ -689,6 +691,7 @@ async fn fetch_current_user() -> Result<CurrentUserResponse, String> {
 
 #[cfg(target_arch = "wasm32")]
 async fn register_affiliate(
+    language: Language,
     affiliate_code: &str,
     username: &str,
     email: &str,
@@ -705,8 +708,8 @@ async fn register_affiliate(
     }
     match grpc_text("POST", "/api/affiliate/register", Some(payload.to_string())).await {
         Ok(_) => Ok(()),
-        Err(err) if err.contains("409") => Err("Affiliate already exists for this email.".to_string()),
-        Err(_) => Err("Affiliate activation failed. Try again.".to_string()),
+        Err(err) if err.contains("409") => Err(t(language, "errors.affiliate.already_exists").to_string()),
+        Err(_) => Err(t(language, "errors.affiliate.activation_failed").to_string()),
     }
 }
 

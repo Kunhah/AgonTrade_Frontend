@@ -699,7 +699,7 @@ impl CryptoPaymentService {
                         let auth = { self.auth_service.read().await.clone() };
                         match auth {
                             Some(auth) => match auth
-                                .set_subscription_tier_by_email(email, tier)
+                                .set_subscription_tier_by_email(email, tier, "crypto", None)
                                 .await
                             {
                                 Ok(_) => {

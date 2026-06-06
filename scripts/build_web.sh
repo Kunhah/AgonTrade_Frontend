@@ -117,6 +117,10 @@ fi
 [ -f "$ROOT_DIR/frontend/robots.txt" ] && cp "$ROOT_DIR/frontend/robots.txt" "$ROOT_DIR/web-dist/robots.txt"
 
 echo "Rendering static HTML for landing and blog..."
+# Public Cloudflare Turnstile site key baked into pre-rendered pages as
+# `<meta name="eq-turnstile-site-key">`. Without it the captcha widget renders
+# blank and registration/login are blocked. Override via env if it ever rotates.
+EQ_TURNSTILE_SITE_KEY="${EQ_TURNSTILE_SITE_KEY:-0x4AAAAAADHwLKSe157r_GKX}" \
 SSG_OUT_DIR="$ROOT_DIR/web-dist" cargo run -p epochalquant_frontend --bin ssg --release --no-default-features --features ssg
 
 # Keep the non-localized vault route aligned with the default locale output.

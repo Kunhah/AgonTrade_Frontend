@@ -47,7 +47,7 @@ pub fn AllowanceApprovalCard(props: AllowanceApprovalCardProps) -> Element {
             status_message.set(None);
             error_message.set(None);
             spawn_local(async move {
-                match approve_allowance_and_optional_referral(referrer).await {
+                match approve_allowance_and_optional_referral(referrer, language).await {
                     Ok(_) => status_message.set(Some(t(language, "allowance.approve.success").to_string())),
                     Err(err) => error_message.set(Some(err)),
                 }
@@ -57,7 +57,7 @@ pub fn AllowanceApprovalCard(props: AllowanceApprovalCardProps) -> Element {
         #[cfg(not(target_arch = "wasm32"))]
         {
             let _ = &referrer;
-            error_message.set(Some("Wallet approval is only supported in the web build.".to_string()));
+            error_message.set(Some(t(language, "errors.allowance.web_only").to_string()));
         }
     };
 
@@ -132,21 +132,26 @@ async fn fetch_referral_config(chain: &str) -> Result<ReferralConfig, String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn approve_allowance_and_optional_referral(referrer: Option<String>) -> Result<(), String> {
-    let wallet_chain = request_wallet_chain().await?;
+async fn approve_allowance_and_optional_referral(
+    referrer: Option<String>,
+    language: Language,
+) -> Result<(), String> {
+    let wallet_chain = request_wallet_chain(language).await?;
     let cfg = fetch_referral_config(&wallet_chain.selected_chain).await?;
     if !cfg.selected_chain.eq_ignore_ascii_case(&wallet_chain.selected_chain) {
         return Err(format!(
-            "Wallet is on {} but backend selected {}.",
-            wallet_chain.selected_chain, cfg.selected_chain
+            "{}: {} / {}",
+            t(language, "errors.allowance.chain_mismatch"),
+            wallet_chain.selected_chain,
+            cfg.selected_chain
         ));
     }
     let allowance_spender = cfg
         .allowance_spender_address
         .as_deref()
         .and_then(normalized_address)
-        .ok_or_else(|| "Allowance spender address missing for this chain.".to_string())?;
-    ensure_contract_code(&allowance_spender, "spender").await?;
+        .ok_or_else(|| t(language, "errors.allowance.spender_missing").to_string())?;
+    ensure_contract_code(&allowance_spender, "spender", language).await?;
 
     let allowance_tokens: Vec<String> = cfg
         .allowance_tokens
@@ -155,27 +160,28 @@ async fn approve_allowance_and_optional_referral(referrer: Option<String>) -> Re
         .collect();
     if allowance_tokens.is_empty() {
         return Err(format!(
-            "No tokens are configured for approval on {}.",
+            "{}: {}",
+            t(language, "errors.allowance.no_tokens_configured"),
             wallet_chain.selected_chain
         ));
     }
 
     // Capture the connected wallet once and use the same account for all txs in this flow.
-    let wallet = request_wallet_account().await?;
+    let wallet = request_wallet_account(language).await?;
 
     // Persist the wallet -> user link first so the bot can find this wallet even if the
     // user closes the page mid-approval.
     link_wallet_on_backend(&wallet, &wallet_chain.selected_chain).await?;
 
     for token in &allowance_tokens {
-        ensure_contract_code(token, "token").await?;
+        ensure_contract_code(token, "token", language).await?;
         let approve_tx_hash =
-            approve_token_max_allowance(&wallet, token, &allowance_spender).await?;
-        await_tx_success(&approve_tx_hash, 45).await?;
+            approve_token_max_allowance(&wallet, token, &allowance_spender, language).await?;
+        await_tx_success(&approve_tx_hash, 45, language).await?;
     }
 
     let _ = referrer;
-    register_referral_on_backend(&wallet, Some(wallet_chain.selected_chain)).await?;
+    register_referral_on_backend(&wallet, Some(wallet_chain.selected_chain), language).await?;
     Ok(())
 }
 
@@ -195,8 +201,9 @@ async fn approve_token_max_allowance(
     from_account: &str,
     token_address: &str,
     spender: &str,
+    language: Language,
 ) -> Result<String, String> {
-    let data = encode_erc20_approve_max(spender)?;
+    let data = encode_erc20_approve_max(spender, language)?;
     let payload = serde_json::json!({
         "method": "eth_sendTransaction",
         "params": [{
@@ -205,8 +212,10 @@ async fn approve_token_max_allowance(
             "data": data,
         }]
     });
-    let tx = ethereum_request(payload).await?;
-    let tx_hash = tx.as_string().ok_or_else(|| "Approve transaction submitted".to_string())?;
+    let tx = ethereum_request(payload, language).await?;
+    let tx_hash = tx
+        .as_string()
+        .ok_or_else(|| t(language, "errors.allowance.approve_no_hash").to_string())?;
     Ok(tx_hash)
 }
 
@@ -214,6 +223,7 @@ async fn approve_token_max_allowance(
 async fn register_referral_on_backend(
     wallet_address: &str,
     chain: Option<String>,
+    language: Language,
 ) -> Result<(), String> {
     let payload = serde_json::json!({
         "wallet_address": wallet_address,
@@ -237,23 +247,26 @@ async fn register_referral_on_backend(
         Ok(())
     } else {
         Err(format!(
-            "Referral registration skipped: {skipped_reason}"
+            "{}: {}",
+            t(language, "errors.allowance.referral_skipped"),
+            skipped_reason
         ))
     }
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn request_wallet_account() -> Result<String, String> {
-    let accounts_value = ethereum_request(serde_json::json!({ "method": "eth_requestAccounts" })).await?;
+async fn request_wallet_account(language: Language) -> Result<String, String> {
+    let accounts_value =
+        ethereum_request(serde_json::json!({ "method": "eth_requestAccounts" }), language).await?;
     if let Some(array) = accounts_value.dyn_ref::<Array>() {
         return array
             .get(0)
             .as_string()
-            .ok_or_else(|| "No wallet connected".to_string());
+            .ok_or_else(|| t(language, "errors.allowance.no_wallet_connected").to_string());
     }
     accounts_value
         .as_string()
-        .ok_or_else(|| "No wallet connected".to_string())
+        .ok_or_else(|| t(language, "errors.allowance.no_wallet_connected").to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -263,23 +276,32 @@ struct WalletChain {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn request_wallet_chain() -> Result<WalletChain, String> {
-    let chain_id = ethereum_request(serde_json::json!({ "method": "eth_chainId" })).await?;
+async fn request_wallet_chain(language: Language) -> Result<WalletChain, String> {
+    let chain_id =
+        ethereum_request(serde_json::json!({ "method": "eth_chainId" }), language).await?;
     let chain_id = chain_id
         .as_string()
-        .ok_or_else(|| "Wallet did not return a chain id".to_string())?;
-    let selected_chain = chain_name_from_chain_id(&chain_id)
-        .ok_or_else(|| format!("Unsupported wallet chain: {chain_id}"))?;
+        .ok_or_else(|| t(language, "errors.allowance.no_chain_id").to_string())?;
+    let selected_chain = chain_name_from_chain_id(&chain_id).ok_or_else(|| {
+        format!(
+            "{}: {}",
+            t(language, "errors.allowance.unsupported_chain"),
+            chain_id
+        )
+    })?;
     Ok(WalletChain { selected_chain })
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn await_tx_success(tx_hash: &str, max_attempts: u32) -> Result<(), String> {
+async fn await_tx_success(tx_hash: &str, max_attempts: u32, language: Language) -> Result<(), String> {
     for _ in 0..max_attempts {
-        let receipt_value = ethereum_request(serde_json::json!({
-            "method": "eth_getTransactionReceipt",
-            "params": [tx_hash],
-        }))
+        let receipt_value = ethereum_request(
+            serde_json::json!({
+                "method": "eth_getTransactionReceipt",
+                "params": [tx_hash],
+            }),
+            language,
+        )
         .await?;
 
         if receipt_value.is_null() || receipt_value.is_undefined() {
@@ -289,18 +311,26 @@ async fn await_tx_success(tx_hash: &str, max_attempts: u32) -> Result<(), String
 
         let receipt: Value = receipt_value
             .into_serde()
-            .map_err(|_| "Could not parse transaction receipt".to_string())?;
+            .map_err(|_| t(language, "errors.allowance.receipt_parse").to_string())?;
         let status = receipt.get("status").and_then(|v| v.as_str()).unwrap_or_default();
         if status.eq_ignore_ascii_case("0x1") || status == "1" {
             return Ok(());
         }
         if status.eq_ignore_ascii_case("0x0") || status == "0" {
-            return Err(format!("Transaction failed: {tx_hash}"));
+            return Err(format!(
+                "{}: {}",
+                t(language, "errors.allowance.tx_failed"),
+                tx_hash
+            ));
         }
 
         TimeoutFuture::new(2000).await;
     }
-    Err(format!("Timed out waiting for transaction receipt: {tx_hash}"))
+    Err(format!(
+        "{}: {}",
+        t(language, "errors.allowance.tx_timeout"),
+        tx_hash
+    ))
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -320,14 +350,15 @@ fn normalized_address(raw: &str) -> Option<String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn ethereum_request(payload: serde_json::Value) -> Result<JsValue, String> {
-    let window = web_sys::window().ok_or_else(|| "No window".to_string())?;
+async fn ethereum_request(payload: serde_json::Value, language: Language) -> Result<JsValue, String> {
+    let window =
+        web_sys::window().ok_or_else(|| t(language, "errors.allowance.no_window").to_string())?;
     let ethereum = js_sys::Reflect::get(&window, &JsValue::from_str("ethereum"))
-        .map_err(|_| "No injected provider found".to_string())?;
+        .map_err(|_| t(language, "errors.allowance.no_provider").to_string())?;
     let request_fn = js_sys::Reflect::get(&ethereum, &JsValue::from_str("request"))
-        .map_err(|_| "Missing ethereum.request".to_string())?
+        .map_err(|_| t(language, "errors.allowance.missing_request").to_string())?
         .dyn_into::<js_sys::Function>()
-        .map_err(|_| "ethereum.request is not a function".to_string())?;
+        .map_err(|_| t(language, "errors.allowance.request_not_fn").to_string())?;
     let arg = JsValue::from_serde(&payload).map_err(|e| format!("{e:?}"))?;
     let promise = request_fn.call1(&ethereum, &arg).map_err(|e| format!("{e:?}"))?;
     wasm_bindgen_futures::JsFuture::from(js_sys::Promise::from(promise))
@@ -340,11 +371,12 @@ async fn ethereum_request(payload: serde_json::Value) -> Result<JsValue, String>
         })
 }
 
-fn encode_erc20_approve_max(spender: &str) -> Result<String, String> {
+fn encode_erc20_approve_max(spender: &str, language: Language) -> Result<String, String> {
     let clean = spender.trim_start_matches("0x");
-    let decoded = hex::decode(clean).map_err(|_| "Invalid spender address hex".to_string())?;
+    let decoded = hex::decode(clean)
+        .map_err(|_| t(language, "errors.allowance.invalid_spender_hex").to_string())?;
     if decoded.len() != 20 {
-        return Err("Spender address must be 20 bytes".into());
+        return Err(t(language, "errors.allowance.spender_not_20_bytes").to_string());
     }
 
     let mut hash = [0u8; 32];
@@ -366,17 +398,24 @@ fn encode_erc20_approve_max(spender: &str) -> Result<String, String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn ensure_contract_code(address: &str, label: &str) -> Result<(), String> {
-    let value = ethereum_request(serde_json::json!({
-        "method": "eth_getCode",
-        "params": [address, "latest"],
-    }))
+async fn ensure_contract_code(address: &str, label: &str, language: Language) -> Result<(), String> {
+    let value = ethereum_request(
+        serde_json::json!({
+            "method": "eth_getCode",
+            "params": [address, "latest"],
+        }),
+        language,
+    )
     .await?;
     let code = value
         .as_string()
-        .ok_or_else(|| format!("Could not verify {label} contract"))?;
+        .ok_or_else(|| format!("{} ({})", t(language, "errors.allowance.code_verify_failed"), label))?;
     if code == "0x" || code == "0x0" {
-        return Err(format!("Configured {label} address is not a deployed contract."));
+        return Err(format!(
+            "{} ({})",
+            t(language, "errors.allowance.not_deployed_contract"),
+            label
+        ));
     }
     Ok(())
 }

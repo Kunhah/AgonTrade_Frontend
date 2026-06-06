@@ -489,7 +489,29 @@ const BOT_FORM_CSS: &str = r#"
         background: rgba(63, 207, 155, 0.06);
     }
 
+    /* Validation-first hero button: walk-forward is the recommended primary
+       action, so it's filled/accented to stand out from the secondary
+       diagnostics (backtest / Monte Carlo). */
+    .bot-form-primary-btn {
+        padding: 0.85rem 1.4rem;
+        border-radius: 12px;
+        border: 1px solid rgba(63, 207, 155, 0.65);
+        background: linear-gradient(135deg, rgba(63, 207, 155, 0.95), rgba(46, 170, 125, 0.95));
+        color: #04140d;
+        cursor: pointer;
+        font-weight: 800;
+        font-size: 0.92rem;
+        box-shadow: 0 4px 14px rgba(63, 207, 155, 0.25);
+        transition: transform 140ms ease, box-shadow 140ms ease, opacity 140ms ease;
+    }
+
+    .bot-form-primary-btn:hover {
+        transform: translateY(-1px);
+        box-shadow: 0 6px 20px rgba(63, 207, 155, 0.35);
+    }
+
     .bot-form-submit-btn:disabled,
+    .bot-form-primary-btn:disabled,
     .bot-form-secondary-btn:disabled {
         cursor: not-allowed;
         opacity: 0.45;
@@ -1565,6 +1587,11 @@ const SHORT_TIMEFRAMES: &[&str] = &["1m", "5m", "15m"];
 #[component]
 pub fn BotForm(
     on_created: EventHandler<String>,
+    /// Optional handler invoked when the user clicks "Publish to Marketplace".
+    /// Receives the built bot-config payload as JSON so the parent can wrap it
+    /// in marketplace metadata (title, description, risk) and POST it. The
+    /// button only renders when this is set — `BotForm` never publishes itself.
+    #[props(default)] on_publish: Option<EventHandler<Value>>,
     #[props(default)] on_research: Option<EventHandler<BotResearchRequest>>,
     /// Optional handler invoked when the user clicks "Register API keys".
     /// Receives the currently-selected broker slug so parents can pre-select
@@ -3145,6 +3172,34 @@ pub fn BotForm(
                     },
                     { if *is_submitting.read() { t(language, "bot_form.action.creating") } else { t(language, "bot_form.action.create") } }
                 }
+                if let Some(handler) = on_publish.as_ref() {
+                    {
+                        let handler = handler.clone();
+                        let form_for_publish = form.clone();
+                        let advanced_for_publish = advanced_payload.clone();
+                        rsx! {
+                            button {
+                                r#type: "button",
+                                class: "bot-form-secondary-btn",
+                                onclick: move |_| {
+                                    // Hand the parent the same payload the create flow
+                                    // would build: the raw JSON editor wins when it holds
+                                    // a meaningful config, otherwise derive it from the form.
+                                    let advanced_raw = advanced_for_publish.read().clone();
+                                    let snapshot = form_for_publish.read().clone();
+                                    let value: Value = if should_use_advanced_payload(&advanced_raw) {
+                                        serde_json::from_str::<Value>(&advanced_raw)
+                                            .unwrap_or_else(|_| bot_payload_from_form_or_default(&snapshot))
+                                    } else {
+                                        bot_payload_from_form_or_default(&snapshot)
+                                    };
+                                    handler.call(value);
+                                },
+                                { t(language, "bot_form.action.publish") }
+                            }
+                        }
+                    }
+                }
                 if let Some(handler) = on_research.as_ref() {
                     {
                         let handler_bt = handler.clone();
@@ -3276,9 +3331,15 @@ pub fn BotForm(
                             }
                             button {
                                 r#type: "button",
-                                class: "bot-form-secondary-btn",
+                                // Validation-first: walk-forward is the PRIMARY,
+                                // recommended action — it's the honest test that
+                                // shows whether an edge survives unseen data,
+                                // which a single backtest cannot. Styled as the
+                                // hero button; backtest/MC sit beside it as
+                                // secondary diagnostics.
+                                class: "bot-form-primary-btn",
                                 disabled: wf_disabled,
-                                title: "Run the same bot config on 6 contiguous time slices to check the edge survives across regimes",
+                                title: "The honest test: runs your strategy across multiple separate time periods to check the edge survives data the optimizer never saw. A single backtest can look great purely by luck — this catches overfitting before you risk money.",
                                 onclick: move |_| {
                                     if research_disabled || *running_wf_click.read() { return; }
                                     let payload = form_for_wf.read().clone();
@@ -3313,9 +3374,9 @@ pub fn BotForm(
                                 },
                                 if wf_in_flight {
                                     span { class: "bot-form-spinner", aria_hidden: "true" }
-                                    "Testing robustness…"
+                                    "Validating…"
                                 } else {
-                                    "Robustness Test"
+                                    "✓ Validate (Walk-Forward)"
                                 }
                             }
                         }
@@ -3324,7 +3385,11 @@ pub fn BotForm(
             }
             if on_research.is_some() {
                 small { style: "display: block; color: var(--text-muted); margin-top: 0.5rem; font-size: 0.82rem; line-height: 1.55;",
-                    {t(language, "bot_form.action.research_hint")}
+                    strong { "Validate first. " }
+                    "A single backtest can look great by pure luck. "
+                    "Walk-forward re-tests your strategy across multiple separate time periods — including data the optimizer never saw — so you find out if the edge is real "
+                    em { "before" }
+                    " you risk money. Backtest and Monte Carlo are supporting diagnostics, not proof. We don't promise profits; we help you find out what actually holds up."
                 }
             }
         }

@@ -243,10 +243,11 @@ pub fn RegisterPage(lang: Language) -> Element {
                     return;
                 }
                 let captcha_value = captcha_token.read().clone();
-                if captcha_value
-                    .as_ref()
-                    .map(|v| v.trim().is_empty())
-                    .unwrap_or(true)
+                if crate::components::captcha::captcha_configured()
+                    && captcha_value
+                        .as_ref()
+                        .map(|v| v.trim().is_empty())
+                        .unwrap_or(true)
                 {
                     log_register("register:validation_error captcha_missing");
                     debug_trace.set("validation_error: captcha_missing".to_string());
@@ -473,7 +474,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                                                 class: "form-input",
                                                 value: "{username.read()}",
                                                 oninput: move |evt| username.set(evt.value().clone()),
-                                                placeholder: "satoshi",
+                                                placeholder: t(language, "register.placeholder.username"),
                                             }
                                         }
                                         div { class: "form-group",
@@ -484,7 +485,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                                                 r#type: "email",
                                                 value: "{email.read()}",
                                                 oninput: move |evt| email.set(evt.value().clone()),
-                                                placeholder: "you@example.com",
+                                                placeholder: t(language, "register.placeholder.email"),
                                             }
                                         }
                                     }
@@ -498,7 +499,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                                                 r#type: "password",
                                                 value: "{password.read()}",
                                                 oninput: move |evt| password.set(evt.value().clone()),
-                                                placeholder: "••••••••",
+                                                placeholder: t(language, "register.placeholder.password"),
                                             }
                                         }
                                         div { class: "form-group",
@@ -509,7 +510,7 @@ pub fn RegisterPage(lang: Language) -> Element {
                                                 r#type: "password",
                                                 value: "{confirm_password.read()}",
                                                 oninput: move |evt| confirm_password.set(evt.value().clone()),
-                                                placeholder: "••••••••",
+                                                placeholder: t(language, "register.placeholder.password"),
                                             }
                                         }
                                     }

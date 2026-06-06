@@ -3,8 +3,6 @@ use dioxus::prelude::*;
 use crate::i18n::{t, Language};
 
 #[cfg(target_arch = "wasm32")]
-use std::sync::atomic::{AtomicUsize, Ordering};
-#[cfg(target_arch = "wasm32")]
 use wasm_bindgen::closure::Closure;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::{JsCast, JsValue};
@@ -15,8 +13,6 @@ use wasm_bindgen_futures::spawn_local;
 const TURNSTILE_SCRIPT_ID: &str = "eq-turnstile-script";
 #[cfg(target_arch = "wasm32")]
 const TURNSTILE_SCRIPT_SRC: &str = "https://challenges.cloudflare.com/turnstile/v0/api.js";
-#[cfg(target_arch = "wasm32")]
-static WIDGET_SEQ: AtomicUsize = AtomicUsize::new(0);
 
 #[derive(Props, PartialEq, Clone)]
 pub struct CaptchaProps {
@@ -28,24 +24,32 @@ pub struct CaptchaProps {
 
 #[component]
 pub fn Captcha(props: CaptchaProps) -> Element {
-    let widget_id = use_hook(allocate_widget_id);
     let language = props.lang;
-
-    #[cfg(target_arch = "wasm32")]
-    {
-        use_effect({
-            let widget_id = widget_id.clone();
-            let on_token = props.on_token.clone();
-            let theme = props.theme.clone();
-            move || {
-                mount_turnstile(widget_id.clone(), theme.clone(), on_token.clone());
-            }
-        });
-    }
+    let on_token = props.on_token;
+    let theme = props.theme.clone();
 
     rsx! {
         div { class: "eq-captcha", style: "margin: 0.75rem 0; min-height: 65px;",
-            div { id: "{widget_id}", class: "eq-captcha__widget", "data-eq-captcha": "true" }
+            // We render Turnstile into the real DOM node handed to us by
+            // `onmounted` rather than looking it up by id. The SSG pass and the
+            // hydrated client used to allocate *different* element ids
+            // (`eq-captcha-ssr` vs `eq-captcha-0`), so the client could never
+            // find its own container and the widget silently never rendered —
+            // an invisible captcha that blocked registration. Using the mounted
+            // element directly sidesteps the id entirely.
+            div {
+                class: "eq-captcha__widget",
+                "data-eq-captcha": "true",
+                onmounted: move |_event| {
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        use dioxus_web::WebEventExt;
+                        if let Some(element) = _event.try_as_web_event() {
+                            mount_turnstile(element, theme.clone(), on_token);
+                        }
+                    }
+                },
+            }
             noscript {
                 p { style: "color: var(--text-muted); font-size: 0.85rem; margin: 0.4rem 0 0;",
                     { t(language, "captcha.noscript") }
@@ -55,20 +59,27 @@ pub fn Captcha(props: CaptchaProps) -> Element {
     }
 }
 
+/// Whether a non-empty Turnstile site key is configured on the page
+/// (`<meta name="eq-turnstile-site-key">`). When this is `false` the widget
+/// cannot render, so callers MUST NOT block form submission on a captcha token —
+/// otherwise a missing/empty build-time key silently locks users out of
+/// registration, login, and password reset.
 #[cfg(target_arch = "wasm32")]
-fn allocate_widget_id() -> String {
-    let n = WIDGET_SEQ.fetch_add(1, Ordering::Relaxed);
-    format!("eq-captcha-{n}")
+pub fn captcha_configured() -> bool {
+    web_sys::window()
+        .and_then(|window| window.document())
+        .and_then(|document| read_site_key(&document))
+        .is_some()
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn allocate_widget_id() -> String {
-    "eq-captcha-ssr".to_string()
+pub fn captcha_configured() -> bool {
+    false
 }
 
 #[cfg(target_arch = "wasm32")]
 fn mount_turnstile(
-    widget_id: String,
+    container: web_sys::Element,
     theme: String,
     on_token: EventHandler<Option<String>>,
 ) {
@@ -101,24 +112,16 @@ fn mount_turnstile(
                 );
                 return;
             }
+            // Already rendered into this node (e.g. onmounted re-fired).
+            if container.get_attribute("data-eq-captcha-rendered").is_some() {
+                return;
+            }
             let Some(window) = web_sys::window() else {
                 return;
             };
-            let Some(document) = window.document() else {
-                return;
-            };
-            let Some(container) = document.get_element_by_id(&widget_id) else {
-                return;
-            };
-            if container
-                .get_attribute("data-eq-captcha-rendered")
-                .is_some()
-            {
-                return;
-            }
             if let Some(turnstile) = window_turnstile(&window) {
                 let _ = container.set_attribute("data-eq-captcha-rendered", "1");
-                render_widget(&turnstile, &widget_id, &site_key, &theme, on_token.clone());
+                render_widget(&turnstile, &container, &site_key, &theme, on_token);
                 return;
             }
             gloo_timers::future::TimeoutFuture::new(100).await;
@@ -168,7 +171,7 @@ fn window_turnstile(window: &web_sys::Window) -> Option<JsValue> {
 #[cfg(target_arch = "wasm32")]
 fn render_widget(
     turnstile: &JsValue,
-    widget_id: &str,
+    container: &web_sys::Element,
     site_key: &str,
     theme: &str,
     on_token: EventHandler<Option<String>>,
@@ -181,20 +184,16 @@ fn render_widget(
         return;
     };
 
-    let on_success = on_token.clone();
     let success_cb = Closure::wrap(Box::new(move |token: JsValue| {
-        let value = token.as_string();
-        on_success.call(value);
+        on_token.call(token.as_string());
     }) as Box<dyn FnMut(JsValue)>);
 
-    let on_expired = on_token.clone();
     let expired_cb = Closure::wrap(Box::new(move || {
-        on_expired.call(None);
+        on_token.call(None);
     }) as Box<dyn FnMut()>);
 
-    let on_error = on_token.clone();
     let error_cb = Closure::wrap(Box::new(move || {
-        on_error.call(None);
+        on_token.call(None);
     }) as Box<dyn FnMut()>);
 
     let options = js_sys::Object::new();
@@ -224,8 +223,7 @@ fn render_widget(
         error_cb.as_ref().unchecked_ref(),
     );
 
-    let target = JsValue::from_str(&format!("#{widget_id}"));
-    let _ = render_fn.call2(turnstile, &target, &options.into());
+    let _ = render_fn.call2(turnstile, container.as_ref(), options.as_ref());
 
     success_cb.forget();
     expired_cb.forget();

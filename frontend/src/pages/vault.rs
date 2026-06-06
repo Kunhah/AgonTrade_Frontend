@@ -561,6 +561,86 @@ struct BusinessMetricsMonth {
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
+struct AnalyticsOverview {
+    generated_at: String,
+    snapshot: AnalyticsSnapshot,
+    monthly: Vec<AnalyticsMonthly>,
+    lifetime: AnalyticsLifetime,
+    tier_breakdown: Vec<AnalyticsTier>,
+    source_breakdown: Vec<AnalyticsSource>,
+    reseller: AnalyticsReseller,
+    note: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct AnalyticsSnapshot {
+    total_users: i64,
+    active_paying: i64,
+    free_users: i64,
+    active_trials: i64,
+    new_signups_30d: i64,
+    new_customers_30d: i64,
+    churned_30d: i64,
+    mrr_cents: i64,
+    arr_cents: i64,
+    arpu_cents: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct AnalyticsMonthly {
+    month: String,
+    new_customers: i64,
+    reactivated: i64,
+    churned: i64,
+    upgrades: i64,
+    downgrades: i64,
+    active_end: i64,
+    net_change: i64,
+    churn_rate: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct AnalyticsLifetime {
+    avg_lifetime_days_churned: Option<f64>,
+    avg_tenure_days_active: Option<f64>,
+    ltv_cents: Option<i64>,
+    trials_started: i64,
+    trials_converted: i64,
+    trial_conversion_rate: Option<f64>,
+    cohorts: Vec<AnalyticsCohort>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct AnalyticsCohort {
+    cohort_month: String,
+    customers: i64,
+    retained: i64,
+    retention_rate: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct AnalyticsTier {
+    tier: i32,
+    name: String,
+    customers: i64,
+    mrr_cents: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct AnalyticsSource {
+    source: String,
+    subscribe_events: i64,
+    cancel_events: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+struct AnalyticsReseller {
+    total_sales: i64,
+    revenue_cents: i64,
+    active_subscriptions: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
 struct ResellerPerformanceRow {
     reseller_id: String,
     username: String,
@@ -711,6 +791,9 @@ pub fn VaultPage(lang: Language) -> Element {
     let business_metrics_error = use_signal(|| Option::<String>::None);
     let business_metrics_status = use_signal(|| Option::<String>::None);
     let business_metrics_loading = use_signal(|| false);
+    let analytics = use_signal(|| Option::<AnalyticsOverview>::None);
+    let analytics_error = use_signal(|| Option::<String>::None);
+    let analytics_loading = use_signal(|| false);
     let credentials = use_signal(|| Vec::<CredentialRow>::new());
     let credential_status = use_signal(|| Option::<String>::None);
     let mut credential_broker = use_signal(String::new);
@@ -1184,7 +1267,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 let discount = *new_coupon_discount.read();
                 let active = *new_coupon_active.read();
                 if code.is_empty() {
-                    coupon_error.set(Some("Coupon code is required.".to_string()));
+                    coupon_error.set(Some(t(language, "errors.vault.coupon_code_required").to_string()));
                     return;
                 }
                 let valid_until = parse_admin_datetime_input(&new_coupon_valid_until.read());
@@ -1371,7 +1454,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         Ok(value) => value,
                         Err(_) => {
                             newsletter_status
-                                .set(Some("Variant A allocation must be a number.".to_string()));
+                                .set(Some(t(language, "errors.vault.variant_a_allocation_number").to_string()));
                             return;
                         }
                     };
@@ -1383,7 +1466,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         Ok(value) => value,
                         Err(_) => {
                             newsletter_status
-                                .set(Some("Variant B allocation must be a number.".to_string()));
+                                .set(Some(t(language, "errors.vault.variant_b_allocation_number").to_string()));
                             return;
                         }
                     };
@@ -1393,13 +1476,13 @@ pub fn VaultPage(lang: Language) -> Element {
                         || variant_b_html.is_empty()
                     {
                         newsletter_status.set(Some(
-                            "Both A/B variants need a subject and HTML.".to_string(),
+                            t(language, "errors.vault.ab_variants_subject_html_required").to_string(),
                         ));
                         return;
                     }
                     if (variant_a_allocation as u16 + variant_b_allocation as u16) != 100 {
                         newsletter_status
-                            .set(Some("A/B allocations must sum to 100%.".to_string()));
+                            .set(Some(t(language, "errors.vault.ab_allocations_sum_100").to_string()));
                         return;
                     }
                     CampaignPayload {
@@ -1428,7 +1511,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 } else {
                     if subject.is_empty() || html.is_empty() {
                         newsletter_status
-                            .set(Some("Subject and HTML are required.".to_string()));
+                            .set(Some(t(language, "errors.vault.subject_html_required").to_string()));
                         return;
                     }
                     CampaignPayload {
@@ -1552,7 +1635,7 @@ pub fn VaultPage(lang: Language) -> Element {
             {
                 let credential_id = rotate_credential_id.read().trim().to_string();
                 if credential_id.is_empty() {
-                    credential_status.set(Some("Credential ID is required.".to_string()));
+                    credential_status.set(Some(t(language, "errors.vault.credential_id_required").to_string()));
                     return;
                 }
                 let payload = CredentialRotatePayload {
@@ -1661,7 +1744,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 let scope_id = risk_scope_id.read().trim().to_string();
                 let org_id = risk_org_id.read().trim().to_string();
                 if scope_id.is_empty() {
-                    risk_status.set(Some("Scope ID is required.".to_string()));
+                    risk_status.set(Some(t(language, "errors.vault.scope_id_required").to_string()));
                     return;
                 }
                 risk_status.set(Some("Loading risk limits...".to_string()));
@@ -1697,7 +1780,7 @@ pub fn VaultPage(lang: Language) -> Element {
             {
                 let user_id = managed_selected_user_id.read().trim().to_string();
                 if user_id.is_empty() {
-                    audit_status.set(Some("Select a user first.".to_string()));
+                    audit_status.set(Some(t(language, "errors.vault.select_user_first").to_string()));
                     return;
                 }
                 audit_status.set(Some("Loading trading audit log...".to_string()));
@@ -1721,7 +1804,7 @@ pub fn VaultPage(lang: Language) -> Element {
             {
                 let order_id = lifecycle_order_id.read().trim().to_string();
                 if order_id.is_empty() {
-                    lifecycle_status.set(Some("Order ID is required.".to_string()));
+                    lifecycle_status.set(Some(t(language, "errors.vault.order_id_required").to_string()));
                     return;
                 }
                 lifecycle_status.set(Some("Loading order lifecycle...".to_string()));
@@ -1745,7 +1828,7 @@ pub fn VaultPage(lang: Language) -> Element {
             {
                 let bot_id = report_bot_id.read().trim().to_string();
                 if bot_id.is_empty() {
-                    report_status.set(Some("Bot ID is required.".to_string()));
+                    report_status.set(Some(t(language, "errors.vault.bot_id_required").to_string()));
                     return;
                 }
                 report_status.set(Some("Loading report...".to_string()));
@@ -1769,7 +1852,7 @@ pub fn VaultPage(lang: Language) -> Element {
             {
                 let bot_id = report_bot_id.read().trim().to_string();
                 if bot_id.is_empty() {
-                    report_status.set(Some("Bot ID is required.".to_string()));
+                    report_status.set(Some(t(language, "errors.vault.bot_id_required").to_string()));
                     return;
                 }
                 report_status.set(Some("Preparing CSV download...".to_string()));
@@ -1807,7 +1890,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 let tags = parse_tags(&new_post_tags.read());
                 let published = *new_post_published.read();
                 if slug.is_empty() || title.is_empty() || excerpt.is_empty() {
-                    blog_error.set(Some("Slug, title, and excerpt are required.".to_string()));
+                    blog_error.set(Some(t(language, "errors.vault.blog_slug_title_excerpt_required").to_string()));
                     return;
                 }
                 blog_error.set(None);
@@ -1922,6 +2005,24 @@ pub fn VaultPage(lang: Language) -> Element {
                         Err(err) => business_metrics_error.set(Some(err)),
                     }
                     business_metrics_loading.set(false);
+                });
+            }
+        }
+    };
+
+    let load_analytics_action = {
+        to_owned![analytics, analytics_error, analytics_loading];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                analytics_error.set(None);
+                analytics_loading.set(true);
+                spawn_local(async move {
+                    match fetch_analytics().await {
+                        Ok(data) => analytics.set(Some(data)),
+                        Err(err) => analytics_error.set(Some(err)),
+                    }
+                    analytics_loading.set(false);
                 });
             }
         }
@@ -2357,7 +2458,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 reseller_whitelist_status.set(None);
                 let email = reseller_whitelist_email.read().trim().to_string();
                 if email.is_empty() {
-                    reseller_whitelist_error.set(Some("Reseller whitelist email is required.".to_string()));
+                    reseller_whitelist_error.set(Some(t(language, "errors.vault.reseller_whitelist_email_required").to_string()));
                     return;
                 }
                 let payload = WhitelistUpsertPayload {
@@ -2473,7 +2574,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 affiliate_whitelist_status.set(None);
                 let email = affiliate_whitelist_email.read().trim().to_string();
                 if email.is_empty() {
-                    affiliate_whitelist_error.set(Some("Affiliate whitelist email is required.".to_string()));
+                    affiliate_whitelist_error.set(Some(t(language, "errors.vault.affiliate_whitelist_email_required").to_string()));
                     return;
                 }
                 let payload = WhitelistUpsertPayload {
@@ -2681,7 +2782,7 @@ pub fn VaultPage(lang: Language) -> Element {
             {
                 let user_id = managed_selected_user_id.read().trim().to_string();
                 if user_id.is_empty() {
-                    managed_user_bots_status.set(Some("Select a user first.".to_string()));
+                    managed_user_bots_status.set(Some(t(language, "errors.vault.select_user_first").to_string()));
                     return;
                 }
                 managed_user_bots_status.set(Some("Loading bots...".to_string()));
@@ -2718,7 +2819,7 @@ pub fn VaultPage(lang: Language) -> Element {
             {
                 let user_id = managed_selected_user_id.read().trim().to_string();
                 if user_id.is_empty() {
-                    managed_selected_bot_status.set(Some("Select a user first.".to_string()));
+                    managed_selected_bot_status.set(Some(t(language, "errors.vault.select_user_first").to_string()));
                     return;
                 }
                 managed_selected_bot_status.set(Some("Loading bot details...".to_string()));
@@ -2937,14 +3038,14 @@ pub fn VaultPage(lang: Language) -> Element {
             {
                 let user_id = managed_selected_user_id.read().trim().to_string();
                 let Some(current_bot) = managed_selected_bot.read().clone() else {
-                    managed_selected_bot_status.set(Some("Select a bot first.".to_string()));
+                    managed_selected_bot_status.set(Some(t(language, "errors.vault.select_bot_first").to_string()));
                     return;
                 };
                 let quantity = match managed_bot_quantity_edit.read().trim().parse::<f64>() {
                     Ok(value) if value > 0.0 => value,
                     _ => {
                         managed_selected_bot_status
-                            .set(Some("Bot quantity must be a positive number.".to_string()));
+                            .set(Some(t(language, "errors.vault.bot_quantity_positive").to_string()));
                         return;
                     }
                 };
@@ -2955,7 +3056,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         Ok(value) => Some(value),
                         Err(_) => {
                             managed_selected_bot_status
-                                .set(Some("Leverage must be a valid integer.".to_string()));
+                                .set(Some(t(language, "errors.vault.leverage_valid_integer").to_string()));
                             return;
                         }
                     }
@@ -3033,7 +3134,7 @@ pub fn VaultPage(lang: Language) -> Element {
             {
                 let user_id = managed_selected_user_id.read().trim().to_string();
                 if user_id.is_empty() {
-                    managed_users_status.set(Some("Select a user first.".to_string()));
+                    managed_users_status.set(Some(t(language, "errors.vault.select_user_first").to_string()));
                     return;
                 }
                 let allowed_payment_methods = match serde_json::from_str::<serde_json::Value>(
@@ -3042,7 +3143,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     Ok(value) => value,
                     Err(_) => {
                         managed_users_status.set(Some(
-                            "Allowed payment methods must be valid JSON.".to_string(),
+                            t(language, "errors.vault.allowed_payment_methods_json").to_string(),
                         ));
                         return;
                     }
@@ -3055,7 +3156,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     Ok(value) if (0..=10_000).contains(&value) => value,
                     _ => {
                         managed_users_status.set(Some(
-                            "Performance fee bps must be between 0 and 10000.".to_string(),
+                            t(language, "errors.vault.performance_fee_bps_range").to_string(),
                         ));
                         return;
                     }
@@ -3067,7 +3168,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     Ok(value) => Some(value),
                     Err(_) => {
                         managed_users_status.set(Some(
-                            "Enterprise config must be valid JSON or null.".to_string(),
+                            t(language, "errors.vault.enterprise_config_json").to_string(),
                         ));
                         return;
                     }
@@ -3077,7 +3178,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     Ok(value) => value,
                     Err(_) => {
                         managed_users_status.set(Some(
-                            "Roles must be a valid JSON string array.".to_string(),
+                            t(language, "errors.vault.roles_json_array").to_string(),
                         ));
                         return;
                     }
@@ -3142,7 +3243,7 @@ pub fn VaultPage(lang: Language) -> Element {
             {
                 let user_id = managed_selected_user_id.read().trim().to_string();
                 if user_id.is_empty() {
-                    managed_users_status.set(Some("Select a user first.".to_string()));
+                    managed_users_status.set(Some(t(language, "errors.vault.select_user_first").to_string()));
                     return;
                 }
                 let confirmed = web_sys::window()
@@ -3211,14 +3312,14 @@ pub fn VaultPage(lang: Language) -> Element {
             {
                 let user_id = managed_selected_user_id.read().trim().to_string();
                 if user_id.is_empty() {
-                    managed_user_bots_status.set(Some("Select a user first.".to_string()));
+                    managed_user_bots_status.set(Some(t(language, "errors.vault.select_user_first").to_string()));
                     return;
                 }
                 let quantity = match managed_new_bot_quantity.read().trim().parse::<f64>() {
                     Ok(value) if value > 0.0 => value,
                     _ => {
                         managed_user_bots_status
-                            .set(Some("Quantity must be a positive number.".to_string()));
+                            .set(Some(t(language, "errors.vault.quantity_positive").to_string()));
                         return;
                     }
                 };
@@ -3232,7 +3333,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 if payload.name.is_empty() || payload.broker.is_empty() || payload.symbol.is_empty()
                 {
                     managed_user_bots_status
-                        .set(Some("Name, broker, and symbol are required.".to_string()));
+                        .set(Some(t(language, "errors.vault.bot_name_broker_symbol_required").to_string()));
                     return;
                 }
                 managed_user_bots_status.set(Some("Creating bot...".to_string()));
@@ -3263,7 +3364,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 let bot_id = _bot_id;
                 let user_id = managed_selected_user_id.read().trim().to_string();
                 if user_id.is_empty() {
-                    managed_user_bots_status.set(Some("Select a user first.".to_string()));
+                    managed_user_bots_status.set(Some(t(language, "errors.vault.select_user_first").to_string()));
                     return;
                 }
                 let confirmed = web_sys::window()
@@ -3364,7 +3465,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 }));
                             }
                             Err(err) => admin_login_approvals_status
-                                .set(Some(format!("Approved, but reload failed: {err}"))),
+                                .set(Some(format!("{} {err}", t(language, "errors.vault.approved_reload_failed")))),
                         },
                         Err(err) => admin_login_approvals_status.set(Some(format!("✗ {err}"))),
                     }
@@ -3754,6 +3855,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 a { href: "#resellers", "Resellers" }
                 a { href: "#content", "Content" }
                 a { href: "#metrics", "Metrics" }
+                a { href: "#analytics", "Analytics" }
                 a { href: "#newsletter", "Newsletter" }
             }
 
@@ -5490,6 +5592,200 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
             }
 
+            div { class: "card vault-section-card", id: "analytics", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Customer Analytics (Live)" }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Churn, growth, revenue per customer, lifetime and retention computed directly from users and payments." }
+                if let Some(err) = analytics_error.read().clone() {
+                    div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
+                }
+                div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem;",
+                    button { class: "btn btn-outline-custom", onclick: load_analytics_action, "Load / refresh analytics" }
+                }
+                if *analytics_loading.read() {
+                    p { style: "color: var(--text-muted); margin: 0;", "Computing analytics..." }
+                } else if let Some(data) = analytics.read().clone() {
+                    div { style: "display: grid; gap: 1rem;",
+                        // Headline snapshot cards
+                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.5rem;",
+                            div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Active paying customers" }
+                                div { style: "color: var(--text-light); font-weight: 700; font-size: 1.2rem;", "{data.snapshot.active_paying}" }
+                            }
+                            div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "MRR / ARR" }
+                                div { style: "color: var(--text-light); font-weight: 700;", "{format_money((data.snapshot.mrr_cents as f64) / 100.0)} / {format_money((data.snapshot.arr_cents as f64) / 100.0)}" }
+                            }
+                            div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "ARPU (avg / customer)" }
+                                div { style: "color: var(--text-light); font-weight: 700;", "{format_money((data.snapshot.arpu_cents as f64) / 100.0)}" }
+                            }
+                            div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "New customers (30d)" }
+                                div { style: "color: var(--text-light); font-weight: 700; font-size: 1.2rem;", "{data.snapshot.new_customers_30d}" }
+                            }
+                            div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Churned (30d)" }
+                                div { style: "color: var(--text-light); font-weight: 700; font-size: 1.2rem;", "{data.snapshot.churned_30d}" }
+                            }
+                            div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "New signups (30d)" }
+                                div { style: "color: var(--text-light); font-weight: 700; font-size: 1.2rem;", "{data.snapshot.new_signups_30d}" }
+                            }
+                            div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Total / free users" }
+                                div { style: "color: var(--text-light); font-weight: 700;", "{data.snapshot.total_users} / {data.snapshot.free_users}" }
+                            }
+                            div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Active trials" }
+                                div { style: "color: var(--text-light); font-weight: 700; font-size: 1.2rem;", "{data.snapshot.active_trials}" }
+                            }
+                        }
+
+                        // Lifetime & retention
+                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.5rem;",
+                            div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Avg lifetime (churned)" }
+                                {
+                                    match data.lifetime.avg_lifetime_days_churned {
+                                        Some(days) => {
+                                            let text = format!("{:.0} days ({:.1} mo)", days, days / 30.0);
+                                            rsx! { div { style: "color: var(--text-light); font-weight: 600;", "{text}" } }
+                                        }
+                                        None => rsx! { div { style: "color: var(--text-muted);", "No churn yet" } },
+                                    }
+                                }
+                            }
+                            div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Avg tenure (active)" }
+                                {
+                                    match data.lifetime.avg_tenure_days_active {
+                                        Some(days) => {
+                                            let text = format!("{:.0} days ({:.1} mo)", days, days / 30.0);
+                                            rsx! { div { style: "color: var(--text-light); font-weight: 600;", "{text}" } }
+                                        }
+                                        None => rsx! { div { style: "color: var(--text-muted);", "—" } },
+                                    }
+                                }
+                            }
+                            div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Estimated LTV" }
+                                if let Some(ltv) = data.lifetime.ltv_cents {
+                                    div { style: "color: var(--text-light); font-weight: 600;", "{format_money((ltv as f64) / 100.0)}" }
+                                } else {
+                                    div { style: "color: var(--text-muted);", "—" }
+                                }
+                            }
+                            div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Trials (start / convert)" }
+                                div { style: "color: var(--text-light); font-weight: 600;", "{data.lifetime.trials_started} / {data.lifetime.trials_converted}" }
+                                if let Some(rate) = data.lifetime.trial_conversion_rate {
+                                    div { style: "color: var(--text-muted); font-size: 0.78rem;", "Conversion: {format_percent(rate)}" }
+                                }
+                            }
+                        }
+
+                        // Monthly time series
+                        if !data.monthly.is_empty() {
+                            div {
+                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Monthly trend" }
+                                div { style: "overflow-x: auto;",
+                                    table { style: "width: 100%; border-collapse: collapse; color: var(--text-light); font-size: 0.85rem;",
+                                        thead {
+                                            tr { style: "color: var(--text-muted); text-align: right;",
+                                                th { style: "text-align: left; padding: 0.3rem;", "Month" }
+                                                th { style: "padding: 0.3rem;", "New" }
+                                                th { style: "padding: 0.3rem;", "Reactivated" }
+                                                th { style: "padding: 0.3rem;", "Churned" }
+                                                th { style: "padding: 0.3rem;", "Net" }
+                                                th { style: "padding: 0.3rem;", "Active" }
+                                                th { style: "padding: 0.3rem;", "Churn %" }
+                                            }
+                                        }
+                                        tbody {
+                                            {data.monthly.iter().rev().cloned().map(|m| rsx! {
+                                                tr { style: "text-align: right; border-top: 1px solid var(--border-color);",
+                                                    td { style: "text-align: left; padding: 0.3rem;", "{m.month}" }
+                                                    td { style: "padding: 0.3rem;", "{m.new_customers}" }
+                                                    td { style: "padding: 0.3rem;", "{m.reactivated}" }
+                                                    td { style: "padding: 0.3rem;", "{m.churned}" }
+                                                    td { style: "padding: 0.3rem;", "{m.net_change}" }
+                                                    td { style: "padding: 0.3rem;", "{m.active_end}" }
+                                                    td { style: "padding: 0.3rem;", "{format_percent(m.churn_rate)}" }
+                                                }
+                                            })}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Breakdowns
+                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem;",
+                            div {
+                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "By tier" }
+                                {data.tier_breakdown.iter().cloned().map(|t| rsx! {
+                                    div { style: "display: flex; justify-content: space-between; padding: 0.25rem 0; color: var(--text-light); font-size: 0.85rem;",
+                                        span { "{t.name}" }
+                                        span { "{t.customers} · {format_money((t.mrr_cents as f64) / 100.0)}/mo" }
+                                    }
+                                })}
+                            }
+                            div {
+                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "By payment source" }
+                                {data.source_breakdown.iter().cloned().map(|s| rsx! {
+                                    div { style: "display: flex; justify-content: space-between; padding: 0.25rem 0; color: var(--text-light); font-size: 0.85rem;",
+                                        span { "{s.source}" }
+                                        span { "{s.subscribe_events} subs · {s.cancel_events} cancels" }
+                                    }
+                                })}
+                            }
+                            div {
+                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Resellers" }
+                                div { style: "color: var(--text-light); font-size: 0.85rem;",
+                                    div { "Sales: {data.reseller.total_sales}" }
+                                    div { "Revenue: {format_money((data.reseller.revenue_cents as f64) / 100.0)}" }
+                                    div { "Active subscriptions: {data.reseller.active_subscriptions}" }
+                                }
+                            }
+                        }
+
+                        // Retention cohorts
+                        if !data.lifetime.cohorts.is_empty() {
+                            div {
+                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Retention by signup cohort" }
+                                div { style: "overflow-x: auto;",
+                                    table { style: "width: 100%; border-collapse: collapse; color: var(--text-light); font-size: 0.85rem;",
+                                        thead {
+                                            tr { style: "color: var(--text-muted); text-align: right;",
+                                                th { style: "text-align: left; padding: 0.3rem;", "Cohort" }
+                                                th { style: "padding: 0.3rem;", "Customers" }
+                                                th { style: "padding: 0.3rem;", "Still active" }
+                                                th { style: "padding: 0.3rem;", "Retention %" }
+                                            }
+                                        }
+                                        tbody {
+                                            {data.lifetime.cohorts.iter().rev().cloned().map(|c| rsx! {
+                                                tr { style: "text-align: right; border-top: 1px solid var(--border-color);",
+                                                    td { style: "text-align: left; padding: 0.3rem;", "{c.cohort_month}" }
+                                                    td { style: "padding: 0.3rem;", "{c.customers}" }
+                                                    td { style: "padding: 0.3rem;", "{c.retained}" }
+                                                    td { style: "padding: 0.3rem;", "{format_percent(c.retention_rate)}" }
+                                                }
+                                            })}
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        p { style: "color: var(--text-muted); font-size: 0.78rem; margin: 0;", "{data.note}" }
+                        p { style: "color: var(--text-muted); font-size: 0.72rem; margin: 0;", "Generated {data.generated_at}" }
+                    }
+                } else {
+                    p { style: "color: var(--text-muted); margin: 0;", "Click \"Load / refresh analytics\" to compute the latest metrics." }
+                }
+            }
+
             div { class: "card vault-section-card", id: "newsletter", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", "Newsletter Broadcast" }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Write an email and send it to all newsletter subscribers. Enable A/B mode to send two variants and compare delivery results in the admin panel." }
@@ -6253,6 +6549,18 @@ async fn fetch_business_metrics() -> Result<Vec<BusinessMetricsMonth>, String> {
 #[cfg(not(target_arch = "wasm32"))]
 async fn fetch_business_metrics() -> Result<Vec<BusinessMetricsMonth>, String> {
     Err("Business metrics fetch only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_analytics() -> Result<AnalyticsOverview, String> {
+    // Computed analytics is a plain REST admin endpoint (no gRPC/GraphQL handler).
+    let url = vault_api("analytics?months=12");
+    rest_json("GET", &url, None).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_analytics() -> Result<AnalyticsOverview, String> {
+    Err("Analytics fetch only supported in web build.".into())
 }
 
 #[cfg(target_arch = "wasm32")]

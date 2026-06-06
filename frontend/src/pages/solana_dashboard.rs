@@ -29,6 +29,8 @@ use crate::utils::solana_wallet;
 
 use crate::app::Route;
 use crate::i18n::Language;
+#[cfg(target_arch = "wasm32")]
+use crate::i18n::t;
 use crate::seo::{apply_seo, dashboard_seo};
 
 const PAGE_CSS: &str = r#"
@@ -310,8 +312,6 @@ pub fn SolanaDashboardPage(lang: Language) -> Element {
     // its top heading rather than re-templating SEO copy.
     apply_seo(&dashboard_seo(lang));
 
-    let _ = lang;
-
     rsx! {
         style { dangerous_inner_html: "{PAGE_CSS}" }
         div { class: "sol-shell",
@@ -329,7 +329,7 @@ pub fn SolanaDashboardPage(lang: Language) -> Element {
             ConfigPanel {}
             TreasuryPanel {}
             VaultPanel {}
-            ActionPanel {}
+            ActionPanel { lang }
         }
     }
 }
@@ -341,7 +341,6 @@ pub fn SolanaDashboardPage(lang: Language) -> Element {
 /// sits naturally inside a dashboard workspace tab.
 #[component]
 pub fn SolanaDashboardEmbed(lang: Language) -> Element {
-    let _ = lang;
     rsx! {
         style { dangerous_inner_html: "{PAGE_CSS}" }
         div { class: "sol-shell",
@@ -355,7 +354,7 @@ pub fn SolanaDashboardEmbed(lang: Language) -> Element {
             ConfigPanel {}
             TreasuryPanel {}
             VaultPanel {}
-            ActionPanel {}
+            ActionPanel { lang }
         }
     }
 }
@@ -666,7 +665,11 @@ fn VaultPanel() -> Element {
 /* ---------------------------- action panel ------------------------- */
 
 #[component]
-fn ActionPanel() -> Element {
+fn ActionPanel(lang: Language) -> Element {
+    // `language` is consumed inside the wasm-only action/connect closures;
+    // keep a binding the non-wasm build won't warn on.
+    #[cfg_attr(not(target_arch = "wasm32"), allow(unused_variables))]
+    let language = lang;
     let mut owner = use_signal(String::new);
     let mut mint = use_signal(|| "AUDDttiEpCydTm7joUMbYddm72jAWXZnCpPZtDoxqBSw".to_string());
     let mut amount = use_signal(|| "0".to_string());
@@ -692,6 +695,7 @@ fn ActionPanel() -> Element {
         let mut error = error;
         let mut wallet_connected = wallet_connected;
         let mut busy = busy;
+        let language = language;
         spawn_local(async move {
             busy.set(true);
             status.set(Some("Connecting wallet…".to_string()));
@@ -703,7 +707,10 @@ fn ActionPanel() -> Element {
                     status.set(Some(format!("Wallet connected: {}", short_addr(&r.pubkey))));
                 }
                 Err(e) => {
-                    error.set(Some(format!("Connect failed: {e}")));
+                    error.set(Some(format!(
+                        "{}: {e}",
+                        t(language, "errors.solana.connect_failed")
+                    )));
                     status.set(None);
                 }
             }
@@ -725,6 +732,7 @@ fn ActionPanel() -> Element {
         let mut error = error;
         let mut explorer = explorer;
         let mut busy = busy;
+        let language = language;
         spawn_local(async move {
             busy.set(true);
             error.set(None);
@@ -736,7 +744,10 @@ fn ActionPanel() -> Element {
                 "deposit" => "/api/solana/build/deposit",
                 "withdraw" => "/api/solana/build/withdraw",
                 _ => {
-                    error.set(Some(format!("unknown action: {kind}")));
+                    error.set(Some(format!(
+                        "{}: {kind}",
+                        t(language, "errors.solana.unknown_action")
+                    )));
                     status.set(None);
                     busy.set(false);
                     return;
@@ -752,7 +763,9 @@ fn ActionPanel() -> Element {
                 let amount_raw: u64 = match parse_human_amount(&amount_v, 6) {
                     Some(v) => v,
                     None => {
-                        error.set(Some("invalid amount (use e.g. 12.5)".to_string()));
+                        error.set(Some(
+                            t(language, "errors.solana.invalid_amount").to_string(),
+                        ));
                         status.set(None);
                         busy.set(false);
                         return;
@@ -768,7 +781,10 @@ fn ActionPanel() -> Element {
             let resp = match rest_json::<serde_json::Value>("POST", endpoint, Some(body.to_string())).await {
                 Ok(v) => v,
                 Err(e) => {
-                    error.set(Some(format!("Build failed: {e}")));
+                    error.set(Some(format!(
+                        "{}: {e}",
+                        t(language, "errors.solana.build_failed")
+                    )));
                     status.set(None);
                     busy.set(false);
                     return;
@@ -777,7 +793,10 @@ fn ActionPanel() -> Element {
             let unsigned = match resp.get("unsigned_tx_base64").and_then(|s| s.as_str()) {
                 Some(s) => s.to_string(),
                 None => {
-                    error.set(Some(format!("response missing unsigned_tx_base64: {resp}")));
+                    error.set(Some(format!(
+                        "{}: {resp}",
+                        t(language, "errors.solana.missing_unsigned_tx")
+                    )));
                     status.set(None);
                     busy.set(false);
                     return;
@@ -791,7 +810,10 @@ fn ActionPanel() -> Element {
                     status.set(Some(format!("Submitted! Signature: {}", r.signature)));
                 }
                 Err(e) => {
-                    error.set(Some(format!("Sign/send failed: {e}")));
+                    error.set(Some(format!(
+                        "{}: {e}",
+                        t(language, "errors.solana.sign_send_failed")
+                    )));
                     status.set(None);
                 }
             }
@@ -814,25 +836,32 @@ fn ActionPanel() -> Element {
         let mut error = error;
         let mut explorer = explorer;
         let mut busy = busy;
+        let language = language;
         spawn_local(async move {
             busy.set(true);
             error.set(None);
             explorer.set(None);
 
             if user_v.is_empty() {
-                error.set(Some("Connect your wallet first.".to_string()));
+                error.set(Some(
+                    t(language, "errors.solana.connect_wallet_first").to_string(),
+                ));
                 busy.set(false);
                 return;
             }
             if mint_in_v.is_empty() || mint_out_v.is_empty() {
-                error.set(Some("Set both input and output mints.".to_string()));
+                error.set(Some(
+                    t(language, "errors.solana.set_both_mints").to_string(),
+                ));
                 busy.set(false);
                 return;
             }
             let amount_raw: u64 = match parse_human_amount(&amount_v, 6) {
                 Some(v) if v > 0 => v,
                 _ => {
-                    error.set(Some("Set a non-zero amount.".to_string()));
+                    error.set(Some(
+                        t(language, "errors.solana.set_nonzero_amount").to_string(),
+                    ));
                     busy.set(false);
                     return;
                 }
@@ -855,7 +884,10 @@ fn ActionPanel() -> Element {
             {
                 Ok(v) => v,
                 Err(e) => {
-                    error.set(Some(format!("Build failed: {e}")));
+                    error.set(Some(format!(
+                        "{}: {e}",
+                        t(language, "errors.solana.build_failed")
+                    )));
                     status.set(None);
                     busy.set(false);
                     return;
@@ -864,7 +896,10 @@ fn ActionPanel() -> Element {
             let unsigned = match resp.get("unsigned_tx_base64").and_then(|s| s.as_str()) {
                 Some(s) => s.to_string(),
                 None => {
-                    error.set(Some(format!("response missing unsigned_tx_base64: {resp}")));
+                    error.set(Some(format!(
+                        "{}: {resp}",
+                        t(language, "errors.solana.missing_unsigned_tx")
+                    )));
                     status.set(None);
                     busy.set(false);
                     return;
@@ -883,7 +918,10 @@ fn ActionPanel() -> Element {
                     status.set(Some(format!("Submitted! Signature: {}", r.signature)));
                 }
                 Err(e) => {
-                    error.set(Some(format!("Sign/send failed: {e}")));
+                    error.set(Some(format!(
+                        "{}: {e}",
+                        t(language, "errors.solana.sign_send_failed")
+                    )));
                     status.set(None);
                 }
             }

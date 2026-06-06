@@ -4,11 +4,98 @@ use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use crate::i18n::Language;
+use crate::seo::{apply_seo, agent_chat_seo};
 
 #[cfg(target_arch = "wasm32")]
 use crate::utils::http::rest_json;
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
+
+fn agent_chat_text(lang: Language, key: &'static str) -> &'static str {
+    match lang {
+        Language::EnUs => match key {
+            "hero.eyebrow" => "AI assistant",
+            "hero.title" => "Epochal Agent",
+            "hero.copy" => "Ask platform questions, troubleshoot bot setup, and get educational strategy guidance without leaving the workspace.",
+            "badge.support" => "Platform support",
+            "badge.education" => "Strategy education",
+            "badge.risk" => "Risk aware",
+            "chat.title" => "Chat",
+            "chat.disclaimer" => "Responses are educational and platform-focused. They are not financial advice.",
+            "chat.you" => "You",
+            "chat.try" => "Try asking",
+            "chat.example" => "How should I combine RSI and MACD in a bot?",
+            "chat.thinking" => "Epochal is thinking...",
+            "chat.placeholder" => "Type your message...",
+            "chat.sending" => "Sending",
+            "chat.send" => "Send",
+            "chat.unreachable" => "I could not reach the EpochalQuant agent. Try again in a moment.",
+            "chat.web_only" => "Agent chat is available in the web build.",
+            "prompts.title" => "Good prompts",
+            "prompts.setup_label" => "Setup",
+            "prompts.setup" => "Help me configure a BTC bot for a ranging market.",
+            "prompts.debug_label" => "Debug",
+            "prompts.debug" => "Why might my backtest look better than live results?",
+            "prompts.risk_label" => "Risk",
+            "prompts.risk" => "How should I think about position sizing?",
+            _ => key,
+        },
+        Language::PtBr => match key {
+            "hero.eyebrow" => "Assistente de IA",
+            "hero.title" => "Epochal Agent",
+            "hero.copy" => "Tire duvidas sobre a plataforma, resolva a configuracao do bot e receba orientacao educativa de estrategia sem sair do espaco de trabalho.",
+            "badge.support" => "Suporte da plataforma",
+            "badge.education" => "Educacao em estrategia",
+            "badge.risk" => "Consciente de risco",
+            "chat.title" => "Chat",
+            "chat.disclaimer" => "As respostas sao educativas e focadas na plataforma. Nao sao recomendacoes financeiras.",
+            "chat.you" => "Voce",
+            "chat.try" => "Experimente perguntar",
+            "chat.example" => "Como devo combinar RSI e MACD em um bot?",
+            "chat.thinking" => "O Epochal esta pensando...",
+            "chat.placeholder" => "Digite sua mensagem...",
+            "chat.sending" => "Enviando",
+            "chat.send" => "Enviar",
+            "chat.unreachable" => "Nao consegui acessar o agente da EpochalQuant. Tente novamente em instantes.",
+            "chat.web_only" => "O chat do agente esta disponivel na versao web.",
+            "prompts.title" => "Bons prompts",
+            "prompts.setup_label" => "Configuracao",
+            "prompts.setup" => "Me ajude a configurar um bot de BTC para um mercado lateral.",
+            "prompts.debug_label" => "Depuracao",
+            "prompts.debug" => "Por que meu backtest pode parecer melhor que os resultados ao vivo?",
+            "prompts.risk_label" => "Risco",
+            "prompts.risk" => "Como devo pensar sobre o tamanho da posicao?",
+            _ => agent_chat_text(Language::EnUs, key),
+        },
+        Language::Es => match key {
+            "hero.eyebrow" => "Asistente de IA",
+            "hero.title" => "Epochal Agent",
+            "hero.copy" => "Haz preguntas sobre la plataforma, resuelve la configuracion del bot y recibe orientacion educativa de estrategia sin salir del espacio de trabajo.",
+            "badge.support" => "Soporte de la plataforma",
+            "badge.education" => "Educacion en estrategia",
+            "badge.risk" => "Consciente del riesgo",
+            "chat.title" => "Chat",
+            "chat.disclaimer" => "Las respuestas son educativas y enfocadas en la plataforma. No son asesoramiento financiero.",
+            "chat.you" => "Tu",
+            "chat.try" => "Prueba preguntar",
+            "chat.example" => "Como deberia combinar RSI y MACD en un bot?",
+            "chat.thinking" => "Epochal esta pensando...",
+            "chat.placeholder" => "Escribe tu mensaje...",
+            "chat.sending" => "Enviando",
+            "chat.send" => "Enviar",
+            "chat.unreachable" => "No pude conectar con el agente de EpochalQuant. Intentalo de nuevo en un momento.",
+            "chat.web_only" => "El chat del agente esta disponible en la version web.",
+            "prompts.title" => "Buenos prompts",
+            "prompts.setup_label" => "Configuracion",
+            "prompts.setup" => "Ayudame a configurar un bot de BTC para un mercado lateral.",
+            "prompts.debug_label" => "Depuracion",
+            "prompts.debug" => "Por que mi backtest podria verse mejor que los resultados en vivo?",
+            "prompts.risk_label" => "Riesgo",
+            "prompts.risk" => "Como deberia pensar sobre el tamano de la posicion?",
+            _ => agent_chat_text(Language::EnUs, key),
+        },
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 struct ChatTurn {
@@ -28,7 +115,11 @@ struct ChatResponse {
 
 #[component]
 pub fn AgentChatPage(lang: Language) -> Element {
-    let _language = lang;
+    let language = lang;
+    let seo_content = agent_chat_seo(language);
+    use_effect(move || {
+        apply_seo(&seo_content);
+    });
     let mut input = use_signal(String::new);
     let mut messages = use_signal(Vec::<ChatTurn>::new);
     let mut pending = use_signal(|| false);
@@ -59,8 +150,7 @@ pub fn AgentChatPage(lang: Language) -> Element {
                         error.set(Some(err.clone()));
                         messages.write().push(ChatTurn {
                             user: user_message,
-                            ai: "I could not reach the EpochalQuant agent. Try again in a moment."
-                                .to_string(),
+                            ai: agent_chat_text(language, "chat.unreachable").to_string(),
                         });
                     }
                 }
@@ -72,7 +162,7 @@ pub fn AgentChatPage(lang: Language) -> Element {
         {
             messages.write().push(ChatTurn {
                 user: user_message,
-                ai: "Agent chat is available in the web build.".to_string(),
+                ai: agent_chat_text(language, "chat.web_only").to_string(),
             });
             pending.set(false);
         }
@@ -83,15 +173,15 @@ pub fn AgentChatPage(lang: Language) -> Element {
             main { class: "main-content",
                 div { class: "container",
                     section { class: "dashboard-hero",
-                        div { class: "dashboard-eyebrow", "AI assistant" }
-                        h1 { class: "dashboard-hero-title", "Epochal Agent" }
+                        div { class: "dashboard-eyebrow", { agent_chat_text(language, "hero.eyebrow") } }
+                        h1 { class: "dashboard-hero-title", { agent_chat_text(language, "hero.title") } }
                         p { class: "dashboard-hero-copy",
-                            "Ask platform questions, troubleshoot bot setup, and get educational strategy guidance without leaving the workspace."
+                            { agent_chat_text(language, "hero.copy") }
                         }
                         div { class: "dashboard-hero-badges",
-                            span { class: "badge badge-success", "Platform support" }
-                            span { class: "badge badge-info", "Strategy education" }
-                            span { class: "badge badge-warning", "Risk aware" }
+                            span { class: "badge badge-success", { agent_chat_text(language, "badge.support") } }
+                            span { class: "badge badge-info", { agent_chat_text(language, "badge.education") } }
+                            span { class: "badge badge-warning", { agent_chat_text(language, "badge.risk") } }
                         }
                     }
 
@@ -101,9 +191,9 @@ pub fn AgentChatPage(lang: Language) -> Element {
                             style: "min-height: 32rem; display: flex; flex-direction: column;",
                             div { class: "card-header",
                                 div {
-                                    h2 { class: "card-title", "Chat" }
+                                    h2 { class: "card-title", { agent_chat_text(language, "chat.title") } }
                                     p { style: "margin: 0.3rem 0 0; color: var(--text-muted);",
-                                        "Responses are educational and platform-focused. They are not financial advice."
+                                        { agent_chat_text(language, "chat.disclaimer") }
                                     }
                                 }
                                 i { class: "fas fa-comments", style: "color: var(--accent-green); font-size: 1.35rem;" }
@@ -113,9 +203,9 @@ pub fn AgentChatPage(lang: Language) -> Element {
                                 style: "flex: 1; min-height: 20rem; max-height: 30rem; overflow-y: auto; display: grid; align-content: start; gap: 0.8rem; padding-right: 0.25rem;",
                                 if messages.read().is_empty() {
                                     div { class: "indicator",
-                                        div { class: "indicator-label", "Try asking" }
+                                        div { class: "indicator-label", { agent_chat_text(language, "chat.try") } }
                                         div { class: "indicator-value", style: "font-size: 1rem; line-height: 1.45;",
-                                            "How should I combine RSI and MACD in a bot?"
+                                            { agent_chat_text(language, "chat.example") }
                                         }
                                     }
                                 }
@@ -124,7 +214,7 @@ pub fn AgentChatPage(lang: Language) -> Element {
                                         style: "display: grid; gap: 0.55rem;",
                                         div {
                                             style: "justify-self: end; max-width: 84%; padding: 0.85rem 1rem; border-radius: 8px; background: rgba(0, 217, 167, 0.14); color: var(--text-light); border: 1px solid rgba(0, 217, 167, 0.25);",
-                                            strong { style: "display: block; color: var(--accent-green); font-size: 0.78rem; margin-bottom: 0.25rem;", "You" }
+                                            strong { style: "display: block; color: var(--accent-green); font-size: 0.78rem; margin-bottom: 0.25rem;", { agent_chat_text(language, "chat.you") } }
                                             span { "{turn.user}" }
                                         }
                                         div {
@@ -135,7 +225,7 @@ pub fn AgentChatPage(lang: Language) -> Element {
                                     }
                                 }
                                 if *pending.read() {
-                                    div { class: "loading", "Epochal is thinking..." }
+                                    div { class: "loading", { agent_chat_text(language, "chat.thinking") } }
                                 }
                             }
 
@@ -149,7 +239,7 @@ pub fn AgentChatPage(lang: Language) -> Element {
                                     class: "form-input",
                                     value: "{input.read()}",
                                     oninput: move |event| input.set(event.value()),
-                                    placeholder: "Type your message...",
+                                    placeholder: agent_chat_text(language, "chat.placeholder"),
                                     disabled: *pending.read(),
                                     style: "flex: 1; min-width: 0;",
                                 }
@@ -158,28 +248,28 @@ pub fn AgentChatPage(lang: Language) -> Element {
                                     onclick: send_message,
                                     disabled: *pending.read(),
                                     i { class: "fas fa-paper-plane", style: "margin-right: 0.45rem;" }
-                                    { if *pending.read() { "Sending" } else { "Send" } }
+                                    { if *pending.read() { agent_chat_text(language, "chat.sending") } else { agent_chat_text(language, "chat.send") } }
                                 }
                             }
                         }
 
                         aside { class: "card",
                             div { class: "card-header",
-                                h3 { class: "card-title", "Good prompts" }
+                                h3 { class: "card-title", { agent_chat_text(language, "prompts.title") } }
                                 i { class: "fas fa-lightbulb", style: "color: var(--accent-green);" }
                             }
                             div { class: "indicator-grid", style: "grid-template-columns: 1fr;",
                                 div { class: "indicator",
-                                    div { class: "indicator-label", "Setup" }
-                                    div { class: "indicator-value", style: "font-size: 0.95rem;", "Help me configure a BTC bot for a ranging market." }
+                                    div { class: "indicator-label", { agent_chat_text(language, "prompts.setup_label") } }
+                                    div { class: "indicator-value", style: "font-size: 0.95rem;", { agent_chat_text(language, "prompts.setup") } }
                                 }
                                 div { class: "indicator",
-                                    div { class: "indicator-label", "Debug" }
-                                    div { class: "indicator-value", style: "font-size: 0.95rem;", "Why might my backtest look better than live results?" }
+                                    div { class: "indicator-label", { agent_chat_text(language, "prompts.debug_label") } }
+                                    div { class: "indicator-value", style: "font-size: 0.95rem;", { agent_chat_text(language, "prompts.debug") } }
                                 }
                                 div { class: "indicator",
-                                    div { class: "indicator-label", "Risk" }
-                                    div { class: "indicator-value", style: "font-size: 0.95rem;", "How should I think about position sizing?" }
+                                    div { class: "indicator-label", { agent_chat_text(language, "prompts.risk_label") } }
+                                    div { class: "indicator-value", style: "font-size: 0.95rem;", { agent_chat_text(language, "prompts.risk") } }
                                 }
                             }
                         }

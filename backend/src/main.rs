@@ -65,6 +65,7 @@ mod kucoin_connect;
 mod mexc_connect;
 #[allow(dead_code)]
 mod okx_connect;
+mod analytics;
 mod exchange_connect_routes;
 mod business_leads;
 mod business_metrics;
@@ -84,6 +85,7 @@ mod reseller;
 mod shared;
 mod statistics;
 mod stripe_payment;
+mod turnstile;
 mod wallet_service;
 mod featured_leaders_service;
 mod websocket_proxy;
@@ -100,6 +102,7 @@ use auth::{AdminUserSyncPatch, AuthError, AuthService};
 use blog::BlogService;
 use bot_user_sync::BotUserSyncService;
 use business_leads::BusinessLeadsService;
+use analytics::AnalyticsService;
 use business_metrics::BusinessMetricsService;
 use contexts::billing::presentation as billing_routes;
 use contexts::identity::domain::map_auth_error_public;
@@ -476,6 +479,7 @@ fn build_cors_layer() -> CorsLayer {
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
             HeaderName::from_static("x-csrf-token"),
+            HeaderName::from_static("x-machine-fingerprint"),
         ])
         .allow_credentials(true)
 }
@@ -621,6 +625,11 @@ async fn main() {
         BusinessMetricsService::new_from_env()
             .await
             .expect("Failed to init business metrics service"),
+    );
+    let analytics_service = Arc::new(
+        AnalyticsService::new_from_env()
+            .await
+            .expect("Failed to init analytics service"),
     );
     let crypto_service = Arc::new(
         CryptoPaymentService::new_from_env()
@@ -1050,6 +1059,7 @@ async fn main() {
             "/business-metrics/{month}",
             delete(business_metrics::delete_business_metric),
         )
+        .route("/analytics", get(analytics::analytics_overview))
         .route(
             "/business-leads",
             get(business_leads::list_business_leads_admin),
@@ -1493,8 +1503,62 @@ async fn main() {
         .layer(Extension(wallet_service))
         .layer(Extension(featured_leaders_service))
         .layer(Extension(business_metrics_service))
+        .layer(Extension(analytics_service))
         .layer(Extension(business_leads_service))
         .layer(Extension(admin_trap_guard))
+        // Security response headers (defense-in-depth). Applied to all HTML/API
+        // responses produced by the inner routes. CSP is a safety net behind the
+        // existing escaping (escapeHtml on admin renders) + server-side ammonia
+        // sanitization of blog content. Notes on the directives:
+        //   - script-src needs 'wasm-unsafe-eval' for the Rust WASM SPA. We keep
+        //     'self' (no 'unsafe-inline'); the GTM and language-redirect snippets
+        //     are served from same-origin /static/*.js so they satisfy 'self'.
+        //     www.googletagmanager.com is allow-listed for the gtm.js loader.
+        //   - style-src needs 'unsafe-inline' because the SPA emits inline style="".
+        //   - frame-ancestors 'none' (+ X-Frame-Options) blocks clickjacking.
+        //   - connect-src covers the same-origin gRPC-Web proxy and /ws, the live
+        //     candle chart's exchange feeds (Binance REST + the Binance/Kraken/
+        //     Coinbase/Bitstamp WebSockets it falls back through), and GTM/GA4
+        //     beacons.
+        //   - frame-src allows the GTM <noscript> fallback iframe.
+        .layer(SetResponseHeaderLayer::overriding(
+            header::CONTENT_SECURITY_POLICY,
+            HeaderValue::from_static(
+                "default-src 'self'; \
+                 script-src 'self' 'wasm-unsafe-eval' https://www.googletagmanager.com; \
+                 style-src 'self' 'unsafe-inline'; \
+                 img-src 'self' data: https:; \
+                 font-src 'self'; \
+                 connect-src 'self' https://api.binance.com wss://stream.binance.com \
+                 wss://ws.kraken.com wss://ws-feed.exchange.coinbase.com wss://ws.bitstamp.net \
+                 https://www.googletagmanager.com https://www.google-analytics.com \
+                 https://*.google-analytics.com https://*.analytics.google.com; \
+                 object-src 'none'; \
+                 base-uri 'self'; \
+                 form-action 'self'; \
+                 frame-src https://www.googletagmanager.com; \
+                 frame-ancestors 'none'; \
+                 upgrade-insecure-requests",
+            ),
+        ))
+        // HSTS is ignored by browsers over plain HTTP and for localhost, so it is
+        // safe to send unconditionally; it only takes effect on the HTTPS origin.
+        .layer(SetResponseHeaderLayer::overriding(
+            header::STRICT_TRANSPORT_SECURITY,
+            HeaderValue::from_static("max-age=31536000; includeSubDomains"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_CONTENT_TYPE_OPTIONS,
+            HeaderValue::from_static("nosniff"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::X_FRAME_OPTIONS,
+            HeaderValue::from_static("DENY"),
+        ))
+        .layer(SetResponseHeaderLayer::overriding(
+            header::REFERRER_POLICY,
+            HeaderValue::from_static("strict-origin-when-cross-origin"),
+        ))
         .layer(cors)
         .layer(middleware::from_fn(csrf_middleware))
         .layer(CompressionLayer::new())
@@ -3026,8 +3090,26 @@ async fn admin_auth_middleware(request: Request<Body>, next: Next) -> Result<Res
         .cloned()
         .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
     let token = extract_auth_token(request.headers()).map_err(|_| StatusCode::NOT_FOUND)?;
+
+    // Device binding: resolve the real client IP (honouring trusted proxy
+    // headers) and the client-supplied machine fingerprint, so a stolen admin
+    // JWT replayed from a different machine on a different network is rejected.
+    let request_ip = request
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|ConnectInfo(addr)| resolve_client_ip(request.headers(), *addr).to_string());
+    let machine_fingerprint = request
+        .headers()
+        .get("x-machine-fingerprint")
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string);
+
     let identity = auth_service
-        .get_user_identity(&token)
+        .get_admin_identity_device_bound(
+            &token,
+            request_ip.as_deref(),
+            machine_fingerprint.as_deref(),
+        )
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
     if !identity.is_admin {
@@ -3797,11 +3879,17 @@ async fn proxy_get_bot(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
-) -> Result<Json<Value>, StatusCode> {
-    let token = extract_auth_token(&headers)?;
-    match api_client.get_bot(&token, id).await {
-        Ok(bot) => Ok(Json(serde_json::to_value(bot).unwrap())),
-        Err(_) => Err(StatusCode::NOT_FOUND),
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    // Pass through the raw bot JSON (incl. indicator_config and all strategy
+    // params) instead of the thin TradingBot struct, which dropped config.
+    // The marketplace "Publish to Marketplace" flow snapshots this full config.
+    match api_client.get_json(&token, &format!("/api/bots/{}", id)).await {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_get_bot", &e),
     }
 }
 

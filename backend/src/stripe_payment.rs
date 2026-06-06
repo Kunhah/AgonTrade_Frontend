@@ -567,7 +567,7 @@ async fn complete_zero_amount_checkout(
     let (_, _, tier_number) = get_tier_price(tier_key, billing_period);
 
     auth_service
-        .set_subscription_tier_by_email(&identity.email, tier_number)
+        .set_subscription_tier_by_email(&identity.email, tier_number, "stripe", Some(billing_period))
         .await
         .map_err(|err| format!("Failed to provision tier: {err}"))?;
 
@@ -1717,7 +1717,7 @@ pub async fn handle_webhook(
 
                     if let Some(email) = customer_email.clone() {
                         if let Err(err) = auth_service
-                            .set_subscription_tier_by_email(&email, tier)
+                            .set_subscription_tier_by_email(&email, tier, "stripe", None)
                             .await
                         {
                             tracing::error!("auth tier provisioning failed for {}: {}", email, err);
@@ -2018,8 +2018,9 @@ pub async fn handle_webhook(
                         .get("user_email")
                         .filter(|value| !value.is_empty())
                     {
-                        if let Err(err) =
-                            auth_service.set_subscription_tier_by_email(email, 0).await
+                        if let Err(err) = auth_service
+                            .set_subscription_tier_by_email(email, 0, "stripe", None)
+                            .await
                         {
                             tracing::error!("auth tier rollback failed for {}: {}", email, err);
                             return Err(StatusCode::INTERNAL_SERVER_ERROR);
@@ -2112,7 +2113,7 @@ pub async fn handle_webhook(
                         match email {
                             Some(email) => {
                                 if let Err(err) = auth_service
-                                    .set_subscription_tier_by_email(&email, 0)
+                                    .set_subscription_tier_by_email(&email, 0, "stripe", None)
                                     .await
                                 {
                                     tracing::error!(

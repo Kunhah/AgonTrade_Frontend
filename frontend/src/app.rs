@@ -35,6 +35,7 @@ use crate::{
         analytics::AnalyticsPage,
         affiliate_earnings::AffiliateEarningsPage,
         reseller_earnings::ResellerEarningsPage,
+        fund_manager::FundManagerPage,
         dashboard::DashboardPage,
         solana_dashboard::SolanaDashboardPage,
         evm_dashboard::EvmDashboardPage,
@@ -63,6 +64,7 @@ use crate::pages::{
     business_request::BusinessRequestPage,
     freebies::FreebiesPage,
     reseller::ResellerPage,
+    trading_presets::TradingPresetsPage,
     copy_trading::CopyTradingPage,
     beginner_guide::BeginnerGuidePage,
     broker_api_guide::BrokerApiGuidePage,
@@ -76,7 +78,7 @@ fn download_nav_link(language: Language) -> Element {
         Link {
             class: "nav-link",
             to: Route::DownloadRoute { lang: language },
-            "Download app"
+            { t(language, "nav.download") }
         }
     }
 }
@@ -101,8 +103,9 @@ fn blog_nav_item(_language: Language) -> Element { rsx!() }
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn web_only_more_links_a(language: Language) -> Element {
     rsx! {
-        Link { class: "nav-link", to: Route::BeginnerGuideRoute { lang: language }, "Beginner guide" }
-        Link { class: "nav-link", to: Route::CopyTradingRoute { lang: language }, "Copy trading" }
+        Link { class: "nav-link", to: Route::BeginnerGuideRoute { lang: language }, { t(language, "nav.beginner_guide") } }
+        Link { class: "nav-link", to: Route::TradingPresetsRoute { lang: language }, { t(language, "nav.trading_presets") } }
+        Link { class: "nav-link", to: Route::CopyTradingRoute { lang: language }, { t(language, "nav.copy_trading") } }
     }
 }
 
@@ -112,8 +115,8 @@ fn web_only_more_links_a(_language: Language) -> Element { rsx!() }
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn web_only_more_links_b(language: Language) -> Element {
     rsx! {
-        Link { class: "nav-link", to: Route::BrokerApiGuideRoute { lang: language }, "Broker setup" }
-        Link { class: "nav-link", to: Route::BotJsonGuideRoute { lang: language }, "Bot JSON guide" }
+        Link { class: "nav-link", to: Route::BrokerApiGuideRoute { lang: language }, { t(language, "nav.broker_setup") } }
+        Link { class: "nav-link", to: Route::BotJsonGuideRoute { lang: language }, { t(language, "nav.bot_json_guide") } }
     }
 }
 
@@ -516,6 +519,9 @@ pub enum Route {
     #[route("/dashboard")]
     DashboardAuto {},
 
+    #[route("/funds")]
+    FundsManagerAuto {},
+
     #[route("/solana")]
     SolanaDashboardAuto {},
 
@@ -588,6 +594,10 @@ pub enum Route {
     BacktestAuto {},
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/trading-presets")]
+    TradingPresetsAuto {},
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/copy-trading")]
     CopyTradingAuto {},
 
@@ -615,6 +625,9 @@ pub enum Route {
 
     #[route("/:lang/dashboard")]
     DashboardRoute { lang: Language },
+
+    #[route("/:lang/funds")]
+    FundsManagerRoute { lang: Language },
 
     #[route("/:lang/solana")]
     SolanaDashboardRoute { lang: Language },
@@ -693,6 +706,10 @@ pub enum Route {
     BacktestRoute { lang: Language },
 
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/trading-presets")]
+    TradingPresetsRoute { lang: Language },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/copy-trading")]
     CopyTradingRoute { lang: Language },
 
@@ -761,6 +778,21 @@ fn AgentRoute(lang: Language) -> Element {
 #[component]
 fn DashboardRoute(lang: Language) -> Element {
     rsx!( DashboardPage { lang } )
+}
+
+#[component]
+fn FundsManagerAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::FundsManagerRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
+#[component]
+fn FundsManagerRoute(lang: Language) -> Element {
+    rsx!( FundManagerPage { lang } )
 }
 
 #[component]
@@ -871,6 +903,12 @@ fn MarketplaceRoute(lang: Language) -> Element {
 #[component]
 fn BacktestRoute(lang: Language) -> Element {
     rsx!( BacktestPage { lang } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn TradingPresetsRoute(lang: Language) -> Element {
+    rsx!( TradingPresetsPage { lang } )
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1126,7 +1164,7 @@ fn AppShell() -> Element {
                             }
                             li { class: "nav-item",
                                 if header_user.read().is_some() {
-                                    Link { class: "nav-link", to: Route::OptionsDashboardRoute { lang: language }, "Options" }
+                                    Link { class: "nav-link", to: Route::OptionsDashboardRoute { lang: language }, { t(language, "nav.options") } }
                                 }
                             }
                         }
@@ -1136,7 +1174,7 @@ fn AppShell() -> Element {
                                     summary { class: "nav-link nav-more-toggle", { t(language, "nav.more") } }
                                     div { class: "nav-more-panel",
                                         { web_only_more_links_a(language) }
-                                        Link { class: "nav-link", to: Route::BacktestRoute { lang: language }, "Backtest" }
+                                        Link { class: "nav-link", to: Route::BacktestRoute { lang: language }, { t(language, "nav.backtest") } }
                                         { web_only_more_links_b(language) }
                                         { download_nav_link(language) }
                                         Link { class: "nav-link", to: Route::RegisterRoute { lang: language }, { t(language, "nav.register") } }
@@ -1208,12 +1246,12 @@ fn AppShell() -> Element {
                         style: "margin: 5rem 1rem 0; border-radius: 12px; display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;",
                         i { class: "fas fa-shield-alt", style: "font-size: 1.2rem;" }
                         span { style: "flex: 1 1 240px;",
-                            "Admin accounts must use both email and authenticator-app MFA. Set up your authenticator app to finish securing this account."
+                            { t(language, "admin.mfa.warning") }
                         }
                         Link {
                             class: "btn btn-primary-custom btn-sm",
                             to: Route::ProfileRoute { lang: language },
-                            "Set up authenticator"
+                            { t(language, "admin.mfa.cta") }
                         }
                     }
                 }
@@ -1239,7 +1277,7 @@ fn HeaderAccountMenu(props: HeaderAccountMenuProps) -> Element {
     let language = props.lang;
     let username = props.user.username.clone();
     let email = props.user.email.clone();
-    let tier = tier_label(props.user.tier);
+    let tier = tier_label(props.user.tier, language);
     let initials = account_initials(&username, &email);
     let subtitle = if email.trim().is_empty() {
         tier.to_string()
@@ -1292,7 +1330,7 @@ fn HeaderAccountMenu(props: HeaderAccountMenuProps) -> Element {
                 if props.user.is_admin {
                     Link { class: "btn btn-outline-custom", style: "justify-content: flex-start; width: 100%;", to: Route::VaultRoute { lang: language },
                         i { class: "fa fa-lock", style: "margin-right: 0.45rem;" }
-                        "Vault"
+                        { t(language, "nav.vault") }
                     }
                 }
                 button {
@@ -1309,14 +1347,14 @@ fn HeaderAccountMenu(props: HeaderAccountMenuProps) -> Element {
     }
 }
 
-fn tier_label(tier: i32) -> &'static str {
+fn tier_label(tier: i32, lang: Language) -> &'static str {
     match tier {
-        1 => "Basic",
-        2 => "Pro",
-        3 => "Advanced",
-        4 => "VIP",
-        5 => "Enterprise",
-        _ => "Free",
+        1 => t(lang, "tier.basic"),
+        2 => t(lang, "tier.pro"),
+        3 => t(lang, "tier.advanced"),
+        4 => t(lang, "tier.vip"),
+        5 => t(lang, "tier.enterprise"),
+        _ => t(lang, "tier.free"),
     }
 }
 
@@ -1381,15 +1419,15 @@ fn NotFoundPage(_rest: Vec<String>) -> Element {
     rsx! {
         div { class: "container", style: "padding: 6rem 0 3rem;",
             div { class: "text-center",
-                h1 { style: "color: var(--text-light); font-size: 3rem; font-weight: 700; margin-bottom: 0.5rem;", "404" }
-                p { style: "color: var(--text-muted); margin-bottom: 1.5rem;", "The page you are looking for could not be found." }
+                h1 { style: "color: var(--text-light); font-size: 3rem; font-weight: 700; margin-bottom: 0.5rem;", { t(lang, "notfound.code") } }
+                p { style: "color: var(--text-muted); margin-bottom: 1.5rem;", { t(lang, "notfound.message") } }
                 div { class: "d-flex justify-content-center", style: "gap: 0.75rem;",
-                    Link { class: "btn btn-primary-custom", to: Route::HomeRoute { lang }, "Go home" }
-                    Link { class: "btn btn-outline-custom", to: Route::DashboardRoute { lang }, "Open dashboard" }
+                    Link { class: "btn btn-primary-custom", to: Route::HomeRoute { lang }, { t(lang, "notfound.home") } }
+                    Link { class: "btn btn-outline-custom", to: Route::DashboardRoute { lang }, { t(lang, "notfound.dashboard") } }
                     button {
                         class: "btn btn-outline-custom",
                         onclick: move |_| navigator.go_back(),
-                        "Go back"
+                        { t(lang, "notfound.back") }
                     }
                 }
                 p { style: "color: var(--text-muted); margin-top: 1rem;", "Tried: {attempted_path}" }
@@ -1893,6 +1931,17 @@ fn BacktestAuto() -> Element {
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
+fn TradingPresetsAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::TradingPresetsRoute { lang: preferred });
+    });
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
 fn CopyTradingAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
     let navigator = use_navigator();
@@ -1977,7 +2026,7 @@ mod tests {
             assert!(matches!(Route::from_str("/reseller"), Ok(Route::ResellerAuto {})));
             assert!(matches!(Route::from_str("/business"), Ok(Route::BusinessAuto {})));
             assert!(matches!(Route::from_str("/business/request"), Ok(Route::BusinessRequestAuto {})));
-            assert!(matches!(Route::from_str("/copy-trading"), Ok(Route::CopyTradingAuto {})));
+            assert!(matches!(Route::from_str("/trading-presets"), Ok(Route::TradingPresetsAuto {})));
             assert!(matches!(Route::from_str("/beginner-guide"), Ok(Route::BeginnerGuideAuto {})));
             assert!(matches!(Route::from_str("/broker-api-guide"), Ok(Route::BrokerApiGuideAuto {})));
             assert!(matches!(Route::from_str("/bot-json-guide"), Ok(Route::BotJsonGuideAuto {})));
@@ -2105,6 +2154,7 @@ fn current_language(route: &Route) -> Language {
         | Route::ResetPasswordRoute { lang }
         | Route::AffiliateEarningsRoute { lang }
         | Route::ResellerEarningsRoute { lang }
+        | Route::FundsManagerRoute { lang }
         | Route::ProfileRoute { lang }
         | Route::PrivacyRoute { lang }
         | Route::TermsRoute { lang }
@@ -2121,6 +2171,7 @@ fn current_language(route: &Route) -> Language {
         | Route::ResellerRoute { lang }
         | Route::BusinessRoute { lang }
         | Route::BusinessRequestRoute { lang }
+        | Route::TradingPresetsRoute { lang }
         | Route::CopyTradingRoute { lang }
         | Route::BeginnerGuideRoute { lang }
         | Route::BrokerApiGuideRoute { lang }
@@ -2145,6 +2196,7 @@ fn current_language(route: &Route) -> Language {
         | Route::PrivacyAuto {}
         | Route::TermsAuto {}
         | Route::MarketplaceAuto {}
+        | Route::FundsManagerAuto {}
         | Route::BacktestAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
 
         // Auto variants only present on web/desktop.
@@ -2156,6 +2208,7 @@ fn current_language(route: &Route) -> Language {
         | Route::ResellerAuto {}
         | Route::BusinessAuto {}
         | Route::BusinessRequestAuto {}
+        | Route::TradingPresetsAuto {}
         | Route::CopyTradingAuto {}
         | Route::BeginnerGuideAuto {}
         | Route::BrokerApiGuideAuto {}
@@ -2183,6 +2236,7 @@ fn route_for_language(route: &Route, language: Language) -> Route {
             Route::BlogPostRoute { lang: language, slug: slug.clone() }
         }
         Route::DashboardAuto {} | Route::DashboardRoute { .. } => Route::DashboardRoute { lang: language },
+        Route::FundsManagerAuto {} | Route::FundsManagerRoute { .. } => Route::FundsManagerRoute { lang: language },
         Route::SolanaDashboardAuto {} | Route::SolanaDashboardRoute { .. } => Route::SolanaDashboardRoute { lang: language },
         Route::EvmDashboardAuto {} | Route::EvmDashboardRoute { .. } => Route::EvmDashboardRoute { lang: language },
         Route::OptionsDashboardAuto {} | Route::OptionsDashboardRoute { .. } => Route::OptionsDashboardRoute { lang: language },
@@ -2215,6 +2269,8 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::CryptoCheckoutRoute { invoice_id, .. } => Route::CryptoCheckoutRoute { lang: language, invoice_id: invoice_id.clone() },
         Route::MarketplaceAuto {} | Route::MarketplaceRoute { .. } => Route::MarketplaceRoute { lang: language },
         Route::BacktestAuto {} | Route::BacktestRoute { .. } => Route::BacktestRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::TradingPresetsAuto {} | Route::TradingPresetsRoute { .. } => Route::TradingPresetsRoute { lang: language },
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::CopyTradingAuto {} | Route::CopyTradingRoute { .. } => Route::CopyTradingRoute { lang: language },
         #[cfg(not(any(target_os = "android", target_os = "ios")))]

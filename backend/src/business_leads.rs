@@ -1,9 +1,10 @@
 use axum::{
-    extract::Json,
-    http::StatusCode,
+    extract::{ConnectInfo, Json},
+    http::{HeaderMap, StatusCode},
     response::IntoResponse,
     Extension,
 };
+use std::net::SocketAddr;
 use chrono::{DateTime, Utc};
 use scylla::client::session::Session;
 use scylla::client::session_builder::SessionBuilder;
@@ -339,8 +340,22 @@ impl BusinessLeadsService {
 
 pub async fn submit_business_request(
     Extension(service): Extension<Arc<BusinessLeadsService>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(payload): Json<BusinessRequestPayload>,
 ) -> Result<impl IntoResponse, (StatusCode, String)> {
+    let client_ip = headers
+        .get("x-forwarded-for")
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.split(',').next())
+        .map(|value| value.trim().to_string())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| addr.ip().to_string());
+    if let Err(message) =
+        crate::turnstile::verify(payload.cf_turnstile_token.as_deref(), Some(&client_ip)).await
+    {
+        return Err((StatusCode::BAD_REQUEST, message));
+    }
     match service.submit_request(payload).await {
         Ok(resp) => Ok(Json(resp)),
         Err(LeadError::Validation(msg)) => Err((StatusCode::BAD_REQUEST, msg)),

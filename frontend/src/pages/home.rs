@@ -977,7 +977,7 @@ pub fn HomePage(lang: Language) -> Element {
             title: "Strategy toolkit",
             body: "The product already ships with multiple automation paths, so users are not limited to one generic trend bot.",
             points: vec![
-                "Copy trading workflows",
+                "Trading preset workflows",
                 "DCA, limit-order, and sniper automation",
                 "Portfolio and allocation-oriented flows",
             ],
@@ -1939,7 +1939,7 @@ async fn ensure_landing_bot_context() -> Option<LandingBotContext> {
 
 #[cfg(target_arch = "wasm32")]
 async fn fetch_public_copy_sources() -> Option<Vec<PublicCopySource>> {
-    grpc_json("GET", "/api/public/copy-trading/sources", None)
+    grpc_json("GET", "/api/public/trading-presets/sources", None)
         .await
         .ok()
 }

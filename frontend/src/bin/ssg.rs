@@ -14,7 +14,7 @@ use epochalquant_frontend::{
     seo::{
         affiliate_seo, analytics_seo, beginner_guide_seo, blog_seo, broker_api_guide_seo,
         console_seo, copy_trading_seo, dashboard_seo, download_seo, home_seo, login_seo,
-        profile_seo, register_seo, reset_password_seo, SeoContent,
+        trading_presets_seo, profile_seo, register_seo, reset_password_seo, SeoContent,
     },
 };
 use serde_json::json;
@@ -57,6 +57,21 @@ fn frontend_asset_version() -> &'static str {
                     );
                     return version;
                 }
+            }
+            // A frozen fallback version defeats cache-busting: every deploy then
+            // serves a fresh JS glue and a fresh WASM under the *same* `?v=` string,
+            // so a CDN/browser can pair an old JS with a new WASM and hydration dies
+            // with `wasm.__wasm_bindgen_func_elem_NNN is not a function`. In any real
+            // build the WASM is on disk, so refuse to emit the frozen string when the
+            // build explicitly demands a content-derived version (set in the Dockerfile).
+            // The fallback survives only for local SSG runs that precede `dx build`.
+            if std::env::var("SSG_REQUIRE_WASM_HASH").is_ok() {
+                panic!(
+                    "[ssg] FATAL: SSG_REQUIRE_WASM_HASH is set but no WASM bundle was found \
+                     to hash (looked at FRONTEND_WASM_PATH, $SSG_OUT_DIR, ../web-dist, web-dist). \
+                     Refusing to emit the frozen fallback version {FRONTEND_ASSET_VERSION_FALLBACK:?} \
+                     because it would defeat cache-busting and cause JS/WASM mismatch on deploy."
+                );
             }
             eprintln!(
                 "[ssg] WARN: WASM bundle not found; using fallback FRONTEND_ASSET_VERSION={}",
@@ -119,6 +134,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     // then jumped back to the homepage.
     render_broker_api_guide(default_lang, "broker-api-guide", &out_dir)?;
     render_beginner_guide(default_lang, "beginner-guide", &out_dir)?;
+    render_trading_presets(default_lang, "trading-presets", &out_dir)?;
     render_copy_trading(default_lang, "copy-trading", &out_dir)?;
     render_download(default_lang, "download", &out_dir)?;
 
@@ -145,6 +161,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         render_profile(*lang, &format!("{}/profile", lang_path), &out_dir)?;
         render_broker_api_guide(*lang, &format!("{}/broker-api-guide", lang_path), &out_dir)?;
         render_beginner_guide(*lang, &format!("{}/beginner-guide", lang_path), &out_dir)?;
+        render_trading_presets(*lang, &format!("{}/trading-presets", lang_path), &out_dir)?;
         render_copy_trading(*lang, &format!("{}/copy-trading", lang_path), &out_dir)?;
         render_download(*lang, &format!("{}/download", lang_path), &out_dir)?;
     }
@@ -333,6 +350,19 @@ fn render_beginner_guide(lang: Language, relative_path: &str, out_dir: &Path) ->
     write_page(out_dir, relative_path, &doc)
 }
 
+fn render_trading_presets(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}/trading-presets", lang.as_path());
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
+    dom.rebuild_in_place();
+    let body = render_ssg(&mut dom);
+    let seo = trading_presets_seo(lang);
+    let doc = render_document(lang, &seo, &body, None);
+    write_page(out_dir, relative_path, &doc)
+}
+
 fn render_copy_trading(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}/copy-trading", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
@@ -408,12 +438,12 @@ fn render_document(
     // Google Tag Manager. Placed first inside <head> per GTM install guidance so the
     // container loads before downstream tags. The matching <noscript> iframe lives
     // immediately after <body> below.
-    let _ = writeln!(&mut doc, "    <!-- Google Tag Manager -->");
-    let _ = writeln!(&mut doc, "    <script>(function(w,d,s,l,i){{w[l]=w[l]||[];w[l].push({{'gtm.start':");
-    let _ = writeln!(&mut doc, "    new Date().getTime(),event:'gtm.js'}});var f=d.getElementsByTagName(s)[0],");
-    let _ = writeln!(&mut doc, "    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=");
-    let _ = writeln!(&mut doc, "    'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);");
-    let _ = writeln!(&mut doc, "    }})(window,document,'script','dataLayer','GTM-NJ6DC968');</script>");
+    let _ = writeln!(&mut doc, "    <!-- Google Tag Manager (externalized so CSP can keep script-src 'self') -->");
+    let _ = writeln!(
+        &mut doc,
+        "    <script src=\"/static/gtm.js?v={}\"></script>",
+        frontend_asset_version()
+    );
     let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager -->");
     let _ = writeln!(&mut doc, "    <meta charset=\"UTF-8\">");
     let _ = writeln!(&mut doc, "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">");
@@ -554,12 +584,12 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     let _ = writeln!(&mut doc, "<!doctype html>");
     let _ = writeln!(&mut doc, "<html lang=\"en\">");
     let _ = writeln!(&mut doc, "<head>");
-    let _ = writeln!(&mut doc, "    <!-- Google Tag Manager -->");
-    let _ = writeln!(&mut doc, "    <script>(function(w,d,s,l,i){{w[l]=w[l]||[];w[l].push({{'gtm.start':");
-    let _ = writeln!(&mut doc, "    new Date().getTime(),event:'gtm.js'}});var f=d.getElementsByTagName(s)[0],");
-    let _ = writeln!(&mut doc, "    j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=");
-    let _ = writeln!(&mut doc, "    'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);");
-    let _ = writeln!(&mut doc, "    }})(window,document,'script','dataLayer','GTM-NJ6DC968');</script>");
+    let _ = writeln!(&mut doc, "    <!-- Google Tag Manager (externalized so CSP can keep script-src 'self') -->");
+    let _ = writeln!(
+        &mut doc,
+        "    <script src=\"/static/gtm.js?v={}\"></script>",
+        frontend_asset_version()
+    );
     let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager -->");
     let _ = writeln!(&mut doc, "    <meta charset=\"UTF-8\">");
     let _ = writeln!(&mut doc, "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">");
@@ -592,26 +622,14 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     // only rewrite `/` here — bootstrap_pre.js handles any deeper
     // un-prefixed path, and the production backend already redirects them
     // server-side (see backend/src/lang_redirect.rs).
-    let _ = writeln!(&mut doc, "    <script>");
-    let _ = writeln!(&mut doc, "      (function() {{");
-    let _ = writeln!(&mut doc, "        var pathname = (window.location && window.location.pathname) || '/';");
-    let _ = writeln!(&mut doc, "        if (pathname !== '/' && pathname !== '/index.html') return;");
-    let _ = writeln!(&mut doc, "        var langs = [];");
-    let _ = writeln!(&mut doc, "        try {{ if (Array.isArray(navigator.languages)) langs = langs.concat(navigator.languages); }} catch (e) {{}}");
-    let _ = writeln!(&mut doc, "        try {{ if (navigator.language) langs.push(navigator.language); }} catch (e) {{}}");
-    let _ = writeln!(&mut doc, "        var target = '/en-us/';");
-    let _ = writeln!(&mut doc, "        for (var i = 0; i < langs.length; i++) {{");
-    let _ = writeln!(&mut doc, "          var l = String(langs[i] || '').toLowerCase();");
-    let _ = writeln!(&mut doc, "          if (l === 'pt-br' || l === 'pt' || l === 'pt_pt') {{ target = '/pt-br/'; break; }}");
-    let _ = writeln!(&mut doc, "          if (l === 'es' || l === 'es-es' || l === 'es_mx') {{ target = '/es/'; break; }}");
-    let _ = writeln!(&mut doc, "          if (l === 'en-us' || l === 'en' || l === 'en_gb' || l === 'en-au') {{ target = '/en-us/'; break; }}");
-    let _ = writeln!(&mut doc, "        }}");
-    let _ = writeln!(&mut doc, "        if (target !== pathname) {{");
-    let _ = writeln!(&mut doc, "          var next = target + (window.location.search || '') + (window.location.hash || '');");
-    let _ = writeln!(&mut doc, "          try {{ window.history.replaceState(window.history.state, '', next); }} catch (e) {{ window.location.replace(next); }}");
-    let _ = writeln!(&mut doc, "        }}");
-    let _ = writeln!(&mut doc, "      }})();");
-    let _ = writeln!(&mut doc, "    </script>");
+    // Externalized so the CSP can keep `script-src 'self'` (no 'unsafe-inline').
+    // Still a synchronous <head> script, so it runs before paint and before the
+    // WASM router below reads the URL.
+    let _ = writeln!(
+        &mut doc,
+        "    <script src=\"/static/lang_detect.js?v={}\"></script>",
+        frontend_asset_version()
+    );
     let _ = writeln!(&mut doc, "    <style>");
     let _ = writeln!(&mut doc, "      :root {{ color-scheme: dark; }}");
     let _ = writeln!(&mut doc, "      html, body {{ min-height: 100%; margin: 0; background: #030712; color: #edf7f4; font-family: Inter, ui-sans-serif, system-ui, -apple-system, sans-serif; }}");
@@ -681,6 +699,7 @@ fn write_sitemap(out_dir: &Path, posts: &[epochalquant_frontend::pages::blog::Bl
         "profile",
         "broker-api-guide",
         "beginner-guide",
+        "trading-presets",
         "copy-trading",
         "download",
     ];

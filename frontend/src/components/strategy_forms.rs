@@ -418,7 +418,7 @@ pub fn CopyTradingFormCard() -> Element {
                     });
                     let result = send_authed_json(
                         "POST",
-                        &format!("/api/copy-trading/sources/{id}/follow"),
+                        &format!("/api/trading-presets/sources/{id}/apply"),
                         Some(body),
                     )
                     .await;
@@ -650,7 +650,7 @@ fn field_select_broker(language: Language, mut signal: Signal<String>) -> Elemen
 
 #[cfg(target_arch = "wasm32")]
 async fn fetch_public_copy_sources() -> Result<Vec<PublicCopySourceCard>, String> {
-    let text = grpc_text("GET", "/api/copy-trading/sources", None).await?;
+    let text = grpc_text("GET", "/api/trading-presets/sources", None).await?;
     serde_json::from_str(&text).map_err(|err| format!("Could not parse copy sources: {err}"))
 }
 
@@ -1500,7 +1500,7 @@ async fn create_copy_trading_config(form: &CopyTradingForm) -> Result<String, St
         "exclude_tokens": optional_string(&form.exclude_tokens),
         "slippage_tolerance": form.slippage_tolerance,
     });
-    send_authed_json("POST", "/api/copy-trading", Some(body)).await
+    send_authed_json("POST", "/api/trading-presets", Some(body)).await
 }
 
 #[cfg(target_arch = "wasm32")]

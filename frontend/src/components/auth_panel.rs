@@ -294,6 +294,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                     return;
                 }
                 if form.requires_captcha()
+                    && crate::components::captcha::captcha_configured()
                     && form
                         .captcha_token
                         .as_ref()

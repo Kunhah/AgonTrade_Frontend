@@ -78,10 +78,11 @@ pub fn BusinessRequestPage(lang: Language) -> Element {
                 return;
             }
             let captcha_value = captcha_token.read().clone();
-            if captcha_value
-                .as_ref()
-                .map(|v| v.trim().is_empty())
-                .unwrap_or(true)
+            if crate::components::captcha::captcha_configured()
+                && captcha_value
+                    .as_ref()
+                    .map(|v| v.trim().is_empty())
+                    .unwrap_or(true)
             {
                 error.set(Some(t(language, "captcha.required").to_string()));
                 status.set(None);

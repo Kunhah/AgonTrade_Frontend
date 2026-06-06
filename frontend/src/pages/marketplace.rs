@@ -2,6 +2,7 @@
 use dioxus::prelude::*;
 
 use crate::app::Route;
+use crate::components::bot_form::BotForm;
 use crate::i18n::Language;
 
 #[cfg(target_arch = "wasm32")]
@@ -203,6 +204,25 @@ fn strategy_pair_to_symbol(pair: &str) -> String {
         .to_uppercase()
 }
 
+/// Inverse of `strategy_pair_to_symbol`: turn an exchange symbol like
+/// `BTCUSDT` into a listing pair like `BTC/USDT`. Splits on the first known
+/// quote asset; falls back to the raw (uppercased) symbol when none matches,
+/// which the reverse round-trip (`strategy_pair_to_symbol`) still tolerates.
+#[cfg(target_arch = "wasm32")]
+fn symbol_to_strategy_pair(symbol: &str) -> String {
+    let s = symbol.trim().to_uppercase();
+    if s.contains('/') {
+        return s;
+    }
+    for quote in ["USDT", "USDC", "BUSD", "USD", "BTC", "ETH", "EUR"] {
+        if s.len() > quote.len() && s.ends_with(quote) {
+            let base = &s[..s.len() - quote.len()];
+            return format!("{base}/{quote}");
+        }
+    }
+    s
+}
+
 #[cfg(target_arch = "wasm32")]
 fn merge_strategy_into_bot_payload(strategy: &StrategyItem) -> Value {
     let parsed = serde_json::from_str::<Value>(&strategy.config_json).unwrap_or(Value::Null);
@@ -254,13 +274,8 @@ pub fn MarketplacePage(lang: Language) -> Element {
 
     let mut pub_title = use_signal(String::new);
     let mut pub_description = use_signal(String::new);
-    let mut pub_pair = use_signal(|| "BTC/USDT".to_string());
-    let mut pub_exchange = use_signal(|| "binance".to_string());
-    let mut pub_timeframe = use_signal(|| "1h".to_string());
     let mut pub_type = use_signal(|| "grid".to_string());
     let mut pub_risk = use_signal(|| "medium".to_string());
-    let mut pub_config = use_signal(|| "{}".to_string());
-    let mut publishing = use_signal(|| false);
 
     let mut rating_value = use_signal(|| 5i32);
     let mut rating_review = use_signal(String::new);
@@ -391,32 +406,51 @@ pub fn MarketplacePage(lang: Language) -> Element {
         }
     };
 
+    // Publish a preset from the embedded BotForm. The form hands us the exact
+    // payload `create_bot` would send; we store it verbatim as `config_json`
+    // and derive the listing's exchange/pair/timeframe from it so the listing
+    // metadata always matches the real config. Title/description/type/risk come
+    // from the page's own inputs above the form.
     let publish_strategy = {
-        to_owned![pub_title, pub_description, pub_pair, pub_exchange, pub_timeframe, pub_type, pub_risk, pub_config, publishing, show_publish, success_msg, error_msg];
+        to_owned![pub_title, pub_description, pub_type, pub_risk, show_publish, success_msg, error_msg];
         let fetch = fetch_strategies.clone();
-        move |_| {
+        move |payload: serde_json::Value| {
             #[cfg(target_arch = "wasm32")]
             {
-                let title = pub_title.read().clone();
-                let desc = pub_description.read().clone();
-                if title.trim().is_empty() {
+                let title = pub_title.read().trim().to_string();
+                if title.is_empty() {
                     error_msg.set(Some(marketplace_text(language, "title_required").to_string()));
                     return;
                 }
-                publishing.set(true);
-                error_msg.set(None);
-                let pair = pub_pair.read().clone();
-                let exchange = pub_exchange.read().clone();
-                let timeframe = pub_timeframe.read().clone();
+                let desc = pub_description.read().trim().to_string();
                 let stype = pub_type.read().clone();
                 let risk = pub_risk.read().clone();
-                let config = pub_config.read().clone();
+                let exchange = payload
+                    .get("broker")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("binance")
+                    .to_string();
+                let pair = payload
+                    .get("symbol")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .map(symbol_to_strategy_pair)
+                    .unwrap_or_else(|| "BTC/USDT".to_string());
+                let timeframe = payload
+                    .get("timeframe")
+                    .and_then(|v| v.as_str())
+                    .filter(|s| !s.trim().is_empty())
+                    .unwrap_or("1h")
+                    .to_string();
+                let config = payload.to_string();
+                error_msg.set(None);
                 let mut fetch = fetch.clone();
 
                 spawn_local(async move {
                     let body = serde_json::json!({
-                        "title": title.trim(),
-                        "description": desc.trim(),
+                        "title": title,
+                        "description": desc,
                         "pair": pair,
                         "exchange": exchange,
                         "timeframe": timeframe,
@@ -433,14 +467,14 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             show_publish.set(false);
                             pub_title.set(String::new());
                             pub_description.set(String::new());
-                            pub_config.set("{}".to_string());
                             fetch();
                         }
                         Err(e) => error_msg.set(Some(e)),
                     }
-                    publishing.set(false);
                 });
             }
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = payload;
         }
     };
 
@@ -766,47 +800,6 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             }
                         }
                         div { class: "mp-form-group",
-                            label { { marketplace_text(language, "field.pair") } }
-                            select {
-                                value: "{pub_pair}",
-                                onchange: move |e| pub_pair.set(e.value()),
-                                option { value: "BTC/USDT", "BTC/USDT" }
-                                option { value: "ETH/USDT", "ETH/USDT" }
-                                option { value: "SOL/USDT", "SOL/USDT" }
-                                option { value: "BNB/USDT", "BNB/USDT" }
-                                option { value: "XRP/USDT", "XRP/USDT" }
-                                option { value: "ADA/USDT", "ADA/USDT" }
-                                option { value: "DOGE/USDT", "DOGE/USDT" }
-                                option { value: "AVAX/USDT", "AVAX/USDT" }
-                                option { value: "DOT/USDT", "DOT/USDT" }
-                                option { value: "MATIC/USDT", "MATIC/USDT" }
-                            }
-                        }
-                        div { class: "mp-form-group",
-                            label { { marketplace_text(language, "field.exchange") } }
-                            select {
-                                value: "{pub_exchange}",
-                                onchange: move |e| pub_exchange.set(e.value()),
-                                option { value: "binance", "Binance" }
-                                option { value: "kraken", "Kraken" }
-                                option { value: "coinbase", "Coinbase" }
-                                option { value: "bybit", "Bybit" }
-                            }
-                        }
-                        div { class: "mp-form-group",
-                            label { { marketplace_text(language, "field.timeframe") } }
-                            select {
-                                value: "{pub_timeframe}",
-                                onchange: move |e| pub_timeframe.set(e.value()),
-                                option { value: "1m", "1 minute" }
-                                option { value: "5m", "5 minutes" }
-                                option { value: "15m", "15 minutes" }
-                                option { value: "1h", "1 hour" }
-                                option { value: "4h", "4 hours" }
-                                option { value: "1d", "1 day" }
-                            }
-                        }
-                        div { class: "mp-form-group",
                             label { { marketplace_text(language, "field.strategy_type") } }
                             select {
                                 value: "{pub_type}",
@@ -834,26 +827,19 @@ pub fn MarketplacePage(lang: Language) -> Element {
                         }
                         div { class: "mp-form-group mp-form-full",
                             label { { marketplace_text(language, "field.config") } }
-                            textarea {
-                                rows: "6",
-                                placeholder: r#"{{"buy_factor": 1.02, "sell_factor": 0.98, "grid_levels": 10, ...}}"#,
-                                value: "{pub_config}",
-                                oninput: move |e| pub_config.set(e.value()),
-                                style: "font-family: 'IBM Plex Mono', monospace; font-size: 0.85rem;",
+                            // Reuse the same rich bot-configuration component used
+                            // for creating bots / copy-trade. Its "Publish to
+                            // Marketplace" button (shown because `on_publish` is set)
+                            // hands us the built payload; no bot is created here.
+                            BotForm {
+                                on_created: move |_msg: String| {},
+                                on_publish: publish_strategy,
                             }
                         }
                         div { class: "mp-form-group mp-form-full",
                             p { class: "mp-empty-text", style: "margin: 0;",
                                 { marketplace_text(language, "publish_note") }
                             }
-                        }
-                    }
-                    div { class: "mp-form-actions",
-                        button {
-                            class: "mp-btn mp-btn-primary",
-                            disabled: *publishing.read(),
-                            onclick: publish_strategy,
-                            { if *publishing.read() { marketplace_text(language, "publishing") } else { marketplace_text(language, "publish") } }
                         }
                     }
                 }

@@ -4,6 +4,10 @@ services:
   epochalquant:
     build:
       context: .
+      args:
+        # Public Cloudflare Turnstile site key, baked into pre-rendered HTML at
+        # build time. Must be set or the captcha widget renders blank/invisible.
+        - EQ_TURNSTILE_SITE_KEY=${EQ_TURNSTILE_SITE_KEY:-0x4AAAAAADHwLKSe157r_GKX}
     image: epochalquant-app:latest
     environment:
       - EPOCHALQUANT_BACKEND_URL=${EPOCHALQUANT_BACKEND_URL:-http://localhost:8080}
@@ -18,6 +22,10 @@ services:
       - RESEND_API_KEY=${RESEND_API_KEY}
       - STRIPE_SECRET_KEY=${STRIPE_SECRET_KEY}
       - STRIPE_WEBHOOK_SECRET=${STRIPE_WEBHOOK_SECRET}
+      # Cloudflare Turnstile SECRET key (server-side siteverify). Pairs with the
+      # public EQ_TURNSTILE_SITE_KEY baked into the frontend build. If unset,
+      # captcha verification is skipped (fail-open).
+      - EQ_TURNSTILE_SECRET_KEY=${EQ_TURNSTILE_SECRET_KEY}
     ports:
       - "5000:5000"
     restart: unless-stopped

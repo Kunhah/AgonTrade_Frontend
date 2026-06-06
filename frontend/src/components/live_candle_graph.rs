@@ -354,12 +354,27 @@ pub fn LiveCandleGraph(
                         let mut status = connection_status.clone();
                         async move {
                             TimeoutFuture::new(4000).await;
-                            let status_value = *status.read();
-                            if candles.read().is_empty()
+                            // The 4s wait can outlive this component when bots
+                            // are switched or deleted rapidly, which drops these
+                            // signals. Reading a dropped signal panics with
+                            // Dropped(ValueDroppedError) and aborts the whole WASM
+                            // module, so guard every access with try_read/try_write
+                            // and bail out if the component is already gone.
+                            let Ok(status_value) = status.try_read().map(|s| *s) else {
+                                return;
+                            };
+                            let Ok(is_empty) = candles.try_read().map(|c| c.is_empty()) else {
+                                return;
+                            };
+                            if is_empty
                                 && (status_value == live_graph_text(lang, "fetching") || status_value == live_graph_text(lang, "connecting"))
                             {
-                                candles.set(mock_live_candles());
-                                status.set(live_graph_text(lang, "offline"));
+                                if let Ok(mut c) = candles.try_write() {
+                                    *c = mock_live_candles();
+                                }
+                                if let Ok(mut s) = status.try_write() {
+                                    *s = live_graph_text(lang, "offline");
+                                }
                             }
                         }
                     });

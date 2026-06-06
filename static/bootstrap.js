@@ -1166,6 +1166,10 @@ const vaultFetchOnce = async (method, path, body) => {
   if (csrfToken) {
     init.headers["x-csrf-token"] = csrfToken;
   }
+  // Device binding for admin routes: the backend rejects an admin token when
+  // BOTH the request IP and this fingerprint differ from the values captured at
+  // login. Must use the same generator as the login request so the values match.
+  init.headers["x-machine-fingerprint"] = machineFingerprintLight();
   if (body !== undefined) {
     init.headers["content-type"] = "application/json";
     init.body = JSON.stringify(body);

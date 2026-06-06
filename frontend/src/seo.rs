@@ -209,8 +209,8 @@ pub fn login_seo(lang: Language) -> SeoContent {
 
 pub fn reset_password_seo(lang: Language) -> SeoContent {
     SeoContent {
-        title: "Reset Password | EpochalQuant".to_string(),
-        description: "Reset your EpochalQuant account password securely.".to_string(),
+        title: t(lang, "meta.reset_password.title").to_string(),
+        description: t(lang, "meta.reset_password.description").to_string(),
         path: page_path(lang, "reset-password"),
         image: Some("/images/TradingUpscaled.jpeg".to_string()),
         locale: lang.hreflang().to_string(),
@@ -231,8 +231,8 @@ pub fn broker_api_guide_seo(lang: Language) -> SeoContent {
 
 pub fn beginner_guide_seo(lang: Language) -> SeoContent {
     SeoContent {
-        title: "Beginner guide | EpochalQuant".to_string(),
-        description: "Answer four questions and get a copy-trading recommendation tailored to your risk and capital.".to_string(),
+        title: t(lang, "meta.beginner_guide.title").to_string(),
+        description: t(lang, "meta.beginner_guide.description").to_string(),
         path: page_path(lang, "beginner-guide"),
         image: Some("/images/TradingUpscaled.jpeg".to_string()),
         locale: lang.hreflang().to_string(),
@@ -242,8 +242,8 @@ pub fn beginner_guide_seo(lang: Language) -> SeoContent {
 
 pub fn download_seo(lang: Language) -> SeoContent {
     SeoContent {
-        title: "Download EpochalQuant for Android | EpochalQuant".to_string(),
-        description: "Sideload the EpochalQuant Android client (arm64) — early test build of the trading UI as a native app.".to_string(),
+        title: t(lang, "meta.download.title").to_string(),
+        description: t(lang, "meta.download.description").to_string(),
         path: page_path(lang, "download"),
         image: Some("/images/TradingUpscaled.jpeg".to_string()),
         locale: lang.hreflang().to_string(),
@@ -251,14 +251,58 @@ pub fn download_seo(lang: Language) -> SeoContent {
     }
 }
 
+pub fn trading_presets_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.trading_presets.title").to_string(),
+        description: t(lang, "meta.trading_presets.description").to_string(),
+        path: page_path(lang, "trading-presets"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("trading-presets"),
+    }
+}
+
 pub fn copy_trading_seo(lang: Language) -> SeoContent {
     SeoContent {
-        title: "Copy trading | EpochalQuant".to_string(),
-        description: "Mirror trades from verified leaders into your own exchange account. Pick a leader, set an allocation, and we handle the rest.".to_string(),
+        title: t(lang, "meta.copy_trading.title").to_string(),
+        description: t(lang, "meta.copy_trading.description").to_string(),
         path: page_path(lang, "copy-trading"),
         image: Some("/images/TradingUpscaled.jpeg".to_string()),
         locale: lang.hreflang().to_string(),
         alternates: alternate_locales("copy-trading"),
+    }
+}
+
+pub fn backtest_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.backtest.title").to_string(),
+        description: t(lang, "meta.backtest.description").to_string(),
+        path: page_path(lang, "backtest"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("backtest"),
+    }
+}
+
+pub fn bot_json_guide_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.bot_json_guide.title").to_string(),
+        description: t(lang, "meta.bot_json_guide.description").to_string(),
+        path: page_path(lang, "bot-json-guide"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("bot-json-guide"),
+    }
+}
+
+pub fn agent_chat_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.agent_chat.title").to_string(),
+        description: t(lang, "meta.agent_chat.description").to_string(),
+        path: page_path(lang, "agent"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("agent"),
     }
 }
 

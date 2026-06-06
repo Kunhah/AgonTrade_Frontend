@@ -103,7 +103,7 @@ pub fn MetricsGlossaryModal(open: Signal<bool>) -> Element {
                     }
                 }
                 p { style: "margin: 0 0 1rem; color: var(--text-muted); font-size: 0.9rem;",
-                    "Quick definitions for the numbers you'll see across backtests, copy trading and your dashboard."
+                    "Quick definitions for the numbers you'll see across backtests, trading presets and your dashboard."
                 }
                 div { style: "display: flex; flex-direction: column; gap: 0.6rem;",
                     for item in ITEMS.iter() {

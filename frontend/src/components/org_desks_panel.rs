@@ -226,7 +226,7 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                 return;
             }
             if name.is_empty() {
-                create_error.set(Some("Desk name is required.".to_string()));
+                create_error.set(Some(t(language, "errors.org_desks.desk_name_required").to_string()));
                 return;
             }
             #[cfg(target_arch = "wasm32")]
@@ -312,7 +312,7 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                     let confirm =
                         web_sys::window().and_then(|w| {
                             w.confirm_with_message(
-                                "Permanently delete this desk and all its bot assignments?",
+                                t(language, "errors.org_desks.confirm_delete_desk"),
                             )
                             .ok()
                         });
@@ -324,7 +324,7 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                         action_error.set(Some(e));
                         return;
                     }
-                    action_message.set(Some("Desk deleted.".to_string()));
+                    action_message.set(Some(t(language, "errors.org_desks.desk_deleted").to_string()));
                     load_desks(include_inactive);
                 });
             }
@@ -572,14 +572,14 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                                 Ok(resp) => RiskState::Loaded {
                                     fields: resp.into(),
                                     message: Some(
-                                        "Saved. Limits apply immediately on the next pre-trade check.".to_string(),
+                                        t(language, "errors.org_desks.risk_saved_applied").to_string(),
                                     ),
                                     error: None,
                                 },
                                 Err(_) => RiskState::Loaded {
                                     fields: fields.clone(),
                                     message: Some(
-                                        "Saved. Reload to verify normalized values.".to_string(),
+                                        t(language, "errors.org_desks.risk_saved_reload").to_string(),
                                     ),
                                     error: None,
                                 },
@@ -857,7 +857,7 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                                                                                 .entry(id_for_submit.clone())
                                                                                 .or_default();
                                                                             entry.error = Some(
-                                                                                "Bot UUID is required.".to_string(),
+                                                                                t(language, "errors.org_desks.bot_uuid_required").to_string(),
                                                                             );
                                                                             bot_inputs_sig.set(map);
                                                                             return;
@@ -867,7 +867,7 @@ pub fn OrgDesksPanel(lang: Language, org_id: String) -> Element {
                                                                             let entry = map
                                                                                 .entry(id_for_submit.clone())
                                                                                 .or_default();
-                                                                            entry.error = Some("Bot UUID doesn't look right — double-check the 8-4-4-4-12 hex format.".to_string());
+                                                                            entry.error = Some(t(language, "errors.org_desks.bot_uuid_invalid").to_string());
                                                                             bot_inputs_sig.set(map);
                                                                             return;
                                                                         }

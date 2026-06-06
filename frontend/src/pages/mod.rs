@@ -16,6 +16,7 @@ pub mod login;
 pub mod reset_password;
 pub mod affiliate_earnings;
 pub mod reseller_earnings;
+pub mod fund_manager;
 pub mod profile;
 pub mod privacy;
 pub mod terms;
@@ -42,6 +43,8 @@ pub mod beginner_guide;
 pub mod broker_api_guide;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod bot_json_guide;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod trading_presets;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod copy_trading;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

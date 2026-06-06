@@ -4,7 +4,7 @@ use dioxus_router::Link;
 
 use crate::app::Route;
 use crate::components::billing_cycle_selector::{BillingCycle, BillingCycleSelector};
-use crate::i18n::Language;
+use crate::i18n::{t, Language};
 
 #[cfg(target_arch = "wasm32")]
 use serde::Deserialize;
@@ -267,7 +267,7 @@ pub fn ResellerPage(lang: Language) -> Element {
             ];
             move || {
                 spawn_local(async move {
-                    if let Ok(current) = fetch_current_user().await {
+                    if let Ok(current) = fetch_current_user(language).await {
                         username.set(Some(current.username.clone()));
                         email.set(Some(current.email.clone()));
                         if reseller_code.read().trim().is_empty() {
@@ -275,14 +275,14 @@ pub fn ResellerPage(lang: Language) -> Element {
                         }
                     }
 
-                    if let Ok(me) = fetch_reseller_me().await {
+                    if let Ok(me) = fetch_reseller_me(language).await {
                         reseller_account.set(me.account.clone());
                         reseller_credits.set(me.credits.clone());
                         reseller_link.set(me.link.clone());
                         reseller_stats.set(me.stats.clone());
                     }
 
-                    if let Ok(sales) = fetch_reseller_sales().await {
+                    if let Ok(sales) = fetch_reseller_sales(language).await {
                         reseller_sales.set(sales);
                     }
                 });
@@ -314,7 +314,7 @@ pub fn ResellerPage(lang: Language) -> Element {
                 };
                 loading.set(true);
                 spawn_local(async move {
-                    match register_reseller(&code, &user_name, &user_email).await {
+                    match register_reseller(&code, &user_name, &user_email, language).await {
                         Ok(_) => status_message.set(Some(reseller_text(language, "status.requested").to_string())),
                         Err(err) => error_message.set(Some(err)),
                     }
@@ -344,7 +344,7 @@ pub fn ResellerPage(lang: Language) -> Element {
                     }
                 };
                 let expires_raw = expires_input.read().trim().to_string();
-                let price_cents = match parse_price_cents(&price_raw) {
+                let price_cents = match parse_price_cents(&price_raw, language) {
                     Ok(value) => value,
                     Err(err) => {
                         error_message.set(Some(err));
@@ -354,7 +354,7 @@ pub fn ResellerPage(lang: Language) -> Element {
                 let expires_days = expires_raw.parse::<i64>().ok();
                 loading.set(true);
                 spawn_local(async move {
-                    match create_reseller_link(price_cents, &tier, &billing, expires_days).await {
+                    match create_reseller_link(price_cents, &tier, &billing, expires_days, language).await {
                         Ok(link) => {
                             reseller_link.set(Some(link));
                             status_message.set(Some(reseller_text(language, "status.link_generated").to_string()));
@@ -388,7 +388,7 @@ pub fn ResellerPage(lang: Language) -> Element {
                 let tier = purchase_tier_input.read().trim().to_string();
                 purchase_loading.set(true);
                 spawn_local(async move {
-                    match fetch_purchase_quote(quantity, &tier).await {
+                    match fetch_purchase_quote(quantity, &tier, language).await {
                         Ok(quote) => {
                             purchase_quote.set(Some(quote));
                             status_message.set(Some(reseller_text(language, "status.quote_updated").to_string()));
@@ -431,11 +431,11 @@ pub fn ResellerPage(lang: Language) -> Element {
                 let tier = purchase_tier_input.read().trim().to_string();
                 purchase_loading.set(true);
                 spawn_local(async move {
-                    match purchase_reseller_licenses(quantity, &tier).await {
+                    match purchase_reseller_licenses(quantity, &tier, language).await {
                         Ok(checkout) => {
                             status_message.set(Some(reseller_text(language, "status.redirecting").to_string()));
                             let _ = navigate_to_checkout_url(&checkout.url);
-                            if let Ok(quote) = fetch_purchase_quote(quantity, &tier).await {
+                            if let Ok(quote) = fetch_purchase_quote(quantity, &tier, language).await {
                                 purchase_quote.set(Some(quote));
                             }
                         }
@@ -761,10 +761,10 @@ struct CurrentUserResponse {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_current_user() -> Result<CurrentUserResponse, String> {
+async fn fetch_current_user(language: Language) -> Result<CurrentUserResponse, String> {
     grpc_json("GET", "/api/users/me", None)
         .await
-        .map_err(|_| "Failed to fetch profile".to_string())
+        .map_err(|_| t(language, "errors.reseller.fetch_profile_failed").to_string())
 }
 
 #[cfg_attr(target_arch = "wasm32", derive(Deserialize))]
@@ -857,33 +857,41 @@ struct ResellerPurchase {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_reseller_me() -> Result<ResellerMeResponse, String> {
+async fn fetch_reseller_me(language: Language) -> Result<ResellerMeResponse, String> {
     grpc_json("GET", "/api/reseller/me", None)
         .await
-        .map_err(|_| "Failed to load reseller details".to_string())
+        .map_err(|_| t(language, "errors.reseller.load_details_failed").to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_reseller_sales() -> Result<Vec<ResellerSale>, String> {
+async fn fetch_reseller_sales(language: Language) -> Result<Vec<ResellerSale>, String> {
     grpc_json("GET", "/api/reseller/sales", None)
         .await
-        .map_err(|_| "Failed to load reseller sales".to_string())
+        .map_err(|_| t(language, "errors.reseller.load_sales_failed").to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_purchase_quote(quantity: i32, tier: &str) -> Result<ResellerPurchaseQuote, String> {
+async fn fetch_purchase_quote(
+    quantity: i32,
+    tier: &str,
+    language: Language,
+) -> Result<ResellerPurchaseQuote, String> {
     let payload = serde_json::json!({ "quantity": quantity, "tier": tier });
     grpc_json("POST", "/api/reseller/purchase/quote", Some(payload.to_string()))
         .await
-        .map_err(|_| "Failed to generate bulk quote".to_string())
+        .map_err(|_| t(language, "errors.reseller.generate_quote_failed").to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn purchase_reseller_licenses(quantity: i32, tier: &str) -> Result<ResellerPurchase, String> {
+async fn purchase_reseller_licenses(
+    quantity: i32,
+    tier: &str,
+    language: Language,
+) -> Result<ResellerPurchase, String> {
     let payload = serde_json::json!({ "quantity": quantity, "tier": tier });
     grpc_json("POST", "/api/reseller/purchase/checkout", Some(payload.to_string()))
         .await
-        .map_err(|_| "Failed to complete reseller purchase".to_string())
+        .map_err(|_| t(language, "errors.reseller.purchase_failed").to_string())
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -891,6 +899,7 @@ async fn register_reseller(
     reseller_id: &str,
     username: &str,
     email: &str,
+    language: Language,
 ) -> Result<(), String> {
     let payload = serde_json::json!({
         "reseller_id": reseller_id,
@@ -899,8 +908,10 @@ async fn register_reseller(
     });
     match grpc_text("POST", "/api/reseller/register", Some(payload.to_string())).await {
         Ok(_) => Ok(()),
-        Err(err) if err.contains("409") => Err("Reseller request already exists.".to_string()),
-        Err(_) => Err("Reseller request failed. Try again.".to_string()),
+        Err(err) if err.contains("409") => {
+            Err(t(language, "errors.reseller.request_already_exists").to_string())
+        }
+        Err(_) => Err(t(language, "errors.reseller.request_failed").to_string()),
     }
 }
 
@@ -910,6 +921,7 @@ async fn create_reseller_link(
     tier: &str,
     billing: &str,
     expires_days: Option<i64>,
+    language: Language,
 ) -> Result<ResellerLink, String> {
     let payload = serde_json::json!({
         "price_cents": price_cents,
@@ -919,20 +931,20 @@ async fn create_reseller_link(
     });
     grpc_json("POST", "/api/reseller/link", Some(payload.to_string()))
         .await
-        .map_err(|_| "Failed to generate reseller link".to_string())
+        .map_err(|_| t(language, "errors.reseller.generate_link_failed").to_string())
 }
 
-fn parse_price_cents(raw: &str) -> Result<i64, String> {
+fn parse_price_cents(raw: &str, language: Language) -> Result<i64, String> {
     let clean = raw.trim();
     if clean.is_empty() {
-        return Err("Price is required".to_string());
+        return Err(t(language, "errors.reseller.price_required").to_string());
     }
     let normalized = clean.replace(',', ".");
     let value: f64 = normalized
         .parse()
-        .map_err(|_| "Invalid price format".to_string())?;
+        .map_err(|_| t(language, "errors.reseller.invalid_price_format").to_string())?;
     if value <= 0.0 {
-        return Err("Price must be greater than zero".to_string());
+        return Err(t(language, "errors.reseller.price_must_be_positive").to_string());
     }
     Ok((value * 100.0).round() as i64)
 }

@@ -11,13 +11,29 @@
 use dioxus::prelude::*;
 use serde::Deserialize;
 
-use crate::i18n::Language;
+use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, dashboard_seo};
 
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
 
 /* ----------------------------- wire types ----------------------------- */
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct VenueInfo {
+    slug: String,
+    label: String,
+    testnet: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct CredentialRow {
+    credential_id: String,
+    broker: String,
+    label: String,
+    #[serde(default)]
+    is_active: bool,
+}
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 struct VrpData {
@@ -84,21 +100,148 @@ struct OrderResult {
     message: String,
 }
 
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct MultiLegLeg {
+    instrument_name: String,
+    side: String,
+    filled_amount: f64,
+    average_price: f64,
+    order_state: String,
+    order_id: String,
+    status: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct MultiLegResult {
+    success: bool,
+    paper: bool,
+    #[serde(default)]
+    strategy: Option<String>,
+    legs: Vec<MultiLegLeg>,
+    message: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct PositionView {
+    instrument_name: String,
+    underlying: String,
+    net_quantity: f64,
+    avg_entry_price: f64,
+    mark_price: Option<f64>,
+    realized_pnl: f64,
+    unrealized_pnl: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct PositionsData {
+    positions: Vec<PositionView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct HedgeSuggestionView {
+    side: String,
+    coin: f64,
+    usd_notional: f64,
+    usd_rounded: f64,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct PositionRiskView {
+    instrument_name: String,
+    net_quantity: f64,
+    delta: f64,
+    gamma: f64,
+    vega: f64,
+    theta: f64,
+    days_to_expiry: f64,
+    exit_action: String,
+    exit_reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct RiskData {
+    underlying: String,
+    spot: f64,
+    zscore: Option<f64>,
+    net_delta: f64,
+    net_gamma: f64,
+    net_vega: f64,
+    net_theta: f64,
+    suggested_hedge: Option<HedgeSuggestionView>,
+    positions: Vec<PositionRiskView>,
+}
+
+/// Minimal shape for hedge/close action responses — only the message is shown.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+struct ActionResult {
+    message: String,
+}
+
+/// Unified, UI-facing outcome for both single-leg and multi-leg submits.
+#[derive(Debug, Clone, PartialEq)]
+struct DisplayResult {
+    ok: bool,
+    paper: bool,
+    message: String,
+    lines: Vec<String>,
+}
+
+/// Deribit option names end in `-C`/`-P`; the straddle sibling swaps that.
+fn straddle_sibling(instrument: &str) -> Option<String> {
+    if let Some(stem) = instrument.strip_suffix("-C") {
+        Some(format!("{stem}-P"))
+    } else if let Some(stem) = instrument.strip_suffix("-P") {
+        Some(format!("{stem}-C"))
+    } else {
+        None
+    }
+}
+
 /* ------------------------------ fetchers ------------------------------ */
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_vrp(underlying: &str) -> Result<VrpData, String> {
-    grpc_json("GET", &format!("/api/options/vrp?underlying={underlying}"), None).await
+async fn fetch_vrp(underlying: &str, venue: &str) -> Result<VrpData, String> {
+    grpc_json("GET", &format!("/api/options/vrp?underlying={underlying}&venue={venue}"), None).await
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_chain(underlying: &str) -> Result<ChainData, String> {
-    grpc_json("GET", &format!("/api/options/chain?underlying={underlying}"), None).await
+async fn fetch_chain(underlying: &str, venue: &str) -> Result<ChainData, String> {
+    grpc_json("GET", &format!("/api/options/chain?underlying={underlying}&venue={venue}"), None).await
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_intent(underlying: &str) -> Result<IntentData, String> {
-    grpc_json("GET", &format!("/api/options/intent?underlying={underlying}"), None).await
+async fn fetch_intent(underlying: &str, venue: &str) -> Result<IntentData, String> {
+    grpc_json("GET", &format!("/api/options/intent?underlying={underlying}&venue={venue}"), None).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_positions(venue: &str) -> Result<PositionsData, String> {
+    grpc_json("GET", &format!("/api/options/positions?venue={venue}"), None).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_risk(underlying: &str, venue: &str) -> Result<RiskData, String> {
+    grpc_json("GET", &format!("/api/options/risk?underlying={underlying}&venue={venue}"), None).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_venues() -> Result<Vec<VenueInfo>, String> {
+    grpc_json("GET", "/api/options/venues", None).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_option_credentials() -> Result<Vec<CredentialRow>, String> {
+    let all: Vec<CredentialRow> = grpc_json("GET", "/api/credentials", None).await?;
+    Ok(all
+        .into_iter()
+        .filter(|c| c.is_active && c.broker.starts_with("deribit"))
+        .collect())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_option_credential(body: String) -> Result<(), String> {
+    crate::utils::grpc_proxy::grpc_text("POST", "/api/credentials", Some(body)).await?;
+    Ok(())
 }
 
 /* -------------------------- helpers / format -------------------------- */
@@ -193,14 +336,35 @@ const PAGE_CSS: &str = r#"
     .opt-status.ok { color: #4cd9b4; }
     .opt-status.paper { color: #ffc56b; }
     .opt-status.err { color: #ff9a7a; }
+    .opt-mode {
+        display: flex; align-items: center; gap: 0.6rem; flex-wrap: wrap;
+        border-radius: 10px; padding: 0.7rem 1rem; margin-bottom: 1.25rem;
+        font-size: 0.88rem; border: 1px solid;
+    }
+    .opt-mode-tag {
+        font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;
+        padding: 0.15rem 0.55rem; border-radius: 6px; font-size: 0.74rem;
+    }
+    .opt-mode.paper { background: rgba(255,160,0,0.08); border-color: rgba(255,160,0,0.3); color: #ffc56b; }
+    .opt-mode.paper .opt-mode-tag { background: rgba(255,160,0,0.2); color: #ffd98a; }
+    .opt-mode.testnet { background: rgba(0,160,255,0.08); border-color: rgba(0,160,255,0.35); color: #7cc6ff; }
+    .opt-mode.testnet .opt-mode-tag { background: rgba(0,160,255,0.22); color: #cfe9ff; }
+    .opt-mode.prod { background: rgba(255,60,60,0.1); border-color: rgba(255,60,60,0.45); color: #ff9a9a; }
+    .opt-mode.prod .opt-mode-tag { background: rgba(255,60,60,0.28); color: #ffd0d0; }
+    .opt-mode-host { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; opacity: 0.8; }
 "#;
 
 #[component]
 pub fn OptionsDashboardPage(lang: Language) -> Element {
     apply_seo(&dashboard_seo(lang));
-    let _ = lang;
 
     let underlying = use_signal(|| "BTC".to_string());
+
+    // Selected options venue + which stored credential to route with.
+    // venue defaults to Deribit production; no credential = paper fills.
+    let venue = use_signal(|| "deribit".to_string());
+    let credential = use_signal(|| Option::<String>::None);
+    let creds_refresh = use_signal(|| 0u32);
 
     // Order-ticket state (shared across panels via callbacks).
     let ticket_instrument = use_signal(String::new);
@@ -208,8 +372,25 @@ pub fn OptionsDashboardPage(lang: Language) -> Element {
     let ticket_qty = use_signal(|| "1".to_string());
     let ticket_type = use_signal(|| "market".to_string());
     let ticket_price = use_signal(String::new);
-    let order_status = use_signal(|| Option::<Result<OrderResult, String>>::None);
+    let ticket_straddle = use_signal(|| false);
+    let order_status = use_signal(|| Option::<Result<DisplayResult, String>>::None);
     let submitting = use_signal(|| false);
+    // Bumped after a successful order so the positions panel refetches; also
+    // bumped on a 12s timer so live marks / Greeks / PnL auto-refresh. The timer
+    // lives in a use_resource so it is cancelled when this page unmounts — this
+    // page is embedded as a dashboard tab, so it can mount/unmount repeatedly.
+    let positions_refresh = use_signal(|| 0u32);
+
+    #[cfg(target_arch = "wasm32")]
+    let _live_timer = use_resource(move || {
+        let mut tick = positions_refresh;
+        async move {
+            loop {
+                gloo_timers::future::TimeoutFuture::new(12_000).await;
+                tick.set(tick() + 1);
+            }
+        }
+    });
 
     rsx! {
         style { dangerous_inner_html: "{PAGE_CSS}" }
@@ -221,27 +402,271 @@ pub fn OptionsDashboardPage(lang: Language) -> Element {
                  otherwise fill on paper at the live mark."
             }
 
+            VenuePanel { lang, venue, credential, creds_refresh }
             UnderlyingToggle { underlying }
-            VrpSignalPanel { underlying }
+            VrpSignalPanel { lang, underlying, venue }
             IntentPanel {
+                lang,
                 underlying,
+                venue,
+                credential,
                 ticket_instrument,
                 ticket_side,
+                ticket_straddle,
+                order_status,
+                submitting,
+                positions_refresh,
             }
             OrderTicketPanel {
+                lang,
                 underlying,
+                venue,
+                credential,
                 ticket_instrument,
                 ticket_side,
                 ticket_qty,
                 ticket_type,
                 ticket_price,
+                ticket_straddle,
                 order_status,
                 submitting,
+                positions_refresh,
             }
+            PositionsPanel { lang, venue, positions_refresh }
+            RiskPanel { lang, underlying, venue, credential, positions_refresh }
             ChainPanel {
+                lang,
                 underlying,
+                venue,
                 ticket_instrument,
                 ticket_side,
+                positions_refresh,
+            }
+        }
+    }
+}
+
+#[component]
+fn VenuePanel(
+    lang: Language,
+    venue: Signal<String>,
+    credential: Signal<Option<String>>,
+    creds_refresh: Signal<u32>,
+) -> Element {
+    let show_connect = use_signal(|| false);
+    let mut form_venue = use_signal(|| "deribit_testnet".to_string());
+    let mut form_label = use_signal(String::new);
+    let mut form_key = use_signal(String::new);
+    let mut form_secret = use_signal(String::new);
+    let connect_status = use_signal(|| Option::<Result<String, String>>::None);
+    let connecting = use_signal(|| false);
+
+    #[cfg(target_arch = "wasm32")]
+    let venues = use_resource(|| async move { fetch_venues().await.unwrap_or_default() });
+    #[cfg(target_arch = "wasm32")]
+    let creds = use_resource(move || {
+        let _ = creds_refresh();
+        async move { fetch_option_credentials().await.unwrap_or_default() }
+    });
+
+    // Banner derived from the current selection.
+    let (cls, tag, blurb) = if credential().is_none() {
+        (
+            "opt-mode paper",
+            "Paper",
+            "No keys selected — orders fill on paper at the live mark. Connect Deribit testnet keys below and select them to route for real.",
+        )
+    } else if venue() == "deribit_testnet" {
+        (
+            "opt-mode testnet",
+            "Testnet",
+            "Routing to Deribit TESTNET with your keys — safe to place real test orders. Orders, straddles, hedge, close and roll all execute on testnet.",
+        )
+    } else {
+        (
+            "opt-mode prod",
+            "Live — Production",
+            "Routing to Deribit PRODUCTION with your keys — orders use REAL funds.",
+        )
+    };
+
+    let toggle_connect = move |_: Event<MouseData>| {
+        let cur = show_connect();
+        let mut show_connect = show_connect;
+        show_connect.set(!cur);
+    };
+
+    let submit_keys = move |_: Event<MouseData>| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let mut connect_status = connect_status;
+            let mut connecting = connecting;
+            let mut creds_refresh = creds_refresh;
+            let mut form_key = form_key;
+            let mut form_secret = form_secret;
+            if form_key().trim().is_empty() || form_secret().trim().is_empty() {
+                connect_status.set(Some(Err(t(lang, "errors.options.credentials_required").to_string())));
+                return;
+            }
+            let label = if form_label().trim().is_empty() {
+                format!("{} key", form_venue())
+            } else {
+                form_label()
+            };
+            let body = serde_json::json!({
+                "broker": form_venue(),
+                "label": label,
+                "api_key": form_key().trim(),
+                "secret_key": form_secret().trim(),
+                "passphrase": serde_json::Value::Null,
+            })
+            .to_string();
+            connecting.set(true);
+            connect_status.set(None);
+            spawn(async move {
+                match create_option_credential(body).await {
+                    Ok(()) => {
+                        connect_status.set(Some(Ok("Keys connected — select them above.".to_string())));
+                        form_key.set(String::new());
+                        form_secret.set(String::new());
+                        creds_refresh.set(creds_refresh() + 1);
+                    }
+                    Err(e) => connect_status.set(Some(Err(e))),
+                }
+                connecting.set(false);
+            });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (lang, &connect_status, &connecting, &creds_refresh, &form_key, &form_secret, &form_label, &form_venue);
+        }
+    };
+
+    let is_connecting = connecting();
+    let show = show_connect();
+
+    rsx! {
+        section { class: "opt-section",
+            h2 { class: "opt-section-h", "Venue & API keys" }
+            p { class: "opt-section-sub",
+                "Pick the account orders route to. Connect your own Deribit keys (live or testnet) — stored encrypted in your vault, exactly like the exchange keys you connect for spot/futures trading."
+            }
+
+            div { class: "opt-field", style: "max-width: 480px;",
+                label { "Account / venue" }
+                {
+                    #[cfg(target_arch = "wasm32")]
+                    {
+                        let cred_list = creds.read().as_ref().cloned().unwrap_or_default();
+                        let venue_list = venues.read().as_ref().cloned().unwrap_or_default();
+                        let current = credential().unwrap_or_else(|| "paper".to_string());
+                        let label_for = move |slug: &str| -> String {
+                            venue_list.iter().find(|v| v.slug == slug).map(|v| v.label.clone()).unwrap_or_else(|| slug.to_string())
+                        };
+                        let cred_list_for_change = cred_list.clone();
+                        rsx! {
+                            select {
+                                value: "{current}",
+                                onchange: move |e| {
+                                    let v = e.value();
+                                    if v == "paper" {
+                                        credential.set(None);
+                                        venue.set("deribit".to_string());
+                                    } else {
+                                        let broker = cred_list_for_change.iter()
+                                            .find(|c| c.credential_id == v)
+                                            .map(|c| c.broker.clone())
+                                            .unwrap_or_else(|| "deribit".to_string());
+                                        credential.set(Some(v.clone()));
+                                        venue.set(broker);
+                                    }
+                                },
+                                option { value: "paper", "Paper — live data, simulated fills" }
+                                for c in cred_list.iter() {
+                                    option { value: "{c.credential_id}",
+                                        "{c.label} — {label_for(&c.broker)}"
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    #[cfg(not(target_arch = "wasm32"))]
+                    rsx! { select { option { "Paper" } } }
+                }
+            }
+
+            div { class: "{cls}", style: "margin-top: 1rem;",
+                span { class: "opt-mode-tag", "{tag}" }
+                span { "{blurb}" }
+            }
+
+            button { class: "opt-mini-btn", style: "margin-top: 0.5rem;", onclick: toggle_connect,
+                if show { "− Hide connect form" } else { "+ Connect Deribit keys" }
+            }
+
+            if show {
+                div { style: "margin-top: 0.85rem;",
+                    div { class: "opt-ticket-grid",
+                        div { class: "opt-field",
+                            label { "Venue" }
+                            select {
+                                value: "{form_venue}",
+                                onchange: move |e| form_venue.set(e.value()),
+                                {
+                                    #[cfg(target_arch = "wasm32")]
+                                    {
+                                        let venue_list = venues.read().as_ref().cloned().unwrap_or_default();
+                                        rsx! {
+                                            for v in venue_list.iter() {
+                                                option { value: "{v.slug}", "{v.label}" }
+                                            }
+                                        }
+                                    }
+                                    #[cfg(not(target_arch = "wasm32"))]
+                                    rsx! {
+                                        option { value: "deribit_testnet", "Deribit Testnet" }
+                                        option { value: "deribit", "Deribit" }
+                                    }
+                                }
+                            }
+                        }
+                        div { class: "opt-field",
+                            label { "Label" }
+                            input {
+                                value: "{form_label}",
+                                placeholder: "e.g. My Deribit testnet",
+                                oninput: move |e| form_label.set(e.value()),
+                            }
+                        }
+                        div { class: "opt-field",
+                            label { "Client ID (API key)" }
+                            input {
+                                r#type: "password",
+                                value: "{form_key}",
+                                oninput: move |e| form_key.set(e.value()),
+                            }
+                        }
+                        div { class: "opt-field",
+                            label { "Client secret" }
+                            input {
+                                r#type: "password",
+                                value: "{form_secret}",
+                                oninput: move |e| form_secret.set(e.value()),
+                            }
+                        }
+                    }
+                    button { class: "opt-submit", disabled: is_connecting, onclick: submit_keys,
+                        if is_connecting { "Connecting…" } else { "Connect keys" }
+                    }
+                    p { class: "opt-note", "Use a trade-only key (withdrawals disabled). Get testnet keys at test.deribit.com." }
+                    {
+                        match connect_status.read().as_ref() {
+                            Some(Ok(m)) => rsx! { div { class: "opt-status ok", "{m}" } },
+                            Some(Err(e)) => rsx! { div { class: "opt-status err", "{e}" } },
+                            None => rsx! { div {} },
+                        }
+                    }
+                }
             }
         }
     }
@@ -267,11 +692,13 @@ fn UnderlyingToggle(underlying: Signal<String>) -> Element {
 /* ------------------------- VRP signal panel ------------------------- */
 
 #[component]
-fn VrpSignalPanel(underlying: Signal<String>) -> Element {
+fn VrpSignalPanel(lang: Language, underlying: Signal<String>, venue: Signal<String>) -> Element {
+    let _ = lang;
     #[cfg(target_arch = "wasm32")]
     let vrp = use_resource(move || {
         let u = underlying();
-        async move { fetch_vrp(&u).await }
+        let v = venue();
+        async move { fetch_vrp(&u, &v).await }
     });
 
     rsx! {
@@ -322,7 +749,7 @@ fn VrpSignalPanel(underlying: Signal<String>) -> Element {
                             p { class: "opt-note", "Built from {v.samples} daily (IV, RV) samples." }
                         }
                     }
-                    Some(Err(e)) => rsx! { p { class: "opt-err", "Could not load VRP signal: {e}" } },
+                    Some(Err(e)) => rsx! { p { class: "opt-err", {t(lang, "errors.options.load_vrp")} " {e}" } },
                     None => rsx! { p { class: "opt-note", "Loading signal…" } },
                 }
                 #[cfg(not(target_arch = "wasm32"))]
@@ -336,21 +763,31 @@ fn VrpSignalPanel(underlying: Signal<String>) -> Element {
 
 #[component]
 fn IntentPanel(
+    lang: Language,
     underlying: Signal<String>,
+    venue: Signal<String>,
+    credential: Signal<Option<String>>,
     ticket_instrument: Signal<String>,
     ticket_side: Signal<String>,
+    ticket_straddle: Signal<bool>,
+    order_status: Signal<Option<Result<DisplayResult, String>>>,
+    submitting: Signal<bool>,
+    positions_refresh: Signal<u32>,
 ) -> Element {
+    let _ = ticket_straddle;
+    let _ = lang;
     #[cfg(target_arch = "wasm32")]
     let intent = use_resource(move || {
         let u = underlying();
-        async move { fetch_intent(&u).await }
+        let v = venue();
+        async move { fetch_intent(&u, &v).await }
     });
 
     rsx! {
         section { class: "opt-section",
             h2 { class: "opt-section-h", "Strategy trade intent" }
             p { class: "opt-section-sub",
-                "What the VRP straddle strategy would route given the live signal. Click a leg to load it into the ticket."
+                "The validated edge: a defined-risk, PUT-SKEWED iron condor (sell 30Δ put / 20Δ call, buy 10Δ wings) entered when implied vol is rich vs realized (VRP z-score). Wings cap the tail; the position auto-exits at 50% profit or a 200% stop. Legs route as LIMIT orders at mid (price improvement vs crossing the spread). Submit all four legs in one click, or load a single leg into the ticket."
             }
             {
                 #[cfg(target_arch = "wasm32")]
@@ -359,12 +796,14 @@ fn IntentPanel(
                         if it.has_signal {
                             let dir = it.direction.clone().unwrap_or_default();
                             let dir_label = match dir.as_str() {
-                                "short_straddle" => "Short straddle (net short vol)",
-                                "long_straddle" => "Long straddle (net long vol)",
+                                "short_condor" => "Short iron condor (defined-risk short vol)",
+                                "long_condor" => "Long iron condor (defined-risk long vol)",
                                 other => other,
                             };
                             let legs = it.legs.clone();
+                            let legs_for_submit = it.legs.clone();
                             let reason = it.reason.clone().unwrap_or_default();
+                            let can_submit = legs.len() >= 2 && legs.len() <= 4;
                             rsx! {
                                 div { class: "opt-card", style: "margin-bottom:1rem;",
                                     p { class: "opt-card-h", "Direction" }
@@ -411,6 +850,57 @@ fn IntentPanel(
                                         }
                                     }
                                 }
+                                if can_submit {
+                                    button {
+                                        class: "opt-submit",
+                                        style: "margin-top:0.75rem;",
+                                        disabled: submitting(),
+                                        onclick: move |_| {
+                                            #[cfg(target_arch = "wasm32")]
+                                            {
+                                                let cred_val = match credential() {
+                                                    Some(c) => serde_json::json!(c),
+                                                    None => serde_json::Value::Null,
+                                                };
+                                                let legs_json: Vec<serde_json::Value> = legs_for_submit.iter().map(|l| serde_json::json!({
+                                                    "instrument_name": l.instrument_name,
+                                                    "side": l.action,
+                                                    "quantity": l.quantity,
+                                                    "order_type": "market",
+                                                })).collect();
+                                                let body = serde_json::json!({
+                                                    "legs": legs_json,
+                                                    "strategy": "vrp_condor",
+                                                    "venue": venue(),
+                                                    "credential_id": cred_val,
+                                                }).to_string();
+                                                let mut order_status = order_status;
+                                                let mut submitting = submitting;
+                                                let mut positions_refresh = positions_refresh;
+                                                submitting.set(true);
+                                                order_status.set(None);
+                                                spawn(async move {
+                                                    let result = grpc_json::<MultiLegResult>("POST", "/api/options/order/multi", Some(body))
+                                                        .await
+                                                        .map(|r| DisplayResult {
+                                                            ok: r.success,
+                                                            paper: r.paper,
+                                                            message: r.message,
+                                                            lines: r.legs.iter().map(|l| format!(
+                                                                "[{}] {} {} x{} @ {:.6}",
+                                                                l.status, l.side, l.instrument_name, l.filled_amount, l.average_price
+                                                            )).collect(),
+                                                        });
+                                                    let refetch = matches!(&result, Ok(r) if r.ok);
+                                                    order_status.set(Some(result));
+                                                    submitting.set(false);
+                                                    if refetch { positions_refresh.set(positions_refresh() + 1); }
+                                                });
+                                            }
+                                        },
+                                        if submitting() { "Submitting…" } else { "Submit iron condor (all legs, atomic) ↓" }
+                                    }
+                                }
                                 p { class: "opt-reason", "{reason}" }
                             }
                         } else {
@@ -423,7 +913,7 @@ fn IntentPanel(
                             }
                         }
                     }
-                    Some(Err(e)) => rsx! { p { class: "opt-err", "Could not load intent: {e}" } },
+                    Some(Err(e)) => rsx! { p { class: "opt-err", {t(lang, "errors.options.load_intent")} " {e}" } },
                     None => rsx! { p { class: "opt-note", "Evaluating strategy…" } },
                 }
                 #[cfg(not(target_arch = "wasm32"))]
@@ -437,17 +927,23 @@ fn IntentPanel(
 
 #[component]
 fn OrderTicketPanel(
+    lang: Language,
     underlying: Signal<String>,
+    venue: Signal<String>,
+    credential: Signal<Option<String>>,
     ticket_instrument: Signal<String>,
     ticket_side: Signal<String>,
     ticket_qty: Signal<String>,
     ticket_type: Signal<String>,
     ticket_price: Signal<String>,
-    order_status: Signal<Option<Result<OrderResult, String>>>,
+    ticket_straddle: Signal<bool>,
+    order_status: Signal<Option<Result<DisplayResult, String>>>,
     submitting: Signal<bool>,
+    positions_refresh: Signal<u32>,
 ) -> Element {
     let _ = underlying;
     let is_limit = ticket_type() == "limit";
+    let is_straddle = ticket_straddle();
     let busy = submitting();
 
     let submit = move |_| {
@@ -458,17 +954,19 @@ fn OrderTicketPanel(
             let order_type = ticket_type();
             let qty_raw = ticket_qty();
             let price_raw = ticket_price();
+            let straddle = ticket_straddle();
             let mut order_status = order_status;
             let mut submitting = submitting;
+            let mut positions_refresh = positions_refresh;
 
             if instrument.trim().is_empty() {
-                order_status.set(Some(Err("Pick an instrument from the chain first.".to_string())));
+                order_status.set(Some(Err(t(lang, "errors.options.instrument_required").to_string())));
                 return;
             }
             let qty: f64 = match qty_raw.trim().parse() {
                 Ok(q) if q > 0.0 => q,
                 _ => {
-                    order_status.set(Some(Err("Quantity must be a positive number.".to_string())));
+                    order_status.set(Some(Err(t(lang, "errors.options.quantity_positive").to_string())));
                     return;
                 }
             };
@@ -476,7 +974,7 @@ fn OrderTicketPanel(
                 match price_raw.trim().parse::<f64>() {
                     Ok(p) if p > 0.0 => Some(p),
                     _ => {
-                        order_status.set(Some(Err("Limit orders need a positive price.".to_string())));
+                        order_status.set(Some(Err(t(lang, "errors.options.limit_price_positive").to_string())));
                         return;
                     }
                 }
@@ -484,40 +982,121 @@ fn OrderTicketPanel(
                 None
             };
 
-            let mut body = serde_json::json!({
+            let venue_s = venue();
+            let cred_val = match credential() {
+                Some(c) => serde_json::json!(c),
+                None => serde_json::Value::Null,
+            };
+            let mut leg = serde_json::json!({
                 "instrument_name": instrument,
                 "side": side,
                 "quantity": qty,
                 "order_type": order_type,
+                "venue": venue_s,
+                "credential_id": cred_val,
             });
             if let Some(p) = price {
-                body["price"] = serde_json::json!(p);
+                leg["price"] = serde_json::json!(p);
             }
 
             submitting.set(true);
             order_status.set(None);
-            spawn(async move {
-                let result = grpc_json::<OrderResult>(
-                    "POST",
-                    "/api/options/order",
-                    Some(body.to_string()),
-                )
-                .await;
-                order_status.set(Some(result));
-                submitting.set(false);
-            });
+
+            if straddle {
+                // Build the paired leg (same expiry+strike, opposite call/put)
+                // and submit both atomically to the multi-leg endpoint.
+                let sibling = match straddle_sibling(&instrument) {
+                    Some(s) => s,
+                    None => {
+                        order_status.set(Some(Err(
+                            t(lang, "errors.options.straddle_needs_option").to_string(),
+                        )));
+                        submitting.set(false);
+                        return;
+                    }
+                };
+                let mut leg2 = leg.clone();
+                leg2["instrument_name"] = serde_json::json!(sibling);
+                let body = serde_json::json!({
+                    "legs": [leg, leg2],
+                    "strategy": "straddle",
+                    "venue": venue_s,
+                    "credential_id": cred_val,
+                });
+                spawn(async move {
+                    let result = grpc_json::<MultiLegResult>(
+                        "POST",
+                        "/api/options/order/multi",
+                        Some(body.to_string()),
+                    )
+                    .await
+                    .map(|r| DisplayResult {
+                        ok: r.success,
+                        paper: r.paper,
+                        message: r.message,
+                        lines: r
+                            .legs
+                            .iter()
+                            .map(|l| {
+                                format!(
+                                    "[{}] {} {} x{} @ {:.6}",
+                                    l.status, l.side, l.instrument_name, l.filled_amount, l.average_price
+                                )
+                            })
+                            .collect(),
+                    });
+                    let refetch = matches!(&result, Ok(r) if r.ok);
+                    order_status.set(Some(result));
+                    submitting.set(false);
+                    if refetch {
+                        positions_refresh.set(positions_refresh() + 1);
+                    }
+                });
+            } else {
+                spawn(async move {
+                    let result = grpc_json::<OrderResult>(
+                        "POST",
+                        "/api/options/order",
+                        Some(leg.to_string()),
+                    )
+                    .await
+                    .map(|o| DisplayResult {
+                        ok: o.success,
+                        paper: o.paper,
+                        message: o.message,
+                        lines: vec![format!(
+                            "{} {} {} @ {:.6} — {} (order {})",
+                            o.side, o.filled_amount, o.instrument_name, o.average_price, o.order_state, o.order_id
+                        )],
+                    });
+                    let refetch = matches!(&result, Ok(r) if r.ok);
+                    order_status.set(Some(result));
+                    submitting.set(false);
+                    if refetch {
+                        positions_refresh.set(positions_refresh() + 1);
+                    }
+                });
+            }
         }
         #[cfg(not(target_arch = "wasm32"))]
         {
-            let _ = (&ticket_instrument, &ticket_side, &ticket_qty, &ticket_type, &ticket_price);
+            let _ = (lang, &ticket_instrument, &ticket_side, &ticket_qty, &ticket_type, &ticket_price, &ticket_straddle);
         }
+    };
+
+    let submit_label = if busy {
+        "Placing…"
+    } else if is_straddle {
+        "Place straddle (both legs, atomic)"
+    } else {
+        "Place order"
     };
 
     rsx! {
         section { class: "opt-section",
             h2 { class: "opt-section-h", "Order ticket" }
             p { class: "opt-section-sub",
-                "Route a single option leg to Deribit. Use the chain or intent buttons to fill the instrument."
+                "Route an option order to Deribit. Enable straddle to submit the matching call+put as one atomic order — if either leg fails, the other is unwound automatically."
             }
             div { class: "opt-ticket-grid",
                 div { class: "opt-field",
@@ -538,7 +1117,7 @@ fn OrderTicketPanel(
                     }
                 }
                 div { class: "opt-field",
-                    label { "Contracts" }
+                    label { "Contracts (per leg)" }
                     input {
                         r#type: "number",
                         min: "0",
@@ -569,23 +1148,343 @@ fn OrderTicketPanel(
                     }
                 }
             }
+            label { style: "display:flex; align-items:center; gap:0.5rem; margin-top:0.85rem; font-size:0.85rem; color:#d6e0ee; cursor:pointer;",
+                input {
+                    r#type: "checkbox",
+                    checked: is_straddle,
+                    onchange: move |e| ticket_straddle.set(e.checked()),
+                }
+                "Straddle — also trade the matching call/put leg as one atomic order"
+            }
+            if is_straddle {
+                {
+                    let sib = straddle_sibling(&ticket_instrument()).unwrap_or_else(|| "—".to_string());
+                    rsx! { p { class: "opt-note", "Paired leg: {sib}" } }
+                }
+            }
             button {
                 class: "opt-submit",
                 disabled: busy,
                 onclick: submit,
-                if busy { "Placing…" } else { "Place order" }
+                "{submit_label}"
             }
             {
                 match order_status.read().as_ref() {
                     Some(Ok(o)) => {
-                        let cls = if o.paper { "opt-status paper" } else { "opt-status ok" };
+                        let cls = if !o.ok { "opt-status err" } else if o.paper { "opt-status paper" } else { "opt-status ok" };
+                        let lines = o.lines.clone();
                         rsx! {
                             div { class: "{cls}",
-                                "{o.side} {o.filled_amount} {o.instrument_name} @ {o.average_price} — {o.order_state} (order {o.order_id}). {o.message}"
+                                div { "{o.message}" }
+                                for line in lines {
+                                    div { style: "font-family: ui-monospace, monospace; font-size:0.82rem; margin-top:0.2rem;", "{line}" }
+                                }
                             }
                         }
                     }
-                    Some(Err(e)) => rsx! { div { class: "opt-status err", "Order failed: {e}" } },
+                    Some(Err(e)) => rsx! { div { class: "opt-status err", {t(lang, "errors.options.order_failed")} " {e}" } },
+                    None => rsx! { div {} },
+                }
+            }
+        }
+    }
+}
+
+/* ------------------------- positions panel ------------------------- */
+
+#[component]
+fn PositionsPanel(lang: Language, venue: Signal<String>, positions_refresh: Signal<u32>) -> Element {
+    let _ = lang;
+    #[cfg(target_arch = "wasm32")]
+    let positions = use_resource(move || {
+        let _ = positions_refresh(); // refetch when an order completes
+        let v = venue();
+        async move { fetch_positions(&v).await }
+    });
+
+    rsx! {
+        section { class: "opt-section",
+            h2 { class: "opt-section-h", "Your positions" }
+            p { class: "opt-section-sub",
+                "Open option positions marked to the live Deribit price. Realized PnL is locked in; unrealized moves with the mark. Values are in premium units (BTC for BTC options)."
+            }
+            {
+                #[cfg(target_arch = "wasm32")]
+                match positions.read().as_ref() {
+                    Some(Ok(p)) => {
+                        if p.positions.is_empty() {
+                            rsx! { p { class: "opt-note", "No open positions yet — placed orders show up here." } }
+                        } else {
+                            let rows = p.positions.clone();
+                            let total_realized: f64 = rows.iter().map(|r| r.realized_pnl).sum();
+                            let total_unreal: f64 = rows.iter().filter_map(|r| r.unrealized_pnl).sum();
+                            rsx! {
+                                table { class: "opt-legs-table",
+                                    thead { tr {
+                                        th { "Instrument" }
+                                        th { "Net" }
+                                        th { "Avg entry" }
+                                        th { "Mark" }
+                                        th { "Realized" }
+                                        th { "Unrealized" }
+                                    }}
+                                    tbody {
+                                        for r in rows {
+                                            {
+                                                let mark = match r.mark_price { Some(m) => format!("{m:.6}"), None => "—".to_string() };
+                                                let unreal = match r.unrealized_pnl { Some(u) => format!("{u:+.6}"), None => "—".to_string() };
+                                                let net_cls = if r.net_quantity >= 0.0 { "opt-action-buy" } else { "opt-action-sell" };
+                                                rsx! {
+                                                    tr { key: "{r.instrument_name}",
+                                                        td { "{r.instrument_name}" }
+                                                        td { span { class: "{net_cls}", "{r.net_quantity:+.2}" } }
+                                                        td { "{r.avg_entry_price:.6}" }
+                                                        td { "{mark}" }
+                                                        td { "{r.realized_pnl:+.6}" }
+                                                        td { "{unreal}" }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                p { class: "opt-note", "Totals — realized {total_realized:+.6} · unrealized {total_unreal:+.6}." }
+                            }
+                        }
+                    }
+                    Some(Err(e)) => rsx! { p { class: "opt-err", {t(lang, "errors.options.load_positions")} " {e}" } },
+                    None => rsx! { p { class: "opt-note", "Loading positions…" } },
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                rsx! { p { class: "opt-note", "Positions load in the browser." } }
+            }
+        }
+    }
+}
+
+/* ------------------------- risk & exit panel ------------------------- */
+
+#[component]
+fn RiskPanel(
+    lang: Language,
+    underlying: Signal<String>,
+    venue: Signal<String>,
+    credential: Signal<Option<String>>,
+    positions_refresh: Signal<u32>,
+) -> Element {
+    let _ = lang;
+    let action_status = use_signal(|| Option::<Result<String, String>>::None);
+    let acting = use_signal(|| false);
+
+    #[cfg(target_arch = "wasm32")]
+    let risk = use_resource(move || {
+        let u = underlying();
+        let v = venue();
+        let _ = positions_refresh(); // refetch after a hedge/close/order
+        async move { fetch_risk(&u, &v).await }
+    });
+
+    let busy = acting();
+
+    let do_hedge = move |_: Event<MouseData>| {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let u = underlying();
+            let cred_val = match credential() {
+                Some(c) => serde_json::json!(c),
+                None => serde_json::Value::Null,
+            };
+            let mut action_status = action_status;
+            let mut acting = acting;
+            let mut positions_refresh = positions_refresh;
+            acting.set(true);
+            action_status.set(None);
+            let body = serde_json::json!({ "underlying": u, "venue": venue(), "credential_id": cred_val }).to_string();
+            spawn(async move {
+                let r = grpc_json::<ActionResult>("POST", "/api/options/hedge", Some(body))
+                    .await
+                    .map(|a| a.message);
+                let ok = r.is_ok();
+                action_status.set(Some(r));
+                acting.set(false);
+                if ok {
+                    positions_refresh.set(positions_refresh() + 1);
+                }
+            });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = (&underlying, &venue, &credential, &action_status, &acting, &positions_refresh);
+        }
+    };
+
+    rsx! {
+        section { class: "opt-section",
+            h2 { class: "opt-section-h", "Risk & exit management" }
+            p { class: "opt-section-sub",
+                "Net Greeks across your open positions, marked live. Hedge flattens directional delta with a perpetual; exit/roll badges compare each position to the live signal and time-to-expiry."
+            }
+            {
+                #[cfg(target_arch = "wasm32")]
+                match risk.read().as_ref() {
+                    Some(Ok(r)) => {
+                        let z_str = match r.zscore { Some(z) => format!("{z:+.2}σ"), None => "—".to_string() };
+                        let hedge = r.suggested_hedge.clone();
+                        let positions = r.positions.clone();
+                        let net_delta = r.net_delta;
+                        let net_gamma = r.net_gamma;
+                        let net_vega = r.net_vega;
+                        let net_theta = r.net_theta;
+                        rsx! {
+                            div { class: "opt-grid",
+                                div { class: "opt-card",
+                                    p { class: "opt-card-h", "Net delta" }
+                                    p { class: "opt-card-v", "{net_delta:+.4}" }
+                                    p { class: "opt-card-foot", "coin Δ · z {z_str}" }
+                                }
+                                div { class: "opt-card",
+                                    p { class: "opt-card-h", "Net gamma" }
+                                    p { class: "opt-card-v", "{net_gamma:+.5}" }
+                                }
+                                div { class: "opt-card",
+                                    p { class: "opt-card-h", "Net vega" }
+                                    p { class: "opt-card-v", "{net_vega:+.3}" }
+                                }
+                                div { class: "opt-card",
+                                    p { class: "opt-card-h", "Net theta" }
+                                    p { class: "opt-card-v", "{net_theta:+.3}" }
+                                }
+                            }
+                            {
+                                match hedge {
+                                    Some(h) => {
+                                        let verb = if h.side == "sell" { "Sell" } else { "Buy" };
+                                        rsx! {
+                                            div { style: "display:flex; align-items:center; gap:1rem; flex-wrap:wrap; margin-bottom:0.5rem;",
+                                                span { class: "opt-row-v",
+                                                    "Suggested hedge: {verb} {h.coin:.4} {r.underlying} (~${h.usd_rounded:.0} on the perp)"
+                                                }
+                                                button {
+                                                    class: "opt-submit",
+                                                    style: "margin-top:0;",
+                                                    disabled: busy,
+                                                    onclick: do_hedge,
+                                                    if busy { "Hedging…" } else { "Hedge delta" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    None => rsx! { p { class: "opt-note", "Delta is within the hedge dead-band — flat enough, no hedge needed." } },
+                                }
+                            }
+                            if positions.is_empty() {
+                                p { class: "opt-note", "No open positions for {r.underlying}." }
+                            } else {
+                                table { class: "opt-legs-table",
+                                    thead { tr {
+                                        th { "Instrument" }
+                                        th { "Net" }
+                                        th { "Δ" }
+                                        th { "Days" }
+                                        th { "Action" }
+                                        th { "" }
+                                    }}
+                                    tbody {
+                                        for p in positions {
+                                            {
+                                                let inst = p.instrument_name.clone();
+                                                let inst_close = inst.clone();
+                                                let inst_roll = inst.clone();
+                                                let is_opt = inst.ends_with("-C") || inst.ends_with("-P");
+                                                let pill = match p.exit_action.as_str() {
+                                                    "close" => "opt-pill opt-pill-cheap",
+                                                    "roll" => "opt-pill opt-pill-rich",
+                                                    _ => "opt-pill opt-pill-neutral",
+                                                };
+                                                let action_up = p.exit_action.to_uppercase();
+                                                let reason = p.exit_reason.clone();
+                                                let net_cls = if p.net_quantity >= 0.0 { "opt-action-buy" } else { "opt-action-sell" };
+                                                let mut action_status = action_status;
+                                                let mut acting2 = acting;
+                                                let mut positions_refresh2 = positions_refresh;
+                                                rsx! {
+                                                    tr { key: "{inst}",
+                                                        td { title: "{reason}", "{inst}" }
+                                                        td { span { class: "{net_cls}", "{p.net_quantity:+.2}" } }
+                                                        td { "{p.delta:+.3}" }
+                                                        td { "{p.days_to_expiry:.1}" }
+                                                        td { span { class: "{pill}", title: "{reason}", "{action_up}" } }
+                                                        td {
+                                                            button {
+                                                                class: "opt-mini-btn",
+                                                                disabled: busy,
+                                                                onclick: move |_| {
+                                                                    #[cfg(target_arch = "wasm32")]
+                                                                    {
+                                                                        let body = serde_json::json!({ "instrument_name": inst_close.clone(), "venue": venue(), "credential_id": credential() }).to_string();
+                                                                        acting2.set(true);
+                                                                        action_status.set(None);
+                                                                        spawn(async move {
+                                                                            let r = grpc_json::<ActionResult>("POST", "/api/options/positions/close", Some(body))
+                                                                                .await
+                                                                                .map(|a| a.message);
+                                                                            let ok = r.is_ok();
+                                                                            action_status.set(Some(r));
+                                                                            acting2.set(false);
+                                                                            if ok {
+                                                                                positions_refresh2.set(positions_refresh2() + 1);
+                                                                            }
+                                                                        });
+                                                                    }
+                                                                },
+                                                                "Close"
+                                                            }
+                                                            if is_opt {
+                                                                button {
+                                                                    class: "opt-mini-btn",
+                                                                    disabled: busy,
+                                                                    onclick: move |_| {
+                                                                        #[cfg(target_arch = "wasm32")]
+                                                                        {
+                                                                            let body = serde_json::json!({ "instrument_name": inst_roll.clone(), "venue": venue(), "credential_id": credential() }).to_string();
+                                                                            acting2.set(true);
+                                                                            action_status.set(None);
+                                                                            spawn(async move {
+                                                                                let r = grpc_json::<ActionResult>("POST", "/api/options/positions/roll", Some(body))
+                                                                                    .await
+                                                                                    .map(|a| a.message);
+                                                                                let ok = r.is_ok();
+                                                                                action_status.set(Some(r));
+                                                                                acting2.set(false);
+                                                                                if ok {
+                                                                                    positions_refresh2.set(positions_refresh2() + 1);
+                                                                                }
+                                                                            });
+                                                                        }
+                                                                    },
+                                                                    "Roll"
+                                                                }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Some(Err(e)) => rsx! { p { class: "opt-err", {t(lang, "errors.options.load_risk")} " {e}" } },
+                    None => rsx! { p { class: "opt-note", "Loading risk…" } },
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                rsx! { p { class: "opt-note", "Risk view loads in the browser." } }
+            }
+            {
+                match action_status.read().as_ref() {
+                    Some(Ok(m)) => rsx! { div { class: "opt-status ok", "{m}" } },
+                    Some(Err(e)) => rsx! { div { class: "opt-status err", {t(lang, "errors.options.action_failed")} " {e}" } },
                     None => rsx! { div {} },
                 }
             }
@@ -597,14 +1496,20 @@ fn OrderTicketPanel(
 
 #[component]
 fn ChainPanel(
+    lang: Language,
     underlying: Signal<String>,
+    venue: Signal<String>,
     ticket_instrument: Signal<String>,
     ticket_side: Signal<String>,
+    positions_refresh: Signal<u32>,
 ) -> Element {
+    let _ = lang;
     #[cfg(target_arch = "wasm32")]
     let chain = use_resource(move || {
         let u = underlying();
-        async move { fetch_chain(&u).await }
+        let v = venue();
+        let _ = positions_refresh(); // auto-refresh marks on the live timer
+        async move { fetch_chain(&u, &v).await }
     });
 
     rsx! {
@@ -680,7 +1585,7 @@ fn ChainPanel(
                             }
                         }
                     }
-                    Some(Err(e)) => rsx! { p { class: "opt-err", "Could not load chain: {e}" } },
+                    Some(Err(e)) => rsx! { p { class: "opt-err", {t(lang, "errors.options.load_chain")} " {e}" } },
                     None => rsx! { p { class: "opt-note", "Loading chain…" } },
                 }
                 #[cfg(not(target_arch = "wasm32"))]

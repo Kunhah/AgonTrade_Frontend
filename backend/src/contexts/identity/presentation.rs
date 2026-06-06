@@ -70,6 +70,22 @@ pub async fn login_handler(
         fingerprint_present
     );
 
+    // The login captcha is only shown by the frontend after repeated failures,
+    // so a token is usually absent on a first attempt. Verify it when present
+    // rather than requiring it unconditionally.
+    if let Some(token) = login_req
+        .cf_turnstile_token
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    {
+        if let Err(message) = crate::turnstile::verify(Some(token), client_ip.as_deref()).await {
+            IdentityApplication::auth_failure_delay().await;
+            println!("[auth][login] failure identifier={identifier} cause=captcha_failed");
+            return Err((StatusCode::BAD_REQUEST, message));
+        }
+    }
+
     match auth_service.authenticate(login_req, client_ip).await {
         Ok(resp) => {
             println!(
@@ -219,6 +235,20 @@ pub async fn register_handler(
         .get("user-agent")
         .and_then(|value| value.to_str().ok())
         .map(|value| value.to_string());
+    if let Err(message) = crate::turnstile::verify(
+        payload.cf_turnstile_token.as_deref(),
+        consent_ip.as_deref(),
+    )
+    .await
+    {
+        println!(
+            "[auth][register] failure username={} email={} cause=captcha_failed",
+            username.trim(),
+            email.trim()
+        );
+        IdentityApplication::auth_failure_delay().await;
+        return Err((StatusCode::BAD_REQUEST, message));
+    }
     println!(
         "[auth][register] attempt username={} email={} ip={} ua={} affiliate_present={} legal_accepted={}",
         username.trim(),
@@ -321,8 +351,17 @@ pub async fn confirm_handler(
 
 pub async fn request_password_reset_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(payload): Json<PasswordResetRequest>,
 ) -> Result<Json<PasswordResetResponse>, (StatusCode, String)> {
+    let client_ip = resolve_client_ip(&headers, addr).to_string();
+    if let Err(message) =
+        crate::turnstile::verify(payload.cf_turnstile_token.as_deref(), Some(&client_ip)).await
+    {
+        IdentityApplication::auth_failure_delay().await;
+        return Err((StatusCode::BAD_REQUEST, message));
+    }
     match auth_service.request_password_reset(payload).await {
         Ok(resp) => Ok(Json(resp)),
         Err(err) => {

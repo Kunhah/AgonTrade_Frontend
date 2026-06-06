@@ -193,6 +193,18 @@ RUN set -eux; \
 # This creates index.html files for each route/language with proper meta tags, OG tags, and structured data
 WORKDIR /usr/src/app
 ENV SSG_OUT_DIR=/usr/src/app/web-dist
+# Cloudflare Turnstile public site key, baked into every pre-rendered page as
+# `<meta name="eq-turnstile-site-key">`. The wasm captcha widget reads this meta
+# at runtime; if it's empty the widget cannot render. Pass at build time:
+#   docker build --build-arg EQ_TURNSTILE_SITE_KEY=0x4AAA... .
+# (The site key is public — only the verification SECRET must be kept private.)
+ARG EQ_TURNSTILE_SITE_KEY="0x4AAAAAADHwLKSe157r_GKX"
+ENV EQ_TURNSTILE_SITE_KEY=${EQ_TURNSTILE_SITE_KEY}
+# Force SSG to derive the cache-bust `?v=` string from the WASM content hash.
+# If the WASM can't be read at this point the build MUST fail rather than fall
+# back to a frozen constant — a frozen `?v=` lets a CDN pair an old JS glue with
+# a new WASM and breaks hydration (`__wasm_bindgen_func_elem_NNN is not a function`).
+ENV SSG_REQUIRE_WASM_HASH=1
 RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/registry,sharing=locked \
     --mount=type=cache,id=frontend-cargo-git,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,id=frontend-target,target=/usr/src/app/target,sharing=locked \

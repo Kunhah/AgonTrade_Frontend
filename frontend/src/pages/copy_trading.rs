@@ -2,317 +2,431 @@
 use dioxus::prelude::*;
 use serde::Deserialize;
 
-use crate::components::beginner_explain::{BeginnerCallout, BeginnerExplain};
-use crate::components::metrics_glossary::{GlossaryButton, MetricsGlossaryModal};
 use crate::i18n::Language;
-use crate::utils::beginner_mode::{set_beginner_mode, use_beginner_mode};
+use crate::seo::{apply_seo, copy_trading_seo};
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
 #[cfg(target_arch = "wasm32")]
+use serde_json::json;
+#[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum LeaderTab {
-    Top,
-    Conservative,
-    HighGrowth,
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum RiskBand {
-    Low,
-    Medium,
-    High,
-}
-
-/// Real-data leader pulled from `/api/public/copy-trading/sources`. Mirrors
-/// the `PublicCopyTradingSourceResponse` Rust struct on the backend. This is
-/// the SAME data the dashboard copy-trading card shows — the public route
-/// just renders it in a richer landing-page layout.
+/// A real-exchange lead trader surfaced by `/api/copy-trading/leaders`.
+/// Mirrors the backend `LeaderResponse` struct. Decimal fields the backend
+/// emits as JSON numbers deserialize straight into `f64`.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
-struct PublicLeader {
+struct Leader {
     #[serde(default)]
-    bot_id: String,
+    exchange: String,
     #[serde(default)]
-    name: String,
+    uid: String,
     #[serde(default)]
-    symbol: String,
+    display_name: String,
     #[serde(default)]
-    broker: String,
+    instrument_type: String,
     #[serde(default)]
-    description: String,
+    roi_pct: f64,
+    #[serde(default)]
+    pnl_usd: f64,
+    #[serde(default)]
+    win_rate_pct: f64,
+    #[serde(default)]
+    aum_usd: f64,
+    #[serde(default)]
+    followers: i64,
+    #[serde(default)]
+    trade_days: i64,
+    #[serde(default)]
+    max_drawdown_pct: f64,
+    #[serde(default)]
+    symbols: Vec<String>,
+    #[serde(default)]
+    profile_url: Option<String>,
+    #[serde(default)]
+    score: f64,
+    #[serde(default)]
+    snapshot_at: Option<String>,
+}
+
+/// One of the user's active copy subscriptions from
+/// `/api/copy-trading/subscriptions`. Mirrors `CopySubscriptionResponse`.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct CopySubscription {
+    #[serde(default)]
+    sub_id: String,
+    #[serde(default)]
+    exchange: String,
+    #[serde(default)]
+    leader_uid: String,
+    #[serde(default)]
+    leader_name: String,
+    #[serde(default)]
+    follower_credential_id: Option<String>,
+    #[serde(default)]
+    follower_broker: String,
+    #[serde(default)]
+    copy_mode: String,
+    #[serde(default)]
+    allocation: f64,
+    #[serde(default)]
+    max_notional_per_trade: f64,
+    #[serde(default)]
+    max_open_positions: i32,
+    #[serde(default)]
+    leverage_cap: Option<i32>,
+    #[serde(default)]
+    include_symbols: Vec<String>,
+    #[serde(default)]
+    exclude_symbols: Vec<String>,
+    #[serde(default)]
+    simulation_mode: bool,
     #[serde(default)]
     is_active: bool,
     #[serde(default)]
-    simulation_mode: bool,
-    // Live trading row (zero for unused sim seeds).
+    total_mirrored: i32,
     #[serde(default)]
-    total_trades: i32,
+    successful_mirrors: i32,
     #[serde(default)]
-    winning_trades: i32,
-    #[serde(default, deserialize_with = "deserialize_decimal_to_f64")]
-    win_rate: f64,
-    #[serde(default, deserialize_with = "deserialize_decimal_to_f64")]
-    profit: f64,
-    // Validated backtest stats (2y · 1h · $10k initial, realistic fees).
+    failed_mirrors: i32,
     #[serde(default)]
-    backtest_return_pct: f64,
-    /// Compound monthly return over 24 months.
+    total_profit_loss: f64,
     #[serde(default)]
-    backtest_monthly_return_pct: f64,
+    last_mirrored_at: Option<String>,
     #[serde(default)]
-    backtest_max_drawdown_pct: f64,
-    #[serde(default)]
-    backtest_sharpe: f64,
-    #[serde(default)]
-    backtest_win_rate_pct: f64,
-    #[serde(default)]
-    backtest_trade_events: i32,
-    // Monte Carlo projection.
-    #[serde(default)]
-    mc_iterations: i32,
-    #[serde(default)]
-    mc_horizon_steps: i32,
-    #[serde(default)]
-    mc_profit_probability: f64,
-    #[serde(default)]
-    mc_p05: f64,
-    #[serde(default)]
-    mc_median_ending: f64,
-    #[serde(default)]
-    mc_avg_ending: f64,
-    #[serde(default)]
-    mc_p95: f64,
-    #[serde(default)]
-    mc_std_dev: f64,
-    #[serde(default)]
-    mc_best: f64,
-    #[serde(default)]
-    mc_worst: f64,
-    #[serde(default)]
-    mc_max_drawdown_pct: f64,
-    #[serde(default)]
-    mc_sharpe: f64,
-    // Walk-forward robustness (honest cross-segment validation).
-    #[serde(default)]
-    wf_robustness_score: f64,
-    #[serde(default)]
-    wf_verdict: String,
-    #[serde(default)]
-    wf_positive_periods: u8,
-    #[serde(default)]
-    wf_total_periods: u8,
-    // Regime filter status.
-    #[serde(default)]
-    regime_filter_enabled: bool,
-    #[serde(default)]
-    regime_hysteresis_days: Option<u32>,
-    #[serde(default)]
-    regime_trade_bull_trending: Option<bool>,
-    #[serde(default)]
-    regime_trade_bear_trending: Option<bool>,
-    #[serde(default)]
-    regime_trade_choppy_low_vol: Option<bool>,
-    #[serde(default)]
-    regime_trade_choppy_high_vol: Option<bool>,
+    created_at: Option<String>,
 }
 
-fn deserialize_decimal_to_f64<'de, D>(deserializer: D) -> Result<f64, D::Error>
-where
-    D: serde::Deserializer<'de>,
-{
-    let value = serde_json::Value::deserialize(deserializer)?;
-    Ok(match value {
-        serde_json::Value::Null => 0.0,
-        serde_json::Value::Number(n) => n.as_f64().unwrap_or(0.0),
-        serde_json::Value::String(s) => s.parse().unwrap_or(0.0),
-        _ => 0.0,
-    })
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExchangeFilter {
+    All,
+    Okx,
+    Bitget,
 }
 
-impl PublicLeader {
-    /// Derive risk band from backtest max drawdown. Cutoffs match the
-    /// "Conservative / High growth" buckets the page surfaces.
-    fn risk_band(&self) -> RiskBand {
-        if self.backtest_max_drawdown_pct < 25.0 {
-            RiskBand::Low
-        } else if self.backtest_max_drawdown_pct < 50.0 {
-            RiskBand::Medium
-        } else {
-            RiskBand::High
+impl ExchangeFilter {
+    fn query_suffix(self) -> &'static str {
+        match self {
+            ExchangeFilter::All => "",
+            ExchangeFilter::Okx => "?exchange=okx",
+            ExchangeFilter::Bitget => "?exchange=bitget",
         }
     }
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_public_leaders() -> Option<Vec<PublicLeader>> {
-    grpc_json("GET", "/api/public/copy-trading/sources", None)
+async fn fetch_leaders(filter: ExchangeFilter) -> Option<Vec<Leader>> {
+    let path = format!("/api/copy-trading/leaders{}", filter.query_suffix());
+    grpc_json("GET", &path, None).await.ok()
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_subscriptions() -> Option<Vec<CopySubscription>> {
+    grpc_json("GET", "/api/copy-trading/subscriptions", None)
         .await
         .ok()
 }
 
+fn format_signed_pct(pct: f64) -> String {
+    if pct >= 0.0 {
+        format!("+{pct:.1}%")
+    } else {
+        format!("{pct:.1}%")
+    }
+}
+
+fn format_usd(value: f64) -> String {
+    if value.abs() >= 1_000_000.0 {
+        format!("${:.1}M", value / 1_000_000.0)
+    } else if value.abs() >= 1_000.0 {
+        format!("${:.1}K", value / 1_000.0)
+    } else {
+        format!("${value:.0}")
+    }
+}
+
+fn copy_trading_text(lang: Language, key: &'static str) -> &'static str {
+    match lang {
+        Language::EnUs => match key {
+            "hero.eyebrow" => "Copy Trading",
+            "hero.title" => "Copy real top traders",
+            "hero.intro" => "Mirror live lead traders from real exchanges (OKX / Bitget) straight into your own account. Your funds stay on your exchange — we never custody money. Copies are polling-based (not millisecond-latency HFT), and every new copy starts in simulation by default so you can watch it before going live.",
+            "disclaimer" => "\u{26a0} Copy trading involves real risk and past performance does not guarantee future results. Bitget live execution is not yet available (simulation only) — only OKX supports live mirroring today.",
+            "filter.all" => "All",
+            "leaders.loading" => "Loading lead traders...",
+            "leaders.empty" => "No lead traders available right now. Try a different exchange filter.",
+            "leader.view_profile" => "View profile \u{2197}",
+            "leader.roi" => "ROI",
+            "leader.win_rate" => "Win rate",
+            "leader.max_dd" => "Max DD",
+            "leader.aum" => "AUM",
+            "leader.followers" => "Followers",
+            "leader.trade_days" => "Trade days",
+            "leader.score" => "Score",
+            "leader.markets" => "Markets: ",
+            "leader.copy" => "Copy this trader",
+            "subs.title" => "Your copy subscriptions",
+            "subs.empty" => "You're not copying any traders yet. Pick a lead trader above and click \u{201c}Copy this trader\u{201d}.",
+            "dialog.intro_suffix" => ". Trades from this leader will mirror into your account based on the settings below.",
+            "dialog.copy_mode" => "Copy mode",
+            "dialog.mode.fixed" => "Fixed notional (USD per position)",
+            "dialog.mode.proportional" => "Proportional (multiplier)",
+            "dialog.alloc.multiplier" => "Multiplier (e.g. 0.01)",
+            "dialog.alloc.usd" => "USD per position",
+            "dialog.max_notional" => "Max notional / trade",
+            "dialog.leverage_cap" => "Leverage cap",
+            "dialog.max_open" => "Max open positions",
+            "dialog.optional" => "optional",
+            "dialog.sim_mode" => "Simulation mode (recommended) — no real orders are placed",
+            "dialog.live_mode" => "Live mode — real orders will be placed on your exchange",
+            "dialog.credential_label" => "Exchange credential ID (UUID, same venue as leader)",
+            "dialog.credential_placeholder" => "e.g. 123e4567-e89b-12d3-a456-426614174000",
+            "dialog.credential_hint" => "Live mirroring requires a stored exchange credential on the same venue as this leader. Bitget live execution is not yet available.",
+            "dialog.cancel" => "Cancel",
+            "dialog.start" => "Start copying",
+            "dialog.need_credential" => "Live mode needs a stored exchange credential ID (UUID).",
+            "dialog.submitting" => "Submitting...",
+            "dialog.created" => "Copy subscription created. See it below.",
+            "dialog.failed_prefix" => "Failed: ",
+            "row.remove_failed_prefix" => "Remove failed: ",
+            "row.remove" => "Remove",
+            "row.removing" => "Removing...",
+            "row.mirrored" => "mirrored",
+            _ => key,
+        },
+        Language::PtBr => match key {
+            "hero.eyebrow" => "Copy Trading",
+            "hero.title" => "Copie os melhores traders reais",
+            "hero.intro" => "Espelhe traders lideres ao vivo de corretoras reais (OKX / Bitget) diretamente na sua propria conta. Seus fundos permanecem na sua corretora — nunca custodiamos dinheiro. As copias sao baseadas em polling (nao HFT de latencia em milissegundos), e toda nova copia comeca em simulacao por padrao para que voce possa observar antes de ir ao vivo.",
+            "disclaimer" => "\u{26a0} O copy trading envolve risco real e o desempenho passado nao garante resultados futuros. A execucao ao vivo da Bitget ainda nao esta disponivel (apenas simulacao) — somente a OKX suporta espelhamento ao vivo hoje.",
+            "filter.all" => "Todas",
+            "leaders.loading" => "Carregando traders lideres...",
+            "leaders.empty" => "Nenhum trader lider disponivel no momento. Tente outro filtro de corretora.",
+            "leader.view_profile" => "Ver perfil \u{2197}",
+            "leader.roi" => "ROI",
+            "leader.win_rate" => "Taxa de acerto",
+            "leader.max_dd" => "Drawdown max.",
+            "leader.aum" => "AUM",
+            "leader.followers" => "Seguidores",
+            "leader.trade_days" => "Dias operando",
+            "leader.score" => "Pontuacao",
+            "leader.markets" => "Mercados: ",
+            "leader.copy" => "Copiar este trader",
+            "subs.title" => "Suas assinaturas de copia",
+            "subs.empty" => "Voce ainda nao esta copiando nenhum trader. Escolha um trader lider acima e clique em \u{201c}Copiar este trader\u{201d}.",
+            "dialog.intro_suffix" => ". As operacoes deste lider serao espelhadas na sua conta com base nas configuracoes abaixo.",
+            "dialog.copy_mode" => "Modo de copia",
+            "dialog.mode.fixed" => "Notional fixo (USD por posicao)",
+            "dialog.mode.proportional" => "Proporcional (multiplicador)",
+            "dialog.alloc.multiplier" => "Multiplicador (ex.: 0,01)",
+            "dialog.alloc.usd" => "USD por posicao",
+            "dialog.max_notional" => "Notional max. / operacao",
+            "dialog.leverage_cap" => "Limite de alavancagem",
+            "dialog.max_open" => "Posicoes abertas max.",
+            "dialog.optional" => "opcional",
+            "dialog.sim_mode" => "Modo simulacao (recomendado) — nenhuma ordem real e enviada",
+            "dialog.live_mode" => "Modo ao vivo — ordens reais serao enviadas na sua corretora",
+            "dialog.credential_label" => "ID de credencial da corretora (UUID, mesma corretora do lider)",
+            "dialog.credential_placeholder" => "ex.: 123e4567-e89b-12d3-a456-426614174000",
+            "dialog.credential_hint" => "O espelhamento ao vivo exige uma credencial de corretora armazenada na mesma corretora deste lider. A execucao ao vivo da Bitget ainda nao esta disponivel.",
+            "dialog.cancel" => "Cancelar",
+            "dialog.start" => "Comecar a copiar",
+            "dialog.need_credential" => "O modo ao vivo precisa de um ID de credencial da corretora armazenado (UUID).",
+            "dialog.submitting" => "Enviando...",
+            "dialog.created" => "Assinatura de copia criada. Veja abaixo.",
+            "dialog.failed_prefix" => "Falhou: ",
+            "row.remove_failed_prefix" => "Falha ao remover: ",
+            "row.remove" => "Remover",
+            "row.removing" => "Removendo...",
+            "row.mirrored" => "espelhadas",
+            _ => copy_trading_text(Language::EnUs, key),
+        },
+        Language::Es => match key {
+            "hero.eyebrow" => "Copy Trading",
+            "hero.title" => "Copia a los mejores traders reales",
+            "hero.intro" => "Replica traders lideres en vivo de exchanges reales (OKX / Bitget) directamente en tu propia cuenta. Tus fondos permanecen en tu exchange — nunca custodiamos dinero. Las copias se basan en sondeo (no HFT de latencia de milisegundos), y cada nueva copia empieza en simulacion por defecto para que puedas observarla antes de pasar a vivo.",
+            "disclaimer" => "\u{26a0} El copy trading implica riesgo real y el rendimiento pasado no garantiza resultados futuros. La ejecucion en vivo de Bitget aun no esta disponible (solo simulacion) — solo OKX admite replica en vivo hoy.",
+            "filter.all" => "Todos",
+            "leaders.loading" => "Cargando traders lideres...",
+            "leaders.empty" => "No hay traders lideres disponibles ahora mismo. Prueba con otro filtro de exchange.",
+            "leader.view_profile" => "Ver perfil \u{2197}",
+            "leader.roi" => "ROI",
+            "leader.win_rate" => "Tasa de acierto",
+            "leader.max_dd" => "Drawdown max.",
+            "leader.aum" => "AUM",
+            "leader.followers" => "Seguidores",
+            "leader.trade_days" => "Dias operando",
+            "leader.score" => "Puntuacion",
+            "leader.markets" => "Mercados: ",
+            "leader.copy" => "Copiar a este trader",
+            "subs.title" => "Tus suscripciones de copia",
+            "subs.empty" => "Aun no estas copiando a ningun trader. Elige un trader lider arriba y haz clic en \u{201c}Copiar a este trader\u{201d}.",
+            "dialog.intro_suffix" => ". Las operaciones de este lider se replicaran en tu cuenta segun la configuracion de abajo.",
+            "dialog.copy_mode" => "Modo de copia",
+            "dialog.mode.fixed" => "Notional fijo (USD por posicion)",
+            "dialog.mode.proportional" => "Proporcional (multiplicador)",
+            "dialog.alloc.multiplier" => "Multiplicador (p. ej. 0,01)",
+            "dialog.alloc.usd" => "USD por posicion",
+            "dialog.max_notional" => "Notional max. / operacion",
+            "dialog.leverage_cap" => "Limite de apalancamiento",
+            "dialog.max_open" => "Posiciones abiertas max.",
+            "dialog.optional" => "opcional",
+            "dialog.sim_mode" => "Modo simulacion (recomendado) — no se envian ordenes reales",
+            "dialog.live_mode" => "Modo en vivo — se enviaran ordenes reales en tu exchange",
+            "dialog.credential_label" => "ID de credencial del exchange (UUID, mismo exchange que el lider)",
+            "dialog.credential_placeholder" => "p. ej. 123e4567-e89b-12d3-a456-426614174000",
+            "dialog.credential_hint" => "La replica en vivo requiere una credencial de exchange almacenada en el mismo exchange que este lider. La ejecucion en vivo de Bitget aun no esta disponible.",
+            "dialog.cancel" => "Cancelar",
+            "dialog.start" => "Empezar a copiar",
+            "dialog.need_credential" => "El modo en vivo necesita un ID de credencial del exchange almacenado (UUID).",
+            "dialog.submitting" => "Enviando...",
+            "dialog.created" => "Suscripcion de copia creada. Mirala abajo.",
+            "dialog.failed_prefix" => "Fallo: ",
+            "row.remove_failed_prefix" => "Fallo al eliminar: ",
+            "row.remove" => "Eliminar",
+            "row.removing" => "Eliminando...",
+            "row.mirrored" => "replicadas",
+            _ => copy_trading_text(Language::EnUs, key),
+        },
+    }
+}
+
 #[component]
 pub fn CopyTradingPage(lang: Language) -> Element {
-    let _ = lang;
-    let mut beginner = use_beginner_mode();
-    let mut glossary_open = use_signal(|| false);
-    let mut tab = use_signal(|| LeaderTab::Top);
-    let mut follow_target = use_signal(|| Option::<String>::None);
-    let mut leaders = use_signal(Vec::<PublicLeader>::new);
+    let language = lang;
+    let seo_content = copy_trading_seo(language);
+    use_effect(move || {
+        apply_seo(&seo_content);
+    });
+    let mut filter = use_signal(|| ExchangeFilter::All);
+    let mut leaders = use_signal(Vec::<Leader>::new);
+    let mut subscriptions = use_signal(Vec::<CopySubscription>::new);
     let mut loading = use_signal(|| true);
+    let mut copy_target = use_signal(|| Option::<Leader>::None);
+    // Bumped after a successful subscribe/remove to re-trigger the subscriptions fetch.
+    let refresh_subs = use_signal(|| 0u32);
 
-    // Fetch the real catalog from the backend (same endpoint the dashboard
-    // hits). In non-wasm builds `leaders` stays empty and a placeholder
-    // message renders — no SSG dependency on a live API.
+    let active_filter = *filter.read();
+
+    // Fetch leaders whenever the exchange filter changes. In non-wasm (SSG)
+    // builds we render an empty placeholder — no live API dependency.
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
             to_owned![leaders, loading];
             move || {
+                let f = active_filter;
                 spawn_local(async move {
-                    if let Some(items) = fetch_public_leaders().await {
+                    loading.set(true);
+                    if let Some(items) = fetch_leaders(f).await {
                         leaders.set(items);
                     }
                     loading.set(false);
                 });
             }
         });
+        use_effect({
+            to_owned![subscriptions, refresh_subs];
+            move || {
+                let _ = *refresh_subs.read();
+                spawn_local(async move {
+                    if let Some(items) = fetch_subscriptions().await {
+                        subscriptions.set(items);
+                    }
+                });
+            }
+        });
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        // Non-wasm (SSG) build: no fetch, no spinner.
         loading.set(false);
     }
 
-    let beginner_on = *beginner.read();
-    let active_tab = *tab.read();
     let is_loading = *loading.read();
-
-    let visible: Vec<PublicLeader> = leaders
-        .read()
-        .iter()
-        .cloned()
-        .filter(|l| match active_tab {
-            LeaderTab::Top => true,
-            LeaderTab::Conservative => l.risk_band() == RiskBand::Low,
-            LeaderTab::HighGrowth => l.risk_band() == RiskBand::High,
-        })
-        .collect();
+    let leader_list = leaders.read().clone();
+    let sub_list = subscriptions.read().clone();
 
     rsx! {
         main { style: "max-width: 1200px; margin: 0 auto; padding: 2rem 1.25rem 4rem;",
-            MetricsGlossaryModal { open: glossary_open }
-
-            div { style: "display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem;",
-                div {
-                    span { style: "display: inline-block; padding: 0.25rem 0.65rem; border: 1px solid rgba(0,182,133,0.45); color: #9ef8c7; border-radius: 999px; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase;",
-                        "Copy trading"
-                    }
-                    h1 { style: "margin: 0.5rem 0 0.25rem; font-size: 1.85rem;", "Follow proven traders, automatically" }
-                    p { style: "margin: 0; color: var(--text-muted); max-width: 60ch;",
-                        "Mirror trades from public leaders into your own account. Pick someone whose risk profile matches you, set how much to allocate, and the bot handles the rest."
-                    }
+            // Hero
+            div { style: "margin-bottom: 1.5rem;",
+                span { style: "display: inline-block; padding: 0.25rem 0.65rem; border: 1px solid rgba(0,182,133,0.45); color: #9ef8c7; border-radius: 999px; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase;",
+                    { copy_trading_text(language, "hero.eyebrow") }
                 }
-                div { style: "display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-end;",
-                    GlossaryButton { open: glossary_open }
-                    label { style: "display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--text-muted);",
-                        input {
-                            r#type: "checkbox",
-                            checked: beginner_on,
-                            onchange: move |_| {
-                                let cur = *beginner.read();
-                                set_beginner_mode(&mut beginner, !cur);
-                            },
-                        }
-                        "Beginner mode"
-                    }
+                h1 { style: "margin: 0.5rem 0 0.25rem; font-size: 1.85rem;", { copy_trading_text(language, "hero.title") } }
+                p { style: "margin: 0; color: var(--text-muted); max-width: 65ch; line-height: 1.6;",
+                    { copy_trading_text(language, "hero.intro") }
                 }
             }
 
-            if beginner_on {
-                BeginnerCallout {
-                    title: "Not sure who to follow?".to_string(),
-                    body: "Take the 1-minute beginner quiz and we'll recommend a leader that fits your risk and goals. You can change it anytime.".to_string(),
-                }
-                div { style: "margin-bottom: 1rem;",
-                    a {
-                        href: "/beginner-guide",
-                        style: "display: inline-block; padding: 0.55rem 1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 600; text-decoration: none; font-size: 0.9rem;",
-                        "Take the 1-minute quiz →"
-                    }
-                }
+            // Disclaimer
+            div { style: "margin-bottom: 1.5rem; padding: 0.85rem 1rem; border-radius: 10px; border: 1px solid rgba(251,191,36,0.32); background: rgba(251,191,36,0.08); color: #fde68a; font-size: 0.84rem; line-height: 1.55;",
+                { copy_trading_text(language, "disclaimer") }
             }
 
+            // Exchange filter
             div { style: "display: flex; gap: 0.5rem; margin: 1rem 0; flex-wrap: wrap;",
-                TabButton { label: "Top performers", active: active_tab == LeaderTab::Top, on_click: move |_| tab.set(LeaderTab::Top) }
-                TabButton { label: "Conservative", active: active_tab == LeaderTab::Conservative, on_click: move |_| tab.set(LeaderTab::Conservative) }
-                TabButton { label: "High growth", active: active_tab == LeaderTab::HighGrowth, on_click: move |_| tab.set(LeaderTab::HighGrowth) }
+                FilterButton { label: copy_trading_text(language, "filter.all").to_string(), active: active_filter == ExchangeFilter::All, on_click: move |_| filter.set(ExchangeFilter::All) }
+                FilterButton { label: "OKX", active: active_filter == ExchangeFilter::Okx, on_click: move |_| filter.set(ExchangeFilter::Okx) }
+                FilterButton { label: "Bitget", active: active_filter == ExchangeFilter::Bitget, on_click: move |_| filter.set(ExchangeFilter::Bitget) }
             }
 
+            // Leader grid
             section { style: "display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));",
                 if is_loading {
                     div { style: "grid-column: 1 / -1; color: var(--text-muted); padding: 2rem; text-align: center;",
-                        "Loading public copy-trading bots..."
+                        { copy_trading_text(language, "leaders.loading") }
                     }
-                } else if visible.is_empty() {
+                } else if leader_list.is_empty() {
                     div { style: "grid-column: 1 / -1; color: var(--text-muted); padding: 2rem; text-align: center;",
-                        "No public bots available in this category right now."
+                        { copy_trading_text(language, "leaders.empty") }
                     }
                 } else {
-                    for leader in visible.iter() {
+                    for leader in leader_list.iter() {
                         LeaderCard {
+                            lang: language,
                             leader: leader.clone(),
-                            beginner_on,
-                            on_follow: {
-                                let name = leader.name.clone();
-                                move |_| follow_target.set(Some(name.clone()))
+                            on_copy: {
+                                let l = leader.clone();
+                                move |_| copy_target.set(Some(l.clone()))
                             }
                         }
                     }
                 }
             }
 
+            // Copy dialog
             {
-                let target = follow_target.read().clone();
-                if let Some(handle) = target {
+                let target = copy_target.read().clone();
+                if let Some(leader) = target {
                     rsx! {
-                        FollowDialog {
-                            handle: handle,
-                            beginner_on,
-                            on_close: move |_| follow_target.set(None)
+                        CopyDialog {
+                            lang: language,
+                            leader: leader,
+                            refresh_subs: refresh_subs,
+                            on_close: move |_| copy_target.set(None),
                         }
                     }
                 } else {
-                    rsx! { }
+                    rsx! {}
                 }
             }
 
-            section { style: "margin-top: 2.5rem; padding: 1.25rem; border: 1px solid rgba(148,163,184,0.18); border-radius: 12px; background: rgba(15,23,42,0.45);",
-                h2 { style: "margin: 0 0 0.75rem; font-size: 1.15rem;", "How copy trading works here" }
-                if beginner_on {
-                    BeginnerExplain {
-                        label: "1. Pick a leader".to_string(),
-                        body: "Browse the cards above. Numbers come from the leader's verified live performance over the last 90 days.".to_string(),
-                        start_open: true,
-                    }
-                    BeginnerExplain {
-                        label: "2. Set your allocation".to_string(),
-                        body: "Choose how many dollars (or what % of your account) should follow this leader. Your funds stay in your own exchange account — we never custody money.".to_string(),
-                        start_open: true,
-                    }
-                    BeginnerExplain {
-                        label: "3. Auto-protection kicks in".to_string(),
-                        body: "Beginner mode adds a default stop-loss at -10% on the followed allocation. If the leader's drawdown crosses this line, the copy session pauses automatically.".to_string(),
-                        start_open: true,
-                    }
-                    BeginnerExplain {
-                        label: "4. Pause or unfollow anytime".to_string(),
-                        body: "From the dashboard you can pause copying, change allocation, or stop entirely. Open positions stay yours to manage.".to_string(),
-                        start_open: true,
+            // Subscriptions section
+            section { style: "margin-top: 2.5rem;",
+                h2 { style: "margin: 0 0 0.75rem; font-size: 1.25rem;", { copy_trading_text(language, "subs.title") } }
+                if sub_list.is_empty() {
+                    div { style: "padding: 1.25rem; border: 1px dashed rgba(148,163,184,0.25); border-radius: 12px; color: var(--text-muted); font-size: 0.9rem;",
+                        { copy_trading_text(language, "subs.empty") }
                     }
                 } else {
-                    p { style: "margin: 0; font-size: 0.92rem; color: var(--text-secondary); line-height: 1.6;",
-                        "Trades are mirrored proportionally based on your allocation. Configurable filters: max drawdown halt, min Sharpe, allowed symbols, max leverage, fee model. See API docs for the underlying contract."
+                    div { style: "display: flex; flex-direction: column; gap: 0.75rem;",
+                        for sub in sub_list.iter() {
+                            SubscriptionRow {
+                                lang: language,
+                                sub: sub.clone(),
+                                refresh_subs: refresh_subs,
+                            }
+                        }
                     }
                 }
             }
@@ -321,7 +435,7 @@ pub fn CopyTradingPage(lang: Language) -> Element {
 }
 
 #[component]
-fn TabButton(label: String, active: bool, on_click: EventHandler<MouseEvent>) -> Element {
+fn FilterButton(label: String, active: bool, on_click: EventHandler<MouseEvent>) -> Element {
     let bg = if active { "#00b685" } else { "transparent" };
     let color = if active { "#02110b" } else { "var(--text-primary)" };
     let border = if active { "#00b685" } else { "rgba(148,163,184,0.35)" };
@@ -335,491 +449,324 @@ fn TabButton(label: String, active: bool, on_click: EventHandler<MouseEvent>) ->
     }
 }
 
-// Tooltip constants mirror the dashboard's featured-leaders card so users
-// see consistent help text wherever they encounter these metrics.
-// Intentionally duplicated rather than re-exported from dashboard.rs to
-// keep this page self-contained.
-const TOOLTIP_RETURN: &str = "Average monthly return based on the backtest window — geometric annualization of total return.";
-const TOOLTIP_DD: &str = "Max drawdown: the worst peak-to-trough loss the strategy showed during the backtest. Lower = smoother equity curve.";
-const TOOLTIP_WIN: &str = "Percent of trades that closed profitable. High win rate ≠ profitable — mean-reversion strategies often win often but lose big when wrong.";
-const TOOLTIP_SHARPE: &str = "Return per unit of risk (annualized). >1 decent, >2 strong, >3 exceptional. \"—\" means too few trades to compute.";
-const TOOLTIP_RISK: &str = "Color-coded volatility bucket: green = low, yellow = medium, red = high.";
-const TOOLTIP_MC: &str = "Monte Carlo projection: hundreds of simulated paths over the same window, calibrated from historical volatility. p05/p50/p95 = pessimistic / median / optimistic final-balance percentiles. Complements the single-path backtest above with a forward-looking distribution.";
-
-/// Geometric monthly return from a cumulative percentage return over an
-/// assumed 24-month backtest window (the "2y · 1h" the backend reports).
-fn monthly_return_from_total(total_pct: f64) -> f64 {
-    if total_pct <= -100.0 {
-        return -100.0;
-    }
-    ((1.0 + total_pct / 100.0).powf(1.0 / 24.0) - 1.0) * 100.0
-}
-
-fn format_monthly_return(pct: f64) -> String {
-    if pct >= 0.0 {
-        format!("+{pct:.1}% / mo")
-    } else {
-        format!("{pct:.1}% / mo")
-    }
-}
-
-fn format_pct_one_decimal(pct: f64) -> String {
-    format!("{pct:.1}%")
-}
-
-fn format_pct_no_decimal(pct: f64) -> String {
-    format!("{pct:.0}%")
-}
-
-fn format_sharpe(s: f64) -> String {
-    if s.is_finite() && s != 0.0 {
-        format!("{s:.1}")
-    } else {
-        "—".to_string()
-    }
-}
-
-/// Reduce a trading pair to its base coin for human copy: "SOLUSDT" -> "SOL".
-/// Mirrors the implementation in `pages/dashboard.rs`.
-fn humanize_coin(symbol: &str) -> String {
-    let token = symbol
-        .split_whitespace()
-        .next()
-        .unwrap_or(symbol)
-        .to_uppercase();
-    for quote in ["USDT", "USDC", "BUSD", "TUSD", "USD", "PERP"] {
-        if let Some(base) = token.strip_suffix(quote) {
-            if base.len() >= 2 {
-                return base.to_string();
-            }
-        }
-    }
-    if token.is_empty() {
-        "this market".to_string()
-    } else {
-        token
-    }
-}
-
-/// The backend `description` is a dense, jargon-heavy paragraph (walk-forward
-/// holdouts, GPU-sweep provenance, stat clauses). The numbers already appear in
-/// the structured Backtest/MC panels, so for the human-facing "Strategy" line
-/// we collapse it to a single plain-English sentence keyed off the strategy
-/// type and coin, plus an optional risk-preset pill tag. Mirrors
-/// `pages/dashboard.rs::humanize_strategy_summary`.
-fn humanize_strategy_summary(description: &str, symbol: &str) -> (String, Option<String>) {
-    let lower = description.to_lowercase();
-    let coin = humanize_coin(symbol);
-    let sentence = if lower.contains("mean reversion") || lower.contains("mean-reversion") {
-        format!("Automatically trades {coin}, buying dips and selling rebounds.")
-    } else if lower.contains("trend follow") || lower.contains("trend-follow") {
-        format!("Automatically trades {coin}, riding sustained price trends.")
-    } else if lower.contains("adaptive") {
-        format!("Automatically trades {coin}, adapting to changing market conditions.")
-    } else {
-        format!("Automatically trades {coin} with a tuned automated strategy.")
-    };
-    (sentence, extract_preset_tag(description))
-}
-
-/// Pull a short "… preset" qualifier out of the description so it can render as
-/// a pill next to the plain sentence (e.g. "Best-DD preset", "lowest-edge
-/// preset in the catalog"). Returns None when the description names no preset.
-fn extract_preset_tag(description: &str) -> Option<String> {
-    for raw in description.split(". ") {
-        let clause = raw.trim().trim_end_matches('.').trim();
-        if clause.to_lowercase().contains("preset") {
-            let candidate = clause.rsplit(" — ").next().unwrap_or(clause).trim();
-            let chosen = if candidate.to_lowercase().contains("preset") {
-                candidate
-            } else {
-                clause
-            };
-            return Some(chosen.to_string());
-        }
-    }
-    None
-}
-
 #[component]
-fn LeaderCard(leader: PublicLeader, beginner_on: bool, on_follow: EventHandler<MouseEvent>) -> Element {
-    let band = leader.risk_band();
-    let (risk_label, risk_color) = match band {
-        RiskBand::Low => ("Low risk", "#9ef8c7"),
-        RiskBand::Medium => ("Medium risk", "#fde68a"),
-        RiskBand::High => ("High risk", "#fca5a5"),
-    };
-
-    // Backtest reports 2-year total return; the dashboard convention is
-    // monthly. Convert geometrically so the two pages line up.
-    let monthly_return = monthly_return_from_total(leader.backtest_return_pct);
-    let return_str = format_monthly_return(monthly_return);
-    let total_return_str = if leader.backtest_return_pct >= 0.0 {
-        format!("+{:.1}%", leader.backtest_return_pct)
-    } else {
-        format!("{:.1}%", leader.backtest_return_pct)
-    };
-    let dd_str = format_pct_one_decimal(leader.backtest_max_drawdown_pct);
-    let win_str = format_pct_no_decimal(leader.backtest_win_rate_pct);
-    let sharpe_str = format_sharpe(leader.backtest_sharpe);
-    let trade_events = leader.backtest_trade_events;
-    let (strategy_summary, strategy_tag) = humanize_strategy_summary(&leader.description, &leader.symbol);
-
-    // MC sub-card is shown whenever the backend supplied an MC run.
-    // Heuristic: iterations > 0 (zero-defaulted serde when MC is absent).
-    let has_mc = leader.mc_iterations > 0;
-    // MC expected monthly: derive from avg ending vs the conventional
-    // 10k starting balance over the MC horizon (days → months).
-    let mc_months = (leader.mc_horizon_steps as f64 / 30.4).max(1.0);
-    let mc_expected_monthly = if leader.mc_avg_ending > 0.0 {
-        ((leader.mc_avg_ending / 10_000.0).powf(1.0 / mc_months) - 1.0) * 100.0
-    } else {
-        0.0
-    };
+fn LeaderCard(lang: Language, leader: Leader, on_copy: EventHandler<MouseEvent>) -> Element {
+    let roi_str = format_signed_pct(leader.roi_pct);
+    let roi_color = if leader.roi_pct >= 0.0 { "#9ef8c7" } else { "#fca5a5" };
+    let win_str = format!("{:.1}%", leader.win_rate_pct);
+    let dd_str = format!("{:.1}%", leader.max_drawdown_pct);
+    let aum_str = format_usd(leader.aum_usd);
+    let exchange_label = leader.exchange.to_uppercase();
+    let symbols_preview: String = leader
+        .symbols
+        .iter()
+        .take(4)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
 
     rsx! {
         div { style: "display: flex; flex-direction: column; gap: 0.55rem; padding: 1rem; border: 1px solid rgba(148,163,184,0.18); border-radius: 12px; background: rgba(15,23,42,0.55);",
-            // Header: name + symbol + risk badge with ⓘ tooltip
+            // Header: name + exchange/instrument badges
             div { style: "display: flex; align-items: flex-start; justify-content: space-between; gap: 0.5rem;",
-                div {
-                    div { style: "color: var(--text-primary); font-weight: 700; font-size: 0.98rem; line-height: 1.2;", "{leader.name}" }
-                    div { style: "color: rgba(148,163,184,0.7); font-size: 0.76rem; margin-top: 0.1rem;",
-                        "{leader.symbol} \u{00b7} {leader.broker}"
+                div { style: "min-width: 0;",
+                    div { style: "color: var(--text-primary); font-weight: 700; font-size: 0.98rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis;", "{leader.display_name}" }
+                    if let Some(url) = leader.profile_url.as_ref() {
+                        a { href: "{url}", target: "_blank", rel: "noopener noreferrer", style: "color: rgba(147,197,253,0.85); font-size: 0.72rem; text-decoration: none;", { copy_trading_text(lang, "leader.view_profile") } }
                     }
                 }
-                span {
-                    style: format!("flex-shrink: 0; font-size: 0.7rem; padding: 0.18rem 0.55rem; border-radius: 999px; border: 1px solid {}; color: {}; cursor: help;", risk_color, risk_color),
-                    title: TOOLTIP_RISK,
-                    "{risk_label} ⓘ"
+                div { style: "display: flex; flex-direction: column; gap: 0.25rem; align-items: flex-end; flex-shrink: 0;",
+                    span { style: "font-size: 0.68rem; padding: 0.16rem 0.5rem; border-radius: 999px; border: 1px solid rgba(0,182,133,0.4); color: #9ef8c7;",
+                        "{exchange_label}"
+                    }
+                    if !leader.instrument_type.is_empty() {
+                        span { style: "font-size: 0.66rem; padding: 0.14rem 0.5rem; border-radius: 999px; border: 1px solid rgba(148,163,184,0.35); color: rgba(203,213,225,0.85);",
+                            "{leader.instrument_type}"
+                        }
+                    }
                 }
             }
-            // Headline monthly return with tooltip
+            // ROI headline
             div { style: "display: flex; align-items: baseline; gap: 0.45rem;",
-                span { style: "color: #9ef8c7; font-size: 1.35rem; font-weight: 700; line-height: 1;", "{return_str}" }
-                span {
-                    style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.85rem;",
-                    title: TOOLTIP_RETURN,
-                    "ⓘ"
-                }
+                span { style: "color: {roi_color}; font-size: 1.4rem; font-weight: 700; line-height: 1;", "{roi_str}" }
+                span { style: "color: rgba(148,163,184,0.65); font-size: 0.78rem;", { copy_trading_text(lang, "leader.roi") } }
             }
-            // Strategy summary (parsed: stat clauses stripped, trailing
-            // qualifier rendered as a pill tag).
-            if !strategy_summary.is_empty() || strategy_tag.is_some() {
-                div { style: "display: flex; flex-direction: column; gap: 0.35rem;",
-                    div { style: "color: rgba(148,163,184,0.6); font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700;",
-                        "Strategy"
-                    }
-                    if !strategy_summary.is_empty() {
-                        div { style: "color: rgba(203,213,225,0.92); font-size: 0.82rem; line-height: 1.45;",
-                            "{strategy_summary}"
-                        }
-                    }
-                    if let Some(tag) = strategy_tag.as_ref() {
-                        div {
-                            span { style: "display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; background: rgba(59, 130, 246, 0.12); border: 1px solid rgba(59, 130, 246, 0.32); color: #93c5fd; font-size: 0.7rem; font-weight: 600;",
-                                "{tag}"
-                            }
-                        }
-                    }
-                }
+            // Stats grid
+            div { style: "display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; padding: 0.55rem 0.6rem; border-radius: 8px; background: rgba(148,163,184,0.06); border: 1px solid rgba(148,163,184,0.15);",
+                StatCell { label: copy_trading_text(lang, "leader.win_rate").to_string(), value: win_str }
+                StatCell { label: copy_trading_text(lang, "leader.max_dd").to_string(), value: dd_str }
+                StatCell { label: copy_trading_text(lang, "leader.aum").to_string(), value: aum_str }
+                StatCell { label: copy_trading_text(lang, "leader.followers").to_string(), value: leader.followers.to_string() }
+                StatCell { label: copy_trading_text(lang, "leader.trade_days").to_string(), value: leader.trade_days.to_string() }
+                StatCell { label: copy_trading_text(lang, "leader.score").to_string(), value: format!("{:.0}", leader.score) }
             }
-            // Backtest panel: 3-col grid + a footer row for total return and
-            // trade-event count (so the cumulative 2y figure and sample size
-            // stay visible alongside the per-month headline).
-            div { style: "padding: 0.55rem 0.6rem; border-radius: 8px; background: rgba(148,163,184,0.06); border: 1px solid rgba(148,163,184,0.15); font-size: 0.78rem;",
-                div { style: "display: flex; align-items: center; gap: 0.3rem; color: rgba(148,163,184,0.78); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.4rem; font-weight: 700;",
-                    "Backtest"
-                    span { style: "color: rgba(148,163,184,0.55); font-weight: 400; text-transform: none; letter-spacing: 0;",
-                        "2y · 1h"
-                    }
-                }
-                div { style: "display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem;",
-                    div { style: "display: flex; flex-direction: column;",
-                        div { style: "display: flex; align-items: center; gap: 0.2rem;",
-                            span { style: "color: rgba(148,163,184,0.6); font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em;",
-                                "DD máx."
-                            }
-                            span { style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.7rem;", title: TOOLTIP_DD, "ⓘ" }
-                        }
-                        span { style: "color: var(--text-primary); font-size: 0.88rem; font-weight: 600;", "{dd_str}" }
-                    }
-                    div { style: "display: flex; flex-direction: column;",
-                        div { style: "display: flex; align-items: center; gap: 0.2rem;",
-                            span { style: "color: rgba(148,163,184,0.6); font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em;",
-                                "Win"
-                            }
-                            span { style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.7rem;", title: TOOLTIP_WIN, "ⓘ" }
-                        }
-                        span { style: "color: var(--text-primary); font-size: 0.88rem; font-weight: 600;", "{win_str}" }
-                    }
-                    div { style: "display: flex; flex-direction: column;",
-                        div { style: "display: flex; align-items: center; gap: 0.2rem;",
-                            span { style: "color: rgba(148,163,184,0.6); font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.04em;",
-                                "Sharpe"
-                            }
-                            span { style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.7rem;", title: TOOLTIP_SHARPE, "ⓘ" }
-                        }
-                        span { style: "color: var(--text-primary); font-size: 0.88rem; font-weight: 600;", "{sharpe_str}" }
-                    }
-                }
-                div { style: "display: flex; gap: 0.5rem; margin-top: 0.4rem; color: rgba(148,163,184,0.78); font-size: 0.72rem;",
-                    span { "Total " span { style: "color: var(--text-primary); font-weight: 600;", "{total_return_str}" } }
-                    if trade_events > 0 {
-                        span { style: "color: rgba(148,163,184,0.45);", "·" }
-                        span { span { style: "color: var(--text-primary); font-weight: 600;", "{trade_events}" } " trades" }
-                    }
-                }
-            }
-            // Monte Carlo sub-card (dashed border, matches the dashboard).
-            // Skipped when the backend didn't run MC for this leader.
-            if has_mc {
-                {
-                    let mc_exp = format_monthly_return(mc_expected_monthly);
-                    let mc_dd = format_pct_one_decimal(leader.mc_max_drawdown_pct);
-                    let mc_pp = format_pct_no_decimal(leader.mc_profit_probability);
-                    let mc_p05 = format!("${:.0}", leader.mc_p05);
-                    let mc_p50 = format!("${:.0}", leader.mc_median_ending);
-                    let mc_p95 = format!("${:.0}", leader.mc_p95);
-                    let mc_worst = format!("${:.0}", leader.mc_worst);
-                    let mc_best = format!("${:.0}", leader.mc_best);
-                    let n_iter = leader.mc_iterations;
-                    let has_range = leader.mc_best > 0.0 || leader.mc_worst > 0.0;
-                    rsx! {
-                        div { style: "padding: 0.55rem 0.6rem; border-radius: 8px; background: rgba(148,163,184,0.08); border: 1px dashed rgba(148,163,184,0.25); font-size: 0.78rem;",
-                            div { style: "display: flex; align-items: center; gap: 0.3rem; color: rgba(148,163,184,0.78); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; margin-bottom: 0.35rem; font-weight: 700;",
-                                "Monte Carlo"
-                                span { style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.75rem;", title: TOOLTIP_MC, "ⓘ" }
-                                span { style: "color: rgba(148,163,184,0.55); font-weight: 400; text-transform: none; letter-spacing: 0; margin-left: auto;",
-                                    "{n_iter} sims"
-                                }
-                            }
-                            div { style: "display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.3rem; color: var(--text-primary); font-size: 0.78rem;",
-                                div { style: "display: flex; flex-direction: column;",
-                                    span { style: "color: rgba(148,163,184,0.65); font-size: 0.62rem; text-transform: uppercase;", "Exp / mo" }
-                                    span { style: "font-weight: 600;", "{mc_exp}" }
-                                }
-                                div { style: "display: flex; flex-direction: column;",
-                                    span { style: "color: rgba(148,163,184,0.65); font-size: 0.62rem; text-transform: uppercase;", "MC DD" }
-                                    span { style: "font-weight: 600;", "{mc_dd}" }
-                                }
-                                div { style: "display: flex; flex-direction: column;",
-                                    span { style: "color: rgba(148,163,184,0.65); font-size: 0.62rem; text-transform: uppercase;", "Profit prob." }
-                                    span { style: "font-weight: 600;", "{mc_pp}" }
-                                }
-                            }
-                            div { style: "display: flex; gap: 0.5rem; margin-top: 0.4rem; color: rgba(148,163,184,0.78); font-size: 0.72rem;",
-                                span { "p05 " span { style: "color: var(--text-primary); font-weight: 600;", "{mc_p05}" } }
-                                span { style: "color: rgba(148,163,184,0.45);", "·" }
-                                span { "p50 " span { style: "color: var(--text-primary); font-weight: 600;", "{mc_p50}" } }
-                                span { style: "color: rgba(148,163,184,0.45);", "·" }
-                                span { "p95 " span { style: "color: var(--text-primary); font-weight: 600;", "{mc_p95}" } }
-                            }
-                            if has_range {
-                                div { style: "color: rgba(148,163,184,0.65); font-size: 0.7rem; margin-top: 0.25rem;",
-                                    "Range "
-                                    span { style: "color: rgba(252,165,165,0.85); font-weight: 600;", "{mc_worst}" }
-                                    " — "
-                                    span { style: "color: rgba(158,248,199,0.85); font-weight: 600;", "{mc_best}" }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            // Walk-forward robustness — honest cross-segment validation.
-            // Shown when `wf_total_periods > 0`; otherwise we skip the row
-            // rather than display a fake/zero verdict.
-            if leader.wf_total_periods > 0 {
-                {
-                    let score = leader.wf_robustness_score;
-                    let verdict = leader.wf_verdict.clone();
-                    let (vcol, vbg) = match verdict.as_str() {
-                        "ROBUST"   => ("#9ef8c7", "rgba(34, 197, 94, 0.10)"),
-                        "MARGINAL" => ("#fde68a", "rgba(251, 191, 36, 0.10)"),
-                        "FRAGILE"  => ("#fca5a5", "rgba(239, 68, 68, 0.10)"),
-                        _          => ("#cbd5e1", "rgba(148, 163, 184, 0.10)"),
-                    };
-                    let pos = leader.wf_positive_periods;
-                    let tot = leader.wf_total_periods;
-                    rsx! {
-                        div { style: format!("padding: 0.5rem 0.6rem; border-radius: 8px; background: {}; border: 1px solid {}; font-size: 0.78rem;", vbg, vcol),
-                            div { style: "display: flex; align-items: center; justify-content: space-between; gap: 0.4rem;",
-                                div { style: "display: flex; align-items: center; gap: 0.35rem;",
-                                    span { style: "color: rgba(148,163,184,0.78); font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700;",
-                                        "Robustness"
-                                    }
-                                    span {
-                                        style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.75rem;",
-                                        title: "Walk-forward test: same config split across 6 contiguous historical chunks. Shows how many chunks were profitable. FRAGILE = edge depended on a lucky window. ROBUST = edge held across most chunks. This is the most honest signal of whether the strategy generalizes.",
-                                        "ⓘ"
-                                    }
-                                }
-                                span { style: format!("color: {}; font-weight: 700; font-size: 0.82rem;", vcol),
-                                    "{verdict} · {score:.0}/100"
-                                }
-                            }
-                            div { style: "color: var(--text-primary); font-size: 0.78rem; margin-top: 0.25rem;",
-                                "{pos}/{tot} historical chunks were profitable"
-                            }
-                        }
-                    }
-                }
-            } else {
-                div { style: "padding: 0.45rem 0.6rem; border-radius: 8px; background: rgba(148,163,184,0.05); border: 1px dashed rgba(148,163,184,0.2); font-size: 0.76rem; color: rgba(148,163,184,0.7);",
-                    "Robustness: not yet measured for this strategy."
-                }
-            }
-            // Adaptive (regime-switching) badge — surfaces that this seed
-            // only trades during specific market regimes, with a list of
-            // which regimes are active.
-            if leader.regime_filter_enabled {
-                {
-                    let bull = leader.regime_trade_bull_trending.unwrap_or(false);
-                    let bear = leader.regime_trade_bear_trending.unwrap_or(false);
-                    let lo   = leader.regime_trade_choppy_low_vol.unwrap_or(false);
-                    let hi   = leader.regime_trade_choppy_high_vol.unwrap_or(false);
-                    let mut active: Vec<&str> = Vec::new();
-                    if bull { active.push("bull"); }
-                    if bear { active.push("bear"); }
-                    if lo   { active.push("calm chop"); }
-                    if hi   { active.push("volatile chop"); }
-                    let active_label = if active.is_empty() {
-                        "no regimes active".to_string()
-                    } else {
-                        active.join(", ")
-                    };
-                    let hyst = leader.regime_hysteresis_days.unwrap_or(7);
-                    rsx! {
-                        div { style: "padding: 0.5rem 0.6rem; border-radius: 8px; background: linear-gradient(135deg, rgba(34, 197, 94, 0.10), rgba(59, 130, 246, 0.10)); border: 1px solid rgba(59, 130, 246, 0.35); font-size: 0.78rem;",
-                            div { style: "display: flex; align-items: center; gap: 0.35rem;",
-                                span { style: "color: #93c5fd; font-size: 0.7rem; text-transform: uppercase; letter-spacing: 0.04em; font-weight: 700;",
-                                    "🔄 Adaptive"
-                                }
-                                span {
-                                    style: "color: rgba(148,163,184,0.55); cursor: help; font-size: 0.75rem;",
-                                    title: "This bot classifies the market each day (bull / bear / chop) and only trades during the listed regimes. It holds cash in other regimes. Capital preservation is part of the design.",
-                                    "ⓘ"
-                                }
-                            }
-                            div { style: "color: var(--text-primary); font-size: 0.78rem; margin-top: 0.2rem;",
-                                "Trades only in: " span { style: "font-weight: 600;", "{active_label}" }
-                            }
-                            div { style: "color: rgba(148,163,184,0.72); font-size: 0.72rem; margin-top: 0.18rem;",
-                                "{hyst}-day confirmation before switching · holds cash otherwise"
-                            }
-                        }
-                    }
-                }
-            }
-            // Live trading activity if this bot has any (otherwise omit
-            // so the card doesn't carry an empty "live" row).
-            if leader.total_trades > 0 {
-                div { style: "display: flex; flex-wrap: wrap; gap: 0.35rem; font-size: 0.72rem; color: rgba(148,163,184,0.78);",
-                    span {
-                        "Live: {leader.total_trades} trades \u{00b7} win {leader.win_rate:.1}% \u{00b7} P&L ${leader.profit:.2}"
-                    }
-                }
-            }
-            // Mode badge row + optional beginner warning, then CTA.
-            div { style: "display: flex; align-items: center; justify-content: space-between; font-size: 0.74rem; color: rgba(148,163,184,0.65);",
-                span {
-                    if leader.simulation_mode { "SIM" } else { "LIVE" }
-                }
-                if beginner_on && band == RiskBand::High {
-                    span { style: "color: #fca5a5;", "⚠ Higher swings" }
+            if !symbols_preview.is_empty() {
+                div { style: "color: rgba(148,163,184,0.72); font-size: 0.72rem; line-height: 1.4;",
+                    { copy_trading_text(lang, "leader.markets") } span { style: "color: rgba(203,213,225,0.9);", "{symbols_preview}" }
                 }
             }
             button {
                 r#type: "button",
                 style: "appearance: none; cursor: pointer; border: none; display: block; width: 100%; text-align: center; margin-top: auto; padding: 0.6rem 0.7rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; font-size: 0.88rem;",
-                onclick: move |evt| on_follow.call(evt),
-                "Follow with $"
+                onclick: move |evt| on_copy.call(evt),
+                { copy_trading_text(lang, "leader.copy") }
             }
         }
     }
 }
 
 #[component]
-fn Stat(label: String, value: String, positive: bool) -> Element {
-    let color = if positive { "#9ef8c7" } else { "#fca5a5" };
+fn StatCell(label: String, value: String) -> Element {
     rsx! {
         div { style: "display: flex; flex-direction: column;",
-            span { style: "font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;", "{label}" }
-            span { style: "font-size: 0.95rem; font-weight: 600; color: {color};", "{value}" }
+            span { style: "color: rgba(148,163,184,0.6); font-size: 0.62rem; text-transform: uppercase; letter-spacing: 0.04em;", "{label}" }
+            span { style: "color: var(--text-primary); font-size: 0.88rem; font-weight: 600;", "{value}" }
         }
     }
 }
 
 #[component]
-fn FollowDialog(handle: String, beginner_on: bool, on_close: EventHandler<MouseEvent>) -> Element {
-    let mut allocation = use_signal(|| "250".to_string());
-    let mut stop_loss = use_signal(|| "10".to_string());
-    let mut confirmed = use_signal(|| false);
-    let confirmed_now = *confirmed.read();
-    let handle_disp = handle.clone();
+fn CopyDialog(
+    lang: Language,
+    leader: Leader,
+    refresh_subs: Signal<u32>,
+    on_close: EventHandler<MouseEvent>,
+) -> Element {
+    let mut copy_mode = use_signal(|| "fixed_notional".to_string());
+    let mut allocation = use_signal(|| "100".to_string());
+    let mut max_notional = use_signal(String::new);
+    let mut leverage_cap = use_signal(String::new);
+    let mut max_open_positions = use_signal(String::new);
+    let mut simulation_mode = use_signal(|| true);
+    let mut credential_id = use_signal(String::new);
+    let mut status = use_signal(|| Option::<String>::None);
+    let mut submitting = use_signal(|| false);
+
+    let mode_now = copy_mode.read().clone();
+    let is_sim = *simulation_mode.read();
+    let alloc_label = if mode_now == "proportional" {
+        copy_trading_text(lang, "dialog.alloc.multiplier")
+    } else {
+        copy_trading_text(lang, "dialog.alloc.usd")
+    };
+    let leader_name = leader.display_name.clone();
     let close_evt = on_close.clone();
 
     rsx! {
         div { style: "position: fixed; inset: 0; background: rgba(2,6,14,0.78); z-index: 9000; display: flex; align-items: center; justify-content: center; padding: 1.5rem;",
             onclick: move |evt| close_evt.call(evt),
-            div { style: "max-width: 520px; width: 100%; background: #0b1220; border: 1px solid rgba(0,182,133,0.35); border-radius: 12px; padding: 1.5rem;",
+            div { style: "max-width: 540px; width: 100%; max-height: 90vh; overflow-y: auto; background: #0b1220; border: 1px solid rgba(0,182,133,0.35); border-radius: 12px; padding: 1.5rem;",
                 onclick: move |evt| { evt.stop_propagation(); },
-                if confirmed_now {
-                    h2 { style: "margin: 0 0 0.5rem; color: #9ef8c7; font-size: 1.2rem;", "Following {handle_disp}" }
-                    p { style: "margin: 0 0 1rem; color: var(--text-secondary); font-size: 0.92rem; line-height: 1.55;",
-                        "Allocation set. New trades from this leader will mirror to your selected exchange account starting from the next signal. You can pause or change allocation from the dashboard at any time."
+                h2 { style: "margin: 0 0 0.25rem; font-size: 1.2rem;", { copy_trading_text(lang, "leader.copy") } ": {leader_name}" }
+                p { style: "margin: 0 0 1rem; color: var(--text-muted); font-size: 0.86rem;",
+                    "{leader.exchange.to_uppercase()} \u{00b7} {leader.instrument_type}" { copy_trading_text(lang, "dialog.intro_suffix") }
+                }
+
+                // Copy mode
+                label { style: "display: block; margin-bottom: 0.85rem; font-size: 0.88rem;",
+                    span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", { copy_trading_text(lang, "dialog.copy_mode") } }
+                    select {
+                        style: "width: 100%; padding: 0.55rem 0.7rem; background: #02080f; border: 1px solid rgba(148,163,184,0.3); color: var(--text-primary); border-radius: 8px;",
+                        value: "{mode_now}",
+                        onchange: move |evt| copy_mode.set(evt.value()),
+                        option { value: "fixed_notional", { copy_trading_text(lang, "dialog.mode.fixed") } }
+                        option { value: "proportional", { copy_trading_text(lang, "dialog.mode.proportional") } }
                     }
-                    a { href: "/dashboard", style: "display: inline-block; padding: 0.55rem 1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 600; text-decoration: none; margin-right: 0.5rem;",
-                        "Open dashboard"
+                }
+
+                // Allocation
+                label { style: "display: block; margin-bottom: 0.85rem; font-size: 0.88rem;",
+                    span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", "{alloc_label}" }
+                    input {
+                        r#type: "number",
+                        value: "{allocation.read()}",
+                        min: "0",
+                        step: "any",
+                        style: "width: 100%; padding: 0.55rem 0.7rem; background: #02080f; border: 1px solid rgba(148,163,184,0.3); color: var(--text-primary); border-radius: 8px;",
+                        oninput: move |evt| allocation.set(evt.value()),
                     }
-                    button { r#type: "button", style: "appearance: none; cursor: pointer; padding: 0.55rem 1rem; border-radius: 8px; background: transparent; color: var(--text-primary); border: 1px solid rgba(148,163,184,0.4);",
-                        onclick: move |evt| on_close.call(evt),
-                        "Close"
-                    }
-                } else {
-                    h2 { style: "margin: 0 0 0.25rem; font-size: 1.2rem;", "Follow {handle_disp}" }
-                    p { style: "margin: 0 0 1rem; color: var(--text-muted); font-size: 0.88rem;",
-                        "Set how much to allocate. Your funds stay in your own exchange account."
-                    }
-                    label { style: "display: block; margin-bottom: 0.85rem; font-size: 0.88rem;",
-                        span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", "Allocation in USD" }
+                }
+
+                // Optional risk caps
+                div { style: "display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.6rem; margin-bottom: 0.85rem;",
+                    label { style: "font-size: 0.88rem;",
+                        span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", { copy_trading_text(lang, "dialog.max_notional") } }
                         input {
                             r#type: "number",
-                            value: "{allocation.read()}",
-                            min: "10",
-                            step: "10",
+                            value: "{max_notional.read()}",
+                            min: "0",
+                            step: "any",
+                            placeholder: copy_trading_text(lang, "dialog.optional"),
                             style: "width: 100%; padding: 0.55rem 0.7rem; background: #02080f; border: 1px solid rgba(148,163,184,0.3); color: var(--text-primary); border-radius: 8px;",
-                            oninput: move |evt| allocation.set(evt.value()),
+                            oninput: move |evt| max_notional.set(evt.value()),
                         }
                     }
-                    label { style: "display: block; margin-bottom: 0.85rem; font-size: 0.88rem;",
-                        span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", "Auto stop-loss (% of allocation)" }
+                    label { style: "font-size: 0.88rem;",
+                        span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", { copy_trading_text(lang, "dialog.leverage_cap") } }
                         input {
                             r#type: "number",
-                            value: "{stop_loss.read()}",
+                            value: "{leverage_cap.read()}",
                             min: "1",
-                            max: "50",
                             step: "1",
+                            placeholder: copy_trading_text(lang, "dialog.optional"),
                             style: "width: 100%; padding: 0.55rem 0.7rem; background: #02080f; border: 1px solid rgba(148,163,184,0.3); color: var(--text-primary); border-radius: 8px;",
-                            oninput: move |evt| stop_loss.set(evt.value()),
+                            oninput: move |evt| leverage_cap.set(evt.value()),
                         }
                     }
-                    if beginner_on {
-                        BeginnerExplain {
-                            label: "Why a stop-loss?".to_string(),
-                            body: "If the leader's allocation drops by this % from peak, copying pauses automatically. Default 10% caps your downside while you learn the leader's style.".to_string(),
-                            start_open: true,
+                }
+                label { style: "display: block; margin-bottom: 0.85rem; font-size: 0.88rem;",
+                    span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", { copy_trading_text(lang, "dialog.max_open") } }
+                    input {
+                        r#type: "number",
+                        value: "{max_open_positions.read()}",
+                        min: "1",
+                        step: "1",
+                        placeholder: copy_trading_text(lang, "dialog.optional"),
+                        style: "width: 100%; padding: 0.55rem 0.7rem; background: #02080f; border: 1px solid rgba(148,163,184,0.3); color: var(--text-primary); border-radius: 8px;",
+                        oninput: move |evt| max_open_positions.set(evt.value()),
+                    }
+                }
+
+                // Simulation / Live toggle
+                label { style: "display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.85rem; font-size: 0.88rem; color: var(--text-secondary);",
+                    input {
+                        r#type: "checkbox",
+                        checked: is_sim,
+                        onchange: move |_| {
+                            let cur = *simulation_mode.read();
+                            simulation_mode.set(!cur);
+                        },
+                    }
+                    if is_sim {
+                        { copy_trading_text(lang, "dialog.sim_mode") }
+                    } else {
+                        { copy_trading_text(lang, "dialog.live_mode") }
+                    }
+                }
+
+                // Credential id (only required in Live mode)
+                if !is_sim {
+                    label { style: "display: block; margin-bottom: 0.85rem; font-size: 0.88rem;",
+                        span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", { copy_trading_text(lang, "dialog.credential_label") } }
+                        input {
+                            r#type: "text",
+                            value: "{credential_id.read()}",
+                            placeholder: copy_trading_text(lang, "dialog.credential_placeholder"),
+                            style: "width: 100%; padding: 0.55rem 0.7rem; background: #02080f; border: 1px solid rgba(148,163,184,0.3); color: var(--text-primary); border-radius: 8px;",
+                            oninput: move |evt| credential_id.set(evt.value()),
+                        }
+                        span { style: "display: block; margin-top: 0.3rem; color: rgba(148,163,184,0.65); font-size: 0.74rem;",
+                            { copy_trading_text(lang, "dialog.credential_hint") }
                         }
                     }
-                    div { style: "display: flex; gap: 0.5rem; margin-top: 1rem; justify-content: flex-end;",
-                        button { r#type: "button", style: "appearance: none; cursor: pointer; padding: 0.55rem 1rem; border-radius: 8px; background: transparent; color: var(--text-primary); border: 1px solid rgba(148,163,184,0.4);",
-                            onclick: move |evt| on_close.call(evt),
-                            "Cancel"
-                        }
-                        button { r#type: "button", style: "appearance: none; cursor: pointer; padding: 0.55rem 1.1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; border: none;",
-                            onclick: move |_| confirmed.set(true),
-                            "Confirm follow"
-                        }
+                }
+
+                if let Some(msg) = status.read().as_ref() {
+                    div { style: "margin-bottom: 0.85rem; padding: 0.6rem 0.75rem; border-radius: 8px; background: rgba(148,163,184,0.1); color: var(--text-primary); font-size: 0.82rem;",
+                        "{msg}"
+                    }
+                }
+
+                div { style: "display: flex; gap: 0.5rem; margin-top: 0.5rem; justify-content: flex-end;",
+                    button {
+                        r#type: "button",
+                        style: "appearance: none; cursor: pointer; padding: 0.55rem 1rem; border-radius: 8px; background: transparent; color: var(--text-primary); border: 1px solid rgba(148,163,184,0.4);",
+                        onclick: move |evt| on_close.call(evt),
+                        { copy_trading_text(lang, "dialog.cancel") }
+                    }
+                    button {
+                        r#type: "button",
+                        disabled: *submitting.read(),
+                        style: "appearance: none; cursor: pointer; padding: 0.55rem 1.1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; border: none;",
+                        onclick: {
+                            to_owned![
+                                copy_mode,
+                                allocation,
+                                max_notional,
+                                leverage_cap,
+                                max_open_positions,
+                                simulation_mode,
+                                credential_id,
+                                status,
+                                submitting,
+                                refresh_subs
+                            ];
+                            let leader = leader.clone();
+                            move |_| {
+                                #[cfg(target_arch = "wasm32")]
+                                {
+                                    if *submitting.read() {
+                                        return;
+                                    }
+                                    let sim = *simulation_mode.read();
+                                    let cred = credential_id.read().trim().to_string();
+                                    if !sim && cred.is_empty() {
+                                        status.set(Some(
+                                            copy_trading_text(lang, "dialog.need_credential").to_string(),
+                                        ));
+                                        return;
+                                    }
+                                    let alloc: f64 = allocation.read().trim().parse().unwrap_or(0.0);
+                                    let mode = copy_mode.read().clone();
+                                    let max_not: Option<f64> =
+                                        max_notional.read().trim().parse().ok();
+                                    let lev_cap: Option<i32> =
+                                        leverage_cap.read().trim().parse().ok();
+                                    let max_open: Option<i32> =
+                                        max_open_positions.read().trim().parse().ok();
+                                    let cred_opt = if sim || cred.is_empty() {
+                                        None
+                                    } else {
+                                        Some(cred)
+                                    };
+                                    let exchange = leader.exchange.clone();
+                                    let leader_uid = leader.uid.clone();
+                                    let body = json!({
+                                        "exchange": exchange,
+                                        "leader_uid": leader_uid,
+                                        "follower_credential_id": cred_opt,
+                                        "copy_mode": mode,
+                                        "allocation": alloc,
+                                        "max_notional_per_trade": max_not,
+                                        "max_open_positions": max_open,
+                                        "leverage_cap": lev_cap,
+                                        "include_symbols": Vec::<String>::new(),
+                                        "exclude_symbols": Vec::<String>::new(),
+                                        "simulation_mode": sim,
+                                    })
+                                    .to_string();
+                                    submitting.set(true);
+                                    status.set(Some(copy_trading_text(lang, "dialog.submitting").to_string()));
+                                    to_owned![status, submitting, refresh_subs];
+                                    spawn_local(async move {
+                                        match grpc_json::<CopySubscription>(
+                                            "POST",
+                                            "/api/copy-trading/subscriptions",
+                                            Some(body),
+                                        )
+                                        .await
+                                        {
+                                            Ok(_) => {
+                                                status.set(Some(
+                                                    copy_trading_text(lang, "dialog.created")
+                                                        .to_string(),
+                                                ));
+                                                let cur = *refresh_subs.read();
+                                                refresh_subs.set(cur + 1);
+                                            }
+                                            Err(e) => {
+                                                status.set(Some(format!(
+                                                    "{}{e}",
+                                                    copy_trading_text(lang, "dialog.failed_prefix")
+                                                )));
+                                            }
+                                        }
+                                        submitting.set(false);
+                                    });
+                                }
+                            }
+                        },
+                        { copy_trading_text(lang, "dialog.start") }
                     }
                 }
             }
@@ -827,55 +774,73 @@ fn FollowDialog(handle: String, beginner_on: bool, on_close: EventHandler<MouseE
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{humanize_coin, humanize_strategy_summary};
+#[component]
+fn SubscriptionRow(lang: Language, sub: CopySubscription, refresh_subs: Signal<u32>) -> Element {
+    let mut removing = use_signal(|| false);
+    let mut row_status = use_signal(|| Option::<String>::None);
+    let (mode_label, mode_color) = if sub.simulation_mode {
+        ("SIM", "#fde68a")
+    } else {
+        ("LIVE", "#9ef8c7")
+    };
+    let alloc_str = if sub.copy_mode == "proportional" {
+        format!("x{:.4}", sub.allocation)
+    } else {
+        format!("${:.2}", sub.allocation)
+    };
 
-    #[test]
-    fn adaptive_jargon_collapses_to_plain_sentence_with_preset_tag() {
-        // The dense GPU-sweep wording the user flagged must reduce to one
-        // readable sentence; the numbers live in the structured panels.
-        let (summary, tag) = humanize_strategy_summary(
-            "SOL adaptive bot tuned by the 500k-trial GPU sweep (post-bugfix). Hottest catalog seed — captured the 2024-26 SOL move. 2y backtest (2024-04 → 2026-04): +31.25% / 41.8% DD / Sharpe 0.53. Best-DD preset.",
-            "SOLUSDT",
-        );
-        assert_eq!(
-            summary,
-            "Automatically trades SOL, adapting to changing market conditions."
-        );
-        assert_eq!(tag.as_deref(), Some("Best-DD preset"));
-    }
-
-    #[test]
-    fn mean_reversion_maps_to_plain_sentence_and_lifts_mc_tail_tag() {
-        let (summary, tag) = humanize_strategy_summary(
-            "DOT mean-reversion bot. 2y backtest: +15.5% / 68.8% DD / Sharpe 0.48. Strategy-aware MC 1y: 60% profit probability — lowest-edge preset in the catalog.",
-            "DOTUSDT",
-        );
-        assert_eq!(
-            summary,
-            "Automatically trades DOT, buying dips and selling rebounds."
-        );
-        assert_eq!(tag.as_deref(), Some("lowest-edge preset in the catalog"));
-    }
-
-    #[test]
-    fn no_preset_yields_no_tag() {
-        let (summary, tag) = humanize_strategy_summary(
-            "Trend Follow on LINKUSDT, selected by out-of-sample walk-forward. MC 1y: 76% profit probability.",
-            "LINKUSDT",
-        );
-        assert_eq!(
-            summary,
-            "Automatically trades LINK, riding sustained price trends."
-        );
-        assert!(tag.is_none());
-    }
-
-    #[test]
-    fn coin_extraction_strips_quote_suffix() {
-        assert_eq!(humanize_coin("SOLUSDT"), "SOL");
-        assert_eq!(humanize_coin("BTCUSDT perp"), "BTC");
-        assert_eq!(humanize_coin(""), "this market");
+    rsx! {
+        div { style: "display: flex; align-items: center; justify-content: space-between; gap: 1rem; flex-wrap: wrap; padding: 0.85rem 1rem; border: 1px solid rgba(148,163,184,0.18); border-radius: 12px; background: rgba(15,23,42,0.55);",
+            div { style: "display: flex; flex-direction: column; gap: 0.25rem; min-width: 0;",
+                div { style: "display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;",
+                    span { style: "color: var(--text-primary); font-weight: 700; font-size: 0.95rem;", "{sub.leader_name}" }
+                    span { style: "font-size: 0.66rem; padding: 0.14rem 0.5rem; border-radius: 999px; border: 1px solid rgba(0,182,133,0.4); color: #9ef8c7;", "{sub.exchange.to_uppercase()}" }
+                    span { style: "font-size: 0.66rem; padding: 0.14rem 0.5rem; border-radius: 999px; border: 1px solid {mode_color}; color: {mode_color};", "{mode_label}" }
+                }
+                div { style: "color: rgba(148,163,184,0.78); font-size: 0.78rem;",
+                    "{sub.copy_mode} \u{00b7} {alloc_str} \u{00b7} " { copy_trading_text(lang, "row.mirrored") } " {sub.total_mirrored} (\u{2713} {sub.successful_mirrors} / \u{2717} {sub.failed_mirrors})"
+                }
+                if let Some(msg) = row_status.read().as_ref() {
+                    div { style: "color: #fca5a5; font-size: 0.74rem;", "{msg}" }
+                }
+            }
+            button {
+                r#type: "button",
+                disabled: *removing.read(),
+                style: "appearance: none; cursor: pointer; padding: 0.5rem 0.9rem; border-radius: 8px; background: transparent; color: #fca5a5; border: 1px solid rgba(252,165,165,0.4); font-weight: 600; font-size: 0.82rem; flex-shrink: 0;",
+                onclick: {
+                    to_owned![removing, row_status, refresh_subs];
+                    let sub_id = sub.sub_id.clone();
+                    move |_| {
+                        #[cfg(target_arch = "wasm32")]
+                        {
+                            if *removing.read() {
+                                return;
+                            }
+                            removing.set(true);
+                            row_status.set(None);
+                            let path = format!("/api/copy-trading/subscriptions/{sub_id}");
+                            to_owned![removing, row_status, refresh_subs];
+                            spawn_local(async move {
+                                match grpc_json::<serde_json::Value>("DELETE", &path, None).await {
+                                    Ok(_) => {
+                                        let cur = *refresh_subs.read();
+                                        refresh_subs.set(cur + 1);
+                                    }
+                                    Err(e) => {
+                                        row_status.set(Some(format!(
+                                            "{}{e}",
+                                            copy_trading_text(lang, "row.remove_failed_prefix")
+                                        )));
+                                        removing.set(false);
+                                    }
+                                }
+                            });
+                        }
+                    }
+                },
+                if *removing.read() { { copy_trading_text(lang, "row.removing") } } else { { copy_trading_text(lang, "row.remove") } }
+            }
+        }
     }
 }

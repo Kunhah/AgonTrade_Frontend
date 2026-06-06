@@ -2,6 +2,10 @@
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::i18n::Language;
+#[cfg(target_arch = "wasm32")]
+use crate::i18n::t;
+
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
@@ -39,7 +43,8 @@ struct UpdateMemberPayload {
 }
 
 #[component]
-pub fn OrgPanel(tier: i32) -> Element {
+pub fn OrgPanel(tier: i32, lang: Language) -> Element {
+    let language = lang;
     if tier < 5 {
         return rsx! { div {} };
     }
@@ -113,7 +118,7 @@ pub fn OrgPanel(tier: i32) -> Element {
             {
                 let name = create_org_name.read().trim().to_string();
                 if name.is_empty() {
-                    status.set(Some("Organization name is required.".to_string()));
+                    status.set(Some(t(language, "errors.org.org_name_required").to_string()));
                     return;
                 }
                 status.set(Some("Creating organization...".to_string()));
@@ -137,11 +142,11 @@ pub fn OrgPanel(tier: i32) -> Element {
             {
                 let org_id = selected_org_id.read().trim().to_string();
                 if org_id.is_empty() {
-                    status.set(Some("Org ID is required.".to_string()));
+                    status.set(Some(t(language, "errors.org.org_id_required").to_string()));
                     return;
                 }
                 if !orgs.read().iter().any(|org| org.org_id == org_id) {
-                    status.set(Some("Selected org is not available in your org list.".to_string()));
+                    status.set(Some(t(language, "errors.org.org_not_in_list").to_string()));
                     return;
                 }
                 status.set(Some("Loading members...".to_string()));
@@ -170,7 +175,7 @@ pub fn OrgPanel(tier: i32) -> Element {
             {
                 let org_id = selected_org_id.read().trim().to_string();
                 if org_id.is_empty() {
-                    status.set(Some("Org ID is required.".to_string()));
+                    status.set(Some(t(language, "errors.org.org_id_required").to_string()));
                     return;
                 }
                 let payload = AddMemberPayload {
@@ -205,11 +210,11 @@ pub fn OrgPanel(tier: i32) -> Element {
                 let org_id = selected_org_id.read().trim().to_string();
                 let member_id = selected_member_id.read().trim().to_string();
                 if org_id.is_empty() || member_id.is_empty() {
-                    status.set(Some("Org ID and member ID are required.".to_string()));
+                    status.set(Some(t(language, "errors.org.org_and_member_id_required").to_string()));
                     return;
                 }
                 if !members.read().iter().any(|member| member.user_id == member_id) {
-                    status.set(Some("Selected member is not available in the current org members list.".to_string()));
+                    status.set(Some(t(language, "errors.org.member_not_in_list").to_string()));
                     return;
                 }
                 let payload = UpdateMemberPayload {
@@ -234,11 +239,11 @@ pub fn OrgPanel(tier: i32) -> Element {
                 let org_id = selected_org_id.read().trim().to_string();
                 let member_id = selected_member_id.read().trim().to_string();
                 if org_id.is_empty() || member_id.is_empty() {
-                    status.set(Some("Org ID and member ID are required.".to_string()));
+                    status.set(Some(t(language, "errors.org.org_and_member_id_required").to_string()));
                     return;
                 }
                 if !members.read().iter().any(|member| member.user_id == member_id) {
-                    status.set(Some("Selected member is not available in the current org members list.".to_string()));
+                    status.set(Some(t(language, "errors.org.member_not_in_list").to_string()));
                     return;
                 }
                 status.set(Some("Removing member...".to_string()));
@@ -461,49 +466,49 @@ pub fn OrgPanel(tier: i32) -> Element {
             if !selected_org_id.read().trim().is_empty() {
                 div { style: "margin-top: 1rem;",
                     crate::components::org_api_keys_panel::OrgApiKeysPanel {
-                        lang: crate::i18n::Language::EnUs,
+                        lang: language,
                         org_id: selected_org_id.read().clone(),
                     }
                 }
                 div { style: "margin-top: 1rem;",
                     crate::components::org_branding_panel::OrgBrandingPanel {
-                        lang: crate::i18n::Language::EnUs,
+                        lang: language,
                         org_id: selected_org_id.read().clone(),
                     }
                 }
                 div { style: "margin-top: 1rem;",
                     crate::components::org_webhooks_panel::OrgWebhooksPanel {
-                        lang: crate::i18n::Language::EnUs,
+                        lang: language,
                         org_id: selected_org_id.read().clone(),
                     }
                 }
                 div { style: "margin-top: 1rem;",
                     crate::components::org_saml_panel::OrgSamlPanel {
-                        lang: crate::i18n::Language::EnUs,
+                        lang: language,
                         org_id: selected_org_id.read().clone(),
                     }
                 }
                 div { style: "margin-top: 1rem;",
                     crate::components::org_desks_panel::OrgDesksPanel {
-                        lang: crate::i18n::Language::EnUs,
+                        lang: language,
                         org_id: selected_org_id.read().clone(),
                     }
                 }
                 div { style: "margin-top: 1rem;",
                     crate::components::org_caps_panel::OrgCapsPanel {
-                        lang: crate::i18n::Language::EnUs,
+                        lang: language,
                         org_id: selected_org_id.read().clone(),
                     }
                 }
                 div { style: "margin-top: 1rem;",
                     crate::components::org_retention_panel::OrgRetentionPanel {
-                        lang: crate::i18n::Language::EnUs,
+                        lang: language,
                         org_id: selected_org_id.read().clone(),
                     }
                 }
                 div { style: "margin-top: 1rem;",
                     crate::components::org_sla_panel::OrgSlaPanel {
-                        lang: crate::i18n::Language::EnUs,
+                        lang: language,
                         org_id: selected_org_id.read().clone(),
                     }
                 }
