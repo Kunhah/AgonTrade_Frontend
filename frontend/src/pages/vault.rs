@@ -179,6 +179,20 @@ async fn graphql_request<T: DeserializeOwned>(
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
+struct QrCodeSummary {
+    id: String,
+    code: String,
+    name: String,
+    target_path: String,
+    is_active: bool,
+    scan_count: i64,
+    conversion_count: i64,
+    conversion_rate: f64,
+    tracking_url: String,
+    created_at_ms: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 struct VaultManagedUser {
     user_id: String,
     username: Option<String>,
@@ -794,6 +808,17 @@ pub fn VaultPage(lang: Language) -> Element {
     let analytics = use_signal(|| Option::<AnalyticsOverview>::None);
     let analytics_error = use_signal(|| Option::<String>::None);
     let analytics_loading = use_signal(|| false);
+
+    // Trackable marketing QR codes
+    let qr_codes = use_signal(|| Vec::<QrCodeSummary>::new());
+    let qr_error = use_signal(|| Option::<String>::None);
+    let qr_loading = use_signal(|| false);
+    let qr_status = use_signal(|| Option::<String>::None);
+    let mut qr_new_name = use_signal(String::new);
+    let mut qr_new_target = use_signal(String::new);
+    let mut qr_new_code = use_signal(String::new);
+    // code of the QR currently previewed inline (image loaded from the svg endpoint)
+    let qr_preview = use_signal(|| Option::<String>::None);
     let credentials = use_signal(|| Vec::<CredentialRow>::new());
     let credential_status = use_signal(|| Option::<String>::None);
     let mut credential_broker = use_signal(String::new);
@@ -2028,6 +2053,67 @@ pub fn VaultPage(lang: Language) -> Element {
         }
     };
 
+    let load_qr_action = {
+        to_owned![qr_codes, qr_error, qr_loading];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                to_owned![qr_codes, qr_error, qr_loading];
+                qr_error.set(None);
+                qr_loading.set(true);
+                spawn_local(async move {
+                    match fetch_qr_codes().await {
+                        Ok(list) => qr_codes.set(list),
+                        Err(err) => qr_error.set(Some(err)),
+                    }
+                    qr_loading.set(false);
+                });
+            }
+        }
+    };
+
+    let create_qr_action = {
+        to_owned![qr_codes, qr_error, qr_status, qr_new_name, qr_new_target, qr_new_code];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                to_owned![
+                    qr_codes,
+                    qr_error,
+                    qr_status,
+                    qr_new_name,
+                    qr_new_target,
+                    qr_new_code
+                ];
+                let name = qr_new_name.read().trim().to_string();
+                let target = qr_new_target.read().trim().to_string();
+                let code_raw = qr_new_code.read().trim().to_string();
+                let code = if code_raw.is_empty() { None } else { Some(code_raw) };
+                if name.is_empty() || target.is_empty() {
+                    qr_error.set(Some("Name and target are required.".to_string()));
+                    return;
+                }
+                qr_error.set(None);
+                qr_status.set(None);
+                spawn_local(async move {
+                    match create_qr_code(name, target, code).await {
+                        Ok(created) => {
+                            qr_status.set(Some(format!("Created QR code \"{}\".", created.code)));
+                            qr_new_name.set(String::new());
+                            qr_new_target.set(String::new());
+                            qr_new_code.set(String::new());
+                            match fetch_qr_codes().await {
+                                Ok(list) => qr_codes.set(list),
+                                Err(err) => qr_error.set(Some(err)),
+                            }
+                        }
+                        Err(err) => qr_error.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
     let mut set_blog_post_field = {
         to_owned![blog_posts];
         move |slug: String, field: &str, value: String| {
@@ -2117,6 +2203,23 @@ pub fn VaultPage(lang: Language) -> Element {
                         Err(err) => coupon_error.set(Some(err)),
                     }
                     coupon_loading.set(false);
+                });
+            }
+        });
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
+            to_owned![qr_codes, qr_error, qr_loading];
+            move || {
+                spawn_local(async move {
+                    qr_loading.set(true);
+                    match fetch_qr_codes().await {
+                        Ok(list) => qr_codes.set(list),
+                        Err(err) => qr_error.set(Some(err)),
+                    }
+                    qr_loading.set(false);
                 });
             }
         });
@@ -3671,6 +3774,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 .vault-console #content,
                 .vault-console #metrics,
                 .vault-console #newsletter,
+                .vault-console #qr_codes,
                 .vault-console #users-admin {
                     scroll-margin-top: 8rem;
                 }
@@ -3856,6 +3960,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 a { href: "#content", "Content" }
                 a { href: "#metrics", "Metrics" }
                 a { href: "#analytics", "Analytics" }
+                a { href: "#qr_codes", "QR Codes" }
                 a { href: "#newsletter", "Newsletter" }
             }
 
@@ -5786,6 +5891,168 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
             }
 
+            div { class: "card vault-section-card", id: "qr_codes", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "QR Codes (Scan + Conversion Tracking)" }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Generate a trackable QR for any route. Scans are counted, and a signup after the scan is attributed as a conversion." }
+                if let Some(err) = qr_error.read().clone() {
+                    div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
+                }
+                if let Some(status) = qr_status.read().clone() {
+                    div { class: "alert alert-success", style: "margin-bottom: 0.75rem;", "{status}" }
+                }
+                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; align-items: end; margin-bottom: 1rem;",
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Campaign name" }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "Conference flyer",
+                            value: "{qr_new_name.read()}",
+                            oninput: move |evt| qr_new_name.set(evt.value()),
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Target route or URL" }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "/register",
+                            value: "{qr_new_target.read()}",
+                            oninput: move |evt| qr_new_target.set(evt.value()),
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Custom code (optional)" }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "auto-generated",
+                            value: "{qr_new_code.read()}",
+                            oninput: move |evt| qr_new_code.set(evt.value()),
+                        }
+                    }
+                    div { style: "display: flex; gap: 0.5rem;",
+                        button {
+                            class: "btn btn-primary-custom",
+                            onclick: create_qr_action,
+                            "Create QR code"
+                        }
+                        button {
+                            class: "btn btn-outline-custom",
+                            onclick: load_qr_action,
+                            "Refresh"
+                        }
+                    }
+                }
+                if *qr_loading.read() {
+                    p { style: "color: var(--text-muted); margin: 0;", "Loading QR codes..." }
+                } else if qr_codes.read().is_empty() {
+                    p { style: "color: var(--text-muted); margin: 0;", "No QR codes yet. Create one above." }
+                } else {
+                    div { style: "display: grid; gap: 0.75rem;",
+                        {qr_codes.read().iter().cloned().map(|qr| {
+                            let rate_pct = format!("{:.1}%", qr.conversion_rate * 100.0);
+                            let svg_href = vault_api(&format!("qr-codes/{}/svg", qr.code));
+                            let download_name = format!("qr-{}.svg", qr.code);
+                            let is_open = qr_preview.read().as_deref() == Some(qr.code.as_str());
+                            let code_for_toggle = qr.code.clone();
+                            let id_for_delete = qr.id.clone();
+                            let code_for_label = qr.code.clone();
+                            rsx! {
+                                div { style: "border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem;",
+                                    div { style: "display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between;",
+                                        div { style: "min-width: 200px;",
+                                            div { style: "color: var(--text-light); font-weight: 700;", "{qr.name}" }
+                                            div { style: "color: var(--text-muted); font-size: 0.82rem;", "code: {code_for_label} → {qr.target_path}" }
+                                            if !qr.is_active {
+                                                span { class: "badge badge-warning", "inactive" }
+                                            }
+                                        }
+                                        div { style: "display: flex; gap: 1.25rem; text-align: center;",
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Scans" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{qr.scan_count}" }
+                                            }
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Conversions" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{qr.conversion_count}" }
+                                            }
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Rate" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{rate_pct}" }
+                                            }
+                                        }
+                                        div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
+                                            button {
+                                                class: "btn btn-outline-custom btn-sm",
+                                                onclick: move |_| {
+                                                    let mut qr_preview = qr_preview;
+                                                    if qr_preview.read().as_deref() == Some(code_for_toggle.as_str()) {
+                                                        qr_preview.set(None);
+                                                    } else {
+                                                        qr_preview.set(Some(code_for_toggle.clone()));
+                                                    }
+                                                },
+                                                if is_open { "Hide QR" } else { "Show QR" }
+                                            }
+                                            a {
+                                                class: "btn btn-outline-custom btn-sm",
+                                                href: "{svg_href}",
+                                                download: "{download_name}",
+                                                target: "_blank",
+                                                "Download SVG"
+                                            }
+                                            button {
+                                                class: "btn btn-outline-danger btn-sm",
+                                                onclick: move |_| {
+                                                    let id = id_for_delete.clone();
+                                                    let mut qr_codes = qr_codes;
+                                                    let mut qr_error = qr_error;
+                                                    let mut qr_status = qr_status;
+                                                    #[cfg(target_arch = "wasm32")]
+                                                    spawn_local(async move {
+                                                        match delete_qr_code(id).await {
+                                                            Ok(()) => {
+                                                                qr_status.set(Some("QR code deleted.".to_string()));
+                                                                match fetch_qr_codes().await {
+                                                                    Ok(list) => qr_codes.set(list),
+                                                                    Err(err) => qr_error.set(Some(err)),
+                                                                }
+                                                            }
+                                                            Err(err) => qr_error.set(Some(err)),
+                                                        }
+                                                    });
+                                                },
+                                                "Delete"
+                                            }
+                                        }
+                                    }
+                                    div { style: "margin-top: 0.6rem; display: flex; align-items: center; gap: 0.5rem;",
+                                        span { style: "color: var(--text-muted); font-size: 0.8rem;", "Link:" }
+                                        input {
+                                            class: "form-control",
+                                            style: "font-size: 0.8rem;",
+                                            readonly: true,
+                                            value: "{qr.tracking_url}",
+                                        }
+                                    }
+                                    if is_open {
+                                        div { style: "margin-top: 0.75rem; background: #fff; display: inline-block; padding: 0.5rem; border-radius: 8px;",
+                                            img {
+                                                src: "{svg_href}",
+                                                alt: "QR code",
+                                                width: "200",
+                                                height: "200",
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        })}
+                    }
+                }
+            }
+
             div { class: "card vault-section-card", id: "newsletter", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", "Newsletter Broadcast" }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Write an email and send it to all newsletter subscribers. Enable A/B mode to send two variants and compare delivery results in the admin panel." }
@@ -6562,6 +6829,63 @@ async fn fetch_analytics() -> Result<AnalyticsOverview, String> {
 async fn fetch_analytics() -> Result<AnalyticsOverview, String> {
     Err("Analytics fetch only supported in web build.".into())
 }
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_qr_codes() -> Result<Vec<QrCodeSummary>, String> {
+    // Plain REST admin endpoint (no gRPC/GraphQL handler), like analytics.
+    rest_json("GET", &vault_api("qr-codes"), None).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_qr_codes() -> Result<Vec<QrCodeSummary>, String> {
+    Err("QR codes fetch only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_qr_code(
+    name: String,
+    target_path: String,
+    code: Option<String>,
+) -> Result<QrCodeSummary, String> {
+    let body = serde_json::to_string(&json!({
+        "name": name,
+        "target_path": target_path,
+        "code": code,
+    }))
+    .map_err(|e| format!("{e:?}"))?;
+    let value: serde_json::Value = rest_json("POST", &vault_api("qr-codes"), Some(body)).await?;
+    if value.get("success").and_then(|v| v.as_bool()).unwrap_or(false) {
+        serde_json::from_value(value.get("qr_code").cloned().unwrap_or(serde_json::Value::Null))
+            .map_err(|e| format!("{e}"))
+    } else {
+        Err(value
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Failed to create QR code.")
+            .to_string())
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn create_qr_code(
+    _name: String,
+    _target_path: String,
+    _code: Option<String>,
+) -> Result<QrCodeSummary, String> {
+    Err("QR code create only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn delete_qr_code(id: String) -> Result<(), String> {
+    let _ = rest_text("DELETE", &vault_api(&format!("qr-codes/{id}")), None).await?;
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn delete_qr_code(_id: String) -> Result<(), String> {
+    Err("QR code delete only supported in web build.".into())
+}
+
 
 #[cfg(target_arch = "wasm32")]
 fn format_admin_timestamp_ms(value: Option<i64>) -> String {

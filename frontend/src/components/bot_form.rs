@@ -1472,6 +1472,17 @@ pub struct BotFormState {
     pub grid_stop_lower: String,
     #[serde(default)]
     pub grid_stop_upper: String,
+    // Cash-and-carry (funding-yield) fields; used when bot_type == "cash_carry".
+    #[serde(default)]
+    pub cc_symbols: String,
+    #[serde(default)]
+    pub cc_total_quote: String,
+    #[serde(default)]
+    pub cc_min_funding: String,
+    #[serde(default)]
+    pub cc_max_symbols: String,
+    #[serde(default)]
+    pub cc_perp_leverage: String,
     pub only_best_signal: bool,
     pub is_minimal: bool,
     pub simulation_mode: bool,
@@ -1559,6 +1570,11 @@ impl Default for BotFormState {
             grid_spacing: "arithmetic".to_string(),
             grid_stop_lower: String::new(),
             grid_stop_upper: String::new(),
+            cc_symbols: String::new(),
+            cc_total_quote: String::new(),
+            cc_min_funding: "0".to_string(),
+            cc_max_symbols: String::new(),
+            cc_perp_leverage: "1".to_string(),
             only_best_signal: false,
             is_minimal: false,
             simulation_mode: true,
@@ -1609,6 +1625,38 @@ pub fn BotForm(
     let mut form = use_signal(BotFormState::default);
     let mut quick_risk = use_signal(|| QuickLaunchRisk::Balanced);
     let mut quick_style = use_signal(|| QuickLaunchStyle::Swing);
+    // Curated, validated, regime-tagged strategy library (single source of
+    // truth = backend /api/strategy-library). None while loading.
+    let strategy_library = use_resource(|| async move { fetch_strategy_library().await });
+    // The id of the template the user applied (for the active-card highlight).
+    let mut applied_template = use_signal(String::new);
+    // Deep-link: when arriving from the Trading Presets page as
+    // `/dashboard?strategy=<id>`, auto-apply that template once the catalog
+    // loads. Runs again when the resource resolves; the applied_template guard
+    // makes it idempotent so we never clobber the user's later edits.
+    #[cfg(target_arch = "wasm32")]
+    use_effect(move || {
+        if !applied_template.read().is_empty() {
+            return;
+        }
+        let lib = strategy_library.read();
+        let Some(list) = lib.as_ref() else { return };
+        if list.is_empty() {
+            return;
+        }
+        let want = web_sys::window()
+            .and_then(|w| w.location().search().ok())
+            .unwrap_or_default()
+            .trim_start_matches('?')
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("strategy=").map(|s| s.to_string()));
+        if let Some(id) = want {
+            if let Some(tpl) = list.iter().find(|t| t.id == id).cloned() {
+                form.with_mut(|f| apply_strategy_template(f, &tpl));
+                applied_template.set(tpl.id);
+            }
+        }
+    });
     let mut advanced_payload = use_signal(|| {
         // Seed the textarea with the lenient default so users see a real
         // example instead of "{}". The research buttons treat "{}" as
@@ -1971,10 +2019,18 @@ pub fn BotForm(
                         }
                         button {
                             r#type: "button",
-                            class: if !form_state.simulation_mode { "bot-form-chip is-active" } else { "bot-form-chip" },
-                            onclick: move |_| form.with_mut(|f| f.simulation_mode = false),
+                            // Live is gated for cash-and-carry until basis-validation.
+                            disabled: form_state.bot_type == "cash_carry",
+                            class: if !form_state.simulation_mode && form_state.bot_type != "cash_carry" { "bot-form-chip is-active" } else { "bot-form-chip" },
+                            onclick: move |_| form.with_mut(|f| {
+                                if f.bot_type != "cash_carry" {
+                                    f.simulation_mode = false;
+                                }
+                            }),
                             span { class: "bot-form-chip__title", {t(language, "bot_form.mode.live")} }
-                            span { class: "bot-form-chip__sub", {t(language, "bot_form.mode.live.summary")} }
+                            span { class: "bot-form-chip__sub",
+                                if form_state.bot_type == "cash_carry" { "Gated — validating" } else { {t(language, "bot_form.mode.live.summary")} }
+                            }
                         }
                     }
                 }
@@ -2229,9 +2285,16 @@ pub fn BotForm(
                     select {
                         class: "bot-form-field",
                         value: "{form_state.bot_type}",
-                        onchange: move |evt| form.with_mut(|f| f.bot_type = evt.value()),
+                        onchange: move |evt| form.with_mut(|f| {
+                            f.bot_type = evt.value();
+                            // Cash-and-carry is paper-only until live execution is validated.
+                            if f.bot_type == "cash_carry" {
+                                f.simulation_mode = true;
+                            }
+                        }),
                         option { value: "signal", "Signal — indicator-driven" }
                         option { value: "grid", "Grid — spot grid trading" }
+                        option { value: "cash_carry", "Funding Yield — cash & carry (market-neutral)" }
                     }
                 }
 
@@ -2320,6 +2383,76 @@ pub fn BotForm(
                             "Grid bots ignore the indicator weights below — those settings only apply to signal bots." }
                     }
                 }
+
+                if form_state.bot_type == "cash_carry" {
+                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(63, 207, 155, 0.18);",
+                        h4 { style: "margin: 0 0 0.4rem; font-size: 1rem;", "Funding-yield (cash & carry) configuration" }
+                        p { style: "margin: 0 0 0.6rem; font-size: 0.85rem; opacity: 0.75;",
+                            "Delta-neutral: holds spot long and an equal short on the perpetual, collecting the funding longs pay. It is market-neutral (it does not bet on price direction) and earns a steady yield while funding is positive." }
+                        div { style: "margin: 0 0 0.85rem; padding: 0.6rem 0.75rem; background: rgba(255,196,0,0.10); border: 1px solid rgba(255,196,0,0.35); border-radius: 6px; font-size: 0.82rem;",
+                            "⚠ Paper trading only for now. Live execution is being validated (real basis risk + dual-leg order sync) and is disabled until that gate is cleared — selecting this strategy forces Paper mode." }
+                        div { class: "form-grid",
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Symbols * (comma-separated)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "text",
+                                    placeholder: "BTCUSDT, ETHUSDT, LINKUSDT",
+                                    value: "{form_state.cc_symbols}",
+                                    oninput: move |evt| form.with_mut(|f| f.cc_symbols = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Total quote * (USDT to deploy)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    placeholder: "Spot notional split across active legs",
+                                    value: "{form_state.cc_total_quote}",
+                                    oninput: move |evt| form.with_mut(|f| f.cc_total_quote = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Min funding rate (per 8h, decimal)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    placeholder: "0 = collect only positive funding",
+                                    value: "{form_state.cc_min_funding}",
+                                    oninput: move |evt| form.with_mut(|f| f.cc_min_funding = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Max symbols held (optional)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "1",
+                                    min: "1",
+                                    placeholder: "Top funders only",
+                                    value: "{form_state.cc_max_symbols}",
+                                    oninput: move |evt| form.with_mut(|f| f.cc_max_symbols = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Perp leverage (1 = fully hedged)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    min: "1",
+                                    placeholder: "1.0",
+                                    value: "{form_state.cc_perp_leverage}",
+                                    oninput: move |evt| form.with_mut(|f| f.cc_perp_leverage = evt.value()),
+                                }
+                            }
+                        }
+                        small { style: "display: block; opacity: 0.7; margin-top: 0.5rem; font-size: 0.8rem;",
+                            "Coin selection matters: stick to deep, persistently-positive-funding majors. The Min funding rate keeps the book out of negative-funding regimes (where carry bleeds). Indicator weights below are ignored." }
+                    }
+                }
             }
 
             // ── 3. Strategy preset ─────────────────────────────────────────
@@ -2332,6 +2465,65 @@ pub fn BotForm(
                     }
                 }
                 div { style: "display: grid; gap: 1rem;",
+                    // ── Validated strategy library (regime-tagged) ──────────
+                    div {
+                        label { class: "bot-form-field-label",
+                            "Start from a validated strategy "
+                            span { style: "font-weight: 400; color: var(--text-muted);",
+                                "— pick by the market you're trading. Fills the form below; tweak anything afterwards." }
+                        }
+                        match strategy_library.read().as_ref() {
+                            None => rsx! {
+                                p { style: "color: var(--text-muted); font-size: 0.85rem; margin: 0;", "Loading strategies…" }
+                            },
+                            Some(list) if list.is_empty() => rsx! {
+                                p { style: "color: var(--text-muted); font-size: 0.85rem; margin: 0;",
+                                    "Strategy library unavailable — configure the form manually below." }
+                            },
+                            Some(list) => {
+                                let active = applied_template.read().clone();
+                                rsx! {
+                                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem;",
+                                        for tpl in list.iter().cloned() {
+                                            {
+                                                let is_active = active == tpl.id;
+                                                let tpl_apply = tpl.clone();
+                                                rsx! {
+                                                    button {
+                                                        key: "{tpl.id}",
+                                                        r#type: "button",
+                                                        class: if is_active { "bot-form-chip is-active" } else { "bot-form-chip" },
+                                                        style: "display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; text-align: left; height: 100%;",
+                                                        onclick: move |_| {
+                                                            form.with_mut(|f| apply_strategy_template(f, &tpl_apply));
+                                                            applied_template.set(tpl_apply.id.clone());
+                                                        },
+                                                        span { style: "font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent, #6aa0ff); font-weight: 600;",
+                                                            "{tpl.category}" }
+                                                        span { class: "bot-form-chip__title", "{tpl.name}" }
+                                                        span { class: "bot-form-chip__sub", "{tpl.summary}" }
+                                                        span { style: "font-size: 0.72rem; color: var(--text-muted); font-style: italic;",
+                                                            "Heads-up: {tpl.honest_caveat}" }
+                                                        span { style: "display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.15rem;",
+                                                            span { style: "font-size: 0.66rem; padding: 0.1rem 0.4rem; border-radius: 0.4rem; background: rgba(120,180,120,0.15); color: #6cc06c;",
+                                                                "{tpl.validation}" }
+                                                            if tpl.fund_deployable {
+                                                                span { style: "font-size: 0.66rem; padding: 0.1rem 0.4rem; border-radius: 0.4rem; background: rgba(120,150,220,0.15); color: #8aa6e6;",
+                                                                    "Fund-deployable" }
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    p { style: "color: var(--text-muted); font-size: 0.78rem; margin: 0.5rem 0 0;",
+                                        "We don't promise returns. These are risk-managed profiles validated on 1h data — "
+                                        "none beats simply holding in a sustained bull market. Or skip this and use the quick presets / manual settings below." }
+                                }
+                            }
+                        }
+                    }
                     div {
                         label { class: "bot-form-field-label", {t(language, "bot_form.style.label")} }
                         div { class: "bot-form-preset-row",
@@ -3544,6 +3736,124 @@ fn apply_quick_launch_preset(
     form.take_profit_trailing_end = "0.0".to_string();
 }
 
+// ── Curated strategy library (validated, regime-tagged) ──────────────────────
+// Mirrors the backend `GET /api/strategy-library` (src/strategy_library.rs).
+// The catalog is the single source of truth; we read each template's resolved
+// `config` (an IndicatorConfig) and copy it into the form so the choices — and
+// the live behaviour they produce — always match what was validated.
+
+#[derive(Clone, PartialEq, serde::Deserialize)]
+pub struct StrategyTemplateDto {
+    pub id: String,
+    pub name: String,
+    pub category: String,
+    pub summary: String,
+    pub honest_caveat: String,
+    pub validation: String,
+    #[serde(default)]
+    pub fund_deployable: bool,
+    /// Resolved validated IndicatorConfig (raw JSON; fields read on apply).
+    #[serde(default)]
+    pub config: Value,
+}
+
+#[derive(serde::Deserialize)]
+struct StrategyLibraryResponse {
+    #[serde(default)]
+    templates: Vec<StrategyTemplateDto>,
+}
+
+/// Fetch the curated catalog. Empty on non-wasm (SSG) or transient error —
+/// the picker simply doesn't render, leaving the raw form fully usable.
+pub async fn fetch_strategy_library() -> Vec<StrategyTemplateDto> {
+    #[cfg(target_arch = "wasm32")]
+    {
+        crate::utils::grpc_proxy::grpc_json::<StrategyLibraryResponse>(
+            "GET",
+            "/api/strategy-library",
+            None,
+        )
+        .await
+        .map(|r| r.templates)
+        .unwrap_or_default()
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        Vec::new()
+    }
+}
+
+/// Format an f64 form value without a trailing ".0" (so "22.0" → "22").
+fn fmt_num(v: f64) -> String {
+    if v.fract() == 0.0 {
+        format!("{}", v as i64)
+    } else {
+        format!("{v}")
+    }
+}
+
+/// Apply a validated template's config to the form. Reads the backend-resolved
+/// `config` (single source of truth) rather than hardcoding any values.
+pub fn apply_strategy_template(form: &mut BotFormState, tpl: &StrategyTemplateDto) {
+    let c = &tpl.config;
+    // Standing rule: our validated discovery is on the 1h timeframe.
+    form.timeframe = "1h".to_string();
+
+    if let Some(m) = c.get("strategy_mode").and_then(|v| v.as_str()) {
+        form.strategy_mode = m.to_string();
+    }
+    form.adx_filter_min = c
+        .get("adx_filter_min")
+        .and_then(|v| v.as_f64())
+        .map(fmt_num)
+        .unwrap_or_default();
+    form.adx_filter_max = c
+        .get("adx_filter_max")
+        .and_then(|v| v.as_f64())
+        .map(fmt_num)
+        .unwrap_or_default();
+
+    // Regime filter (the live engine enforces it — sits in cash off-regime).
+    match c.get("regime_filter").filter(|v| !v.is_null()) {
+        Some(rf) => {
+            form.regime_enabled = rf.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+            if let Some(v) = rf.get("hysteresis_days").and_then(|v| v.as_u64()) {
+                form.regime_hysteresis_days = v.to_string();
+            }
+            if let Some(v) = rf.get("adx_trending_threshold").and_then(|v| v.as_f64()) {
+                form.regime_adx_trending_threshold = fmt_num(v);
+            }
+            if let Some(v) = rf.get("vol_high_threshold").and_then(|v| v.as_f64()) {
+                form.regime_vol_high_threshold = fmt_num(v);
+            }
+            let b = |k: &str| rf.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+            form.regime_trade_bull_trending = b("trade_bull_trending");
+            form.regime_trade_bear_trending = b("trade_bear_trending");
+            form.regime_trade_choppy_low_vol = b("trade_choppy_low_vol");
+            form.regime_trade_choppy_high_vol = b("trade_choppy_high_vol");
+        }
+        None => {
+            form.regime_enabled = false;
+        }
+    }
+
+    // Vol-targeting params have no dedicated form field — stash them in the
+    // indicator_config blob (merged at submit) and switch sizing to vol_targeted.
+    let mut blob = serde_json::Map::new();
+    if let Some(v) = c.get("target_annualized_vol").filter(|v| !v.is_null()) {
+        blob.insert("target_annualized_vol".to_string(), v.clone());
+        form.position_sizing_mode = "vol_targeted".to_string();
+    }
+    if let Some(v) = c.get("vol_lookback_bars").filter(|v| !v.is_null()) {
+        blob.insert("vol_lookback_bars".to_string(), v.clone());
+    }
+    form.indicator_config = if blob.is_empty() {
+        String::new()
+    } else {
+        serde_json::to_string(&Value::Object(blob)).unwrap_or_default()
+    };
+}
+
 fn indicator_group(
     language: Language,
     title_key: &'static str,
@@ -4121,6 +4431,49 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
         indicator_config = Some(Value::Object(cfg_map));
     }
 
+    // Cash-and-carry bots merge a typed `cash_carry_config` block. Backend
+    // validation owns sanity checks; the frontend only enforces "parses".
+    if form.bot_type.trim() == "cash_carry" {
+        let total_quote = parse_f64("Cash & carry total quote", &form.cc_total_quote)?;
+        let symbols: Vec<String> = parse_csv_list(&form.cc_symbols)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| s.trim().to_uppercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if symbols.is_empty() {
+            return Err("Cash & carry requires at least one symbol.".to_string());
+        }
+        let min_funding = optional_f64("Cash & carry min funding rate", &form.cc_min_funding)?.unwrap_or(0.0);
+        let max_symbols = optional_i32("Cash & carry max symbols", &form.cc_max_symbols)?;
+        let perp_leverage = optional_f64("Cash & carry perp leverage", &form.cc_perp_leverage)?;
+
+        let mut cc = serde_json::Map::new();
+        cc.insert("symbols".to_string(), serde_json::to_value(&symbols).unwrap());
+        cc.insert("total_quote".to_string(), serde_json::to_value(total_quote).unwrap());
+        cc.insert("min_funding_rate".to_string(), serde_json::to_value(min_funding).unwrap());
+        if let Some(v) = max_symbols {
+            cc.insert("max_symbols".to_string(), serde_json::to_value(v).unwrap());
+        }
+        if let Some(v) = perp_leverage {
+            cc.insert("perp_leverage".to_string(), serde_json::to_value(v).unwrap());
+        }
+
+        let mut cfg_map = match indicator_config.take() {
+            Some(Value::Object(m)) => m,
+            Some(_) => {
+                return Err(
+                    "Indicator config JSON must be an object when bot_type is 'cash_carry'."
+                        .to_string(),
+                )
+            }
+            None => serde_json::Map::new(),
+        };
+        cfg_map.insert("bot_type".to_string(), Value::String("cash_carry".to_string()));
+        cfg_map.insert("cash_carry_config".to_string(), Value::Object(cc));
+        indicator_config = Some(Value::Object(cfg_map));
+    }
+
     let mut body = serde_json::Map::new();
     body.insert("name".to_string(), Value::String(form.name.trim().to_string()));
     body.insert("broker".to_string(), Value::String(form.broker.trim().to_string()));
@@ -4129,7 +4482,10 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
     body.insert("quantity".to_string(), serde_json::to_value(quantity).unwrap());
     body.insert("only_best_signal".to_string(), Value::Bool(form.only_best_signal));
     body.insert("is_minimal".to_string(), Value::Bool(form.is_minimal));
-    body.insert("simulation_mode".to_string(), Value::Bool(form.simulation_mode));
+    // Live execution for cash-and-carry is gated until basis-validation — always
+    // force Paper for that strategy regardless of the toggle.
+    let force_sim = form.simulation_mode || form.bot_type.trim() == "cash_carry";
+    body.insert("simulation_mode".to_string(), Value::Bool(force_sim));
     body.insert("position_sizing_mode".to_string(), serde_json::to_value(position_sizing_mode).unwrap());
     body.insert("balance_allocation_pct".to_string(), serde_json::to_value(balance_allocation_pct).unwrap());
     body.insert("risk_per_trade_pct".to_string(), serde_json::to_value(risk_per_trade_pct).unwrap());

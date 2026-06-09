@@ -21,11 +21,14 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::Arc;
 use stripe::{
-    BillingPortalSession, Charge, CheckoutSession, CheckoutSessionMode, Client, CreateBillingPortalSession,
-    CreateCheckoutSession, CreateCheckoutSessionDiscounts, CreateCheckoutSessionLineItems,
-    CreateCheckoutSessionLineItemsPriceData, CreateCheckoutSessionLineItemsPriceDataRecurring,
+    BillingPortalSession, Charge, CheckoutSession, CheckoutSessionBillingAddressCollection,
+    CheckoutSessionMode, Client, CreateBillingPortalSession, CreateCheckoutSession,
+    CreateCheckoutSessionAutomaticTax, CreateCheckoutSessionDiscounts,
+    CreateCheckoutSessionLineItems, CreateCheckoutSessionLineItemsPriceData,
+    CreateCheckoutSessionLineItemsPriceDataRecurring,
     CreateCheckoutSessionLineItemsPriceDataRecurringInterval,
-    CreateCheckoutSessionSubscriptionData, Currency, Customer, DisputeStatus, EventObject, EventType,
+    CreateCheckoutSessionLineItemsPriceDataTaxBehavior, CreateCheckoutSessionSubscriptionData,
+    CreateCheckoutSessionTaxIdCollection, Currency, Customer, DisputeStatus, EventObject, EventType,
     ListCustomers, ListPromotionCodes, Price, PromotionCode, Subscription, UpdateSubscription,
     Webhook,
 };
@@ -124,6 +127,32 @@ pub struct BillingPortalResponse {
     pub url: String,
 }
 
+/// Enable Stripe Tax on a Checkout Session for tax compliance:
+///   - `automatic_tax`: Stripe calculates, collects, and reports sales tax /
+///     VAT / GST per jurisdiction (and produces filing reports).
+///   - `billing_address_collection = Required`: the customer's address is the
+///     tax-location input automatic tax needs. For new customers created from
+///     Checkout, the collected address is also saved to the Customer so future
+///     subscription invoices recalculate tax correctly.
+///   - `tax_id_collection`: lets B2B buyers enter a VAT/GST/Tax ID so EU
+///     reverse-charge and similar exemptions apply.
+///
+/// Tax is added on top of the displayed price (tax-EXCLUSIVE). For existing
+/// Stripe Prices that requires `tax_behavior = exclusive` on the Price object
+/// (set in the Dashboard or via the API — it cannot be overridden at
+/// checkout); inline `price_data` line items set `tax_behavior` directly
+/// below. The origin address, per-jurisdiction tax registrations, and the
+/// default product tax code are configured once in the Stripe Dashboard
+/// (Settings → Tax). See STRIPE_TAX_COMPLIANCE.md.
+fn apply_stripe_tax(params: &mut CreateCheckoutSession<'_>) {
+    params.automatic_tax = Some(CreateCheckoutSessionAutomaticTax {
+        enabled: true,
+        ..Default::default()
+    });
+    params.billing_address_collection = Some(CheckoutSessionBillingAddressCollection::Required);
+    params.tax_id_collection = Some(CreateCheckoutSessionTaxIdCollection { enabled: true });
+}
+
 pub async fn create_reseller_bulk_checkout_session(
     stripe_service: &StripeService,
     reseller_id: &str,
@@ -147,6 +176,7 @@ pub async fn create_reseller_bulk_checkout_session(
         }),
         unit_amount: Some(quote.total_cents),
         recurring: None,
+        tax_behavior: Some(CreateCheckoutSessionLineItemsPriceDataTaxBehavior::Exclusive),
         ..Default::default()
     };
 
@@ -155,6 +185,8 @@ pub async fn create_reseller_bulk_checkout_session(
         quantity: Some(1),
         ..Default::default()
     }]);
+
+    apply_stripe_tax(&mut params);
 
     let metadata = HashMap::from([
         (
@@ -2850,6 +2882,7 @@ async fn stripe_create_checkout(
     params.cancel_url = Some(&stripe_service.cancel_url);
     params.payment_method_types = None;
     params.allow_promotion_codes = Some(request.coupon_code.is_none());
+    apply_stripe_tax(&mut params);
     let is_annual_installment_plan = billing_period == "annual_installments";
     params.line_items = Some(vec![if is_annual_installment_plan {
         let monthly_installment_cents =
@@ -2864,6 +2897,7 @@ async fn stripe_create_checkout(
             }),
             unit_amount: None,
             unit_amount_decimal: Some(monthly_installment_cents.normalize().to_string()),
+            tax_behavior: Some(CreateCheckoutSessionLineItemsPriceDataTaxBehavior::Exclusive),
             ..Default::default()
         };
         CreateCheckoutSessionLineItems {

@@ -1167,6 +1167,13 @@ fn AppShell() -> Element {
                                     Link { class: "nav-link", to: Route::OptionsDashboardRoute { lang: language }, { t(language, "nav.options") } }
                                 }
                             }
+                            li { class: "nav-item",
+                                if header_user.read().is_some() {
+                                    // Fund (asset-manager) dashboard. Visible to all signed-in
+                                    // users; the page itself enforces Fund-tier access.
+                                    Link { class: "nav-link", to: Route::FundsManagerRoute { lang: language }, "Funds" }
+                                }
+                            }
                         }
                         ul { class: "navbar-nav nav-secondary",
                             li { class: "nav-item nav-more",

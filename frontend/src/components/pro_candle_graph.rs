@@ -163,10 +163,21 @@ pub fn ProCandleGraph(
         }));
     }
 
-    let range = visible_range.read().unwrap_or(VisibleRange {
-        start: 0.0,
-        end: total.max(MIN_VISIBLE_CANDLES),
-    });
+    // Reconciliation of `visible_range` against `data` happens in the effect
+    // above, which fires *after* this render. On the frame where `data` shrinks
+    // (WS bulk replace, refresh that briefly empties the series) the stored
+    // range is still the old, larger one — leaving it unclamped here yields
+    // inverted indices like `&data[279..0]`, which panics and poisons the whole
+    // WASM module (every button stops working). Clamp against the current total
+    // before any slicing so the render path can never see a stale range.
+    let range = {
+        let mut r = visible_range.read().unwrap_or(VisibleRange {
+            start: 0.0,
+            end: total.max(MIN_VISIBLE_CANDLES),
+        });
+        r.clamp_to(total.max(MIN_VISIBLE_CANDLES));
+        r
+    };
     let span = range.span().max(MIN_VISIBLE_CANDLES);
     let chart_inner_width = CHART_WIDTH - PADDING_LEFT - PADDING_RIGHT;
     let candle_space = chart_inner_width / span;
@@ -1021,6 +1032,12 @@ fn x_axis_label(value: &str, daily_or_longer: bool) -> String {
 // Heuristic: if all visible candles share the same HH:MM, this is a daily+
 // dataset and we should show the date on the axis instead of the (constant) time.
 fn span_is_daily_or_longer(data: &[Candle], start: usize, end: usize) -> bool {
+    // Defensive: callers derive `start`/`end` from a float range that can lag a
+    // frame behind `data`, so an inverted or out-of-bounds window must never
+    // panic (a panic here takes the whole SPA down).
+    if start >= end || end > data.len() {
+        return false;
+    }
     let slice = &data[start..end];
     if slice.len() < 2 {
         return false;

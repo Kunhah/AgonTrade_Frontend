@@ -401,6 +401,8 @@ pub fn TradingPresetsPage(lang: Language) -> Element {
     let mut follow_target = use_signal(|| Option::<String>::None);
     let mut leaders = use_signal(Vec::<PublicLeader>::new);
     let mut loading = use_signal(|| true);
+    // Built-in validated strategy presets (curated catalog = /api/strategy-library).
+    let strategies = use_signal(Vec::<crate::components::bot_form::StrategyTemplateDto>::new);
 
     // Fetch the real catalog from the backend (same endpoint the dashboard
     // hits). In non-wasm builds `leaders` stays empty and a placeholder
@@ -415,6 +417,15 @@ pub fn TradingPresetsPage(lang: Language) -> Element {
                         leaders.set(items);
                     }
                     loading.set(false);
+                });
+            }
+        });
+        use_effect({
+            to_owned![strategies];
+            move || {
+                spawn_local(async move {
+                    let items = crate::components::bot_form::fetch_strategy_library().await;
+                    strategies.set(items);
                 });
             }
         });
@@ -530,6 +541,36 @@ pub fn TradingPresetsPage(lang: Language) -> Element {
                 }
             }
 
+            // ── Built-in validated strategy presets ─────────────────────────
+            section { style: "margin-top: 2.75rem;",
+                div { style: "margin-bottom: 0.5rem;",
+                    h2 { style: "margin: 0; font-size: 1.25rem;", "Built-in strategy presets" }
+                    p { style: "margin: 0.35rem 0 0; color: var(--text-muted); max-width: 70ch; font-size: 0.92rem;",
+                        "Ready-to-run strategies that survived honest walk-forward validation on 1h data — "
+                        "free to use on your own account. Each one says plainly how it makes money and the "
+                        "market it's built for. We don't promise returns: these are risk-managed profiles, "
+                        "and none beats simply holding through a sustained bull market."
+                    }
+                }
+                {
+                    let list = strategies.read().clone();
+                    if list.is_empty() {
+                        rsx! {
+                            p { style: "color: var(--text-muted); padding: 1rem 0; font-size: 0.9rem;",
+                                "Loading built-in strategies…" }
+                        }
+                    } else {
+                        rsx! {
+                            div { style: "display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));",
+                                for tpl in list.iter().cloned() {
+                                    StrategyPresetCard { lang: language, tpl: tpl }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             section { style: "margin-top: 2.5rem; padding: 1.25rem; border: 1px solid rgba(148,163,184,0.18); border-radius: 12px; background: rgba(15,23,42,0.45);",
                 h2 { style: "margin: 0 0 0.75rem; font-size: 1.15rem;", { trading_presets_text(language, "how.title") } }
                 if beginner_on {
@@ -574,6 +615,41 @@ fn TabButton(label: String, active: bool, on_click: EventHandler<MouseEvent>) ->
             style: "appearance: none; cursor: pointer; padding: 0.5rem 1rem; border-radius: 999px; background: {bg}; color: {color}; border: 1px solid {border}; font-weight: 600; font-size: 0.88rem;",
             onclick: move |evt| on_click.call(evt),
             "{label}"
+        }
+    }
+}
+
+/// One built-in validated strategy preset card. Shows, plainly: the market it's
+/// for (category), how it makes money (summary), the honest downside (caveat),
+/// its validation status, and a one-click deep-link into the bot builder with
+/// the template pre-applied (`/dashboard?strategy=<id>`).
+#[component]
+fn StrategyPresetCard(lang: Language, tpl: crate::components::bot_form::StrategyTemplateDto) -> Element {
+    let _ = lang;
+    let use_href = format!("/dashboard?strategy={}", tpl.id);
+    rsx! {
+        div {
+            style: "display: flex; flex-direction: column; gap: 0.6rem; padding: 1.1rem; border: 1px solid rgba(148,163,184,0.18); border-radius: 12px; background: rgba(15,23,42,0.45);",
+            // When to use it.
+            span { style: "align-self: flex-start; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.04em; background: rgba(0,182,133,0.12); border: 1px solid rgba(0,182,133,0.4); color: #9ef8c7;",
+                "Best for: {tpl.category}" }
+            h3 { style: "margin: 0; font-size: 1.08rem; color: var(--text-primary);", "{tpl.name}" }
+            // How it makes money.
+            div {
+                span { style: "display:block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-muted); margin-bottom: 0.15rem;", "How it profits" }
+                p { style: "margin: 0; font-size: 0.9rem; color: var(--text-secondary); line-height: 1.55;", "{tpl.summary}" }
+            }
+            // The honest downside.
+            div {
+                span { style: "display:block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-muted); margin-bottom: 0.15rem;", "When it lags / heads-up" }
+                p { style: "margin: 0; font-size: 0.86rem; color: var(--text-muted); font-style: italic; line-height: 1.5;", "{tpl.honest_caveat}" }
+            }
+            span { style: "font-size: 0.74rem; color: #6cc06c;", "✓ {tpl.validation}" }
+            a {
+                href: "{use_href}",
+                style: "margin-top: auto; align-self: flex-start; padding: 0.55rem 1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 600; text-decoration: none; font-size: 0.9rem;",
+                "Use this strategy →"
+            }
         }
     }
 }

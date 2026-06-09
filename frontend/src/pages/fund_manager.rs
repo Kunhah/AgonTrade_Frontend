@@ -121,6 +121,15 @@ pub fn FundManagerPage(lang: Language) -> Element {
     // Deploy form
     let mut deploy_strategy = use_signal(|| "vol_gated_mean_reversion".to_string());
     let mut deploy_symbol = use_signal(|| "ADAUSDT".to_string());
+    // Curated strategy catalog (single source of truth = /api/strategy-library);
+    // we offer only the fund-deployable (walk-forward-validated) templates.
+    let strategy_library = use_resource(|| async move {
+        crate::components::bot_form::fetch_strategy_library()
+            .await
+            .into_iter()
+            .filter(|t| t.fund_deployable)
+            .collect::<Vec<_>>()
+    });
     let mut deploy_sim = use_signal(|| true);
     let mut notice = use_signal(|| Option::<String>::None);
 
@@ -491,12 +500,35 @@ pub fn FundManagerPage(lang: Language) -> Element {
                         "Only validated, risk-managed strategies can be deployed. Runs on every "
                         "ACTIVE (consented) client account. Starts in paper mode by default."
                     }
-                    select {
-                        class: "fund-field",
-                        value: "{deploy_strategy}",
-                        onchange: move |e| deploy_strategy.set(e.value()),
-                        option { value: "vol_gated_mean_reversion", "Vol-gated mean-reversion (defensive)" }
-                        option { value: "regime_defensive", "Regime-defensive (hold-bull / cash-bear)" }
+                    match strategy_library.read().as_ref() {
+                        Some(list) if !list.is_empty() => {
+                            let sel = deploy_strategy.read().clone();
+                            let chosen = list.iter().find(|t| t.id == sel).cloned();
+                            rsx! {
+                                select {
+                                    class: "fund-field",
+                                    value: "{deploy_strategy}",
+                                    onchange: move |e| deploy_strategy.set(e.value()),
+                                    for tpl in list.iter().cloned() {
+                                        option { key: "{tpl.id}", value: "{tpl.id}", "{tpl.name}  ·  {tpl.category}" }
+                                    }
+                                }
+                                if let Some(t) = chosen {
+                                    p { class: "fund-sub", style: "margin:0.3rem 0 0;", "{t.summary}" }
+                                    p { class: "fund-sub", style: "margin:0.2rem 0 0; font-style:italic;", "Heads-up: {t.honest_caveat}" }
+                                }
+                            }
+                        }
+                        _ => rsx! {
+                            // Fallback if the catalog can't load: the two stable fund kinds.
+                            select {
+                                class: "fund-field",
+                                value: "{deploy_strategy}",
+                                onchange: move |e| deploy_strategy.set(e.value()),
+                                option { value: "vol_gated_mean_reversion", "Defensive — choppy & high-volatility" }
+                                option { value: "regime_defensive", "All-weather defensive — bull up / cash in bear" }
+                            }
+                        }
                     }
                     input {
                         class: "fund-field",
