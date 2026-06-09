@@ -200,6 +200,10 @@ ENV SSG_OUT_DIR=/usr/src/app/web-dist
 # (The site key is public — only the verification SECRET must be kept private.)
 ARG EQ_TURNSTILE_SITE_KEY="0x4AAAAAADHwLKSe157r_GKX"
 ENV EQ_TURNSTILE_SITE_KEY=${EQ_TURNSTILE_SITE_KEY}
+# Public site origin baked into canonical/OG/hreflang URLs by the SSG. Override
+# at build time with --build-arg EPOCHALQUANT_SITE_URL=https://your-domain.
+ARG EPOCHALQUANT_SITE_URL="https://epochalquant.cloud"
+ENV EPOCHALQUANT_SITE_URL=${EPOCHALQUANT_SITE_URL}
 # Force SSG to derive the cache-bust `?v=` string from the WASM content hash.
 # If the WASM can't be read at this point the build MUST fail rather than fall
 # back to a frozen constant — a frozen `?v=` lets a CDN pair an old JS glue with

@@ -1532,18 +1532,19 @@ async fn main() {
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(
                 "default-src 'self'; \
-                 script-src 'self' 'wasm-unsafe-eval' https://www.googletagmanager.com; \
+                 script-src 'self' 'wasm-unsafe-eval' https://www.googletagmanager.com https://challenges.cloudflare.com; \
                  style-src 'self' 'unsafe-inline'; \
                  img-src 'self' data: https:; \
                  font-src 'self'; \
                  connect-src 'self' https://api.binance.com wss://stream.binance.com \
                  wss://ws.kraken.com wss://ws-feed.exchange.coinbase.com wss://ws.bitstamp.net \
                  https://www.googletagmanager.com https://www.google-analytics.com \
-                 https://*.google-analytics.com https://*.analytics.google.com; \
+                 https://*.google-analytics.com https://*.analytics.google.com \
+                 https://challenges.cloudflare.com; \
                  object-src 'none'; \
                  base-uri 'self'; \
                  form-action 'self'; \
-                 frame-src https://www.googletagmanager.com; \
+                 frame-src https://www.googletagmanager.com https://challenges.cloudflare.com; \
                  frame-ancestors 'none'; \
                  upgrade-insecure-requests",
             ),

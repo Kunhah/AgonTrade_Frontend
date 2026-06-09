@@ -10,10 +10,10 @@ fn beginner_guide_text(lang: Language, key: &'static str) -> &'static str {
     match lang {
         Language::EnUs => match key {
             "eyebrow" => "Beginner guide",
-            "h1" => "Find a copy-trade bot in 1 minute",
-            "subtitle" => "Answer 4 questions and we'll suggest a leader to copy. Nothing is committed until you confirm on the next page.",
-            "callout.title" => "How copy trading works",
-            "callout.body" => "You connect your exchange account, pick a leader, and set how much to allocate. The bot mirrors their trades into your account proportionally. You can pause or unfollow anytime — funds stay in your exchange.",
+            "h1" => "Find your strategy in 1 minute",
+            "subtitle" => "Answer 4 questions and we'll match you to a validated, risk-managed strategy — and show you exactly how to run it.",
+            "callout.title" => "How these strategies work",
+            "callout.body" => "These are built-in strategies you run on your own exchange account with a trade-only key (withdrawals disabled). They're risk-managed — built to lose less in bad markets — not get-rich schemes: we don't promise returns, and none beats simply holding through a sustained bull market. You can stop anytime; funds stay in your exchange.",
             "q1.title" => "1 of 4 — How would a 20% temporary loss feel?",
             "q1.hint" => "This is your risk tolerance. There are no wrong answers.",
             "q1.opt1" => "I'd panic / sell everything",
@@ -43,26 +43,31 @@ fn beginner_guide_text(lang: Language, key: &'static str) -> &'static str {
             "footer.backtest" => "Try a backtest first",
             "rec.match" => "Your match:",
             "rec.alloc_label" => "Suggested allocation",
-            "rec.alloc_note" => "Based on your stated capital and risk. You can change this on the follow screen.",
-            "rec.go_follow" => "Go follow",
+            "rec.alloc_note" => "Based on your stated capital and risk. Start smaller while you're in paper mode.",
+            "rec.use_strategy" => "Use this strategy →",
             "rec.api_first" => "Set up exchange API first",
-            "rec.aggressive.style" => "Multi-pair swing",
-            "rec.aggressive.why" => "You're comfortable with bigger swings and aiming for growth — momentum strategies can outperform but expect 15%+ drawdowns.",
-            "rec.aggressive.risk" => "Medium-high risk",
-            "rec.conservative.style" => "Funding-rate arbitrage",
-            "rec.conservative.why" => "You prefer steady, low-volatility returns. Delta-neutral strategies aim for small consistent gains rather than big swings.",
-            "rec.conservative.risk" => "Low risk",
-            "rec.balanced.style" => "BTC/ETH trend follow",
-            "rec.balanced.why" => "A balanced trend follower on majors — gives you exposure to crypto upside while keeping drawdowns moderate.",
-            "rec.balanced.risk" => "Medium risk",
+            "rec.howto.title" => "How to run it",
+            "rec.howto.s1" => "Connect a trade-only API key (withdrawals disabled) — see the exchange setup guide below.",
+            "rec.howto.s2" => "Click \"Use this strategy\" — it opens the bot builder with this strategy pre-filled.",
+            "rec.howto.s3" => "Choose your market (e.g. BTCUSDT) and start in paper mode to watch it risk-free first.",
+            "rec.howto.s4" => "When you're comfortable, turn off paper mode and start with a small allocation.",
+            "rec.aggressive.style" => "Trend participation (bull markets)",
+            "rec.aggressive.why" => "You're comfortable with swings and aiming for growth. This rides confirmed uptrends and steps aside to cash when the trend breaks — so you join bull runs but don't ride a top all the way down. Honest caveat: in a steady bull, simply holding still wins.",
+            "rec.aggressive.risk" => "Higher participation",
+            "rec.conservative.style" => "All-weather defensive (capital preservation)",
+            "rec.conservative.why" => "You want to protect capital. This trades only in bull trends and calm ranges and sits entirely in cash during bear trends and volatile chop — the lowest-drawdown profile we offer. Best when you'd rather miss some upside than take a big loss.",
+            "rec.conservative.risk" => "Lowest drawdown",
+            "rec.balanced.style" => "Defensive — choppy & high-volatility",
+            "rec.balanced.why" => "A middle ground. It buys dips only in the high-volatility regimes where the edge actually exists, and made money through drawdowns where simply holding lost 50–80%. Best for choppy, falling, or sideways markets; it lags in a strong bull.",
+            "rec.balanced.risk" => "Defensive / drawdown-managed",
             _ => key,
         },
         Language::PtBr => match key {
             "eyebrow" => "Guia para iniciantes",
-            "h1" => "Encontre um bot de copy trade em 1 minuto",
-            "subtitle" => "Responda 4 perguntas e sugerimos um líder para copiar. Nada é confirmado até você aprovar na próxima página.",
-            "callout.title" => "Como funciona o copy trading",
-            "callout.body" => "Você conecta sua conta na corretora, escolhe um líder e define quanto alocar. O bot espelha as operações dele na sua conta de forma proporcional. Você pode pausar ou deixar de seguir quando quiser — os fundos permanecem na sua corretora.",
+            "h1" => "Encontre sua estratégia em 1 minuto",
+            "subtitle" => "Responda 4 perguntas e indicamos uma estratégia validada e com risco gerenciado — e mostramos exatamente como usá-la.",
+            "callout.title" => "Como essas estratégias funcionam",
+            "callout.body" => "São estratégias integradas que você roda na sua própria conta da corretora com uma chave só de trade (saques desativados). Têm risco gerenciado — feitas para perder menos em mercados ruins — não são esquemas de enriquecer: não prometemos retornos, e nenhuma supera simplesmente segurar o ativo num bull market sustentado. Você pode parar a qualquer momento; os fundos ficam na sua corretora.",
             "q1.title" => "1 de 4 — Como você se sentiria com uma perda temporária de 20%?",
             "q1.hint" => "Isso é a sua tolerância a risco. Não há respostas erradas.",
             "q1.opt1" => "Entraria em pânico / venderia tudo",
@@ -92,26 +97,31 @@ fn beginner_guide_text(lang: Language, key: &'static str) -> &'static str {
             "footer.backtest" => "Faça um backtest primeiro",
             "rec.match" => "Seu match:",
             "rec.alloc_label" => "Alocação sugerida",
-            "rec.alloc_note" => "Com base no capital e no risco que você informou. Você pode alterar isso na tela de seguir.",
-            "rec.go_follow" => "Seguir",
+            "rec.alloc_note" => "Com base no capital e no risco que você informou. Comece menor enquanto estiver no modo simulação.",
+            "rec.use_strategy" => "Usar esta estratégia →",
             "rec.api_first" => "Configurar a API da corretora primeiro",
-            "rec.aggressive.style" => "Swing em múltiplos pares",
-            "rec.aggressive.why" => "Você lida bem com oscilações maiores e busca crescimento — estratégias de momentum podem render mais, mas espere quedas de 15%+.",
-            "rec.aggressive.risk" => "Risco médio-alto",
-            "rec.conservative.style" => "Arbitragem de funding rate",
-            "rec.conservative.why" => "Você prefere retornos estáveis e de baixa volatilidade. Estratégias delta-neutras buscam ganhos pequenos e consistentes, em vez de grandes oscilações.",
-            "rec.conservative.risk" => "Risco baixo",
-            "rec.balanced.style" => "Seguidor de tendência BTC/ETH",
-            "rec.balanced.why" => "Um seguidor de tendência equilibrado nas principais moedas — dá exposição à alta do cripto mantendo as quedas moderadas.",
-            "rec.balanced.risk" => "Risco médio",
+            "rec.howto.title" => "Como usar",
+            "rec.howto.s1" => "Conecte uma chave de API só de trade (saques desativados) — veja o guia de configuração abaixo.",
+            "rec.howto.s2" => "Clique em \"Usar esta estratégia\" — abre o construtor de bots já preenchido com ela.",
+            "rec.howto.s3" => "Escolha seu mercado (ex.: BTCUSDT) e comece no modo simulação para acompanhar sem risco antes.",
+            "rec.howto.s4" => "Quando estiver confortável, desative o modo simulação e comece com uma alocação pequena.",
+            "rec.aggressive.style" => "Participação em tendência (bull market)",
+            "rec.aggressive.why" => "Você lida bem com oscilações e busca crescimento. Esta acompanha tendências de alta confirmadas e sai para caixa quando a tendência se quebra — então você entra nas altas mas não desce junto a partir do topo. Aviso honesto: num bull estável, simplesmente segurar ainda ganha.",
+            "rec.aggressive.risk" => "Maior participação",
+            "rec.conservative.style" => "Defensiva all-weather (preservação de capital)",
+            "rec.conservative.why" => "Você quer proteger o capital. Esta opera apenas em tendências de alta e mercados calmos e fica totalmente em caixa em tendências de baixa e chop volátil — o perfil de menor drawdown que oferecemos. Ideal quando você prefere perder parte da alta a tomar uma grande perda.",
+            "rec.conservative.risk" => "Menor drawdown",
+            "rec.balanced.style" => "Defensiva — lateral & alta volatilidade",
+            "rec.balanced.why" => "Um meio-termo. Compra quedas apenas nos regimes de alta volatilidade onde a vantagem realmente existe, e ganhou dinheiro nas quedas em que simplesmente segurar perdeu 50–80%. Melhor para mercados laterais, em queda ou voláteis; fica para trás num bull forte.",
+            "rec.balanced.risk" => "Defensiva / drawdown gerenciado",
             _ => beginner_guide_text(Language::EnUs, key),
         },
         Language::Es => match key {
             "eyebrow" => "Guía para principiantes",
-            "h1" => "Encuentra un bot de copy trade en 1 minuto",
-            "subtitle" => "Responde 4 preguntas y te sugeriremos un líder para copiar. Nada se confirma hasta que lo apruebes en la página siguiente.",
-            "callout.title" => "Cómo funciona el copy trading",
-            "callout.body" => "Conectas tu cuenta del exchange, eliges un líder y defines cuánto asignar. El bot replica sus operaciones en tu cuenta de forma proporcional. Puedes pausar o dejar de seguir cuando quieras — los fondos permanecen en tu exchange.",
+            "h1" => "Encuentra tu estrategia en 1 minuto",
+            "subtitle" => "Responde 4 preguntas y te emparejamos con una estrategia validada y con riesgo gestionado — y te mostramos exactamente cómo usarla.",
+            "callout.title" => "Cómo funcionan estas estrategias",
+            "callout.body" => "Son estrategias integradas que ejecutas en tu propia cuenta del exchange con una clave solo de trading (retiros desactivados). Tienen riesgo gestionado — hechas para perder menos en mercados malos — no son esquemas para hacerse rico: no prometemos retornos, y ninguna supera simplemente mantener el activo en un bull market sostenido. Puedes detenerte cuando quieras; los fondos permanecen en tu exchange.",
             "q1.title" => "1 de 4 — ¿Cómo te sentirías con una pérdida temporal del 20%?",
             "q1.hint" => "Esta es tu tolerancia al riesgo. No hay respuestas incorrectas.",
             "q1.opt1" => "Entraría en pánico / vendería todo",
@@ -141,18 +151,23 @@ fn beginner_guide_text(lang: Language, key: &'static str) -> &'static str {
             "footer.backtest" => "Prueba un backtest primero",
             "rec.match" => "Tu match:",
             "rec.alloc_label" => "Asignación sugerida",
-            "rec.alloc_note" => "Según el capital y el riesgo que indicaste. Puedes cambiarlo en la pantalla de seguir.",
-            "rec.go_follow" => "Seguir a",
+            "rec.alloc_note" => "Según el capital y el riesgo que indicaste. Empieza con menos mientras estés en modo simulación.",
+            "rec.use_strategy" => "Usar esta estrategia →",
             "rec.api_first" => "Configurar primero la API del exchange",
-            "rec.aggressive.style" => "Swing en múltiples pares",
-            "rec.aggressive.why" => "Te sientes cómodo con oscilaciones mayores y buscas crecimiento — las estrategias de momentum pueden rendir más, pero espera caídas del 15%+.",
-            "rec.aggressive.risk" => "Riesgo medio-alto",
-            "rec.conservative.style" => "Arbitraje de funding rate",
-            "rec.conservative.why" => "Prefieres retornos estables y de baja volatilidad. Las estrategias delta-neutrales buscan ganancias pequeñas y consistentes, en lugar de grandes oscilaciones.",
-            "rec.conservative.risk" => "Riesgo bajo",
-            "rec.balanced.style" => "Seguidor de tendencia BTC/ETH",
-            "rec.balanced.why" => "Un seguidor de tendencia equilibrado en las principales monedas — te da exposición a la subida del cripto manteniendo las caídas moderadas.",
-            "rec.balanced.risk" => "Riesgo medio",
+            "rec.howto.title" => "Cómo usarla",
+            "rec.howto.s1" => "Conecta una clave de API solo de trading (retiros desactivados) — mira la guía de configuración abajo.",
+            "rec.howto.s2" => "Pulsa \"Usar esta estrategia\" — abre el constructor de bots ya rellenado con ella.",
+            "rec.howto.s3" => "Elige tu mercado (p. ej. BTCUSDT) y empieza en modo simulación para observarla sin riesgo primero.",
+            "rec.howto.s4" => "Cuando te sientas cómodo, desactiva el modo simulación y empieza con una asignación pequeña.",
+            "rec.aggressive.style" => "Participación en tendencia (bull market)",
+            "rec.aggressive.why" => "Te sientes cómodo con las oscilaciones y buscas crecimiento. Esta sigue tendencias alcistas confirmadas y se va a efectivo cuando la tendencia se rompe — así te unes a las subidas pero no bajas desde el techo. Aviso honesto: en un bull estable, simplemente mantener sigue ganando.",
+            "rec.aggressive.risk" => "Mayor participación",
+            "rec.conservative.style" => "Defensiva all-weather (preservación de capital)",
+            "rec.conservative.why" => "Quieres proteger el capital. Esta opera solo en tendencias alcistas y rangos tranquilos y se queda totalmente en efectivo en tendencias bajistas y chop volátil — el perfil de menor drawdown que ofrecemos. Ideal cuando prefieres perderte algo de subida antes que asumir una gran pérdida.",
+            "rec.conservative.risk" => "Menor drawdown",
+            "rec.balanced.style" => "Defensiva — lateral y alta volatilidad",
+            "rec.balanced.why" => "Un punto intermedio. Compra caídas solo en los regímenes de alta volatilidad donde la ventaja realmente existe, y ganó dinero en las caídas donde simplemente mantener perdió 50–80%. Mejor para mercados laterales, a la baja o volátiles; se queda atrás en un bull fuerte.",
+            "rec.balanced.risk" => "Defensiva / drawdown gestionado",
             _ => beginner_guide_text(Language::EnUs, key),
         },
     }
@@ -192,7 +207,9 @@ enum CapitalAns {
 
 #[derive(Clone, Copy, PartialEq)]
 struct Recommendation {
-    handle: &'static str,
+    /// Validated strategy-library template id (see src/strategy_library.rs).
+    /// Drives the "Use this strategy" deep link → /dashboard?strategy=<id>.
+    strategy_id: &'static str,
     style_key: &'static str,
     why_key: &'static str,
     suggested_alloc_usd: u32,
@@ -214,24 +231,27 @@ fn recommend(risk: RiskAns, goal: GoalAns, horizon: HorizonAns, capital: Capital
     };
 
     if aggressive && !conservative {
+        // Growth-leaning: ride uptrends, step aside when the trend breaks.
         Recommendation {
-            handle: "@momentum_lab",
+            strategy_id: "trend_participation",
             style_key: "rec.aggressive.style",
             why_key: "rec.aggressive.why",
             suggested_alloc_usd: alloc / 2,
             risk_key: "rec.aggressive.risk",
         }
     } else if conservative {
+        // Capital preservation: cash in bear trends + volatile chop.
         Recommendation {
-            handle: "@delta_neutral",
+            strategy_id: "regime_defensive",
             style_key: "rec.conservative.style",
             why_key: "rec.conservative.why",
             suggested_alloc_usd: alloc,
             risk_key: "rec.conservative.risk",
         }
     } else {
+        // Middle ground: the flagship defensive vol-gated mean-reversion.
         Recommendation {
-            handle: "@trend_machine",
+            strategy_id: "vol_gated_mean_reversion",
             style_key: "rec.balanced.style",
             why_key: "rec.balanced.why",
             suggested_alloc_usd: alloc * 3 / 4,
@@ -423,22 +443,29 @@ fn QuestionBlock(title: String, hint: String, options: Vec<(String, bool)>, on_p
 
 #[component]
 fn RecommendationBlock(rec: Recommendation, lang: Language) -> Element {
-    let copy_href = format!("/{}/trading-presets", lang.as_path());
+    // Deep link into the bot builder with this validated strategy pre-applied.
+    // The builder reads `?strategy=<id>` and fills the form (see bot_form.rs).
+    let use_href = format!("/dashboard?strategy={}", rec.strategy_id);
     let api_guide_href = format!("/{}/broker-api-guide", lang.as_path());
     let style = beginner_guide_text(lang, rec.style_key);
     let why = beginner_guide_text(lang, rec.why_key);
     let risk_label = beginner_guide_text(lang, rec.risk_key);
     let match_label = beginner_guide_text(lang, "rec.match");
-    let go_follow = beginner_guide_text(lang, "rec.go_follow");
+    let steps = [
+        beginner_guide_text(lang, "rec.howto.s1"),
+        beginner_guide_text(lang, "rec.howto.s2"),
+        beginner_guide_text(lang, "rec.howto.s3"),
+        beginner_guide_text(lang, "rec.howto.s4"),
+    ];
     rsx! {
         div { style: "display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;",
-            h2 { style: "margin: 0; font-size: 1.25rem; color: #9ef8c7;", "{match_label} {rec.handle}" }
+            h2 { style: "margin: 0; font-size: 1.25rem; color: #9ef8c7;", "{match_label} {style}" }
             span { style: "padding: 0.2rem 0.65rem; border-radius: 999px; border: 1px solid rgba(148,163,184,0.35); color: var(--text-muted); font-size: 0.78rem;",
                 "{risk_label}"
             }
         }
         p { style: "margin: 0.5rem 0 1rem; color: var(--text-secondary); font-size: 0.95rem; line-height: 1.55;",
-            "{style}. {why}"
+            "{why}"
         }
         div { style: "padding: 0.85rem 1rem; border-radius: 10px; background: rgba(0,182,133,0.08); border: 1px solid rgba(0,182,133,0.30); margin-bottom: 1rem;",
             div { style: "font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;", { beginner_guide_text(lang, "rec.alloc_label") } }
@@ -447,9 +474,20 @@ fn RecommendationBlock(rec: Recommendation, lang: Language) -> Element {
                 { beginner_guide_text(lang, "rec.alloc_note") }
             }
         }
+        // How to actually run it.
+        div { style: "margin-bottom: 1rem;",
+            div { style: "font-size: 0.92rem; font-weight: 700; color: var(--text-primary); margin-bottom: 0.5rem;",
+                { beginner_guide_text(lang, "rec.howto.title") }
+            }
+            ol { style: "margin: 0; padding-left: 1.1rem; display: flex; flex-direction: column; gap: 0.4rem; color: var(--text-secondary); font-size: 0.9rem; line-height: 1.5;",
+                for s in steps.iter() {
+                    li { "{s}" }
+                }
+            }
+        }
         div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
-            a { href: "{copy_href}", style: "padding: 0.6rem 1.1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; text-decoration: none;",
-                "{go_follow} {rec.handle} →"
+            a { href: "{use_href}", style: "padding: 0.6rem 1.1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; text-decoration: none;",
+                { beginner_guide_text(lang, "rec.use_strategy") }
             }
             // Language-prefixed path so the API tutorial loads directly without
             // hitting the auto-redirect.

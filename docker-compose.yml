@@ -8,6 +8,8 @@ services:
         # Public Cloudflare Turnstile site key, baked into pre-rendered HTML at
         # build time. Must be set or the captcha widget renders blank/invisible.
         - EQ_TURNSTILE_SITE_KEY=${EQ_TURNSTILE_SITE_KEY:-0x4AAAAAADHwLKSe157r_GKX}
+        # Public site origin for canonical/OG/hreflang URLs in pre-rendered HTML.
+        - EPOCHALQUANT_SITE_URL=${EPOCHALQUANT_SITE_URL:-https://epochalquant.cloud}
     image: epochalquant-app:latest
     environment:
       - EPOCHALQUANT_BACKEND_URL=${EPOCHALQUANT_BACKEND_URL:-http://localhost:8080}

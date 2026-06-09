@@ -21,7 +21,7 @@ use serde_json::json;
 
 const SITE_NAME: &str = "EpochalQuant Trading";
 const OG_IMAGE: &str = "/images/TradingUpscaled.jpeg";
-const DEFAULT_SITE_URL: &str = "https://epochalquant.trading";
+const DEFAULT_SITE_URL: &str = "https://epochalquant.cloud";
 // Used only when the WASM bundle isn't on disk yet (rare: SSG run before
 // `dx build` / `wasm-pack`). Real prod runs always derive the version from
 // the WASM bytes via `frontend_asset_version()` so the cache-bust string is
