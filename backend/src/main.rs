@@ -82,6 +82,8 @@ mod oauth;
 mod passwords;
 mod payouts;
 mod reseller;
+mod billing_provider;
+mod paddle_payment;
 mod shared;
 mod statistics;
 mod stripe_payment;
@@ -591,6 +593,10 @@ async fn main() {
             None
         }
     };
+    // Card billing provider selected by PAYMENT_PROVIDER (stripe|paddle). Reuses
+    // the Stripe service above so the Stripe-only endpoints (annual installments,
+    // coupon sync) share the same instance.
+    let billing_provider = billing_provider::build_billing_provider(stripe_service.clone());
     let crypto_base_url = std::env::var("APP_BASE_URL")
         .or_else(|_| std::env::var("REPLIT_DEV_DOMAIN"))
         .map(|domain| {
@@ -1490,6 +1496,7 @@ async fn main() {
         .layer(Extension(agent_url))
         .layer(Extension(bot_user_sync))
         .layer(Extension(stripe_service))
+        .layer(Extension(billing_provider))
         .layer(Extension(crypto_service))
         .layer(Extension(crypto_base_url))
         .layer(Extension(blog_service))

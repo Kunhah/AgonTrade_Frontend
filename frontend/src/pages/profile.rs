@@ -1640,7 +1640,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                     let payment_label = match payment_str.as_str() {
                                         "crypto" => "Crypto",
                                         "performance" => "Performance-based",
-                                        _ => "Card via Stripe",
+                                        _ => "Credit or debit card",
                                     };
                                     let selected_id_opt = selected_upgrade_plan.read().clone();
                                     let selected_plan_full: Option<UpgradePlan> = selected_id_opt
@@ -1726,7 +1726,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                         div { style: "display: flex; align-items: center; gap: 0.65rem;",
                                                             span { style: "display: inline-flex; align-items: center; justify-content: center; width: 2.1rem; height: 2.1rem; border-radius: 12px; background: rgba(99,102,241,0.18); color: #a5b4fc; font-weight: 800;", "💳" }
                                                             div { style: "display: grid; gap: 0.1rem;",
-                                                                strong { style: "color: var(--text-light);", "Card · Stripe" }
+                                                                strong { style: "color: var(--text-light);", "Credit or debit card" }
                                                                 span { style: "color: var(--text-muted); font-size: 0.82rem;", "Visa, Mastercard, Amex" }
                                                             }
                                                             if active_stripe { span { style: "margin-left: auto; color: var(--accent-green); font-weight: 800;", "✓" } }

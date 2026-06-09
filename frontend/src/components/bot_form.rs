@@ -1618,6 +1618,10 @@ pub fn BotForm(
     #[props(default)] on_register_credential: Option<EventHandler<String>>,
     #[props(default = Vec::<StoredCredentialOption>::new())] credentials: Vec<StoredCredentialOption>,
     #[props(default = Vec::<SupportedBrokerOption>::new())] brokers: Vec<SupportedBrokerOption>,
+    /// Optional strategy-template id to auto-apply (e.g. set by the dashboard
+    /// "Strategies" tab's "Use this strategy" button). Reactive: when it changes
+    /// to a new id, the matching template is applied once the catalog has loaded.
+    #[props(default)] preset: Option<ReadOnlySignal<Option<String>>>,
 ) -> Element {
     let language_ctx = use_context::<Signal<Language>>();
     let language = *language_ctx.read();
@@ -1657,6 +1661,28 @@ pub fn BotForm(
             }
         }
     });
+    // Reactive `preset` prop (dashboard "Strategies" tab → "Use this strategy"):
+    // apply whenever it changes to a new id, even after the user has applied
+    // another template. `last_preset` makes it idempotent per distinct value so
+    // it never fights the user's manual in-form picks.
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut last_preset = use_signal(String::new);
+        use_effect(move || {
+            let Some(sig) = preset else { return };
+            let want = sig.read().clone().unwrap_or_default();
+            if want.is_empty() || want == *last_preset.read() {
+                return;
+            }
+            let lib = strategy_library.read();
+            let Some(list) = lib.as_ref() else { return };
+            if let Some(tpl) = list.iter().find(|t| t.id == want).cloned() {
+                form.with_mut(|f| apply_strategy_template(f, &tpl));
+                applied_template.set(tpl.id);
+                last_preset.set(want);
+            }
+        });
+    }
     let mut advanced_payload = use_signal(|| {
         // Seed the textarea with the lenient default so users see a real
         // example instead of "{}". The research buttons treat "{}" as

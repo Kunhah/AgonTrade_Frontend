@@ -22,6 +22,7 @@ use crate::components::bot_form::{
     BotForm, BotResearchKind, BotResearchRequest, StatusKind, StoredCredentialOption,
     SupportedBrokerOption,
 };
+use crate::components::strategy_presets::BuiltInStrategiesSection;
 use crate::components::live_candle_graph::{BotRealtimeSnapshot, DataSource, LiveCandleGraph};
 use crate::components::market_data::MarketDataWidget;
 use crate::components::org_panel::OrgPanel;
@@ -2988,6 +2989,10 @@ pub fn DashboardPage(lang: Language) -> Element {
     let mut publish_bot_risk = use_signal(|| "medium".to_string());
     let publish_bot_busy = use_signal(|| false);
     let mut active_workspace = use_signal(|| "build".to_string());
+    // Strategy-template id chosen from the "Strategies" workspace's
+    // "Use this strategy" button; passed to the build-workspace BotForm, which
+    // applies it. None until the user picks one.
+    let mut pending_strategy = use_signal(|| Option::<String>::None);
     let mut chart_interval = use_signal(|| "5m".to_string());
 
     let create_notice = use_signal(|| Option::<String>::None);
@@ -4976,6 +4981,37 @@ pub fn DashboardPage(lang: Language) -> Element {
                     // the picker would appear blank on cold loads despite the
                     // user already having connected brokers.
                     brokers: displayed_broker_options.clone(),
+                    // "Strategies" tab → "Use this strategy" sets this; the form
+                    // applies the matching validated template.
+                    preset: ReadOnlySignal::from(pending_strategy),
+                }
+            }
+        }
+    } else if workspace_key == "strategies" {
+        rsx! {
+            div {
+                div { class: "dex-section-title", style: "margin-bottom: 0.65rem;", "Strategy presets" }
+                BuiltInStrategiesSection {
+                    lang: language,
+                    on_use: {
+                        let mut pending_strategy = pending_strategy;
+                        let mut active_workspace = active_workspace;
+                        move |id: String| {
+                            pending_strategy.set(Some(id));
+                            active_workspace.set("build".to_string());
+                        }
+                    },
+                }
+                div { style: "margin-top: 1.5rem; padding: 1rem; border: 1px solid rgba(148,163,184,0.18); border-radius: 12px; background: rgba(15,23,42,0.45);",
+                    h3 { style: "margin: 0 0 0.35rem; font-size: 1.05rem;", "New here? Start with the beginner guide" }
+                    p { style: "margin: 0 0 0.6rem; color: var(--text-muted); font-size: 0.9rem;",
+                        "Walks you through risk, what these strategies do and don't do, and which preset fits "
+                        "the market you're trading — in a couple of minutes." }
+                    a {
+                        href: "/beginner-guide",
+                        style: "display: inline-block; padding: 0.55rem 1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 600; text-decoration: none; font-size: 0.9rem;",
+                        "Open the beginner guide →"
+                    }
                 }
             }
         }
@@ -6322,6 +6358,22 @@ pub fn DashboardPage(lang: Language) -> Element {
                                     },
                                     FeaturedLeadersLoadStatus::Loaded => {
                                         let leaders: Vec<PublicLeader> = featured_leaders_data.read().clone();
+                                        if leaders.is_empty() {
+                                            // No public strategies are published. We deliberately
+                                            // ship zero rather than list configs that don't survive
+                                            // strict out-of-sample (walk-forward) validation — so
+                                            // show an honest empty state instead of an error.
+                                            rsx! {
+                                                div { style: "grid-column: 1 / -1; padding: 1.25rem 1.4rem; text-align: center; color: rgba(148,163,184,0.9); font-size: 0.88rem; line-height: 1.55; border: 1px solid rgba(148,163,184,0.20); background: rgba(15,23,42,0.45); border-radius: 12px;",
+                                                    div { style: "color: var(--text-primary); font-weight: 700; font-size: 0.95rem; margin-bottom: 0.35rem;",
+                                                        "No strategies published right now"
+                                                    }
+                                                    div { style: "max-width: 34rem; margin: 0 auto;",
+                                                        "We only list copy-trade strategies that pass strict out-of-sample (walk-forward) validation. None currently qualify — we'd rather show nothing than promise returns we can't stand behind. The manual copy tools below still work."
+                                                    }
+                                                }
+                                            }
+                                        } else {
                                         rsx! {
                                             for leader in leaders.into_iter() {
                                                 {
@@ -6535,6 +6587,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                     }
                                                 }
                                             }
+                                        }
                                         }
                                     }
                                 }
@@ -8455,6 +8508,15 @@ pub fn DashboardPage(lang: Language) -> Element {
                         button {
                             r#type: "button",
                             role: "tab",
+                            "aria-selected": workspace_key == "strategies",
+                            class: if workspace_key == "strategies" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
+                            onclick: move |_| active_workspace.set("strategies".to_string()),
+                            i { class: "fas fa-layer-group", style: "margin-right: 0.45rem; opacity: 0.85;" }
+                            "Strategies"
+                        }
+                        button {
+                            r#type: "button",
+                            role: "tab",
                             "aria-selected": workspace_key == "brokers",
                             class: if workspace_key == "brokers" { "dex-workspace-tab active" } else { "dex-workspace-tab" },
                             onclick: move |_| active_workspace.set("brokers".to_string()),
@@ -8680,7 +8742,16 @@ impl PublicLeader {
 
 #[cfg(target_arch = "wasm32")]
 async fn fetch_public_leaders() -> Result<Vec<PublicLeader>, String> {
-    grpc_json("GET", "/api/public/trading-presets/sources", None).await
+    // Fetch raw bytes rather than going through grpc_json so that an empty
+    // body — which the serving layer can hand back when zero public copy
+    // strategies are published — degrades to an empty list instead of a
+    // "expected value at line 1 column 1" JSON parse error. Whitespace-only
+    // bodies are treated the same. A real `[]` still parses normally.
+    let bytes = grpc_bytes("GET", "/api/public/trading-presets/sources").await?;
+    if bytes.iter().all(|b| b.is_ascii_whitespace()) {
+        return Ok(Vec::new());
+    }
+    serde_json::from_slice(&bytes).map_err(|e| format!("{e}"))
 }
 
 /// rust_decimal serializes via Display (string) by default; the backend

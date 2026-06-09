@@ -3,7 +3,7 @@ use axum::{
     Router,
 };
 
-use crate::{crypto_payment, stripe_payment};
+use crate::{billing_provider, crypto_payment, stripe_payment};
 
 pub fn public_routes() -> Router {
     Router::new()
@@ -28,7 +28,10 @@ pub fn public_routes() -> Router {
             "/api/payment/crypto/status/{invoice_id}",
             get(crypto_payment::crypto_status),
         )
-        .route("/api/payment/webhook", post(stripe_payment::handle_webhook))
+        .route(
+            "/api/payment/webhook",
+            post(billing_provider::handle_provider_webhook),
+        )
         .route(
             "/api/payment/annual-installments/status",
             get(stripe_payment::annual_installment_status),

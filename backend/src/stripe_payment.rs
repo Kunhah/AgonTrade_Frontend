@@ -1,11 +1,11 @@
-use crate::affiliate::AffiliateService;
-use crate::affiliate_commissions::record_affiliate_commissions;
 use crate::auth::{AuthService, UserIdentity};
+use crate::billing_provider::{
+    month_from_unix, ActivationData, BillingError, BillingEvent, BillingProvider, CheckoutContext,
+    CheckoutOutcome, ParsedWebhookEvent, RecurringData,
+};
 use crate::bot_user_sync::BotUserSyncService;
-use crate::business_metrics::{BusinessMetricsService, MetricsDelta};
 use crate::coupons::{Coupon, CouponService, CouponUpdateRequest, CouponUpsertRequest};
 use crate::crypto_payment::{CryptoGatewayError, CryptoInvoiceResponse, CryptoPaymentService};
-use crate::email_service::EmailService;
 use crate::reseller::{ResellerPurchaseQuote, ResellerService};
 use axum::http::HeaderMap;
 use axum::{
@@ -14,7 +14,6 @@ use axum::{
     response::IntoResponse,
     Extension,
 };
-use chrono::Datelike;
 use futures::future::BoxFuture;
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
@@ -253,7 +252,7 @@ struct ResolvedStripeCheckout {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum PricingRegion {
+pub enum PricingRegion {
     GlobalUsd,
     BrazilBrl,
     MexicoMxn,
@@ -994,7 +993,7 @@ enum GatewayKind {
 }
 
 #[derive(Debug, Clone)]
-struct ResellerCheckout {
+pub struct ResellerCheckout {
     reseller_id: String,
     link_id: String,
     price_cents: i64,
@@ -1010,80 +1009,399 @@ fn resolve_gateway(payment_method: Option<&str>) -> GatewayKind {
     }
 }
 
-trait PaymentGateway {
-    fn create_payment<'a>(
-        &'a self,
-        request: &'a CreateCheckoutRequest,
-        coupon_service: &'a CouponService,
-    ) -> BoxFuture<'a, Result<PaymentResponse, CryptoGatewayError>>;
+/// Stripe implementation of [`BillingProvider`]. A thin adapter over the
+/// existing `StripeService` and the free functions in this module.
+pub struct StripeProvider {
+    service: Arc<StripeService>,
 }
 
-struct StripeGateway {
-    stripe_service: Arc<StripeService>,
-}
-
-impl StripeGateway {
-    fn new(stripe_service: Arc<StripeService>) -> Self {
-        Self { stripe_service }
+impl StripeProvider {
+    pub fn new(service: Arc<StripeService>) -> Self {
+        Self { service }
     }
 }
 
-impl PaymentGateway for StripeGateway {
-    fn create_payment<'a>(
+fn map_status_to_billing(status: StatusCode) -> BillingError {
+    match status {
+        StatusCode::BAD_REQUEST => {
+            BillingError::bad_request("Invalid Stripe price or promotion code")
+        }
+        StatusCode::SERVICE_UNAVAILABLE => {
+            BillingError::upstream("Card payments are temporarily unavailable for this plan")
+        }
+        StatusCode::UNAUTHORIZED => BillingError::Unauthorized,
+        _ => BillingError::internal("Failed to prepare Stripe checkout"),
+    }
+}
+
+impl BillingProvider for StripeProvider {
+    fn name(&self) -> &'static str {
+        "stripe"
+    }
+
+    fn create_checkout<'a>(
         &'a self,
-        request: &'a CreateCheckoutRequest,
-        coupon_service: &'a CouponService,
-    ) -> BoxFuture<'a, Result<PaymentResponse, CryptoGatewayError>> {
+        ctx: &'a CheckoutContext<'a>,
+    ) -> BoxFuture<'a, Result<CheckoutOutcome, BillingError>> {
         Box::pin(async move {
-            let (session_id, url) = stripe_create_checkout(
-                &self.stripe_service,
-                coupon_service,
-                request,
-                PricingRegion::GlobalUsd,
-                None,
-                None,
+            let resolved = resolve_stripe_checkout(
+                &self.service,
+                ctx.coupon_service,
+                ctx.request,
+                ctx.region,
+                ctx.reseller,
             )
             .await
-            .map_err(|_| CryptoGatewayError::internal("Stripe checkout failed"))?;
-            Ok(PaymentResponse {
-                id: session_id,
-                url,
-                gateway: "stripe".to_string(),
-                crypto_invoice: None,
-            })
+            .map_err(map_status_to_billing)?;
+
+            if resolved.discount.fully_discounted {
+                let response = complete_zero_amount_checkout(
+                    &self.service.success_url,
+                    ctx.auth_service,
+                    ctx.bot_user_sync,
+                    ctx.request,
+                    ctx.identity,
+                    ctx.reseller,
+                )
+                .await
+                .map_err(BillingError::internal)?;
+                return Ok(CheckoutOutcome::ProvisionedFree {
+                    id: response.id,
+                    url: response.url,
+                });
+            }
+
+            let (id, url) = stripe_create_checkout(
+                &self.service,
+                ctx.coupon_service,
+                ctx.request,
+                ctx.region,
+                Some(ctx.identity),
+                ctx.reseller,
+            )
+            .await
+            .map_err(|_| BillingError::internal("Stripe checkout failed"))?;
+            Ok(CheckoutOutcome::Hosted { id, url })
         })
+    }
+
+    fn parse_webhook<'a>(
+        &'a self,
+        headers: &'a HeaderMap,
+        body: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<ParsedWebhookEvent>, BillingError>> {
+        Box::pin(async move { self.parse_stripe_webhook(headers, body).await })
+    }
+
+    fn billing_portal_url<'a>(
+        &'a self,
+        email: &'a str,
+    ) -> BoxFuture<'a, Result<String, BillingError>> {
+        Box::pin(async move { self.stripe_billing_portal_url(email).await })
+    }
+}
+
+impl StripeProvider {
+    async fn stripe_billing_portal_url(&self, email: &str) -> Result<String, BillingError> {
+        let mut customer_params = ListCustomers::new();
+        customer_params.email = Some(email);
+        customer_params.limit = Some(10);
+        let customers = Customer::list(&self.service.client, &customer_params)
+            .await
+            .map_err(|e| BillingError::upstream(format!("Stripe customer lookup failed: {e}")))?;
+        let customer = customers
+            .data
+            .into_iter()
+            .find(|customer| customer.email.as_deref() == Some(email))
+            .ok_or_else(|| BillingError::bad_request("No Stripe customer for this account"))?;
+
+        let mut params = CreateBillingPortalSession::new(customer.id);
+        let return_url = format!(
+            "{}/en-us/profile",
+            self.service.app_base_url.trim_end_matches('/')
+        );
+        params.return_url = Some(&return_url);
+        let session = BillingPortalSession::create(&self.service.client, params)
+            .await
+            .map_err(|e| BillingError::upstream(format!("Stripe portal session failed: {e}")))?;
+        Ok(session.url)
+    }
+
+    async fn parse_stripe_webhook(
+        &self,
+        headers: &HeaderMap,
+        body: &str,
+    ) -> Result<Vec<ParsedWebhookEvent>, BillingError> {
+        let signature = headers
+            .get("stripe-signature")
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| BillingError::bad_request("Missing stripe-signature header"))?;
+
+        let event = Webhook::construct_event(body, signature, &self.service.webhook_secret)
+            .map_err(|e| {
+                tracing::error!("Webhook validation error: {:?}", e);
+                BillingError::bad_request("Invalid webhook signature")
+            })?;
+
+        let id = event.id.to_string();
+        let month = month_from_unix(event.created);
+        let kind = self.translate_stripe_event(event).await?;
+        Ok(vec![ParsedWebhookEvent { id, month, kind }])
+    }
+
+    async fn translate_stripe_event(
+        &self,
+        event: stripe::Event,
+    ) -> Result<BillingEvent, BillingError> {
+        match event.type_ {
+            EventType::CheckoutSessionCompleted => {
+                let EventObject::CheckoutSession(session) = event.data.object else {
+                    return Ok(BillingEvent::Ignored);
+                };
+                let meta = |k: &str| {
+                    session
+                        .metadata
+                        .as_ref()
+                        .and_then(|m| m.get(k))
+                        .map(|s| s.to_string())
+                };
+                if meta("checkout_kind").unwrap_or_default() == "reseller_bulk_purchase" {
+                    return Ok(BillingEvent::ResellerBulkPurchase {
+                        session_id: session.id.to_string(),
+                        amount_cents: session.amount_total.unwrap_or(0),
+                    });
+                }
+
+                let billing_period =
+                    meta("billing_period").unwrap_or_else(|| "monthly".to_string());
+                let amount_total_cents = session.amount_total;
+                let monthly_amount = {
+                    let amount = amount_total_cents.unwrap_or(0) as f64 / 100.0;
+                    if billing_period == "annual" || billing_period == "annual_installments" {
+                        amount / 12.0
+                    } else {
+                        amount
+                    }
+                };
+
+                // Stamp commitment_start_date for annual-installment plans so the
+                // cancel/resume endpoints can compute the 12-month boundary. This
+                // is a Stripe-side write that needs the client, so it happens here
+                // during parsing (re-running on a retry is idempotent).
+                let annual_installment_plan = meta("annual_installment_plan")
+                    .map(|v| v == "true")
+                    .unwrap_or(false);
+                if annual_installment_plan {
+                    if let Some(subscription_id) =
+                        session.subscription.as_ref().map(|s| s.id().to_string())
+                    {
+                        self.stamp_commitment_start(&subscription_id).await?;
+                    }
+                }
+
+                Ok(BillingEvent::SubscriptionActivated(ActivationData {
+                    email: session
+                        .customer_details
+                        .as_ref()
+                        .and_then(|d| d.email.clone())
+                        .or_else(|| meta("user_email").filter(|v| !v.is_empty())),
+                    tier_number: meta("tier").and_then(|t| t.parse::<i32>().ok()).unwrap_or(0),
+                    tier_name: meta("tier_name").unwrap_or_else(|| "EpochalQuant Plan".to_string()),
+                    tier_label: meta("tier_name").unwrap_or_else(|| "Unknown".to_string()),
+                    billing_period,
+                    amount_total_cents,
+                    coupon_code: meta("coupon_code").filter(|s| !s.is_empty()),
+                    coupon_percent: meta("coupon_discount_percent")
+                        .and_then(|s| s.parse::<i32>().ok()),
+                    monthly_amount,
+                    reseller_id: meta("reseller_id").filter(|s| !s.is_empty()),
+                    reseller_link_id: meta("reseller_link_id").filter(|s| !s.is_empty()),
+                    subscription_ref: session.subscription.as_ref().map(|s| s.id().to_string()),
+                }))
+            }
+            EventType::InvoicePaid | EventType::InvoicePaymentSucceeded => {
+                let EventObject::Invoice(invoice) = event.data.object else {
+                    return Ok(BillingEvent::Ignored);
+                };
+                // Pre-tax basis for revenue + affiliate/reseller commissions.
+                // With Stripe Tax (automatic_tax, tax-exclusive) `amount_paid`/
+                // `total` include collected tax that we remit and never keep, so
+                // commissions must be computed on the amount net of tax — which
+                // also matches the pre-tax basis used at activation
+                // (`monthly_amount_decimal`). `tax` is 0 on untaxed invoices, so
+                // this is a no-op where Stripe Tax is disabled.
+                let gross = invoice.amount_paid.or(invoice.total).unwrap_or(0);
+                let amount = (gross - invoice.tax.unwrap_or(0)).max(0);
+                let sub_meta = |k: &str| {
+                    invoice
+                        .subscription_details
+                        .as_ref()
+                        .and_then(|d| d.metadata.as_ref())
+                        .and_then(|m| m.get(k).cloned())
+                        .filter(|v| !v.is_empty())
+                        .or_else(|| {
+                            invoice
+                                .metadata
+                                .as_ref()
+                                .and_then(|m| m.get(k).cloned())
+                                .filter(|v| !v.is_empty())
+                        })
+                };
+                Ok(BillingEvent::RecurringPaymentSucceeded(RecurringData {
+                    email: invoice.customer_email.clone(),
+                    amount_cents: amount,
+                    tier_label: sub_meta("tier_name"),
+                    affiliate_address: sub_meta("affiliate_address"),
+                    subscription_id: invoice.subscription.as_ref().map(|s| format!("{:?}", s)),
+                    reseller_id: sub_meta("reseller_id"),
+                    reseller_link_id: sub_meta("reseller_link_id"),
+                }))
+            }
+            EventType::CustomerSubscriptionDeleted => {
+                let EventObject::Subscription(subscription) = event.data.object else {
+                    return Ok(BillingEvent::Ignored);
+                };
+                Ok(BillingEvent::SubscriptionCanceled {
+                    email: subscription
+                        .metadata
+                        .get("user_email")
+                        .filter(|v| !v.is_empty())
+                        .cloned(),
+                    monthly_amount: monthly_amount_from_metadata(&subscription.metadata),
+                })
+            }
+            EventType::CustomerSubscriptionUpdated => {
+                let EventObject::Subscription(subscription) = event.data.object else {
+                    return Ok(BillingEvent::Ignored);
+                };
+                let current_status = format!("{:?}", subscription.status).to_lowercase();
+                let previous_status = event
+                    .data
+                    .previous_attributes
+                    .as_ref()
+                    .and_then(|value| value.get("status"))
+                    .and_then(|value| value.as_str())
+                    .map(|value| value.to_lowercase());
+                if current_status == "active"
+                    && matches!(
+                        previous_status.as_deref(),
+                        Some("canceled") | Some("unpaid") | Some("past_due") | Some("paused")
+                    )
+                {
+                    Ok(BillingEvent::SubscriptionReactivated {
+                        monthly_amount: monthly_amount_from_metadata(&subscription.metadata),
+                    })
+                } else {
+                    Ok(BillingEvent::Ignored)
+                }
+            }
+            EventType::ChargeRefunded => {
+                let EventObject::Charge(charge) = event.data.object else {
+                    return Ok(BillingEvent::Ignored);
+                };
+                let email = charge
+                    .metadata
+                    .get("user_email")
+                    .filter(|v| !v.is_empty())
+                    .cloned()
+                    .or_else(|| charge.receipt_email.clone())
+                    .or_else(|| charge.billing_details.email.clone())
+                    .filter(|v| !v.is_empty());
+                Ok(BillingEvent::Refunded {
+                    email,
+                    full: charge.refunded,
+                    refunded_cents: charge.amount_refunded,
+                    monthly_amount: monthly_amount_from_metadata(&charge.metadata),
+                })
+            }
+            EventType::ChargeDisputeCreated => {
+                let EventObject::Dispute(dispute) = event.data.object else {
+                    return Ok(BillingEvent::Ignored);
+                };
+                let email = self.resolve_dispute_email(&dispute).await;
+                Ok(BillingEvent::DisputeOpened {
+                    email,
+                    amount_cents: dispute.amount,
+                    monthly_amount: monthly_amount_from_metadata(&dispute.metadata),
+                })
+            }
+            EventType::ChargeDisputeClosed => {
+                let EventObject::Dispute(dispute) = event.data.object else {
+                    return Ok(BillingEvent::Ignored);
+                };
+                let won = matches!(dispute.status, DisputeStatus::Won);
+                let email = if won {
+                    self.resolve_dispute_email(&dispute).await
+                } else {
+                    None
+                };
+                Ok(BillingEvent::DisputeClosed { email, won })
+            }
+            other => {
+                tracing::info!("Unhandled Stripe event type: {:?}", other);
+                Ok(BillingEvent::Ignored)
+            }
+        }
+    }
+
+    async fn stamp_commitment_start(&self, subscription_id: &str) -> Result<(), BillingError> {
+        let subscription_id_typed = subscription_id
+            .parse()
+            .map_err(|_| BillingError::internal("Invalid subscription id"))?;
+        let subscription =
+            Subscription::retrieve(&self.service.client, &subscription_id_typed, &[])
+                .await
+                .map_err(|e| {
+                    BillingError::upstream(format!("retrieve installment subscription: {e}"))
+                })?;
+        let mut metadata = subscription.metadata.clone();
+        metadata.insert(
+            "commitment_start_date".to_string(),
+            subscription.start_date.to_string(),
+        );
+        let mut update = UpdateSubscription::new();
+        update.metadata = Some(metadata);
+        Subscription::update(&self.service.client, &subscription_id_typed, update)
+            .await
+            .map_err(|e| BillingError::upstream(format!("stamp commitment_start_date: {e}")))?;
+        Ok(())
+    }
+
+    async fn resolve_dispute_email(&self, dispute: &stripe::Dispute) -> Option<String> {
+        if let Some(email) = dispute
+            .metadata
+            .get("user_email")
+            .filter(|v| !v.is_empty())
+            .cloned()
+        {
+            return Some(email);
+        }
+        let charge_id = dispute.charge.id();
+        match Charge::retrieve(&self.service.client, &charge_id, &[]).await {
+            Ok(charge) => charge
+                .metadata
+                .get("user_email")
+                .filter(|v| !v.is_empty())
+                .cloned()
+                .or_else(|| charge.receipt_email.clone())
+                .or_else(|| charge.billing_details.email.clone())
+                .filter(|v| !v.is_empty()),
+            Err(err) => {
+                tracing::error!(
+                    "dispute: failed to retrieve charge {} (dispute {}): {}",
+                    charge_id,
+                    dispute.id,
+                    err
+                );
+                None
+            }
+        }
     }
 }
 
 struct CryptoGatewayService {
     crypto_service: Arc<CryptoPaymentService>,
     base_url: String,
-}
-
-impl PaymentGateway for CryptoGatewayService {
-    fn create_payment<'a>(
-        &'a self,
-        request: &'a CreateCheckoutRequest,
-        coupon_service: &'a CouponService,
-    ) -> BoxFuture<'a, Result<PaymentResponse, CryptoGatewayError>> {
-        Box::pin(async move {
-            let invoice = crypto_create_invoice(
-                coupon_service,
-                request,
-                &self.crypto_service,
-                &self.base_url,
-                None,
-                None,
-            )
-            .await?;
-            Ok(PaymentResponse {
-                id: invoice.invoice_id.clone(),
-                url: invoice.payment_uri.clone(),
-                gateway: "crypto".to_string(),
-                crypto_invoice: Some(invoice),
-            })
-        })
-    }
 }
 
 impl CryptoGatewayService {
@@ -1263,7 +1581,7 @@ pub async fn delete_coupon(
     Ok(StatusCode::NO_CONTENT)
 }
 
-fn get_tier_price(tier: &str, billing_period: &str) -> (i64, &'static str, i32) {
+pub fn get_tier_price(tier: &str, billing_period: &str) -> (i64, &'static str, i32) {
     match (tier, billing_period) {
         ("free", _) | ("starter", _) => (0, "Starter", 0),
         ("basic", "monthly") => (2770, "Basic", 1),
@@ -1287,18 +1605,17 @@ fn get_tier_price(tier: &str, billing_period: &str) -> (i64, &'static str, i32) 
 }
 
 pub async fn create_checkout_session(
-    Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
+    Extension(provider): Extension<Option<Arc<dyn BillingProvider>>>,
     Extension(coupon_service): Extension<Arc<CouponService>>,
-    Extension(_affiliate_service): Extension<Arc<AffiliateService>>,
     Extension(auth_service): Extension<Arc<AuthService>>,
     Extension(bot_user_sync): Extension<Option<Arc<BotUserSyncService>>>,
     Extension(reseller_service): Extension<Arc<ResellerService>>,
     headers: HeaderMap,
     Json(request): Json<CreateCheckoutRequest>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    let stripe_service = stripe_service.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let provider = provider.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let identity = require_user_identity(&auth_service, &headers, &request).await?;
-    let pricing_region = detect_pricing_region(&headers, Some(&request));
+    let region = detect_pricing_region(&headers, Some(&request));
     let reseller_checkout = resolve_reseller_checkout(
         Some(reseller_service.as_ref()),
         Some(auth_service.as_ref()),
@@ -1307,46 +1624,25 @@ pub async fn create_checkout_session(
         request.reseller_token.as_deref(),
     )
     .await?;
-    let resolved_checkout = resolve_stripe_checkout(
-        &stripe_service,
-        coupon_service.as_ref(),
-        &request,
-        pricing_region,
-        reseller_checkout.as_ref(),
-    )
-    .await?;
-    if resolved_checkout.discount.fully_discounted {
-        let response = complete_zero_amount_checkout(
-            &stripe_service.success_url,
-            auth_service.as_ref(),
-            bot_user_sync.as_deref(),
-            &request,
-            &identity,
-            reseller_checkout.as_ref(),
-        )
+    let ctx = CheckoutContext {
+        request: &request,
+        identity: &identity,
+        region,
+        reseller: reseller_checkout.as_ref(),
+        coupon_service: coupon_service.as_ref(),
+        auth_service: auth_service.as_ref(),
+        bot_user_sync: bot_user_sync.as_deref(),
+    };
+    let outcome = provider
+        .create_checkout(&ctx)
         .await
-        .map_err(|err| {
-            tracing::error!("Zero-amount checkout provisioning failed: {}", err);
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
-        return Ok(Json(CheckoutResponse {
-            session_id: response.id,
-            url: response.url,
-        }));
-    }
-    let (session_id, url) = stripe_create_checkout(
-        &stripe_service,
-        coupon_service.as_ref(),
-        &request,
-        pricing_region,
-        Some(&identity),
-        reseller_checkout.as_ref(),
-    )
-    .await?;
-
-    let response = CheckoutResponse { session_id, url };
-
-    Ok(Json(response))
+        .map_err(crate::billing_provider::map_billing_error)?;
+    let (session_id, url) = match outcome {
+        CheckoutOutcome::Hosted { id, url } | CheckoutOutcome::ProvisionedFree { id, url } => {
+            (id, url)
+        }
+    };
+    Ok(Json(CheckoutResponse { session_id, url }))
 }
 
 #[derive(Debug, Serialize)]
@@ -1563,837 +1859,23 @@ pub async fn resume_annual_installments(
 }
 
 pub async fn create_billing_portal_session(
-    Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
+    Extension(provider): Extension<Option<Arc<dyn BillingProvider>>>,
     Extension(auth_service): Extension<Arc<AuthService>>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, StatusCode> {
-    let stripe_service = stripe_service.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let provider = provider.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let token = extract_auth_token_from_headers(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
     let identity = auth_service
         .get_user_identity(&token)
         .await
         .map_err(|_| StatusCode::UNAUTHORIZED)?;
-
-    let mut customer_params = ListCustomers::new();
-    customer_params.email = Some(&identity.email);
-    customer_params.limit = Some(10);
-    let customers = Customer::list(&stripe_service.client, &customer_params)
+    let url = provider
+        .billing_portal_url(&identity.email)
         .await
-        .map_err(|_| StatusCode::BAD_GATEWAY)?;
-    let customer = customers
-        .data
-        .into_iter()
-        .find(|customer| customer.email.as_deref() == Some(identity.email.as_str()))
-        .ok_or(StatusCode::NOT_FOUND)?;
-
-    let mut params = CreateBillingPortalSession::new(customer.id);
-    let return_url = format!(
-        "{}/en-us/profile",
-        stripe_service.app_base_url.trim_end_matches('/')
-    );
-    params.return_url = Some(&return_url);
-    let session = BillingPortalSession::create(&stripe_service.client, params)
-        .await
-        .map_err(|_| StatusCode::BAD_GATEWAY)?;
-
-    Ok(Json(BillingPortalResponse { url: session.url }))
+        .map_err(crate::billing_provider::map_billing_error)?;
+    Ok(Json(BillingPortalResponse { url }))
 }
 
-#[derive(Debug, Serialize, Deserialize)]
-pub struct WebhookEvent {
-    pub event_type: String,
-    pub customer_id: Option<String>,
-    pub subscription_id: Option<String>,
-    pub tier: Option<i32>,
-}
-
-pub async fn handle_webhook(
-    Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
-    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
-    Extension(reseller_service): Extension<Arc<ResellerService>>,
-    Extension(email_service): Extension<Arc<EmailService>>,
-    Extension(notification_service): Extension<
-        Arc<crate::notification_service::NotificationService>,
-    >,
-    Extension(auth_service): Extension<Arc<AuthService>>,
-    Extension(bot_user_sync): Extension<Option<Arc<BotUserSyncService>>>,
-    Extension(business_metrics): Extension<Arc<BusinessMetricsService>>,
-    headers: axum::http::HeaderMap,
-    body: String,
-) -> Result<impl IntoResponse, StatusCode> {
-    let stripe_service = stripe_service.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
-
-    let signature = headers
-        .get("stripe-signature")
-        .and_then(|v| v.to_str().ok())
-        .ok_or(StatusCode::BAD_REQUEST)?;
-
-    let event = Webhook::construct_event(&body, signature, &stripe_service.webhook_secret)
-        .map_err(|e| {
-            tracing::error!("Webhook validation error: {:?}", e);
-            StatusCode::BAD_REQUEST
-        })?;
-
-    // Stripe retries webhooks on non-2xx responses; claim the event_id so side-effects
-    // (tier provisioning, emails, affiliate payouts) run at most once per event.
-    let event_id = event.id.to_string();
-    let claimed = business_metrics
-        .try_claim_webhook_event(&event_id)
-        .await
-        .map_err(|err| {
-            tracing::error!("Failed to claim Stripe webhook event {}: {}", event_id, err);
-            StatusCode::INTERNAL_SERVER_ERROR
-        })?;
-    if !claimed {
-        tracing::info!("Skipping duplicate Stripe webhook event: {}", event_id);
-        return Ok(StatusCode::OK);
-    }
-
-    let event_month = month_from_unix(event.created);
-    let outcome: Result<StatusCode, StatusCode> = async {
-        match event.type_ {
-            EventType::CheckoutSessionCompleted => {
-                if let EventObject::CheckoutSession(session) = event.data.object {
-                    let checkout_kind = session
-                        .metadata
-                        .as_ref()
-                        .and_then(|m| m.get("checkout_kind"))
-                        .map(|v| v.as_str())
-                        .unwrap_or_default();
-                    if checkout_kind == "reseller_bulk_purchase" {
-                        let session_id = session.id.to_string();
-                        let amount_cents = session.amount_total.unwrap_or(0);
-                        if let Err(err) = reseller_service
-                            .finalize_purchase_session(&session_id, amount_cents)
-                            .await
-                        {
-                            tracing::error!(
-                                "Failed to finalize reseller bulk purchase session {}: {}",
-                                session_id,
-                                err
-                            );
-                        }
-                        return Ok(StatusCode::OK);
-                    }
-
-                    // For customer subscriptions via a reseller link, consume the credit
-                    // and record the initial sale at checkout time rather than waiting for
-                    // the first InvoicePaid event. record_subscription_payment is idempotent
-                    // via mark_subscription_if_new, so a duplicate call from InvoicePaid is safe.
-                    let reseller_id_from_session = session
-                        .metadata
-                        .as_ref()
-                        .and_then(|m| m.get("reseller_id"))
-                        .map(|s| s.to_string())
-                        .filter(|s| !s.is_empty());
-                    if let Some(reseller_id) = reseller_id_from_session.as_ref() {
-                        let link_id = session
-                            .metadata
-                            .as_ref()
-                            .and_then(|m| m.get("reseller_link_id"))
-                            .and_then(|value| Uuid::parse_str(value).ok());
-                        let amount_cents = session.amount_total.unwrap_or(0);
-                        let user_email = session
-                            .customer_details
-                            .as_ref()
-                            .and_then(|d| d.email.clone())
-                            .or_else(|| {
-                                session
-                                    .metadata
-                                    .as_ref()
-                                    .and_then(|m| m.get("user_email").cloned())
-                                    .filter(|value| !value.is_empty())
-                            });
-                        let subscription_ref =
-                            session.subscription.as_ref().map(|s| s.id().to_string());
-                        if let Err(err) = reseller_service
-                            .record_subscription_payment(
-                                reseller_id,
-                                link_id,
-                                amount_cents,
-                                user_email,
-                                subscription_ref,
-                            )
-                            .await
-                        {
-                            tracing::error!(
-                                "Failed to record reseller sale on checkout for {}: {}",
-                                reseller_id,
-                                err
-                            );
-                        }
-                    }
-
-                    let tier = session
-                        .metadata
-                        .as_ref()
-                        .and_then(|m| m.get("tier"))
-                        .and_then(|t| t.parse::<i32>().ok())
-                        .unwrap_or(0);
-
-                    let customer_id = session.customer.as_ref().map(|c| format!("{:?}", c));
-                    let subscription_id = session.subscription.as_ref().map(|s| format!("{:?}", s));
-                    let subscription_id_for_update =
-                        session.subscription.as_ref().map(|s| s.id().to_string());
-                    let customer_email = session
-                        .customer_details
-                        .as_ref()
-                        .and_then(|d| d.email.clone())
-                        .or_else(|| {
-                            session
-                                .metadata
-                                .as_ref()
-                                .and_then(|m| m.get("user_email").cloned())
-                                .filter(|value| !value.is_empty())
-                        });
-
-                    if let Some(email) = customer_email.clone() {
-                        if let Err(err) = auth_service
-                            .set_subscription_tier_by_email(&email, tier, "stripe", None)
-                            .await
-                        {
-                            tracing::error!("auth tier provisioning failed for {}: {}", email, err);
-                            return Err(StatusCode::INTERNAL_SERVER_ERROR);
-                        }
-                        if let Some(sync) = bot_user_sync.as_ref() {
-                            if let Err(err) =
-                                sync.set_subscription_tier_by_email(&email, tier).await
-                            {
-                                tracing::error!(
-                                    "bot tier provisioning failed for {}: {}",
-                                    email,
-                                    err
-                                );
-                                return Err(StatusCode::INTERNAL_SERVER_ERROR);
-                            }
-                        }
-
-                        let tier_name = session
-                            .metadata
-                            .as_ref()
-                            .and_then(|m| m.get("tier_name"))
-                            .map(|s| s.as_str())
-                            .unwrap_or("EpochalQuant Plan");
-                        let billing_period = session
-                            .metadata
-                            .as_ref()
-                            .and_then(|m| m.get("billing_period"))
-                            .map(|s| s.as_str())
-                            .unwrap_or("monthly");
-                        let coupon_code = session
-                            .metadata
-                            .as_ref()
-                            .and_then(|m| m.get("coupon_code"))
-                            .map(|s| s.as_str());
-                        let coupon_percent = session
-                            .metadata
-                            .as_ref()
-                            .and_then(|m| m.get("coupon_discount_percent"))
-                            .and_then(|s| s.parse::<i32>().ok());
-
-                        if let Err(err) = email_service
-                            .send_subscription_confirmation_email(
-                                &email,
-                                tier_name,
-                                billing_period,
-                                session.amount_total,
-                                coupon_code,
-                                coupon_percent,
-                            )
-                            .await
-                        {
-                            tracing::warn!("subscription email failed: {}", err);
-                        }
-                        let _ = notification_service
-                            .notify_plan_upgraded_by_email(
-                                &email,
-                                tier_name,
-                                billing_period,
-                                session.amount_total,
-                                email_service.as_ref(),
-                            )
-                            .await;
-
-                        if let Ok(converted) =
-                            auth_service.mark_trial_converted_by_email(&email).await
-                        {
-                            if converted {
-                                let mut trial_delta = MetricsDelta::default();
-                                trial_delta.trials_converted = 1;
-                                let _ = business_metrics
-                                    .apply_delta(
-                                        &format!("trial_converted:{}", event.id),
-                                        &event_month,
-                                        trial_delta,
-                                    )
-                                    .await;
-                            }
-                        }
-                    }
-
-                    let annual_installment_plan = session
-                        .metadata
-                        .as_ref()
-                        .and_then(|m| m.get("annual_installment_plan"))
-                        .map(|value| value == "true")
-                        .unwrap_or(false);
-                    if annual_installment_plan {
-                        // Stamp commitment_start_date onto the subscription metadata
-                        // so the cancel-renewal endpoint can compute the next
-                        // 12-month boundary later. We do not set cancel_at here:
-                        // by default the plan auto-renews in 12-month commitment
-                        // cycles, and the user opts out via the cancel endpoint.
-                        if let Some(subscription_id) = subscription_id_for_update.as_ref() {
-                            let subscription_id_typed = subscription_id
-                                .parse()
-                                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-                            let subscription = Subscription::retrieve(
-                                &stripe_service.client,
-                                &subscription_id_typed,
-                                &[],
-                            )
-                            .await
-                            .map_err(|err| {
-                                tracing::error!(
-                                    "Failed to retrieve annual installment subscription {}: {:?}",
-                                    subscription_id,
-                                    err
-                                );
-                                StatusCode::BAD_GATEWAY
-                            })?;
-                            let mut metadata = subscription.metadata.clone();
-                            metadata.insert(
-                                "commitment_start_date".to_string(),
-                                subscription.start_date.to_string(),
-                            );
-                            let mut update = UpdateSubscription::new();
-                            update.metadata = Some(metadata);
-                            Subscription::update(
-                                &stripe_service.client,
-                                &subscription_id_typed,
-                                update,
-                            )
-                            .await
-                            .map_err(|err| {
-                                tracing::error!(
-                                    "Failed to stamp commitment_start_date on {}: {:?}",
-                                    subscription_id,
-                                    err
-                                );
-                                StatusCode::BAD_GATEWAY
-                            })?;
-                        }
-                    }
-
-                    let webhook_event = WebhookEvent {
-                        event_type: "checkout.session.completed".to_string(),
-                        customer_id,
-                        subscription_id,
-                        tier: Some(tier),
-                    };
-
-                    let tier_label = session
-                        .metadata
-                        .as_ref()
-                        .and_then(|m| m.get("tier_name"))
-                        .map(|s| s.as_str())
-                        .unwrap_or("Unknown")
-                        .to_string();
-                    let billing_period = session
-                        .metadata
-                        .as_ref()
-                        .and_then(|m| m.get("billing_period"))
-                        .map(|s| s.as_str())
-                        .unwrap_or("monthly");
-                    let amount_cents = session.amount_total.unwrap_or(0);
-                    let monthly_amount =
-                        if billing_period == "annual" || billing_period == "annual_installments" {
-                            (amount_cents as f64 / 100.0) / 12.0
-                        } else {
-                            amount_cents as f64 / 100.0
-                        };
-                    let mut delta = MetricsDelta::default();
-                    delta.new_subscriptions = 1;
-                    delta.active_subscriptions = 1;
-                    delta.mrr = monthly_amount;
-                    delta.arr = monthly_amount * 12.0;
-                    delta.tier_purchases.insert(tier_label, 1);
-
-                    let _ = business_metrics
-                        .apply_delta(&event.id, &event_month, delta)
-                        .await;
-
-                    tracing::info!("Payment successful for tier {}: {:?}", tier, webhook_event);
-                }
-            }
-            EventType::InvoicePaid | EventType::InvoicePaymentSucceeded => {
-                if let EventObject::Invoice(invoice) = event.data.object {
-                    let amount = invoice.amount_paid.or(invoice.total).unwrap_or(0);
-                    let customer_email = invoice.customer_email.clone();
-                    let subscription_id = invoice.subscription.as_ref().map(|s| format!("{:?}", s));
-                    let tier_label = invoice
-                        .subscription_details
-                        .as_ref()
-                        .and_then(|details| details.metadata.as_ref())
-                        .and_then(|metadata| metadata.get("tier_name").cloned())
-                        .filter(|value| !value.is_empty())
-                        .or_else(|| {
-                            invoice
-                                .metadata
-                                .as_ref()
-                                .and_then(|metadata| metadata.get("tier_name").cloned())
-                                .filter(|value| !value.is_empty())
-                        });
-                    let affiliate_from_metadata = invoice
-                        .subscription_details
-                        .as_ref()
-                        .and_then(|details| details.metadata.as_ref())
-                        .and_then(|metadata| metadata.get("affiliate_address").cloned())
-                        .filter(|value| !value.is_empty())
-                        .or_else(|| {
-                            invoice
-                                .metadata
-                                .as_ref()
-                                .and_then(|metadata| metadata.get("affiliate_address").cloned())
-                                .filter(|value| !value.is_empty())
-                        });
-
-                    let primary_affiliate = if let Some(address) = affiliate_from_metadata {
-                        Some(address)
-                    } else if let Some(email) = customer_email.clone() {
-                        affiliate_service
-                            .find_affiliate_for_email(&email)
-                            .await
-                            .map(|attr| attr.affiliate_address)
-                    } else {
-                        None
-                    };
-
-                    if let Err(err) = record_affiliate_commissions(
-                        affiliate_service.as_ref(),
-                        primary_affiliate,
-                        amount,
-                        "subscription_recurring",
-                        customer_email.clone(),
-                        subscription_id.clone(),
-                    )
-                    .await
-                    {
-                        tracing::error!(
-                            "Failed to record affiliate commissions on InvoicePaid: {}",
-                            err
-                        );
-                    }
-
-                    let reseller_from_metadata = invoice
-                        .subscription_details
-                        .as_ref()
-                        .and_then(|details| details.metadata.as_ref())
-                        .and_then(|metadata| metadata.get("reseller_id").cloned())
-                        .filter(|value| !value.is_empty())
-                        .or_else(|| {
-                            invoice
-                                .metadata
-                                .as_ref()
-                                .and_then(|metadata| metadata.get("reseller_id").cloned())
-                                .filter(|value| !value.is_empty())
-                        });
-
-                    if let Some(reseller_id) = reseller_from_metadata {
-                        let link_id = invoice
-                            .subscription_details
-                            .as_ref()
-                            .and_then(|details| details.metadata.as_ref())
-                            .and_then(|metadata| metadata.get("reseller_link_id").cloned())
-                            .or_else(|| {
-                                invoice
-                                    .metadata
-                                    .as_ref()
-                                    .and_then(|metadata| metadata.get("reseller_link_id").cloned())
-                            })
-                            .and_then(|value| Uuid::parse_str(&value).ok());
-                        if let Err(err) = reseller_service
-                            .record_subscription_payment(
-                                &reseller_id,
-                                link_id,
-                                amount,
-                                customer_email.clone(),
-                                subscription_id.clone(),
-                            )
-                            .await
-                        {
-                            tracing::error!(
-                                "Failed to record reseller subscription payment for {}: {}",
-                                reseller_id,
-                                err
-                            );
-                        }
-                    }
-
-                    let mut delta = MetricsDelta::default();
-                    let amount_dollars = amount as f64 / 100.0;
-                    delta.revenue_gross = amount_dollars;
-                    delta.revenue_net = amount_dollars;
-                    if let Some(tier_name) = tier_label {
-                        delta.tier_purchases.insert(tier_name, 1);
-                    }
-                    let _ = business_metrics
-                        .apply_delta(&event.id, &event_month, delta)
-                        .await;
-                }
-            }
-            EventType::CustomerSubscriptionDeleted => {
-                if let EventObject::Subscription(subscription) = event.data.object {
-                    tracing::info!("Subscription cancelled: {:?}", subscription.id);
-                    if let Some(email) = subscription
-                        .metadata
-                        .get("user_email")
-                        .filter(|value| !value.is_empty())
-                    {
-                        if let Err(err) = auth_service
-                            .set_subscription_tier_by_email(email, 0, "stripe", None)
-                            .await
-                        {
-                            tracing::error!("auth tier rollback failed for {}: {}", email, err);
-                            return Err(StatusCode::INTERNAL_SERVER_ERROR);
-                        }
-                        if let Some(sync) = bot_user_sync.as_ref() {
-                            if let Err(err) = sync.set_subscription_tier_by_email(email, 0).await {
-                                tracing::error!("bot tier rollback failed for {}: {}", email, err);
-                                return Err(StatusCode::INTERNAL_SERVER_ERROR);
-                            }
-                        }
-                    }
-                    let mut delta = MetricsDelta::default();
-                    delta.active_subscriptions = -1;
-                    delta.canceled_subscriptions = 1;
-                    if let Some(monthly_amount) =
-                        monthly_amount_from_metadata(&subscription.metadata)
-                    {
-                        delta.mrr = -monthly_amount;
-                        delta.arr = -monthly_amount * 12.0;
-                    }
-                    let _ = business_metrics
-                        .apply_delta(&event.id, &event_month, delta)
-                        .await;
-                }
-            }
-            EventType::CustomerSubscriptionUpdated => {
-                if let EventObject::Subscription(subscription) = event.data.object {
-                    let current_status = format!("{:?}", subscription.status).to_lowercase();
-                    let previous_status = event
-                        .data
-                        .previous_attributes
-                        .as_ref()
-                        .and_then(|value| value.get("status"))
-                        .and_then(|value| value.as_str())
-                        .map(|value| value.to_lowercase());
-                    if current_status == "active" {
-                        if matches!(
-                            previous_status.as_deref(),
-                            Some("canceled") | Some("unpaid") | Some("past_due") | Some("paused")
-                        ) {
-                            let mut delta = MetricsDelta::default();
-                            delta.active_subscriptions = 1;
-                            delta.reactivated_subscriptions = 1;
-                            if let Some(monthly_amount) =
-                                monthly_amount_from_metadata(&subscription.metadata)
-                            {
-                                delta.mrr = monthly_amount;
-                                delta.arr = monthly_amount * 12.0;
-                            }
-                            let event_id = format!("subscription_reactivated:{}", event.id);
-                            let _ = business_metrics
-                                .apply_delta(&event_id, &event_month, delta)
-                                .await;
-                        }
-                    }
-                }
-            }
-            EventType::ChargeRefunded => {
-                if let EventObject::Charge(charge) = event.data.object {
-                    let refunded = charge.amount_refunded;
-                    if refunded > 0 {
-                        let mut delta = MetricsDelta::default();
-                        let amount_dollars = refunded as f64 / 100.0;
-                        delta.refunds = amount_dollars;
-                        delta.revenue_net = -amount_dollars;
-                        let monthly_amount = monthly_amount_from_metadata(&charge.metadata)
-                            .unwrap_or(amount_dollars);
-                        delta.mrr = -monthly_amount;
-                        delta.arr = -monthly_amount * 12.0;
-                        let _ = business_metrics
-                            .apply_delta(&event.id, &event_month, delta)
-                            .await;
-                    }
-
-                    // Downgrade access on a FULL refund. Partial refunds keep
-                    // access (service was partly paid for). Subscription refunds
-                    // usually also emit CustomerSubscriptionDeleted (which
-                    // downgrades); this covers one-time/standalone refunds. Set
-                    // tier 0 — idempotent. Email is resolved from checkout
-                    // metadata, then the receipt/billing email.
-                    if charge.refunded {
-                        let email = charge
-                            .metadata
-                            .get("user_email")
-                            .filter(|v| !v.is_empty())
-                            .cloned()
-                            .or_else(|| charge.receipt_email.clone())
-                            .or_else(|| charge.billing_details.email.clone())
-                            .filter(|v| !v.is_empty());
-                        match email {
-                            Some(email) => {
-                                if let Err(err) = auth_service
-                                    .set_subscription_tier_by_email(&email, 0, "stripe", None)
-                                    .await
-                                {
-                                    tracing::error!(
-                                        "refund: tier downgrade failed for {} (charge {}): {}",
-                                        email,
-                                        charge.id,
-                                        err
-                                    );
-                                    return Err(StatusCode::INTERNAL_SERVER_ERROR);
-                                }
-                                tracing::info!(
-                                    "refund: downgraded {} to tier 0 (full refund, charge {})",
-                                    email,
-                                    charge.id
-                                );
-                                if let Some(sync) = bot_user_sync.as_ref() {
-                                    if let Err(err) =
-                                        sync.set_subscription_tier_by_email(&email, 0).await
-                                    {
-                                        tracing::error!(
-                                            "refund: bot tier downgrade failed for {} (charge {}): {}",
-                                            email,
-                                            charge.id,
-                                            err
-                                        );
-                                        return Err(StatusCode::INTERNAL_SERVER_ERROR);
-                                    }
-                                }
-                            }
-                            None => tracing::warn!(
-                                "refund: full refund on charge {} but no email found to downgrade; manual review needed",
-                                charge.id
-                            ),
-                        }
-                    }
-                }
-            }
-            EventType::ChargeDisputeCreated => {
-                if let EventObject::Dispute(dispute) = event.data.object {
-                    let amount = dispute.amount;
-                    if amount > 0 {
-                        let mut delta = MetricsDelta::default();
-                        let amount_dollars = amount as f64 / 100.0;
-                        delta.chargebacks = amount_dollars;
-                        delta.revenue_net = -amount_dollars;
-                        let monthly_amount = monthly_amount_from_metadata(&dispute.metadata)
-                            .unwrap_or(amount_dollars);
-                        delta.mrr = -monthly_amount;
-                        delta.arr = -monthly_amount * 12.0;
-                        let _ = business_metrics
-                            .apply_delta(&event.id, &event_month, delta)
-                            .await;
-                    }
-
-                    // A chargeback is a strong revoke signal — downgrade access.
-                    // Dispute objects carry no account email, so resolve it from
-                    // the dispute metadata, else fetch the disputed charge from
-                    // Stripe and read its checkout/receipt/billing email.
-                    let charge_id = dispute.charge.id();
-                    let email = match dispute
-                        .metadata
-                        .get("user_email")
-                        .filter(|v| !v.is_empty())
-                        .cloned()
-                    {
-                        Some(e) => Some(e),
-                        None => match Charge::retrieve(&stripe_service.client, &charge_id, &[]).await
-                        {
-                            Ok(charge) => charge
-                                .metadata
-                                .get("user_email")
-                                .filter(|v| !v.is_empty())
-                                .cloned()
-                                .or_else(|| charge.receipt_email.clone())
-                                .or_else(|| charge.billing_details.email.clone())
-                                .filter(|v| !v.is_empty()),
-                            Err(err) => {
-                                tracing::error!(
-                                    "dispute: failed to retrieve charge {} (dispute {}): {}",
-                                    charge_id,
-                                    dispute.id,
-                                    err
-                                );
-                                None
-                            }
-                        },
-                    };
-                    match email {
-                        Some(email) => {
-                            // Preserve the prior tier so it can be reinstated if
-                            // the chargeback is later won (charge.dispute.closed).
-                            if let Err(err) = auth_service
-                                .revoke_tier_preserving_restore(&email)
-                                .await
-                            {
-                                tracing::error!(
-                                    "dispute: tier downgrade failed for {} (dispute {}): {}",
-                                    email,
-                                    dispute.id,
-                                    err
-                                );
-                                return Err(StatusCode::INTERNAL_SERVER_ERROR);
-                            }
-                            tracing::info!(
-                                "dispute: downgraded {} to tier 0 (chargeback, dispute {})",
-                                email,
-                                dispute.id
-                            );
-                            if let Some(sync) = bot_user_sync.as_ref() {
-                                if let Err(err) =
-                                    sync.set_subscription_tier_by_email(&email, 0).await
-                                {
-                                    tracing::error!(
-                                        "dispute: bot tier downgrade failed for {} (dispute {}): {}",
-                                        email,
-                                        dispute.id,
-                                        err
-                                    );
-                                    return Err(StatusCode::INTERNAL_SERVER_ERROR);
-                                }
-                            }
-                        }
-                        None => tracing::warn!(
-                            "dispute: chargeback on dispute {} but no email found to downgrade; manual review needed",
-                            dispute.id
-                        ),
-                    }
-                }
-            }
-            EventType::ChargeDisputeClosed => {
-                if let EventObject::Dispute(dispute) = event.data.object {
-                    // Reinstate access only when the chargeback was WON — undo
-                    // the revoke from dispute.created. A lost dispute leaves the
-                    // user at tier 0.
-                    if matches!(dispute.status, DisputeStatus::Won) {
-                        let charge_id = dispute.charge.id();
-                        let email = match dispute
-                            .metadata
-                            .get("user_email")
-                            .filter(|v| !v.is_empty())
-                            .cloned()
-                        {
-                            Some(e) => Some(e),
-                            None => match Charge::retrieve(&stripe_service.client, &charge_id, &[])
-                                .await
-                            {
-                                Ok(charge) => charge
-                                    .metadata
-                                    .get("user_email")
-                                    .filter(|v| !v.is_empty())
-                                    .cloned()
-                                    .or_else(|| charge.receipt_email.clone())
-                                    .or_else(|| charge.billing_details.email.clone())
-                                    .filter(|v| !v.is_empty()),
-                                Err(err) => {
-                                    tracing::error!(
-                                        "dispute won: failed to retrieve charge {} (dispute {}): {}",
-                                        charge_id,
-                                        dispute.id,
-                                        err
-                                    );
-                                    None
-                                }
-                            },
-                        };
-                        match email {
-                            Some(email) => match auth_service
-                                .restore_tier_after_dispute(&email)
-                                .await
-                            {
-                                Ok(Some(tier)) => {
-                                    tracing::info!(
-                                        "dispute won: restored {} to tier {} (dispute {})",
-                                        email,
-                                        tier,
-                                        dispute.id
-                                    );
-                                    if let Some(sync) = bot_user_sync.as_ref() {
-                                        if let Err(err) =
-                                            sync.set_subscription_tier_by_email(&email, tier).await
-                                        {
-                                            tracing::error!(
-                                                "dispute won: bot tier restore failed for {} (dispute {}): {}",
-                                                email,
-                                                dispute.id,
-                                                err
-                                            );
-                                            return Err(StatusCode::INTERNAL_SERVER_ERROR);
-                                        }
-                                    }
-                                }
-                                Ok(None) => tracing::info!(
-                                    "dispute won: nothing pending to restore for {} (dispute {})",
-                                    email,
-                                    dispute.id
-                                ),
-                                Err(err) => {
-                                    tracing::error!(
-                                        "dispute won: tier restore failed for {} (dispute {}): {}",
-                                        email,
-                                        dispute.id,
-                                        err
-                                    );
-                                    return Err(StatusCode::INTERNAL_SERVER_ERROR);
-                                }
-                            },
-                            None => tracing::warn!(
-                                "dispute won: dispute {} but no email found to restore; manual review needed",
-                                dispute.id
-                            ),
-                        }
-                    } else {
-                        tracing::info!(
-                            "dispute closed (status {:?}) for dispute {}; access stays revoked",
-                            dispute.status,
-                            dispute.id
-                        );
-                    }
-                }
-            }
-            _ => {
-                tracing::info!("Unhandled event type: {:?}", event.type_);
-            }
-        }
-
-        Ok(StatusCode::OK)
-    }
-    .await;
-
-    if outcome.is_err() {
-        // Release the claim so Stripe's retry can re-process the event.
-        if let Err(err) = business_metrics.release_webhook_event(&event_id).await {
-            tracing::error!(
-                "Failed to release Stripe webhook event {} after processing error: {}",
-                event_id,
-                err
-            );
-        }
-    }
-
-    outcome
-}
-
-fn month_from_unix(timestamp: i64) -> String {
-    let dt = chrono::DateTime::<chrono::Utc>::from_timestamp(timestamp, 0)
-        .unwrap_or_else(chrono::Utc::now);
-    format!("{:04}-{:02}", dt.year(), dt.month())
-}
 
 fn tier_key_from_number(tier: i32) -> Option<&'static str> {
     match tier {
@@ -2465,8 +1947,20 @@ pub async fn create_crypto_invoice(
     Ok(Json(invoice))
 }
 
+fn billing_error_to_crypto(err: BillingError) -> CryptoGatewayError {
+    match err {
+        BillingError::Unauthorized => CryptoGatewayError::bad_request("Authentication required"),
+        BillingError::BadRequest(m) => CryptoGatewayError::bad_request(m),
+        BillingError::Upstream(m) => CryptoGatewayError::service_unavailable(m),
+        BillingError::Unsupported => {
+            CryptoGatewayError::bad_request("Unsupported payment method for this plan")
+        }
+        BillingError::Internal(m) => CryptoGatewayError::internal(m),
+    }
+}
+
 pub async fn create_payment(
-    Extension(stripe_service): Extension<Option<Arc<StripeService>>>,
+    Extension(provider): Extension<Option<Arc<dyn BillingProvider>>>,
     Extension(coupon_service): Extension<Arc<CouponService>>,
     Extension(crypto_service): Extension<Arc<CryptoPaymentService>>,
     Extension(base_url): Extension<String>,
@@ -2492,54 +1986,36 @@ pub async fn create_payment(
     let gateway = resolve_gateway(request.payment_method.as_deref());
     let response = match gateway {
         GatewayKind::Stripe => {
-            let stripe_service = stripe_service
-                .ok_or_else(|| CryptoGatewayError::service_unavailable("Stripe not configured"))?;
-            let resolved_checkout = resolve_stripe_checkout(
-                stripe_service.as_ref(),
-                coupon_service.as_ref(),
-                &request,
-                pricing_region,
-                reseller_checkout.as_ref(),
-            )
-            .await
-            .map_err(|status| match status {
-                StatusCode::BAD_REQUEST => {
-                    CryptoGatewayError::bad_request("Invalid Stripe price or promotion code")
-                }
-                StatusCode::SERVICE_UNAVAILABLE => CryptoGatewayError::service_unavailable(
-                    "Card payments are temporarily unavailable for this plan. Please use crypto, choose performance billing, or contact support.",
-                ),
-                _ => CryptoGatewayError::internal("Failed to prepare Stripe checkout"),
-            })?;
-            if resolved_checkout.discount.fully_discounted {
-                let response = complete_zero_amount_checkout(
-                    &stripe_service.success_url,
-                    auth_service.as_ref(),
-                    bot_user_sync.as_deref(),
-                    &request,
-                    &identity,
-                    reseller_checkout.as_ref(),
-                )
+            let provider = provider
+                .ok_or_else(|| CryptoGatewayError::service_unavailable("Payments not configured"))?;
+            let ctx = CheckoutContext {
+                request: &request,
+                identity: &identity,
+                region: pricing_region,
+                reseller: reseller_checkout.as_ref(),
+                coupon_service: coupon_service.as_ref(),
+                auth_service: auth_service.as_ref(),
+                bot_user_sync: bot_user_sync.as_deref(),
+            };
+            let outcome = provider
+                .create_checkout(&ctx)
                 .await
-                .map_err(CryptoGatewayError::internal)?;
-                return Ok(Json(response));
-            }
-            let gateway = StripeGateway::new(stripe_service);
-            let (session_id, url) = stripe_create_checkout(
-                &gateway.stripe_service,
-                coupon_service.as_ref(),
-                &request,
-                pricing_region,
-                Some(&identity),
-                reseller_checkout.as_ref(),
-            )
-            .await
-            .map_err(|_| CryptoGatewayError::internal("Stripe checkout failed"))?;
-            PaymentResponse {
-                id: session_id,
-                url,
-                gateway: "stripe".to_string(),
-                crypto_invoice: None,
+                .map_err(billing_error_to_crypto)?;
+            match outcome {
+                CheckoutOutcome::Hosted { id, url } => PaymentResponse {
+                    id,
+                    url,
+                    gateway: provider.name().to_string(),
+                    crypto_invoice: None,
+                },
+                // Fully-discounted order: tier already provisioned; "internal"
+                // preserves the pre-adapter gateway label for this path.
+                CheckoutOutcome::ProvisionedFree { id, url } => PaymentResponse {
+                    id,
+                    url,
+                    gateway: "internal".to_string(),
+                    crypto_invoice: None,
+                },
             }
         }
         GatewayKind::Crypto => {

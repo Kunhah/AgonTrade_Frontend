@@ -550,13 +550,13 @@ pub fn HomePage(lang: Language) -> Element {
     let payment_methods = vec![
         PaymentMethod {
             id: "stripe",
-            label: "Stripe checkout",
-            detail: "Cards, wallets, Link, and eligible regional methods shown by Stripe",
+            label: "Credit or debit card",
+            detail: "Pay securely with your card, Apple Pay, or Google Pay.",
         },
         PaymentMethod {
             id: "crypto",
             label: "Pay with crypto",
-            detail: "Send stablecoins from your wallet via our crypto gateway",
+            detail: "Send stablecoins straight from your crypto wallet.",
         },
         PaymentMethod {
             id: "performance",
@@ -1416,7 +1416,7 @@ pub fn HomePage(lang: Language) -> Element {
                                     }
                                 }
                             }
-                            p { style: "margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.85rem;", "Stripe will show cards, wallets, Link, and eligible regional methods for your country. Crypto remains available separately." }
+                            p { style: "margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.85rem;", "We'll show cards, wallets, and the payment methods available in your country. Crypto is available separately." }
                             button {
                                 r#type: "button",
                                 class: "btn btn-primary-custom mt-3",
