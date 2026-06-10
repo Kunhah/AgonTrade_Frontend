@@ -37,7 +37,8 @@ pub mod reseller;
 pub mod business;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod business_request;
-#[cfg(not(any(target_os = "android", target_os = "ios")))]
+// Always compiled (not mobile-gated): the dashboard "Strategies" tab embeds
+// BeginnerQuizPanel from here, and the dashboard builds for every target.
 pub mod beginner_guide;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod broker_api_guide;

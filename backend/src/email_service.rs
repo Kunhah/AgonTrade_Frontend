@@ -1496,6 +1496,21 @@ pub fn brand_email_document_public(title: &str, content_html: &str) -> String {
     brand_email_document(title, content_html)
 }
 
+/// Public site origin for links and branding in transactional emails. Reads the
+/// same `APP_BASE_URL` the service uses elsewhere (cached for the process), with
+/// the trailing slash trimmed so callers can append `/path` safely. Avoids the
+/// hard-coded domain that previously pointed emails at the wrong host.
+fn email_site_url() -> &'static str {
+    use std::sync::OnceLock;
+    static URL: OnceLock<String> = OnceLock::new();
+    URL.get_or_init(|| {
+        env::var("APP_BASE_URL")
+            .unwrap_or_else(|_| "http://localhost:5000".to_string())
+            .trim_end_matches('/')
+            .to_string()
+    })
+}
+
 fn brand_email_document(title: &str, content_html: &str) -> String {
     format!(
         r#"<!doctype html>
@@ -1533,13 +1548,14 @@ fn brand_email_document(title: &str, content_html: &str) -> String {
         <p class="tag">Automated trading intelligence</p>
       </div>
       {content_html}
-      <div class="footer">EpochalQuant · https://epochalquant.trading</div>
+      <div class="footer">EpochalQuant · {site}</div>
     </div>
   </div>
 </body>
 </html>"#,
         title = title,
-        content_html = content_html
+        content_html = content_html,
+        site = email_site_url()
     )
 }
 
@@ -1566,10 +1582,11 @@ fn welcome_email_html(username: &str) -> String {
             r#"<div class="hero">
   <h1>Welcome aboard, {username}</h1>
   <p>Your cockpit is ready. Explore the dashboard, connect your exchange, and launch your first bot.</p>
-  <a class="cta" href="https://epochalquant.trading/dashboard">Go to dashboard</a>
+  <a class="cta" href="{base}/dashboard">Go to dashboard</a>
   <p>If you need anything, reply to this email and our team will help.</p>
 </div>"#,
-            username = username
+            username = username,
+            base = email_site_url()
         ),
     )
 }
@@ -1595,11 +1612,14 @@ fn password_reset_email_html(username: &str, link: &str) -> String {
 fn newsletter_welcome_html() -> String {
     brand_email_document(
         "Welcome to the EpochalQuant newsletter",
-        r#"<div class="hero">
+        &format!(
+            r#"<div class="hero">
   <h1>You're in.</h1>
   <p>Thanks for subscribing. We will send product drops, market signals, and strategy guides.</p>
-  <a class="cta" href="https://epochalquant.trading/blog">Read the latest</a>
+  <a class="cta" href="{base}/blog">Read the latest</a>
 </div>"#,
+            base = email_site_url()
+        ),
     )
 }
 
@@ -1632,12 +1652,13 @@ fn subscription_confirmation_html(
   <p>Billing: <span class="highlight">{billing_period}</span></p>
   <p>Charged: <span class="highlight">{amount_line}</span></p>
   {coupon_line}
-  <a class="cta" href="https://epochalquant.trading/dashboard">Open dashboard</a>
+  <a class="cta" href="{base}/dashboard">Open dashboard</a>
 </div>"#,
             tier_name = tier_name,
             billing_period = billing_period,
             amount_line = amount_line,
-            coupon_line = coupon_line
+            coupon_line = coupon_line,
+            base = email_site_url()
         ),
     )
 }

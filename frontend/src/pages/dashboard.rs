@@ -23,6 +23,7 @@ use crate::components::bot_form::{
     SupportedBrokerOption,
 };
 use crate::components::strategy_presets::BuiltInStrategiesSection;
+use crate::pages::beginner_guide::BeginnerQuizPanel;
 use crate::components::live_candle_graph::{BotRealtimeSnapshot, DataSource, LiveCandleGraph};
 use crate::components::market_data::MarketDataWidget;
 use crate::components::org_panel::OrgPanel;
@@ -5002,16 +5003,11 @@ pub fn DashboardPage(lang: Language) -> Element {
                         }
                     },
                 }
-                div { style: "margin-top: 1.5rem; padding: 1rem; border: 1px solid rgba(148,163,184,0.18); border-radius: 12px; background: rgba(15,23,42,0.45);",
-                    h3 { style: "margin: 0 0 0.35rem; font-size: 1.05rem;", "New here? Start with the beginner guide" }
-                    p { style: "margin: 0 0 0.6rem; color: var(--text-muted); font-size: 0.9rem;",
-                        "Walks you through risk, what these strategies do and don't do, and which preset fits "
-                        "the market you're trading — in a couple of minutes." }
-                    a {
-                        href: "/beginner-guide",
-                        style: "display: inline-block; padding: 0.55rem 1rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 600; text-decoration: none; font-size: 0.9rem;",
-                        "Open the beginner guide →"
-                    }
+                // Inline guided quiz (no redirect) — recommends a validated
+                // strategy and explains how to run it, right here in the tab.
+                div { style: "margin-top: 1.5rem;",
+                    div { class: "dex-section-title", style: "margin-bottom: 0.5rem;", "New here? Find your strategy" }
+                    BeginnerQuizPanel { lang: language }
                 }
             }
         }

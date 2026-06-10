@@ -268,6 +268,19 @@ pub fn BeginnerGuidePage(lang: Language) -> Element {
         apply_seo(&seo_content);
     });
 
+    rsx! {
+        main { style: "max-width: 880px; margin: 0 auto; padding: 2rem 1.25rem 4rem;",
+            BeginnerQuizPanel { lang: language }
+        }
+    }
+}
+
+/// The interactive quiz on its own — state + questions + recommendation, with no
+/// page chrome (no <main>, no SEO). Reusable inline, e.g. the dashboard
+/// "Strategies" tab, as well as inside the standalone /beginner-guide page.
+#[component]
+pub fn BeginnerQuizPanel(lang: Language) -> Element {
+    let language = lang;
     let mut step = use_signal(|| 1usize);
     let mut risk = use_signal(|| RiskAns::None);
     let mut goal = use_signal(|| GoalAns::None);
@@ -290,7 +303,6 @@ pub fn BeginnerGuidePage(lang: Language) -> Element {
     };
 
     rsx! {
-        main { style: "max-width: 880px; margin: 0 auto; padding: 2rem 1.25rem 4rem;",
             MetricsGlossaryModal { open: glossary_open }
 
             div { style: "display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap;",
@@ -413,7 +425,6 @@ pub fn BeginnerGuidePage(lang: Language) -> Element {
                 " · "
                 a { href: format!("/{}/backtest", language.as_path()), style: "color: #9ef8c7;", { beginner_guide_text(language, "footer.backtest") } }
             }
-        }
     }
 }
 
