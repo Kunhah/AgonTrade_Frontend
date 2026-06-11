@@ -17,5 +17,11 @@ dist
 !**/.env.example
 Cargo.lock
 
+# Compiled web bundle — a BUILD ARTIFACT, not source. The Dockerfile rebuilds
+# it from frontend/src on every deploy (wasm-pack, see Dockerfile), so it must
+# NOT be committed: a stale committed copy silently ships old code (caused the
+# copytrade "expected value at line 1 column 1" incident, 2026-06-10).
+# Build locally with scripts/build_web.sh; serve with scripts/serve_web.sh.
+web-dist/
 # Stale pre-restructure web bundle backup (not deployed; Docker rebuilds web-dist)
 web-dist.OLD/
