@@ -47,6 +47,8 @@ use crate::{
         reset_password::ResetPasswordPage,
         privacy::PrivacyPage,
         terms::TermsPage,
+        pricing::PricingPage,
+        support::SupportPage,
         crypto_checkout::CryptoCheckoutPage,
         marketplace::MarketplacePage,
         backtest::BacktestPage,
@@ -587,6 +589,12 @@ pub enum Route {
     #[route("/terms")]
     TermsAuto {},
 
+    #[route("/pricing")]
+    PricingAuto {},
+
+    #[route("/support")]
+    SupportAuto {},
+
     #[route("/marketplace")]
     MarketplaceAuto {},
 
@@ -687,6 +695,12 @@ pub enum Route {
 
     #[route("/:lang/terms")]
     TermsRoute { lang: Language },
+
+    #[route("/:lang/pricing")]
+    PricingRoute { lang: Language },
+
+    #[route("/:lang/support")]
+    SupportRoute { lang: Language },
 
     #[route("/:lang/payment/crypto/:invoice_id")]
     CryptoCheckoutRoute { lang: Language, invoice_id: String },
@@ -888,6 +902,16 @@ fn PrivacyRoute(lang: Language) -> Element {
 #[component]
 fn TermsRoute(lang: Language) -> Element {
     rsx!( TermsPage { lang } )
+}
+
+#[component]
+fn PricingRoute(lang: Language) -> Element {
+    rsx!( PricingPage { lang } )
+}
+
+#[component]
+fn SupportRoute(lang: Language) -> Element {
+    rsx!( SupportPage { lang } )
 }
 
 #[component]
@@ -1184,8 +1208,10 @@ fn AppShell() -> Element {
                                         Link { class: "nav-link", to: Route::BacktestRoute { lang: language }, { t(language, "nav.backtest") } }
                                         { web_only_more_links_b(language) }
                                         { download_nav_link(language) }
+                                        Link { class: "nav-link", to: Route::PricingRoute { lang: language }, { t(language, "nav.pricing") } }
                                         Link { class: "nav-link", to: Route::RegisterRoute { lang: language }, { t(language, "nav.register") } }
                                         { web_only_more_links_c(language) }
+                                        Link { class: "nav-link", to: Route::SupportRoute { lang: language }, { t(language, "nav.support") } }
                                         Link { class: "nav-link", to: Route::ProfileRoute { lang: language }, { t(language, "nav.profile") } }
                                     }
                                 }
@@ -1915,6 +1941,30 @@ fn TermsAuto() -> Element {
 }
 
 #[component]
+fn PricingAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::PricingRoute { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
+fn SupportAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::SupportRoute { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
 fn MarketplaceAuto() -> Element {
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
     let navigator = use_navigator();
@@ -2165,6 +2215,8 @@ fn current_language(route: &Route) -> Language {
         | Route::ProfileRoute { lang }
         | Route::PrivacyRoute { lang }
         | Route::TermsRoute { lang }
+        | Route::PricingRoute { lang }
+        | Route::SupportRoute { lang }
         | Route::CryptoCheckoutRoute { lang, .. }
         | Route::MarketplaceRoute { lang }
         | Route::BacktestRoute { lang } => *lang,
@@ -2202,6 +2254,8 @@ fn current_language(route: &Route) -> Language {
         | Route::ProfileAuto {}
         | Route::PrivacyAuto {}
         | Route::TermsAuto {}
+        | Route::PricingAuto {}
+        | Route::SupportAuto {}
         | Route::MarketplaceAuto {}
         | Route::FundsManagerAuto {}
         | Route::BacktestAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
@@ -2273,6 +2327,8 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::BusinessRequestAuto {} | Route::BusinessRequestRoute { .. } => Route::BusinessRequestRoute { lang: language },
         Route::PrivacyAuto {} | Route::PrivacyRoute { .. } => Route::PrivacyRoute { lang: language },
         Route::TermsAuto {} | Route::TermsRoute { .. } => Route::TermsRoute { lang: language },
+        Route::PricingAuto {} | Route::PricingRoute { .. } => Route::PricingRoute { lang: language },
+        Route::SupportAuto {} | Route::SupportRoute { .. } => Route::SupportRoute { lang: language },
         Route::CryptoCheckoutRoute { invoice_id, .. } => Route::CryptoCheckoutRoute { lang: language, invoice_id: invoice_id.clone() },
         Route::MarketplaceAuto {} | Route::MarketplaceRoute { .. } => Route::MarketplaceRoute { lang: language },
         Route::BacktestAuto {} | Route::BacktestRoute { .. } => Route::BacktestRoute { lang: language },

@@ -22,6 +22,7 @@ use crate::components::bot_form::{
     BotForm, BotResearchKind, BotResearchRequest, StatusKind, StoredCredentialOption,
     SupportedBrokerOption,
 };
+use crate::components::risk_disclosure::RiskDisclosureBanner;
 use crate::components::strategy_presets::BuiltInStrategiesSection;
 use crate::pages::beginner_guide::BeginnerQuizPanel;
 use crate::components::live_candle_graph::{BotRealtimeSnapshot, DataSource, LiveCandleGraph};
@@ -8307,6 +8308,8 @@ pub fn DashboardPage(lang: Language) -> Element {
         div { class: "dashboard-page",
             div { class: "dex-shell", style: "padding-top: 5rem;",
                 style { {DASHBOARD_CSS} }
+
+                RiskDisclosureBanner { lang: language }
 
                 {
                     let stats_snapshot = stats.read().clone();

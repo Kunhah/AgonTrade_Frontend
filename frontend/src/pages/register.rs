@@ -10,25 +10,20 @@ use serde_json::Value;
 use crate::{
     app::Route,
     components::captcha::Captcha,
+    data::pricing_data::{pricing_tiers, PricingTier},
     i18n::{t, Language},
     seo::{apply_seo, register_seo},
 };
+
+// The register flow shares its tier list with the public pricing page; both pull
+// from `data::pricing_data`. Keep the old local name as an alias so the rest of
+// this module is unchanged.
+type RegisterTierOption = PricingTier;
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen_futures::spawn_local;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_text;
-
-#[derive(Clone, Copy)]
-struct RegisterTierOption {
-    id: &'static str,
-    name_key: &'static str,
-    price_key: &'static str,
-    summary_key: &'static str,
-    featured: bool,
-    accent: &'static str,
-    bullet_keys: [&'static str; 3],
-}
 
 #[component]
 pub fn RegisterPage(lang: Language) -> Element {
@@ -778,73 +773,7 @@ fn register_success_redirect(
 }
 
 fn register_tier_options() -> Vec<RegisterTierOption> {
-    vec![
-        RegisterTierOption {
-            id: "free",
-            name_key: "register.tier.free.name",
-            price_key: "register.tier.free.price",
-            summary_key: "register.tier.free.summary",
-            featured: false,
-            accent: "rgba(125, 211, 252, 0.48)",
-            bullet_keys: [
-                "register.tier.free.bullet1",
-                "register.tier.free.bullet2",
-                "register.tier.free.bullet3",
-            ],
-        },
-        RegisterTierOption {
-            id: "basic",
-            name_key: "register.tier.basic.name",
-            price_key: "register.tier.basic.price",
-            summary_key: "register.tier.basic.summary",
-            featured: false,
-            accent: "rgba(96, 165, 250, 0.48)",
-            bullet_keys: [
-                "register.tier.basic.bullet1",
-                "register.tier.basic.bullet2",
-                "register.tier.basic.bullet3",
-            ],
-        },
-        RegisterTierOption {
-            id: "pro",
-            name_key: "register.tier.pro.name",
-            price_key: "register.tier.pro.price",
-            summary_key: "register.tier.pro.summary",
-            featured: true,
-            accent: "rgba(52, 211, 153, 0.72)",
-            bullet_keys: [
-                "register.tier.pro.bullet1",
-                "register.tier.pro.bullet2",
-                "register.tier.pro.bullet3",
-            ],
-        },
-        RegisterTierOption {
-            id: "advanced",
-            name_key: "register.tier.advanced.name",
-            price_key: "register.tier.advanced.price",
-            summary_key: "register.tier.advanced.summary",
-            featured: false,
-            accent: "rgba(250, 204, 21, 0.48)",
-            bullet_keys: [
-                "register.tier.advanced.bullet1",
-                "register.tier.advanced.bullet2",
-                "register.tier.advanced.bullet3",
-            ],
-        },
-        RegisterTierOption {
-            id: "vip",
-            name_key: "register.tier.vip.name",
-            price_key: "register.tier.vip.price",
-            summary_key: "register.tier.vip.summary",
-            featured: false,
-            accent: "rgba(168, 85, 247, 0.48)",
-            bullet_keys: [
-                "register.tier.vip.bullet1",
-                "register.tier.vip.bullet2",
-                "register.tier.vip.bullet3",
-            ],
-        }
-    ]
+    pricing_tiers()
 }
 
 fn selected_plan_name(language: Language, selected_tier: &str, options: &[RegisterTierOption]) -> &'static str {

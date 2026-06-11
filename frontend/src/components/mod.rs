@@ -12,6 +12,7 @@ pub mod org_panel;
 pub mod allowance_approval;
 pub mod billing_cycle_selector;
 pub mod cookie_consent;
+pub mod risk_disclosure;
 pub mod agent_chat_widget;
 pub mod mobile_app_prompt;
 pub mod beginner_explain;

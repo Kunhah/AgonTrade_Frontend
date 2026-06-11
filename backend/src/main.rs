@@ -656,6 +656,24 @@ async fn main() {
         .set_tier_granters(auth_service.clone(), bot_user_sync.clone())
         .await;
     tokio::spawn(crypto_service.clone().run_confirmation_worker());
+    // One-time backfill (set CRYPTO_EXPIRY_BACKFILL=1 for a single deploy):
+    // stamp source+expiry on crypto subscriptions created before expiry
+    // existed, derived from their last confirmed crypto payment.
+    if std::env::var("CRYPTO_EXPIRY_BACKFILL")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false)
+    {
+        match auth_service.backfill_crypto_expiry().await {
+            Ok(n) => tracing::info!("crypto expiry backfill: stamped {n} pre-deploy crypto subscription(s)"),
+            Err(err) => tracing::error!("crypto expiry backfill failed: {err}"),
+        }
+    }
+    // One-time crypto payments don't auto-renew; this sweep downgrades lapsed
+    // crypto tiers to free so a single payment can't grant access forever.
+    tokio::spawn(crypto_service.clone().run_tier_expiry_worker());
+    // Dunning: downgrade Stripe subscriptions whose grace window lapsed after a
+    // failed renewal (set by the invoice.payment_failed webhook).
+    tokio::spawn(crypto_service.clone().run_dunning_worker());
     let affiliate_service = Arc::new(
         AffiliateService::new_from_env()
             .await

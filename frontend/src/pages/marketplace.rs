@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 
 use crate::app::Route;
 use crate::components::bot_form::BotForm;
+use crate::components::risk_disclosure::RiskDisclosureBanner;
 use crate::i18n::Language;
 
 #[cfg(target_arch = "wasm32")]
@@ -726,6 +727,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
     rsx! {
         style { {MARKETPLACE_CSS} }
         div { class: "mp-container",
+            RiskDisclosureBanner { lang: language }
             div { class: "mp-header",
                 div { class: "mp-header-top",
                     h1 { class: "mp-title", { marketplace_text(language, "title") } }

@@ -171,6 +171,17 @@ pub enum BillingEvent {
         email: Option<String>,
         won: bool,
     },
+    /// A recurring payment failed. Starts the dunning grace window; access is
+    /// NOT revoked here — the dunning worker downgrades only if the grace window
+    /// elapses without recovery.
+    PaymentFailed {
+        email: Option<String>,
+        grace_days: i64,
+    },
+    /// A previously-failing subscription paid successfully — clear dunning.
+    PaymentRecovered {
+        email: Option<String>,
+    },
     /// An event we acknowledge but take no action on.
     Ignored,
 }
@@ -391,6 +402,13 @@ pub async fn apply_billing_event(
                 }
             }
 
+            // A successful recurring charge clears any pending dunning state.
+            if let Some(email) = data.email.as_ref().filter(|v| !v.is_empty()) {
+                if let Err(err) = svc.auth.clear_subscription_past_due(email).await {
+                    tracing::warn!("dunning: failed to clear past-due for {}: {}", email, err);
+                }
+            }
+
             let mut delta = MetricsDelta::default();
             let amount_dollars = data.amount_cents as f64 / 100.0;
             delta.revenue_gross = amount_dollars;
@@ -402,6 +420,33 @@ pub async fn apply_billing_event(
                 .business_metrics
                 .apply_delta(&event.id, &event.month, delta)
                 .await;
+        }
+        BillingEvent::PaymentFailed { email, grace_days } => {
+            // Start the grace window; don't revoke access yet (Stripe keeps
+            // retrying). The dunning worker downgrades if the window elapses.
+            if let Some(email) = email.as_ref().filter(|v| !v.is_empty()) {
+                match svc.auth.mark_subscription_past_due(email, *grace_days).await {
+                    Ok(true) => {
+                        svc.auth
+                            .record_subscription_event_public(email, "payment_failed", "stripe")
+                            .await;
+                        tracing::warn!(
+                            "dunning: {} entered grace window ({} days) after failed payment",
+                            email,
+                            grace_days
+                        );
+                    }
+                    Ok(false) => {}
+                    Err(err) => tracing::error!("dunning: mark past-due failed for {}: {}", email, err),
+                }
+            }
+        }
+        BillingEvent::PaymentRecovered { email } => {
+            if let Some(email) = email.as_ref().filter(|v| !v.is_empty()) {
+                if let Err(err) = svc.auth.clear_subscription_past_due(email).await {
+                    tracing::warn!("dunning: failed to clear past-due for {}: {}", email, err);
+                }
+            }
         }
         BillingEvent::SubscriptionCanceled {
             email,

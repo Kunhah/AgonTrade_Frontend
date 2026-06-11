@@ -579,6 +579,84 @@ impl CryptoPaymentService {
         }
     }
 
+    /// Periodically downgrade users whose one-time crypto tier has lapsed.
+    /// One-time crypto payments don't auto-renew like Stripe/Paddle, so without
+    /// this a single payment would grant a paid tier forever. Mirrors each
+    /// downgrade to the bot service so entitlements stay in sync.
+    pub async fn run_tier_expiry_worker(self: Arc<Self>) {
+        // Hourly is ample: expiry is day-granular, so sub-hour precision buys
+        // nothing and just adds load.
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
+        loop {
+            interval.tick().await;
+            let auth = { self.auth_service.read().await.clone() };
+            let Some(auth) = auth else {
+                tracing::warn!("crypto tier expiry: auth service not wired; skipping sweep");
+                continue;
+            };
+            let downgraded = match auth.expire_stale_crypto_tiers().await {
+                Ok(rows) => rows,
+                Err(err) => {
+                    tracing::error!("crypto tier expiry: sweep failed: {err}");
+                    continue;
+                }
+            };
+            if downgraded.is_empty() {
+                continue;
+            }
+            let sync = { self.bot_user_sync.read().await.clone() };
+            if let Some(sync) = sync {
+                for (email, _prev_tier) in &downgraded {
+                    if let Err(err) = sync.set_subscription_tier_by_email(email, 0).await {
+                        tracing::error!(
+                            "crypto tier expiry: bot tier sync failed for {} (downgraded to free, bot mirror out of sync): {}",
+                            email,
+                            err
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    /// Periodically downgrade Stripe subscriptions whose dunning grace window
+    /// has elapsed without the payment recovering. Reuses this service's auth +
+    /// bot-sync handles (it's the one place wired with both). Mirrors each
+    /// downgrade to the bot service.
+    pub async fn run_dunning_worker(self: Arc<Self>) {
+        let mut interval = tokio::time::interval(std::time::Duration::from_secs(3600));
+        loop {
+            interval.tick().await;
+            let auth = { self.auth_service.read().await.clone() };
+            let Some(auth) = auth else {
+                tracing::warn!("dunning: auth service not wired; skipping sweep");
+                continue;
+            };
+            let downgraded = match auth.expire_past_due_subscriptions().await {
+                Ok(rows) => rows,
+                Err(err) => {
+                    tracing::error!("dunning: sweep failed: {err}");
+                    continue;
+                }
+            };
+            if downgraded.is_empty() {
+                continue;
+            }
+            let sync = { self.bot_user_sync.read().await.clone() };
+            if let Some(sync) = sync {
+                for (email, _prev_tier) in &downgraded {
+                    if let Err(err) = sync.set_subscription_tier_by_email(email, 0).await {
+                        tracing::error!(
+                            "dunning: bot tier sync failed for {} (downgraded to free, bot mirror out of sync): {}",
+                            email,
+                            err
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     async fn reconcile_pending(&self) {
         let ids: Vec<Uuid> = {
             let intents = self.intents.read().await;
@@ -699,7 +777,12 @@ impl CryptoPaymentService {
                         let auth = { self.auth_service.read().await.clone() };
                         match auth {
                             Some(auth) => match auth
-                                .set_subscription_tier_by_email(email, tier, "crypto", None)
+                                .set_subscription_tier_by_email(
+                                    email,
+                                    tier,
+                                    "crypto",
+                                    intent.billing_period.as_deref(),
+                                )
                                 .await
                             {
                                 Ok(_) => {

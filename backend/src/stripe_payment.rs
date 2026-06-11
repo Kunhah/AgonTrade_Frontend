@@ -1001,6 +1001,17 @@ pub struct ResellerCheckout {
     billing_period: String,
 }
 
+/// Grace window (days) before a past-due subscription is downgraded to free.
+/// Stripe keeps retrying the charge during this window. Override with
+/// DUNNING_GRACE_DAYS; defaults to 3.
+fn dunning_grace_days() -> i64 {
+    std::env::var("DUNNING_GRACE_DAYS")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .filter(|d| *d >= 0)
+        .unwrap_or(3)
+}
+
 fn resolve_gateway(payment_method: Option<&str>) -> GatewayKind {
     match payment_method {
         Some("crypto") => GatewayKind::Crypto,
@@ -1257,16 +1268,33 @@ impl StripeProvider {
                     reseller_link_id: sub_meta("reseller_link_id"),
                 }))
             }
+            EventType::InvoicePaymentFailed => {
+                let EventObject::Invoice(invoice) = event.data.object else {
+                    return Ok(BillingEvent::Ignored);
+                };
+                Ok(BillingEvent::PaymentFailed {
+                    email: invoice.customer_email.clone(),
+                    grace_days: dunning_grace_days(),
+                })
+            }
             EventType::CustomerSubscriptionDeleted => {
                 let EventObject::Subscription(subscription) = event.data.object else {
                     return Ok(BillingEvent::Ignored);
                 };
+                let email = match subscription
+                    .metadata
+                    .get("user_email")
+                    .filter(|v| !v.is_empty())
+                    .cloned()
+                {
+                    Some(email) => Some(email),
+                    // Legacy/dashboard-created subscriptions have no user_email
+                    // in metadata, so the downgrade would silently no-op. Fall
+                    // back to the Stripe customer's email.
+                    None => self.customer_email(&subscription.customer).await,
+                };
                 Ok(BillingEvent::SubscriptionCanceled {
-                    email: subscription
-                        .metadata
-                        .get("user_email")
-                        .filter(|v| !v.is_empty())
-                        .cloned(),
+                    email,
                     monthly_amount: monthly_amount_from_metadata(&subscription.metadata),
                 })
             }
@@ -1365,6 +1393,24 @@ impl StripeProvider {
             .await
             .map_err(|e| BillingError::upstream(format!("stamp commitment_start_date: {e}")))?;
         Ok(())
+    }
+
+    /// Resolve a subscription's customer email from Stripe when it isn't in the
+    /// subscription metadata (legacy/dashboard-created subs). Best-effort:
+    /// returns None on any lookup failure so the webhook still completes.
+    async fn customer_email(&self, customer: &stripe::Expandable<Customer>) -> Option<String> {
+        let customer_id = customer.id();
+        match Customer::retrieve(&self.service.client, &customer_id, &[]).await {
+            Ok(c) => c.email.filter(|v| !v.is_empty()),
+            Err(err) => {
+                tracing::error!(
+                    "subscription cancel: customer {} email lookup failed: {}",
+                    customer_id,
+                    err
+                );
+                None
+            }
+        }
     }
 
     async fn resolve_dispute_email(&self, dispute: &stripe::Dispute) -> Option<String> {

@@ -1,4 +1,7 @@
 use dioxus::prelude::*;
+use crate::components::risk_disclosure::{
+    persist_risk_disclosure, risk_disclosure_acknowledged, RiskDisclosureModal,
+};
 use crate::i18n::{t, Language};
 use serde::{Serialize, Deserialize};
 use serde_json::Value;
@@ -1691,7 +1694,7 @@ pub fn BotForm(
         serde_json::to_string_pretty(&bot_payload_from_form_or_default(&BotFormState::default()))
             .unwrap_or_else(|_| "{}".to_string())
     });
-    let mut status = use_signal(|| Option::<(String, StatusKind)>::None);
+    let status = use_signal(|| Option::<(String, StatusKind)>::None);
     // Most-recent backtest / monte carlo result returned by the parent's research
     // handler. Rendered as rich cards under the form so the user sees full detail
     // without leaving the page.
@@ -1989,6 +1992,71 @@ pub fn BotForm(
     );
 
     let show_credentials_section = !form_state.simulation_mode && broker_requires_keys;
+
+    // Risk-acknowledgement gate. A first-time launcher must explicitly accept
+    // the automated-trading risk disclosure before any bot is created; the
+    // choice is remembered so returning users aren't re-prompted.
+    let mut risk_acked = use_signal(risk_disclosure_acknowledged);
+    let mut show_risk_modal = use_signal(|| false);
+
+    // Bot-creation logic, factored out so both the submit button (when risk is
+    // already acknowledged) and the risk modal's accept button can trigger it
+    // without duplicating the create flow.
+    let submit_bot = move || {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let payload = form.read().clone();
+            let advanced = advanced_payload.read().clone();
+            // The raw JSON editor is authoritative whenever it holds a
+            // meaningful payload; otherwise the structured form is used.
+            let use_advanced = should_use_advanced_payload(&advanced);
+            let mut form = form;
+            let mut status = status;
+            let mut is_submitting = is_submitting;
+            let mut advanced_payload = advanced_payload;
+            let mut submitted = submitted;
+            let mut quick_risk = quick_risk;
+            let mut quick_style = quick_style;
+            let on_created = on_created;
+            is_submitting.set(true);
+            status.set(None);
+            spawn_local(async move {
+                let result = if use_advanced {
+                    create_bot_from_json(&advanced).await
+                } else {
+                    create_bot(&payload, &advanced).await
+                };
+                match result {
+                    Ok(message) => {
+                        status.set(Some((message.clone(), StatusKind::Success)));
+                        form.set(BotFormState::default());
+                        advanced_payload.set(
+                            serde_json::to_string_pretty(&bot_payload_from_form_or_default(
+                                &BotFormState::default(),
+                            ))
+                            .unwrap_or_else(|_| "{}".to_string()),
+                        );
+                        quick_risk.set(QuickLaunchRisk::Balanced);
+                        quick_style.set(QuickLaunchStyle::Swing);
+                        submitted.set(false);
+                        on_created.call(message);
+                    }
+                    Err(err) => {
+                        status.set(Some((err, StatusKind::Error)));
+                    }
+                }
+                is_submitting.set(false);
+            });
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let mut status = status;
+            status.set(Some((
+                t(language, "bot_form.action.web_only").to_string(),
+                StatusKind::Info,
+            )));
+        }
+    };
 
     rsx! {
         div { class: "card bot-form-shell",
@@ -3315,77 +3383,51 @@ pub fn BotForm(
                 { render_walk_forward_result_card(&value) }
             }
 
+            if *show_risk_modal.read() {
+                RiskDisclosureModal {
+                    lang: language,
+                    on_accept: {
+                        let submit_bot = submit_bot.clone();
+                        move |_| {
+                            persist_risk_disclosure();
+                            risk_acked.set(true);
+                            show_risk_modal.set(false);
+                            submit_bot();
+                        }
+                    },
+                    on_cancel: move |_| {
+                        show_risk_modal.set(false);
+                    },
+                }
+            }
+
             // ── Actions ────────────────────────────────────────────────────
             div { class: "bot-form-actions",
                 button {
                     r#type: "button",
                     class: "bot-form-submit-btn",
                     disabled: submit_disabled,
-                    onclick: move |_| {
-                        if submit_disabled {
-                            return;
-                        }
-                        // First click reveals validation errors. The button itself
-                        // stays enabled regardless of validity so users can always
-                        // trigger this surfacing path.
-                        submitted.set(true);
-                        if !can_submit {
-                            return;
-                        }
-                        #[cfg(target_arch = "wasm32")]
-                        {
-                            let payload = form.read().clone();
-                            let mut form = form.clone();
-                            let mut status = status.clone();
-                            let mut is_submitting = is_submitting.clone();
-                            let advanced = advanced_payload.read().clone();
-                            let on_created = on_created.clone();
-                            // The raw JSON editor is authoritative whenever it contains
-                            // a meaningful payload. We do not try to merge it with the
-                            // structured form or compare it to the form snapshot.
-                            let use_advanced = should_use_advanced_payload(&advanced);
-                            is_submitting.set(true);
-                            status.set(None);
-                            spawn_local(async move {
-                                let result = if use_advanced {
-                                    create_bot_from_json(&advanced).await
-                                } else {
-                                    // Pass the advanced raw so blank form
-                                    // fields fall back to whatever the user
-                                    // wrote in the JSON (api_key, broker
-                                    // overrides, chain, etc.).
-                                    create_bot(&payload, &advanced).await
-                                };
-                                match result {
-                                    Ok(message) => {
-                                        status.set(Some((message.clone(), StatusKind::Success)));
-                                        form.set(BotFormState::default());
-                                        advanced_payload.set(
-                                            serde_json::to_string_pretty(
-                                                &bot_payload_from_form_or_default(
-                                                    &BotFormState::default(),
-                                                ),
-                                            )
-                                            .unwrap_or_else(|_| "{}".to_string()),
-                                        );
-                                        quick_risk.set(QuickLaunchRisk::Balanced);
-                                        quick_style.set(QuickLaunchStyle::Swing);
-                                        submitted.set(false);
-                                        on_created.call(message);
-                                    }
-                                    Err(err) => {
-                                        status.set(Some((err, StatusKind::Error)));
-                                    }
-                                }
-                                is_submitting.set(false);
-                            });
-                        }
-                        #[cfg(not(target_arch = "wasm32"))]
-                        {
-                            status.set(Some((
-                                t(language, "bot_form.action.web_only").to_string(),
-                                StatusKind::Info,
-                            )));
+                    onclick: {
+                        let submit_bot = submit_bot.clone();
+                        move |_| {
+                            if submit_disabled {
+                                return;
+                            }
+                            // First click reveals validation errors. The button itself
+                            // stays enabled regardless of validity so users can always
+                            // trigger this surfacing path.
+                            submitted.set(true);
+                            if !can_submit {
+                                return;
+                            }
+                            // Gate the very first launch on an explicit risk
+                            // acknowledgement; the modal triggers the actual
+                            // submit once accepted.
+                            if !*risk_acked.read() {
+                                show_risk_modal.set(true);
+                                return;
+                            }
+                            submit_bot();
                         }
                     },
                     { if *is_submitting.read() { t(language, "bot_form.action.creating") } else { t(language, "bot_form.action.create") } }
@@ -4742,6 +4784,14 @@ pub fn render_backtest_result_card(value: &Value) -> Element {
     let max_drawdown = value.get("max_drawdown").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let sharpe = value.get("sharpe_ratio").and_then(|v| v.as_f64());
     let summary = value.get("summary").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    // Buy-and-hold baseline over the SAME candle window (backend may omit on
+    // legacy rows). The honest yardstick: did actively trading beat holding?
+    let bh_return = value.get("buy_hold_return_pct").and_then(|v| v.as_f64());
+    let bh_final = value.get("buy_hold_final_balance").and_then(|v| v.as_f64());
+    let alpha = value
+        .get("alpha_vs_hold_pct")
+        .and_then(|v| v.as_f64())
+        .or_else(|| bh_return.map(|bh| return_pct - bh));
     // Realism additions surfaced when present (backend may omit on legacy rows)
     let slippage_paid = value.get("slippage_paid").and_then(|v| v.as_f64());
     let funding_paid = value.get("funding_paid").and_then(|v| v.as_f64());
@@ -4815,6 +4865,20 @@ pub fn render_backtest_result_card(value: &Value) -> Element {
                         "Avg. {pct(monthly_return)}/month over the backtest window"
                     }
                 }
+                if let (Some(bh), Some(a)) = (bh_return, alpha) {
+                    div {
+                        style: "margin-top: 0.4rem; font-size: 0.86rem; font-weight: 700;",
+                        span { style: "color: #94a3b8;", "vs Buy & Hold ({pct(bh)}): " }
+                        span {
+                            style: if a >= 0.0 { "color: #22c55e;" } else { "color: #ef4444;" },
+                            "{pct(a)} alpha"
+                        }
+                        span {
+                            style: "color: #94a3b8; font-weight: 500;",
+                            { if a >= 0.0 { " — strategy beat holding" } else { " — holding would have won" } }
+                        }
+                    }
+                }
                 if !summary.is_empty() {
                     div { class: "bot-form-result-card__hero-sub", "{summary}" }
                 }
@@ -4848,6 +4912,24 @@ pub fn render_backtest_result_card(value: &Value) -> Element {
                     div { class: "bot-form-result-card__metric-label", "Sharpe Ratio" }
                     div { class: "bot-form-result-card__metric-value",
                         { sharpe.map(|s| format!("{s:.2}")).unwrap_or_else(|| "—".into()) }
+                    }
+                }
+                if let Some(bh) = bh_return {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Buy & Hold (same period)" }
+                        div { class: "bot-form-result-card__metric-value",
+                            "{pct(bh)}"
+                            { bh_final.map(|f| format!(" → {}", money(f))).unwrap_or_default() }
+                        }
+                    }
+                }
+                if let Some(a) = alpha {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Alpha vs Hold" }
+                        div {
+                            class: if a >= 0.0 { "bot-form-result-card__metric-value positive" } else { "bot-form-result-card__metric-value negative" },
+                            "{pct(a)}"
+                        }
                     }
                 }
                 if let Some(s) = slippage_paid {
@@ -4933,6 +5015,15 @@ pub fn render_monte_carlo_result_card(value: &Value) -> Element {
     let max_drawdown = value.get("max_drawdown").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let sharpe = value.get("sharpe_ratio").and_then(|v| v.as_f64());
     let summary = value.get("summary").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    // Buy-and-hold comparison. strategy_replay carries a per-path B&H
+    // distribution; both modes carry the historical hold reference.
+    let bh_ref_return = value.get("bh_reference_return_pct").and_then(|v| v.as_f64());
+    let bh_median = value.get("bh_median_ending").and_then(|v| v.as_f64());
+    let bh_p05 = value.get("bh_p05_ending").and_then(|v| v.as_f64());
+    let bh_p95 = value.get("bh_p95_ending").and_then(|v| v.as_f64());
+    let bh_profit_prob = value.get("bh_profit_probability").and_then(|v| v.as_f64());
+    let strategy_beats_hold = value.get("strategy_beats_hold_pct").and_then(|v| v.as_f64());
+    let is_replay = engine_mode == "strategy_replay";
     let buckets: Vec<(f64, f64, u64)> = value
         .get("outcome_histogram")
         .and_then(|v| v.as_array())
@@ -4995,8 +5086,23 @@ pub fn render_monte_carlo_result_card(value: &Value) -> Element {
                         "Expected {pct(mc_monthly_return)}/month across simulated paths"
                     }
                 }
+                if let Some(beats) = strategy_beats_hold {
+                    div {
+                        style: "margin-top: 0.4rem; font-size: 0.86rem; font-weight: 700;",
+                        span {
+                            style: if beats >= 0.5 { "color: #22c55e;" } else { "color: #ef4444;" },
+                            "Strategy beat buy & hold in {pct_ratio(beats)} of paths"
+                        }
+                    }
+                }
                 if !summary.is_empty() {
                     div { class: "bot-form-result-card__hero-sub", "{summary}" }
+                }
+                if is_replay {
+                    div {
+                        style: "margin-top: 0.45rem; background: rgba(148,163,184,0.12); border-left: 3px solid rgba(148,163,184,0.6); padding: 0.45rem 0.65rem; color: #cbd5e1; font-size: 0.76rem; line-height: 1.4;",
+                        "ℹ Strategy-replay runs your bot on randomly generated price paths with no trends, regimes, or mean-reversion. It's a stress test of how the strategy behaves on a structureless market — on a pure random walk no strategy can beat holding, so treat a loss here as 'no exploitable edge survives randomization', not a forecast."
+                    }
                 }
             }
             div { class: "bot-form-result-card__metrics",
@@ -5102,6 +5208,39 @@ pub fn render_monte_carlo_result_card(value: &Value) -> Element {
                         }
                     }
                 }
+                if let Some(r) = bh_ref_return {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Buy & Hold (historical window)" }
+                        div { class: "bot-form-result-card__metric-value", "{pct(r)}" }
+                    }
+                }
+                if let Some(m) = bh_median {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "B&H median ending (same paths)" }
+                        div { class: "bot-form-result-card__metric-value",
+                            "{money(m)}"
+                            { match (bh_p05, bh_p95) {
+                                (Some(a), Some(b)) => format!(" ({} to {})", money(a), money(b)),
+                                _ => String::new(),
+                            } }
+                        }
+                    }
+                }
+                if let Some(bp) = bh_profit_prob {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "B&H profit probability" }
+                        div { class: "bot-form-result-card__metric-value", "{pct_ratio(bp)}" }
+                    }
+                }
+                if let Some(beats) = strategy_beats_hold {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Strategy beats hold" }
+                        div {
+                            class: if beats >= 0.5 { "bot-form-result-card__metric-value positive" } else { "bot-form-result-card__metric-value negative" },
+                            "{pct_ratio(beats)} of paths"
+                        }
+                    }
+                }
             }
             if !buckets.is_empty() {
                 div { class: "bot-form-result-card__section-title", "Outcome Distribution" }
@@ -5142,6 +5281,10 @@ pub fn render_walk_forward_result_card(value: &Value) -> Element {
     let worst_dd = value.get("worst_drawdown_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let mean_sharpe = value.get("mean_sharpe").and_then(|v| v.as_f64()).unwrap_or(0.0);
     let robustness = value.get("robustness_score").and_then(|v| v.as_f64()).unwrap_or(0.0);
+    // Buy-and-hold aggregates (backend may omit on legacy rows).
+    let mean_bh_return = value.get("mean_buy_hold_return_pct").and_then(|v| v.as_f64());
+    let mean_alpha = value.get("mean_alpha_pct").and_then(|v| v.as_f64());
+    let segments_beating_hold = value.get("segments_beating_hold").and_then(|v| v.as_u64());
     let summary = value.get("summary").and_then(|v| v.as_str()).unwrap_or("").to_string();
     let segments = value
         .get("segments")
@@ -5187,6 +5330,16 @@ pub fn render_walk_forward_result_card(value: &Value) -> Element {
                     style: "color: #d3ccff; font-size: 0.9rem; font-weight: 700; margin-top: 0.35rem;",
                     "{positive_periods}/{total_periods} segments profitable ({positive_pct:.0}%)"
                 }
+                if let Some(beat) = segments_beating_hold {
+                    div {
+                        style: "margin-top: 0.3rem; font-size: 0.86rem; font-weight: 700;",
+                        span {
+                            style: if beat * 2 >= total_periods.max(1) { "color: #22c55e;" } else { "color: #ef4444;" },
+                            "Beat buy & hold in {beat}/{total_periods} segments"
+                        }
+                        { mean_alpha.map(|a| format!(" · mean alpha {}", pct(a))).unwrap_or_default() }
+                    }
+                }
                 if !summary.is_empty() {
                     div { class: "bot-form-result-card__hero-sub", "{summary}" }
                 }
@@ -5195,6 +5348,21 @@ pub fn render_walk_forward_result_card(value: &Value) -> Element {
                 div { class: "bot-form-result-card__metric",
                     div { class: "bot-form-result-card__metric-label", "Mean segment return" }
                     div { class: "bot-form-result-card__metric-value", "{pct(mean_return)}" }
+                }
+                if let Some(bh) = mean_bh_return {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Mean buy & hold" }
+                        div { class: "bot-form-result-card__metric-value", "{pct(bh)}" }
+                    }
+                }
+                if let Some(a) = mean_alpha {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Mean alpha vs hold" }
+                        div {
+                            class: if a >= 0.0 { "bot-form-result-card__metric-value positive" } else { "bot-form-result-card__metric-value negative" },
+                            "{pct(a)}"
+                        }
+                    }
                 }
                 div { class: "bot-form-result-card__metric",
                     div { class: "bot-form-result-card__metric-label", "Worst segment" }
@@ -5223,9 +5391,13 @@ pub fn render_walk_forward_result_card(value: &Value) -> Element {
                     thead {
                         tr {
                             th { style: "text-align: left; padding: 0.35rem 0.5rem; color: var(--text-muted);", "Segment" }
+                            th { style: "text-align: left; padding: 0.35rem 0.5rem; color: var(--text-muted);", "Window" }
                             th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--text-muted);", "Return" }
+                            th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--text-muted);", "Buy & Hold" }
+                            th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--text-muted);", "Alpha" }
                             th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--text-muted);", "Max DD" }
                             th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--text-muted);", "Sharpe" }
+                            th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--text-muted);", "W / L" }
                             th { style: "text-align: right; padding: 0.35rem 0.5rem; color: var(--text-muted);", "Trades" }
                         }
                     }
@@ -5234,17 +5406,40 @@ pub fn render_walk_forward_result_card(value: &Value) -> Element {
                             {
                                 let idx = seg.get("segment_index").and_then(|v| v.as_u64()).unwrap_or(0);
                                 let ret = seg.get("return_pct").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                                let bh = seg.get("buy_hold_return_pct").and_then(|v| v.as_f64());
+                                let alpha = seg.get("alpha_vs_hold_pct").and_then(|v| v.as_f64())
+                                    .or_else(|| bh.map(|b| ret - b));
                                 let dd = seg.get("max_drawdown").and_then(|v| v.as_f64()).unwrap_or(0.0);
                                 let sh = seg.get("sharpe_ratio").and_then(|v| v.as_f64());
                                 let tr_count = seg.get("total_trades").and_then(|v| v.as_u64()).unwrap_or(0);
+                                let wins = seg.get("winning_trades").and_then(|v| v.as_u64());
+                                let losses = seg.get("losing_trades").and_then(|v| v.as_u64());
+                                let start_d = seg.get("start_date").and_then(|v| v.as_str()).unwrap_or("");
+                                let end_d = seg.get("end_date").and_then(|v| v.as_str()).unwrap_or("");
+                                let window = if start_d.is_empty() && end_d.is_empty() {
+                                    "—".to_string()
+                                } else {
+                                    format!("{start_d} → {end_d}")
+                                };
                                 let ret_cls = pl_class(ret);
+                                let alpha_cls = alpha.map(pl_class).unwrap_or("");
                                 let sh_str = sh.map(|s| format!("{:.2}", s)).unwrap_or_else(|| "—".into());
+                                let bh_str = bh.map(pct).unwrap_or_else(|| "—".into());
+                                let alpha_str = alpha.map(pct).unwrap_or_else(|| "—".into());
+                                let wl_str = match (wins, losses) {
+                                    (Some(w), Some(l)) => format!("{w}/{l}"),
+                                    _ => "—".to_string(),
+                                };
                                 rsx! {
                                     tr {
                                         td { style: "padding: 0.3rem 0.5rem;", "#{idx + 1}" }
+                                        td { style: "padding: 0.3rem 0.5rem; color: var(--text-muted); font-size: 0.78rem; white-space: nowrap;", "{window}" }
                                         td { class: "{ret_cls}", style: "text-align: right; padding: 0.3rem 0.5rem; font-variant-numeric: tabular-nums;", "{pct(ret)}" }
+                                        td { style: "text-align: right; padding: 0.3rem 0.5rem; font-variant-numeric: tabular-nums; color: var(--text-muted);", "{bh_str}" }
+                                        td { class: "{alpha_cls}", style: "text-align: right; padding: 0.3rem 0.5rem; font-variant-numeric: tabular-nums;", "{alpha_str}" }
                                         td { style: "text-align: right; padding: 0.3rem 0.5rem; font-variant-numeric: tabular-nums;", "{dd:.2}%" }
                                         td { style: "text-align: right; padding: 0.3rem 0.5rem; font-variant-numeric: tabular-nums;", "{sh_str}" }
+                                        td { style: "text-align: right; padding: 0.3rem 0.5rem; font-variant-numeric: tabular-nums;", "{wl_str}" }
                                         td { style: "text-align: right; padding: 0.3rem 0.5rem; font-variant-numeric: tabular-nums;", "{tr_count}" }
                                     }
                                 }

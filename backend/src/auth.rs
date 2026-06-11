@@ -1792,6 +1792,21 @@ impl AuthService {
         }
     }
 
+    /// Record a subscription audit event that doesn't change the tier (e.g.
+    /// `payment_failed`), looking the user up by email. Best-effort.
+    pub async fn record_subscription_event_public(
+        &self,
+        email: &str,
+        event_type: &str,
+        source: &str,
+    ) {
+        if let Ok(Some(user)) = self.fetch_user_by_email(email).await {
+            let tier = user.tier.as_i32();
+            self.record_subscription_event(user.id, email, tier, tier, event_type, source, None)
+                .await;
+        }
+    }
+
     pub async fn set_subscription_tier_by_email(
         &self,
         email: &str,
@@ -1810,8 +1825,23 @@ impl AuthService {
         }
         let from_tier = user.tier.as_i32();
         let now = Utc::now();
-        sqlx::query("UPDATE users SET tier = $1, is_active = TRUE, updated_at = $2 WHERE id = $3")
+        // Only one-time crypto grants get a local expiry. Recurring providers
+        // (Stripe/Paddle) keep the subscription alive via webhooks and would be
+        // wrongly downgraded if we stamped a hard expiry on them; downgrades to
+        // free clear any prior expiry/source.
+        let expires_at: Option<DateTime<Utc>> =
+            if tier > 0 && source.eq_ignore_ascii_case("crypto") {
+                Some(now + crypto_tier_duration(billing_period))
+            } else {
+                None
+            };
+        let stored_source: Option<&str> = if tier > 0 { Some(source) } else { None };
+        sqlx::query(
+            "UPDATE users SET tier = $1, is_active = TRUE, subscription_source = $2, subscription_expires_at = $3, updated_at = $4 WHERE id = $5",
+        )
             .bind(tier)
+            .bind(stored_source)
+            .bind(expires_at)
             .bind(now)
             .bind(user.id)
             .execute(&self.pool)
@@ -1831,6 +1861,219 @@ impl AuthService {
             .await;
         }
         Ok(true)
+    }
+
+    /// Downgrade to free any users whose one-time crypto-paid tier has lapsed.
+    /// Returns the affected `(email, previous_tier)` pairs so the caller can
+    /// mirror the downgrade to the bot service. Idempotent and safe to run on a
+    /// schedule: each row's source/expiry is cleared as it's downgraded, so it
+    /// won't be picked up again. Admins are never repriced. The whole sweep
+    /// runs in one statement; the `RETURNING old.tier` captures the prior tier
+    /// for the subscription-event log.
+    pub async fn expire_stale_crypto_tiers(&self) -> Result<Vec<(String, i32)>, AuthError> {
+        let now = Utc::now();
+        let admin_code = admin_role_code();
+        // CTE snapshots the prior tier so RETURNING can expose it (plain
+        // UPDATE...RETURNING would only see the post-update tier of 0).
+        let rows = sqlx::query_as::<_, (Uuid, Option<String>, i32)>(
+            r#"
+            WITH lapsed AS (
+                SELECT id, email, tier AS prev_tier
+                FROM users
+                WHERE subscription_source = 'crypto'
+                  AND subscription_expires_at IS NOT NULL
+                  AND subscription_expires_at < $1
+                  AND tier > 0
+                  AND NOT (roles @> ARRAY[$2]::TEXT[])
+            )
+            UPDATE users u
+            SET tier = 0,
+                subscription_source = NULL,
+                subscription_expires_at = NULL,
+                updated_at = $1
+            FROM lapsed
+            WHERE u.id = lapsed.id
+            RETURNING u.id, lapsed.email, lapsed.prev_tier
+            "#,
+        )
+        .bind(now)
+        .bind(&admin_code)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        let mut downgraded = Vec::with_capacity(rows.len());
+        for (user_id, email, prev_tier) in rows {
+            if let Some(email) = email.as_deref() {
+                self.record_subscription_event(
+                    user_id,
+                    email,
+                    prev_tier,
+                    0,
+                    "cancel",
+                    "crypto_expiry",
+                    None,
+                )
+                .await;
+                downgraded.push((email.to_string(), prev_tier));
+            }
+        }
+        if !downgraded.is_empty() {
+            tracing::info!(
+                count = downgraded.len(),
+                "crypto tier expiry: downgraded {} lapsed crypto subscription(s) to free",
+                downgraded.len()
+            );
+        }
+        Ok(downgraded)
+    }
+
+    /// One-time backfill: stamp `subscription_source='crypto'` and an expiry on
+    /// paid accounts created BEFORE crypto expiry existed (tier > 0 but no
+    /// source yet). The expiry is derived from each account's most recent
+    /// confirmed crypto payment (`confirmed_at` + 30d/365d by billing period),
+    /// so an account whose paid month already lapsed will be downgraded on the
+    /// next sweep — which is the whole point. Admins are skipped. Idempotent:
+    /// only touches rows with a NULL source, so re-running is safe. Returns the
+    /// number of accounts stamped.
+    pub async fn backfill_crypto_expiry(&self) -> Result<u64, AuthError> {
+        let admin_code = admin_role_code();
+        let result = sqlx::query(
+            r#"
+            WITH latest_crypto AS (
+                SELECT DISTINCT ON (lower(user_email))
+                    lower(user_email) AS email_lc,
+                    billing_period,
+                    confirmed_at
+                FROM crypto_payments
+                WHERE confirmed_at IS NOT NULL
+                  AND user_email IS NOT NULL
+                  AND user_email <> ''
+                ORDER BY lower(user_email), confirmed_at DESC
+            )
+            UPDATE users u
+            SET subscription_source = 'crypto',
+                subscription_expires_at = lc.confirmed_at + (
+                    CASE
+                        WHEN lower(coalesce(lc.billing_period, '')) IN
+                            ('annual', 'annual_installments', 'yearly', 'year')
+                        THEN INTERVAL '365 days'
+                        ELSE INTERVAL '30 days'
+                    END
+                ),
+                updated_at = NOW()
+            FROM latest_crypto lc
+            WHERE lower(u.email) = lc.email_lc
+              AND u.tier > 0
+              AND u.subscription_source IS NULL
+              AND NOT (u.roles @> ARRAY[$1]::TEXT[])
+            "#,
+        )
+        .bind(&admin_code)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(result.rows_affected())
+    }
+
+    /// Mark a subscriber's account past-due with a grace window of `grace_days`.
+    /// Access is NOT revoked yet — the dunning worker downgrades only after the
+    /// deadline passes, giving Stripe's own retries time to recover the payment.
+    /// Only sets the deadline if one isn't already pending (so repeated failed
+    /// attempts don't keep pushing the deadline out). No-op for free/admin.
+    pub async fn mark_subscription_past_due(
+        &self,
+        email: &str,
+        grace_days: i64,
+    ) -> Result<bool, AuthError> {
+        let deadline = Utc::now() + Duration::days(grace_days.max(0));
+        let result = sqlx::query(
+            r#"
+            UPDATE users
+            SET dunning_deadline = $1, updated_at = NOW()
+            WHERE email = $2
+              AND tier > 0
+              AND dunning_deadline IS NULL
+              AND NOT (roles @> ARRAY[$3]::TEXT[])
+            "#,
+        )
+        .bind(deadline)
+        .bind(email)
+        .bind(admin_role_code())
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Clear a pending dunning state — called when a recurring payment succeeds.
+    pub async fn clear_subscription_past_due(&self, email: &str) -> Result<(), AuthError> {
+        sqlx::query("UPDATE users SET dunning_deadline = NULL, updated_at = NOW() WHERE email = $1 AND dunning_deadline IS NOT NULL")
+            .bind(email)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    /// Downgrade to free any past-due account whose grace window has elapsed.
+    /// Returns the affected `(email, previous_tier)` pairs for bot mirroring.
+    /// Mirrors [`expire_stale_crypto_tiers`]; clears the deadline as it goes so
+    /// rows aren't reprocessed. Admins are never repriced.
+    pub async fn expire_past_due_subscriptions(&self) -> Result<Vec<(String, i32)>, AuthError> {
+        let now = Utc::now();
+        let admin_code = admin_role_code();
+        let rows = sqlx::query_as::<_, (Uuid, Option<String>, i32)>(
+            r#"
+            WITH lapsed AS (
+                SELECT id, email, tier AS prev_tier
+                FROM users
+                WHERE dunning_deadline IS NOT NULL
+                  AND dunning_deadline < $1
+                  AND tier > 0
+                  AND NOT (roles @> ARRAY[$2]::TEXT[])
+            )
+            UPDATE users u
+            SET tier = 0,
+                dunning_deadline = NULL,
+                subscription_source = NULL,
+                subscription_expires_at = NULL,
+                updated_at = $1
+            FROM lapsed
+            WHERE u.id = lapsed.id
+            RETURNING u.id, lapsed.email, lapsed.prev_tier
+            "#,
+        )
+        .bind(now)
+        .bind(&admin_code)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        let mut downgraded = Vec::with_capacity(rows.len());
+        for (user_id, email, prev_tier) in rows {
+            if let Some(email) = email.as_deref() {
+                self.record_subscription_event(
+                    user_id,
+                    email,
+                    prev_tier,
+                    0,
+                    "cancel",
+                    "dunning_lapsed",
+                    None,
+                )
+                .await;
+                downgraded.push((email.to_string(), prev_tier));
+            }
+        }
+        if !downgraded.is_empty() {
+            tracing::info!(
+                count = downgraded.len(),
+                "dunning: downgraded {} past-due subscription(s) to free after grace window",
+                downgraded.len()
+            );
+        }
+        Ok(downgraded)
     }
 
     /// Revoke access (tier 0) while preserving the prior paid tier in
@@ -2866,6 +3109,20 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
         // Tier to restore if a chargeback is later won. Set when a dispute
         // revokes access; cleared on restore. NULL when nothing is pending.
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS restore_tier INTEGER",
+        // Payment source backing the current paid tier ("stripe", "paddle",
+        // "crypto", "admin", ...). Used to decide lifecycle: recurring
+        // providers manage their own expiry via webhooks; one-time crypto
+        // payments expire locally via `subscription_expires_at`.
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_source TEXT",
+        // When a one-time (crypto) paid tier lapses. NULL for recurring
+        // providers and free users — only set for crypto grants. The crypto
+        // tier-expiry worker downgrades rows past this instant.
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS subscription_expires_at TIMESTAMPTZ",
+        // Dunning: when set, a recurring (Stripe) payment has failed and the
+        // account is in its grace window. The dunning worker downgrades to free
+        // once this instant passes; a successful payment clears it. NULL = the
+        // subscription is in good standing.
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS dunning_deadline TIMESTAMPTZ",
     ] {
         sqlx::query(statement)
             .execute(pool)
@@ -2878,6 +3135,10 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
         "CREATE UNIQUE INDEX IF NOT EXISTS auth_users_confirmation_token_unique ON users(confirmation_token) WHERE confirmation_token IS NOT NULL",
         "CREATE UNIQUE INDEX IF NOT EXISTS auth_users_password_reset_token_hash_unique ON users(password_reset_token_hash) WHERE password_reset_token_hash IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS auth_users_roles_idx ON users USING GIN (roles)",
+        // Lets the crypto tier-expiry worker scan only lapsing crypto grants.
+        "CREATE INDEX IF NOT EXISTS auth_users_crypto_expiry_idx ON users(subscription_expires_at) WHERE subscription_source = 'crypto' AND subscription_expires_at IS NOT NULL",
+        // Lets the dunning worker scan only accounts in a grace window.
+        "CREATE INDEX IF NOT EXISTS auth_users_dunning_idx ON users(dunning_deadline) WHERE dunning_deadline IS NOT NULL",
     ] {
         sqlx::query(statement)
             .execute(pool)
@@ -3120,6 +3381,21 @@ async fn backfill_subscription_events(pool: &PgPool) -> Result<(), AuthError> {
 /// Classify a tier change for the subscription event log. A 0→N move is always
 /// recorded as `subscribe`; the analytics layer distinguishes first-time
 /// subscribers from reactivations by whether the user had an earlier paid event.
+/// How long a one-time crypto payment keeps a paid tier alive, by billing
+/// period. Annual variants get a year; everything else (monthly, or an
+/// unrecognized/absent period) defaults to a month.
+fn crypto_tier_duration(billing_period: Option<&str>) -> Duration {
+    match billing_period
+        .map(|p| p.trim().to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("annual") | Some("annual_installments") | Some("yearly") | Some("year") => {
+            Duration::days(365)
+        }
+        _ => Duration::days(30),
+    }
+}
+
 fn classify_tier_transition(from: i32, to: i32) -> &'static str {
     match (from, to) {
         (f, 0) if f > 0 => "cancel",

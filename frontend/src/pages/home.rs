@@ -1470,7 +1470,7 @@ pub fn HomePage(lang: Language) -> Element {
                         p { class: "eq-lede", style: "margin: 0 auto 2rem;", { t(language, "home.cta.subtitle") } }
                         div { class: "d-flex justify-content-center flex-wrap cta-actions",
                             a { class: "btn btn-primary-custom btn-lg mr-3 mb-2", href: "{register_href}", { t(language, "home.cta.trial") } }
-                            a { class: "btn btn-outline-custom btn-lg mb-2", href: "#pricing", { t(language, "home.cta.view_pricing") } }
+                            a { class: "btn btn-outline-custom btn-lg mb-2", href: format!("/{}/pricing", lang_path), { t(language, "home.cta.view_pricing") } }
                         }
                         p { style: "margin: 1.5rem 0 0; color: var(--text-muted); font-size: 0.85rem;", { t(language, "home.cta.note") } }
                     }
@@ -1498,7 +1498,7 @@ pub fn HomePage(lang: Language) -> Element {
                         }
                         { footer_col(t(language, "home.footer.product"), vec![
                             ("#features".to_string(), t(language, "home.nav.features")),
-                            ("#pricing".to_string(), t(language, "home.nav.pricing")),
+                            (format!("/{}/pricing", lang_path), t(language, "home.nav.pricing")),
                             (format!("/{}/dashboard", lang_path), t(language, "dashboard.title")),
                             (format!("/{}/analytics", lang_path), t(language, "home.footer.api_docs")),
                         ]) }
@@ -1510,8 +1510,9 @@ pub fn HomePage(lang: Language) -> Element {
                         ]) }
                         { footer_col(t(language, "home.footer.resources"), vec![
                             (format!("/{}/bot-json-guide", lang_path), "Bot JSON guide"),
+                            (format!("/{}/support", lang_path), t(language, "nav.support")),
                             (format!("/{}/affiliate", lang_path), t(language, "home.footer.refer")),
-                            ("#pricing".to_string(), t(language, "home.footer.guide")),
+                            (format!("/{}/pricing", lang_path), t(language, "home.footer.guide")),
                             (format!("/{}/privacy", lang_path), t(language, "home.footer.security")),
                         ]) }
                         { footer_col(t(language, "home.footer.legal"), vec![

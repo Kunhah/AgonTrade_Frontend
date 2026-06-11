@@ -1,6 +1,7 @@
 pub mod app;
 pub mod branding;
 pub mod components;
+pub mod data;
 pub mod grpc;
 pub mod i18n;
 pub mod pages;

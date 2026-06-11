@@ -20,6 +20,8 @@ pub mod fund_manager;
 pub mod profile;
 pub mod privacy;
 pub mod terms;
+pub mod pricing;
+pub mod support;
 pub mod crypto_checkout;
 pub mod marketplace;
 pub mod backtest;

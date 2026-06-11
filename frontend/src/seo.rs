@@ -229,6 +229,28 @@ pub fn broker_api_guide_seo(lang: Language) -> SeoContent {
     }
 }
 
+pub fn pricing_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.pricing.title").to_string(),
+        description: t(lang, "meta.pricing.description").to_string(),
+        path: page_path(lang, "pricing"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("pricing"),
+    }
+}
+
+pub fn support_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.support.title").to_string(),
+        description: t(lang, "meta.support.description").to_string(),
+        path: page_path(lang, "support"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("support"),
+    }
+}
+
 pub fn beginner_guide_seo(lang: Language) -> SeoContent {
     SeoContent {
         title: t(lang, "meta.beginner_guide.title").to_string(),
