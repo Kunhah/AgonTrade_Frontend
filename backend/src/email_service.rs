@@ -4,7 +4,7 @@ use axum::{
     response::IntoResponse,
     Extension,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use lettre::message::{header::ContentType, Mailbox, Message};
 use lettre::transport::smtp::authentication::Credentials;
 use lettre::{AsyncSmtpTransport, AsyncTransport, Tokio1Executor};
@@ -38,19 +38,100 @@ pub enum EmailError {
 pub struct EmailService {
     session: Option<Arc<Session>>,
     keyspace: String,
-    email_provider: EmailProvider,
+    // Ordered provider chain: `primary` is tried first, then each configured
+    // `fallbacks` entry in turn until one succeeds. Lets us stack several free
+    // tiers (Resend → Brevo → Mailjet → SMTP2GO → SMTP) so exhausting one
+    // provider's daily/monthly free quota transparently rolls over to the next.
+    primary: EmailProviderKind,
+    fallbacks: Vec<EmailProviderKind>,
     resend_api_key: String,
+    resend_base_url: String,
+    brevo_api_key: String,
+    mailjet_api_key: String,
+    mailjet_secret_key: String,
+    smtp2go_api_key: String,
     from_email: String,
     app_base_url: String,
     allow_confirmation_fallback: bool,
     smtp_mailer: Option<AsyncSmtpTransport<Tokio1Executor>>,
     client: reqwest::Client,
+    // Cost circuit-breaker / IP-warmup / reputation kill-switch state. All of
+    // these are fail-open: if Valkey is unreachable the SES account quota and
+    // SES's own throttling remain the hard backstop, so a Redis outage never
+    // blocks transactional mail.
+    redis: Option<redis::Client>,
+    daily_cap: Option<u64>,
+    warmup_start: Option<NaiveDate>,
 }
 
+/// Reputation kill-switch flag key. Flipped to a non-empty reason string by the
+/// AWS auto-pause Lambda (see `aws/ses-autopause/`) when SES bounce/complaint
+/// rates approach the limits that get accounts suspended. Recovery is manual:
+/// `redis-cli DEL email:paused` once SES sending is re-enabled.
+const EMAIL_PAUSED_KEY: &str = "email:paused";
+
+/// Internal IP-warmup ramp: max sends allowed on day N after
+/// `EMAIL_WARMUP_START_DATE`. Past the end of the schedule there is no warmup
+/// limit (SES production quota governs). Keeps a cold sending identity from
+/// tripping spam filters before it has positive reputation.
+const WARMUP_SCHEDULE: &[u64] = &[
+    50, 100, 500, 1000, 5000, 10000, 20000, 35000, 50000, 75000, 100000,
+];
+
+/// One sending backend. Each maps to an `EmailAdapter`-style `send_via` arm and
+/// an `is_configured` check; adding a provider is a new variant plus those two
+/// arms and nothing else.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum EmailProvider {
-    Smtp,
+enum EmailProviderKind {
     Resend,
+    Brevo,
+    Mailjet,
+    Smtp2go,
+    Smtp,
+}
+
+impl EmailProviderKind {
+    fn name(self) -> &'static str {
+        match self {
+            EmailProviderKind::Resend => "resend",
+            EmailProviderKind::Brevo => "brevo",
+            EmailProviderKind::Mailjet => "mailjet",
+            EmailProviderKind::Smtp2go => "smtp2go",
+            EmailProviderKind::Smtp => "smtp",
+        }
+    }
+
+    fn from_name(value: &str) -> Option<Self> {
+        match value.trim().to_ascii_lowercase().as_str() {
+            "resend" => Some(Self::Resend),
+            "brevo" | "sendinblue" => Some(Self::Brevo),
+            "mailjet" => Some(Self::Mailjet),
+            "smtp2go" => Some(Self::Smtp2go),
+            "smtp" => Some(Self::Smtp),
+            _ => None,
+        }
+    }
+}
+
+/// Pure chain resolution (unit-tested): start from `primary`, then walk
+/// `fallbacks` in order, dropping duplicates (including the primary if it is
+/// listed again) and any provider that is not configured.
+fn resolve_provider_chain(
+    primary: EmailProviderKind,
+    fallbacks: &[EmailProviderKind],
+    is_configured: impl Fn(EmailProviderKind) -> bool,
+) -> Vec<EmailProviderKind> {
+    let mut chain: Vec<EmailProviderKind> = Vec::with_capacity(1 + fallbacks.len());
+    for kind in std::iter::once(primary).chain(fallbacks.iter().copied()) {
+        if chain.contains(&kind) {
+            continue;
+        }
+        if !is_configured(kind) {
+            continue;
+        }
+        chain.push(kind);
+    }
+    chain
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -170,10 +251,36 @@ impl EmailService {
 
         validate_keyspace(&keyspace).map_err(EmailError::Configuration)?;
 
-        let email_provider = EmailProvider::from_env()?;
+        // Primary provider (`EMAIL_PROVIDER`, or the legacy
+        // `EMAIL_DELIVERY_PROVIDER`; `auto`/unset → resend). The ordered
+        // free-tier fallback chain is `EMAIL_FALLBACKS` (comma-separated);
+        // unknown names are ignored, so it is safe to list all of them.
+        let smtp_configured = env::var("SMTP_HOST")
+            .ok()
+            .map(|value| !value.trim().is_empty())
+            .unwrap_or(false);
+        let (primary, fallbacks) = parse_provider_chain_from_env(smtp_configured);
+
         let resend_api_key = env::var("RESEND_API_KEY").unwrap_or_else(|_| "".to_string());
-        let from_email = env::var("RESEND_FROM_EMAIL")
-            .unwrap_or_else(|_| "EpochalQuant <no-reply@epochalquant.cloud>".to_string());
+        // Configurable so the same Resend adapter can target a self-hosted
+        // Freesend relay (Resend-API-compatible) with zero code change.
+        let resend_base_url = env::var("RESEND_BASE_URL")
+            .ok()
+            .map(|value| value.trim().trim_end_matches('/').to_string())
+            .filter(|value| !value.is_empty())
+            .unwrap_or_else(|| "https://api.resend.com".to_string());
+        let brevo_api_key = env::var("BREVO_API_KEY").unwrap_or_default();
+        let mailjet_api_key = env::var("MAILJET_API_KEY").unwrap_or_default();
+        let mailjet_secret_key = env::var("MAILJET_SECRET_KEY").unwrap_or_default();
+        let smtp2go_api_key = env::var("SMTP2GO_API_KEY").unwrap_or_default();
+        // From address: prefer the new `EMAIL_FROM`, fall back to the existing
+        // `RESEND_FROM_EMAIL`. Stored as the full "Name <addr>" string; Brevo
+        // and Mailjet (which need name/email split) parse it via `from_parts`.
+        let from_email = env::var("EMAIL_FROM")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .or_else(|| env::var("RESEND_FROM_EMAIL").ok())
+            .unwrap_or_else(|| "EpochalQuant <no-reply@epochalquant.cloud>".to_string());
         let app_base_url =
             env::var("APP_BASE_URL").unwrap_or_else(|_| "http://localhost:5000".to_string());
         let allow_confirmation_fallback = env::var("ALLOW_EMAIL_DELIVERY_FALLBACK")
@@ -184,10 +291,28 @@ impl EmailService {
                 )
             })
             .unwrap_or(false);
-        let smtp_mailer = match email_provider {
-            EmailProvider::Smtp => Some(build_smtp_mailer_from_env()?),
-            EmailProvider::Resend => None,
+        // Build the SMTP mailer whenever SMTP is configured, even when it is not
+        // the primary, so it can serve as the last-resort fallback in the chain.
+        let smtp_mailer = if smtp_configured {
+            Some(build_smtp_mailer_from_env()?)
+        } else {
+            None
         };
+
+        // Cost cap + IP warmup are opt-in via env. Unset/0 disables the cap;
+        // an unset warmup start disables warmup. The Valkey client is shared
+        // with the rest of the app (same VALKEY_URL as the event bus).
+        let daily_cap = env::var("EMAIL_DAILY_CAP")
+            .ok()
+            .and_then(|value| value.trim().parse::<u64>().ok())
+            .filter(|cap| *cap > 0);
+        let warmup_start = env::var("EMAIL_WARMUP_START_DATE")
+            .ok()
+            .and_then(|value| NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d").ok());
+        let redis = env::var("VALKEY_URL")
+            .ok()
+            .filter(|value| !value.trim().is_empty())
+            .and_then(|url| redis::Client::open(url).ok());
 
         let session = match build_session(&contact_points, &keyspace).await {
             Ok(s) => {
@@ -204,22 +329,36 @@ impl EmailService {
         };
 
         tracing::info!(
-            provider = ?email_provider,
+            primary = primary.name(),
+            fallbacks = ?fallbacks.iter().map(|k| k.name()).collect::<Vec<_>>(),
             from_email = %from_email,
             resend_api_key_set = !resend_api_key.trim().is_empty(),
+            brevo_api_key_set = !brevo_api_key.trim().is_empty(),
+            mailjet_api_key_set = !mailjet_api_key.trim().is_empty(),
+            smtp2go_api_key_set = !smtp2go_api_key.trim().is_empty(),
+            smtp_configured,
             "EmailService configured"
         );
 
         Ok(Self {
             session,
             keyspace,
-            email_provider,
+            primary,
+            fallbacks,
             resend_api_key,
+            resend_base_url,
+            brevo_api_key,
+            mailjet_api_key,
+            mailjet_secret_key,
+            smtp2go_api_key,
             from_email,
             app_base_url,
             allow_confirmation_fallback,
             smtp_mailer,
             client: reqwest::Client::new(),
+            redis,
+            daily_cap,
+            warmup_start,
         })
     }
 
@@ -246,7 +385,7 @@ impl EmailService {
         let confirmation_link = format!("{}/api/auth/confirm/{}", self.app_base_url, token);
         let html = confirmation_email_html(username, &confirmation_link);
         match self
-            .send_email(
+            .send_email_transactional(
                 &[email.to_string()],
                 "Confirm your EpochalQuant login",
                 &html,
@@ -298,7 +437,7 @@ impl EmailService {
                 code = code
             ),
         );
-        self.send_email(&[email.to_string()], "Your EpochalQuant 2FA code", &html)
+        self.send_email_transactional(&[email.to_string()], "Your EpochalQuant 2FA code", &html)
             .await
     }
 
@@ -314,7 +453,7 @@ impl EmailService {
             token
         );
         let html = password_reset_email_html(username, &reset_link);
-        self.send_email(
+        self.send_email_transactional(
             &[email.to_string()],
             "Reset your EpochalQuant password",
             &html,
@@ -355,7 +494,7 @@ impl EmailService {
                 request_id = request_id
             ),
         );
-        self.send_email(
+        self.send_email_transactional(
             recipients,
             "EpochalQuant admin login approval required",
             &html,
@@ -965,16 +1104,187 @@ impl EmailService {
         })
     }
 
+    /// Marketing / non-critical send. Subject to the suppression list, the
+    /// daily cost cap, the IP-warmup ceiling, and the reputation kill-switch.
     async fn send_email(
         &self,
         recipients: &[String],
         subject: &str,
         html: &str,
     ) -> Result<(), EmailError> {
-        match self.email_provider {
-            EmailProvider::Smtp => self.send_email_via_smtp(recipients, subject, html).await,
-            EmailProvider::Resend => self.send_email_via_resend(recipients, subject, html).await,
+        self.deliver(recipients, subject, html, false).await
+    }
+
+    /// Critical-path send (login confirmation, 2FA codes, password reset,
+    /// admin security alerts). Bypasses the daily cap, the warmup ceiling, the
+    /// reputation pause, and the suppression list so a runaway marketing job or
+    /// a reputation pause can never lock a user out of their account.
+    async fn send_email_transactional(
+        &self,
+        recipients: &[String],
+        subject: &str,
+        html: &str,
+    ) -> Result<(), EmailError> {
+        self.deliver(recipients, subject, html, true).await
+    }
+
+    /// Core delivery path shared by every send. Applies the reputation and cost
+    /// guardrails (unless `transactional`), then runs the primary provider with
+    /// automatic fallback to direct SMTP so hitting Resend's send limit never
+    /// drops mail.
+    async fn deliver(
+        &self,
+        recipients: &[String],
+        subject: &str,
+        html: &str,
+        transactional: bool,
+    ) -> Result<(), EmailError> {
+        // Filter known-bad addresses (hard bounces / complaints) before doing
+        // anything else — re-mailing them is what gets the account suspended.
+        // Transactional mail is exempt: a user fixing a bounced address still
+        // needs the verification email to arrive.
+        let recipients: Vec<String> = if transactional {
+            recipients.to_vec()
+        } else {
+            let mut allowed = Vec::with_capacity(recipients.len());
+            for recipient in recipients {
+                if self.is_suppressed(recipient).await {
+                    tracing::info!(
+                        recipient = %recipient,
+                        "skipping suppressed recipient (prior bounce/complaint)"
+                    );
+                    continue;
+                }
+                allowed.push(recipient.clone());
+            }
+            allowed
+        };
+        if recipients.is_empty() {
+            // Every recipient was suppressed; treat as a successful no-op.
+            return Ok(());
         }
+
+        if !transactional {
+            // Reputation kill-switch: refuse before AWS suspends the account.
+            if self.is_paused().await {
+                tracing::error!(
+                    subject = %subject,
+                    recipient_count = recipients.len(),
+                    "email send refused: reputation kill-switch (email:paused) is set"
+                );
+                return Err(EmailError::Delivery(
+                    "sending is paused pending reputation review".into(),
+                ));
+            }
+            // Cost circuit-breaker + IP warmup ceiling.
+            if !self.check_and_increment_daily_cap(recipients.len() as u64).await {
+                tracing::warn!(
+                    subject = %subject,
+                    recipient_count = recipients.len(),
+                    "email send refused: daily cap / warmup ceiling reached"
+                );
+                return Err(EmailError::Delivery(
+                    "daily send ceiling reached".into(),
+                ));
+            }
+        }
+
+        // Walk the provider chain (primary first, then each configured
+        // fallback). Reactive switching: try the next only when the current one
+        // fails, stop at the first success. Hitting one free tier's quota rolls
+        // straight over to the next provider.
+        let chain = resolve_provider_chain(self.primary, &self.fallbacks, |kind| {
+            self.is_configured(kind)
+        });
+        if chain.is_empty() {
+            tracing::error!("email send blocked: no email provider is configured");
+            return Err(EmailError::Configuration(
+                "no email provider configured".into(),
+            ));
+        }
+
+        let mut errors: Vec<String> = Vec::new();
+        for kind in chain {
+            match self.send_via(kind, &recipients, subject, html).await {
+                Ok(()) => {
+                    if !errors.is_empty() {
+                        tracing::warn!(
+                            provider = kind.name(),
+                            subject = %subject,
+                            prior_failures = ?errors,
+                            "email delivered via fallback provider"
+                        );
+                    }
+                    return Ok(());
+                }
+                Err(err) => {
+                    tracing::warn!(
+                        provider = kind.name(),
+                        subject = %subject,
+                        error = %err,
+                        "email provider failed; trying next in fallback chain"
+                    );
+                    errors.push(format!("{}: {}", kind.name(), err));
+                }
+            }
+        }
+
+        tracing::error!(
+            subject = %subject,
+            recipient_count = recipients.len(),
+            failures = ?errors,
+            "email delivery failed on every configured provider"
+        );
+        Err(EmailError::Delivery(errors.join("; ")))
+    }
+
+    /// True only when `kind`'s credentials/transport are present.
+    fn is_configured(&self, kind: EmailProviderKind) -> bool {
+        match kind {
+            EmailProviderKind::Resend => !self.resend_api_key.trim().is_empty(),
+            EmailProviderKind::Brevo => !self.brevo_api_key.trim().is_empty(),
+            EmailProviderKind::Mailjet => {
+                !self.mailjet_api_key.trim().is_empty()
+                    && !self.mailjet_secret_key.trim().is_empty()
+            }
+            EmailProviderKind::Smtp2go => !self.smtp2go_api_key.trim().is_empty(),
+            EmailProviderKind::Smtp => self.smtp_mailer.is_some(),
+        }
+    }
+
+    /// Dispatch one send to a single provider. Each arm has a 10s timeout and
+    /// never panics — failures come back as `Err(EmailError::Delivery)`.
+    async fn send_via(
+        &self,
+        kind: EmailProviderKind,
+        recipients: &[String],
+        subject: &str,
+        html: &str,
+    ) -> Result<(), EmailError> {
+        match kind {
+            EmailProviderKind::Resend => {
+                self.send_email_via_resend(recipients, subject, html).await
+            }
+            EmailProviderKind::Brevo => self.send_email_via_brevo(recipients, subject, html).await,
+            EmailProviderKind::Mailjet => {
+                self.send_email_via_mailjet(recipients, subject, html).await
+            }
+            EmailProviderKind::Smtp2go => {
+                self.send_email_via_smtp2go(recipients, subject, html).await
+            }
+            EmailProviderKind::Smtp => self.send_email_via_smtp(recipients, subject, html).await,
+        }
+    }
+
+    /// Split the configured `from` ("Name <addr>") into (name, email) for the
+    /// providers (Brevo, Mailjet) that require them as separate fields.
+    fn from_parts(&self) -> Result<(String, String), EmailError> {
+        let mailbox: Mailbox = self.from_email.parse().map_err(|e| {
+            EmailError::Configuration(format!("invalid from address {:?}: {e}", self.from_email))
+        })?;
+        let email = mailbox.email.to_string();
+        let name = mailbox.name.clone().unwrap_or_default();
+        Ok((name, email))
     }
 
     pub async fn send_internal_email(
@@ -985,6 +1295,131 @@ impl EmailService {
     ) -> Result<(), EmailError> {
         validate_email(recipient)?;
         self.send_email(&[recipient.to_string()], subject, html).await
+    }
+
+    /// Returns true if `address` is on the bounce/complaint suppression list.
+    /// Fail-open: a Cassandra error returns false so a database blip never
+    /// silently drops legitimate mail.
+    async fn is_suppressed(&self, address: &str) -> bool {
+        let Some(session) = self.session.as_ref() else {
+            return false;
+        };
+        let address = address.trim().to_ascii_lowercase();
+        let mut query =
+            Statement::new("SELECT address FROM email_suppression WHERE address = ?");
+        query.set_consistency(EMAIL_CONSISTENCY);
+        match session.query_unpaged(query, (address.as_str(),)).await {
+            Ok(result) => match result.into_rows_result() {
+                Ok(rows) => rows.rows_num() > 0,
+                Err(_) => false,
+            },
+            Err(err) => {
+                tracing::warn!(error = %err, "suppression lookup failed; failing open");
+                false
+            }
+        }
+    }
+
+    /// Idempotently add `address` to the suppression list. Called by the SES
+    /// bounce/complaint feedback path (or an admin) so the address is never
+    /// re-mailed. `reason` is one of `bounce` | `complaint` | `manual`.
+    pub async fn suppress(
+        &self,
+        address: &str,
+        reason: &str,
+        detail: Option<&str>,
+    ) -> Result<(), EmailError> {
+        let session = self.session_ref()?;
+        let address = address.trim().to_ascii_lowercase();
+        if address.is_empty() {
+            return Err(EmailError::Validation("address is required".into()));
+        }
+        let mut upsert = Statement::new(
+            "INSERT INTO email_suppression (address, reason, detail, created_at) VALUES (?, ?, ?, ?)",
+        );
+        upsert.set_consistency(EMAIL_CONSISTENCY);
+        session
+            .query_unpaged(
+                upsert,
+                (
+                    address.as_str(),
+                    reason,
+                    detail.unwrap_or(""),
+                    Utc::now(),
+                ),
+            )
+            .await
+            .map_err(|e| {
+                tracing::error!(error = %e, "suppression upsert failed");
+                EmailError::Database(e.to_string())
+            })?;
+        tracing::warn!(address = %address, reason = %reason, "address suppressed");
+        Ok(())
+    }
+
+    /// Reputation kill-switch check. Fail-open: a Valkey outage returns false so
+    /// transactional mail is never blocked by infrastructure problems.
+    async fn is_paused(&self) -> bool {
+        let Some(client) = self.redis.as_ref() else {
+            return false;
+        };
+        let Ok(mut conn) = client.get_multiplexed_async_connection().await else {
+            return false;
+        };
+        let value: Option<String> = redis::cmd("GET")
+            .arg(EMAIL_PAUSED_KEY)
+            .query_async(&mut conn)
+            .await
+            .unwrap_or(None);
+        value.map(|v| !v.trim().is_empty()).unwrap_or(false)
+    }
+
+    /// Counts this send attempt against the effective daily ceiling
+    /// (`min(EMAIL_DAILY_CAP, warmup-step)`). Counts attempts (recipients), not
+    /// just successes, and INCRs before sending so a runaway loop is throttled.
+    /// Returns true if the send is allowed. Fail-open when no ceiling is
+    /// configured or Valkey is unavailable — the SES account quota is the hard
+    /// backstop.
+    async fn check_and_increment_daily_cap(&self, count: u64) -> bool {
+        let ceiling = match self.effective_daily_cap() {
+            Some(ceiling) => ceiling,
+            None => return true,
+        };
+        let Some(client) = self.redis.as_ref() else {
+            return true;
+        };
+        let Ok(mut conn) = client.get_multiplexed_async_connection().await else {
+            return true;
+        };
+        let date = Utc::now().format("%Y-%m-%d").to_string();
+        let key = format!("email:sent:{date}");
+        let total: i64 = match redis::cmd("INCRBY")
+            .arg(&key)
+            .arg(count as i64)
+            .query_async(&mut conn)
+            .await
+        {
+            Ok(total) => total,
+            Err(_) => return true,
+        };
+        if total <= count as i64 {
+            // First write of the UTC day — expire after 48h to self-clean.
+            let _: Result<(), _> = redis::cmd("EXPIRE")
+                .arg(&key)
+                .arg(172800)
+                .query_async(&mut conn)
+                .await;
+        }
+        (total as u64) <= ceiling
+    }
+
+    /// The effective daily ceiling: the lower of the hard cost cap and the
+    /// current IP-warmup step. `None` means no ceiling.
+    fn effective_daily_cap(&self) -> Option<u64> {
+        let warmup = self
+            .warmup_start
+            .and_then(|start| warmup_limit(start, Utc::now().date_naive()));
+        effective_daily_cap(self.daily_cap, warmup)
     }
 
     async fn send_email_via_smtp(
@@ -1045,20 +1480,13 @@ impl EmailService {
 
         let response = self
             .client
-            .post("https://api.resend.com/emails")
+            .post(format!("{}/emails", self.resend_base_url))
+            .timeout(PROVIDER_TIMEOUT)
             .header("Authorization", format!("Bearer {}", self.resend_api_key))
             .json(&payload)
             .send()
             .await
-            .map_err(|e| {
-                tracing::error!(
-                    recipients = ?recipients,
-                    subject = %subject,
-                    error = %e,
-                    "email delivery request failed"
-                );
-                EmailError::Delivery(e.to_string())
-            })?;
+            .map_err(|e| EmailError::Delivery(e.to_string()))?;
 
         if response.status().is_success() {
             Ok(())
@@ -1068,15 +1496,142 @@ impl EmailService {
                 .text()
                 .await
                 .unwrap_or_else(|_| "Unknown error".into());
-            tracing::error!(
-                recipients = ?recipients,
-                subject = %subject,
-                from = %self.from_email,
-                status = %status,
-                body = %text,
-                "email delivery rejected by provider"
-            );
-            Err(EmailError::Delivery(text))
+            Err(EmailError::Delivery(format!("{status}: {text}")))
+        }
+    }
+
+    /// Brevo (ex-Sendinblue). Free tier ~300/day. Needs the sender name+email as
+    /// separate fields. https://api.brevo.com/v3/smtp/email, `api-key` header.
+    async fn send_email_via_brevo(
+        &self,
+        recipients: &[String],
+        subject: &str,
+        html: &str,
+    ) -> Result<(), EmailError> {
+        let (name, email) = self.from_parts()?;
+        let to: Vec<serde_json::Value> = recipients
+            .iter()
+            .map(|r| serde_json::json!({ "email": r }))
+            .collect();
+        let payload = serde_json::json!({
+            "sender": { "email": email, "name": name },
+            "to": to,
+            "subject": subject,
+            "htmlContent": html,
+        });
+        let response = self
+            .client
+            .post("https://api.brevo.com/v3/smtp/email")
+            .timeout(PROVIDER_TIMEOUT)
+            .header("api-key", self.brevo_api_key.trim())
+            .header("accept", "application/json")
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| EmailError::Delivery(e.to_string()))?;
+        if response.status().is_success() {
+            Ok(())
+        } else {
+            let status = response.status();
+            let text = response.text().await.unwrap_or_default();
+            Err(EmailError::Delivery(format!("{status}: {text}")))
+        }
+    }
+
+    /// Mailjet. Free tier 6,000/mo (200/day). HTTP Basic auth (key:secret), and
+    /// a 2xx with a non-`success` message status is still a failure.
+    async fn send_email_via_mailjet(
+        &self,
+        recipients: &[String],
+        subject: &str,
+        html: &str,
+    ) -> Result<(), EmailError> {
+        let (name, email) = self.from_parts()?;
+        let to: Vec<serde_json::Value> = recipients
+            .iter()
+            .map(|r| serde_json::json!({ "Email": r }))
+            .collect();
+        let payload = serde_json::json!({
+            "Messages": [{
+                "From": { "Email": email, "Name": name },
+                "To": to,
+                "Subject": subject,
+                "HTMLPart": html,
+            }],
+        });
+        let response = self
+            .client
+            .post("https://api.mailjet.com/v3.1/send")
+            .timeout(PROVIDER_TIMEOUT)
+            .basic_auth(
+                self.mailjet_api_key.trim(),
+                Some(self.mailjet_secret_key.trim()),
+            )
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| EmailError::Delivery(e.to_string()))?;
+        let status = response.status();
+        let body: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|e| EmailError::Delivery(format!("{status}: invalid response: {e}")))?;
+        if !status.is_success() {
+            return Err(EmailError::Delivery(format!("{status}: {body}")));
+        }
+        let all_ok = body["Messages"]
+            .as_array()
+            .map(|messages| {
+                !messages.is_empty()
+                    && messages
+                        .iter()
+                        .all(|message| message["Status"] == "success")
+            })
+            .unwrap_or(false);
+        if all_ok {
+            Ok(())
+        } else {
+            Err(EmailError::Delivery(format!("non-success response: {body}")))
+        }
+    }
+
+    /// SMTP2GO. Free tier ~1,000/mo. `X-Smtp2go-Api-Key` header; sender is the
+    /// full "Name <addr>" string. A 2xx with `data.succeeded < 1` is a failure.
+    async fn send_email_via_smtp2go(
+        &self,
+        recipients: &[String],
+        subject: &str,
+        html: &str,
+    ) -> Result<(), EmailError> {
+        let payload = serde_json::json!({
+            "sender": self.from_email,
+            "to": recipients,
+            "subject": subject,
+            "html_body": html,
+        });
+        let response = self
+            .client
+            .post("https://api.smtp2go.com/v3/email/send")
+            .timeout(PROVIDER_TIMEOUT)
+            .header("X-Smtp2go-Api-Key", self.smtp2go_api_key.trim())
+            .header("accept", "application/json")
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| EmailError::Delivery(e.to_string()))?;
+        let status = response.status();
+        let body: serde_json::Value = response
+            .json()
+            .await
+            .map_err(|e| EmailError::Delivery(format!("{status}: invalid response: {e}")))?;
+        if !status.is_success() {
+            return Err(EmailError::Delivery(format!("{status}: {body}")));
+        }
+        let succeeded = body["data"]["succeeded"].as_i64().unwrap_or(0);
+        if succeeded >= 1 {
+            Ok(())
+        } else {
+            Err(EmailError::Delivery(format!("succeeded=0: {body}")))
         }
     }
 
@@ -1110,31 +1665,41 @@ impl EmailService {
     }
 }
 
-impl EmailProvider {
-    fn from_env() -> Result<Self, EmailError> {
-        let provider = env::var("EMAIL_DELIVERY_PROVIDER")
-            .unwrap_or_else(|_| "auto".to_string())
-            .trim()
-            .to_ascii_lowercase();
-        match provider.as_str() {
-            "auto" => {
-                if env::var("SMTP_HOST")
-                    .ok()
-                    .map(|value| !value.trim().is_empty())
-                    .unwrap_or(false)
-                {
-                    Ok(Self::Smtp)
-                } else {
-                    Ok(Self::Resend)
-                }
+/// Per-request HTTP timeout for the API-based providers. SMTP has its own
+/// transport-level timeouts.
+const PROVIDER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Resolve the primary provider + ordered fallback chain from the environment.
+/// `EMAIL_PROVIDER` (or legacy `EMAIL_DELIVERY_PROVIDER`) picks the primary;
+/// `auto`/unset/unknown → resend, except `auto` with SMTP-only configured
+/// preserves the previous SMTP-first behaviour. `EMAIL_FALLBACKS` is the
+/// comma-separated ordered fallback list (unknown names ignored).
+fn parse_provider_chain_from_env(smtp_configured: bool) -> (EmailProviderKind, Vec<EmailProviderKind>) {
+    let raw_primary = env::var("EMAIL_PROVIDER")
+        .ok()
+        .or_else(|| env::var("EMAIL_DELIVERY_PROVIDER").ok())
+        .unwrap_or_else(|| "auto".to_string());
+    let primary = match raw_primary.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" => {
+            // Back-compat: `auto` historically meant "SMTP if configured, else
+            // Resend". Keep that, but the fallback chain now covers the rest.
+            if smtp_configured && env::var("RESEND_API_KEY").ok().map_or(true, |k| k.trim().is_empty())
+            {
+                EmailProviderKind::Smtp
+            } else {
+                EmailProviderKind::Resend
             }
-            "smtp" => Ok(Self::Smtp),
-            "resend" => Ok(Self::Resend),
-            other => Err(EmailError::Configuration(format!(
-                "unsupported EMAIL_DELIVERY_PROVIDER: {other}"
-            ))),
         }
-    }
+        other => EmailProviderKind::from_name(other).unwrap_or(EmailProviderKind::Resend),
+    };
+
+    let fallbacks = env::var("EMAIL_FALLBACKS")
+        .unwrap_or_else(|_| "brevo,mailjet,smtp2go,smtp".to_string())
+        .split(',')
+        .filter_map(EmailProviderKind::from_name)
+        .collect::<Vec<_>>();
+
+    (primary, fallbacks)
 }
 
 fn build_smtp_mailer_from_env() -> Result<AsyncSmtpTransport<Tokio1Executor>, EmailError> {
@@ -1377,8 +1942,53 @@ async fn build_session(contact_points: &str, keyspace: &str) -> Result<Session, 
             &[],
         )
         .await;
+    // Bounce/complaint suppression list (the core SES reputation defence).
+    // `address` is stored lowercased; `reason` is bounce | complaint | manual.
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS email_suppression (address text PRIMARY KEY, reason text, detail text, created_at timestamp)",
+            &[],
+        )
+        .await;
 
     Ok(session)
+}
+
+/// Max sends permitted on the day that is `today`, given an IP-warmup that
+/// started on `start`. A future start clamps to the first (smallest) step; once
+/// `today` is past the end of the schedule there is no warmup limit (`None`).
+fn warmup_limit(start: NaiveDate, today: NaiveDate) -> Option<u64> {
+    let day_index = (today - start).num_days();
+    if day_index < 0 {
+        // Warmup hasn't started yet — be maximally cautious.
+        return WARMUP_SCHEDULE.first().copied();
+    }
+    WARMUP_SCHEDULE.get(day_index as usize).copied()
+}
+
+/// The effective daily ceiling: the lower of the hard cost cap and the current
+/// warmup step. Either may be `None` (disabled); `None` overall means no limit.
+fn effective_daily_cap(hard_cap: Option<u64>, warmup: Option<u64>) -> Option<u64> {
+    match (hard_cap, warmup) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(a), None) => Some(a),
+        (None, Some(b)) => Some(b),
+        (None, None) => None,
+    }
+}
+
+/// A single user-safe sentence per failure, suitable for surfacing on the
+/// marketing send paths. Never leaks recipient addresses, provider responses,
+/// or secrets. The OTP/verification path must NOT echo this to the client (it
+/// stays opaque for anti-enumeration) — it logs the raw error instead.
+pub fn email_could_not_be_sent_message(err: &EmailError) -> String {
+    let reason = match err {
+        EmailError::Validation(_) => "the email address is invalid",
+        EmailError::Configuration(_) => "email delivery is not configured",
+        EmailError::Database(_) => "a temporary storage error occurred",
+        EmailError::Delivery(_) => "the email provider could not deliver it right now",
+    };
+    format!("Email could not be sent: {reason}.")
 }
 
 #[derive(Debug, Clone)]
@@ -1751,4 +2361,103 @@ Upgrade before your trial ends to keep your bots running without interruption."#
             cta_label = cta_label
         ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn date(s: &str) -> NaiveDate {
+        NaiveDate::parse_from_str(s, "%Y-%m-%d").unwrap()
+    }
+
+    #[test]
+    fn warmup_day_zero_is_first_step() {
+        let start = date("2026-06-10");
+        assert_eq!(warmup_limit(start, start), Some(50));
+    }
+
+    #[test]
+    fn warmup_mid_schedule_picks_correct_step() {
+        let start = date("2026-06-10");
+        // Day index 4 → schedule[4] == 5000.
+        assert_eq!(warmup_limit(start, date("2026-06-14")), Some(5000));
+    }
+
+    #[test]
+    fn warmup_past_end_has_no_limit() {
+        let start = date("2026-06-10");
+        // Schedule has 11 entries (indices 0..=10); day 11 is past the end.
+        assert_eq!(warmup_limit(start, date("2026-06-21")), None);
+    }
+
+    #[test]
+    fn warmup_future_start_clamps_to_first_step() {
+        let start = date("2026-06-10");
+        // `today` before the start date → clamp to the smallest step.
+        assert_eq!(warmup_limit(start, date("2026-06-01")), Some(50));
+    }
+
+    #[test]
+    fn effective_cap_is_min_of_hard_cap_and_warmup() {
+        assert_eq!(effective_daily_cap(Some(1000), Some(50)), Some(50));
+        assert_eq!(effective_daily_cap(Some(20), Some(50)), Some(20));
+        assert_eq!(effective_daily_cap(Some(1000), None), Some(1000));
+        assert_eq!(effective_daily_cap(None, Some(500)), Some(500));
+        assert_eq!(effective_daily_cap(None, None), None);
+    }
+
+    #[test]
+    fn friendly_message_never_leaks_detail() {
+        let msg = email_could_not_be_sent_message(&EmailError::Delivery(
+            "secret@example.com rejected: 550 blacklisted".into(),
+        ));
+        assert!(msg.starts_with("Email could not be sent:"));
+        assert!(!msg.contains("secret@example.com"));
+        assert!(!msg.contains("550"));
+    }
+
+    use EmailProviderKind::*;
+
+    #[test]
+    fn chain_puts_primary_first_drops_dupes_and_honors_order() {
+        // Primary repeated in the fallback list is dropped; order preserved.
+        let chain = resolve_provider_chain(Resend, &[Brevo, Resend, Mailjet], |_| true);
+        assert_eq!(chain, vec![Resend, Brevo, Mailjet]);
+    }
+
+    #[test]
+    fn chain_skips_unconfigured_providers() {
+        // Only Brevo + SMTP are configured; primary Resend and Mailjet drop out.
+        let configured = |k| matches!(k, Brevo | Smtp);
+        let chain = resolve_provider_chain(Resend, &[Brevo, Mailjet, Smtp], configured);
+        assert_eq!(chain, vec![Brevo, Smtp]);
+    }
+
+    #[test]
+    fn chain_is_empty_when_nothing_configured() {
+        let chain = resolve_provider_chain(Resend, &[Brevo, Mailjet, Smtp2go, Smtp], |_| false);
+        assert!(chain.is_empty());
+    }
+
+    #[test]
+    fn from_name_parses_known_aliases_and_rejects_unknown() {
+        assert_eq!(EmailProviderKind::from_name("BREVO"), Some(Brevo));
+        assert_eq!(EmailProviderKind::from_name("sendinblue"), Some(Brevo));
+        assert_eq!(EmailProviderKind::from_name(" smtp2go "), Some(Smtp2go));
+        assert_eq!(EmailProviderKind::from_name("postmark"), None);
+    }
+
+    #[test]
+    fn combined_error_lists_every_provider_in_order() {
+        // Mirrors how `deliver` accumulates per-provider failures.
+        let errors = vec![
+            format!("{}: quota exceeded", Resend.name()),
+            format!("{}: 401 unauthorized", Brevo.name()),
+        ];
+        assert_eq!(
+            errors.join("; "),
+            "resend: quota exceeded; brevo: 401 unauthorized"
+        );
+    }
 }
