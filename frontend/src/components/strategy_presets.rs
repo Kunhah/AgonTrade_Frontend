@@ -87,7 +87,19 @@ fn StrategyPresetCard(
                 span { style: "display:block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-muted); margin-bottom: 0.15rem;", "When it lags / heads-up" }
                 p { style: "margin: 0; font-size: 0.86rem; color: var(--text-muted); font-style: italic; line-height: 1.5;", "{tpl.honest_caveat}" }
             }
-            span { style: "font-size: 0.74rem; color: #6cc06c;", "✓ {tpl.validation}" }
+            // How it performed in the walk-forward tests.
+            if !tpl.metrics.is_empty() {
+                div { style: "border-top: 1px solid rgba(148,163,184,0.15); padding-top: 0.5rem; display: flex; flex-direction: column; gap: 0.25rem;",
+                    span { style: "display:block; font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.03em; color: var(--text-muted); margin-bottom: 0.1rem;", "Test results" }
+                    for stat in tpl.metrics.iter() {
+                        div { style: "display: flex; justify-content: space-between; gap: 0.6rem; font-size: 0.82rem;",
+                            span { style: "color: var(--text-muted);", "{stat.label}" }
+                            span { style: "color: var(--text-secondary); text-align: right; font-weight: 600;", "{stat.value}" }
+                        }
+                    }
+                }
+            }
+            span { style: "font-size: 0.72rem; color: var(--text-muted);", "Validation: {tpl.validation}" }
             match on_use {
                 Some(handler) => {
                     let id = tpl.id.clone();

@@ -121,11 +121,11 @@ pub struct ResellerStat {
 /// their monthly-equivalent list price for MRR purposes.
 fn monthly_price_cents(tier: i32) -> i64 {
     match tier {
-        1 => 2770,
-        2 => 7770,
-        3 => 14770,
-        4 => 27770,
-        5 => 47770,
+        1 => 1470,
+        2 => 3470,
+        3 => 6970,
+        4 => 9970,
+        5 => 16970,
         _ => 0,
     }
 }

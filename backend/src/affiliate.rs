@@ -755,6 +755,23 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), String> {
         .execute(pool)
         .await
         .map_err(|e| format!("Failed to create affiliate payouts index: {e}"))?;
+
+    // The downline recursive CTE walks `parent_affiliate_address` (WHERE on the
+    // anchor term + the self-join in the recursive term). It's only indexed by
+    // the PK on `affiliate_address`, so without this each of the up-to-3
+    // recursion levels full-scans the table.
+    sqlx::query("CREATE INDEX IF NOT EXISTS affiliate_referrals_parent_idx ON affiliate_referrals(parent_affiliate_address)")
+        .execute(pool)
+        .await
+        .map_err(|e| format!("Failed to create affiliate referrals parent index: {e}"))?;
+
+    // Attribution lookups/aggregation are keyed on `affiliate_address` (GROUP BY
+    // for downline counts, JOIN to affiliate_sellers, per-affiliate stats) but
+    // the table's PK is `email`, leaving those scans unindexed.
+    sqlx::query("CREATE INDEX IF NOT EXISTS affiliate_attributions_address_idx ON affiliate_attributions(affiliate_address)")
+        .execute(pool)
+        .await
+        .map_err(|e| format!("Failed to create affiliate attributions address index: {e}"))?;
     Ok(())
 }
 

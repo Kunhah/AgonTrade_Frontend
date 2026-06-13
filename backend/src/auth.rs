@@ -3303,6 +3303,11 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
         "CREATE INDEX IF NOT EXISTS subscription_events_user_idx ON subscription_events(user_id)",
         "CREATE INDEX IF NOT EXISTS subscription_events_occurred_idx ON subscription_events(occurred_at)",
         "CREATE INDEX IF NOT EXISTS subscription_events_to_tier_idx ON subscription_events(to_tier)",
+        // Analytics counts churn/new-client events as
+        // `WHERE event_type = '<kind>' AND occurred_at > <window>`; the bare
+        // occurred_at index can't pre-filter event_type, so this composite
+        // serves those windowed-by-type aggregates directly.
+        "CREATE INDEX IF NOT EXISTS subscription_events_type_occurred_idx ON subscription_events(event_type, occurred_at DESC)",
     ] {
         sqlx::query(statement)
             .execute(pool)

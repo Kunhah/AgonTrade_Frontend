@@ -143,6 +143,18 @@ impl BillingProvider for PaddleProvider {
     ) -> BoxFuture<'a, Result<String, BillingError>> {
         Box::pin(async move { self.paddle_portal_url(email).await })
     }
+
+    fn create_marketplace_checkout<'a>(
+        &'a self,
+        purchase_id: &'a str,
+        title: &'a str,
+        amount_cents: i64,
+    ) -> BoxFuture<'a, Result<(String, String), BillingError>> {
+        Box::pin(async move {
+            self.create_paddle_marketplace_checkout(purchase_id, title, amount_cents)
+                .await
+        })
+    }
 }
 
 impl PaddleProvider {
@@ -216,6 +228,71 @@ impl PaddleProvider {
             })?;
 
         Ok(CheckoutOutcome::Hosted { id, url })
+    }
+
+    /// One-off marketplace strategy checkout via a non-catalog (ad-hoc) price.
+    /// `custom_data` carries `checkout_kind` + `purchase_id` so the webhook can
+    /// resolve it back to `complete_purchase`. Returns `(transaction_id, url)`.
+    async fn create_paddle_marketplace_checkout(
+        &self,
+        purchase_id: &str,
+        title: &str,
+        amount_cents: i64,
+    ) -> Result<(String, String), BillingError> {
+        if amount_cents <= 0 {
+            return Err(BillingError::bad_request("Invalid strategy price"));
+        }
+        let payload = serde_json::json!({
+            "items": [{
+                "quantity": 1,
+                "price": {
+                    "description": format!("EpochalQuant Strategy — {title}"),
+                    "product": { "name": "EpochalQuant Strategy", "tax_category": "standard" },
+                    "unit_price": {
+                        "amount": amount_cents.to_string(),
+                        "currency_code": "USD"
+                    }
+                }
+            }],
+            "custom_data": {
+                "checkout_kind": "marketplace_strategy",
+                "purchase_id": purchase_id,
+            }
+        });
+
+        let resp = self
+            .service
+            .client
+            .post(format!("{}/transactions", self.service.api_base))
+            .bearer_auth(&self.service.api_key)
+            .json(&payload)
+            .send()
+            .await
+            .map_err(|e| BillingError::upstream(format!("Paddle transaction request failed: {e}")))?;
+        let status = resp.status();
+        let body: Value = resp
+            .json()
+            .await
+            .map_err(|e| BillingError::upstream(format!("Paddle response parse failed: {e}")))?;
+        if !status.is_success() {
+            tracing::error!("Paddle create marketplace transaction failed ({status}): {body}");
+            return Err(BillingError::upstream("Paddle rejected the transaction"));
+        }
+        let id = body
+            .pointer("/data/id")
+            .and_then(Value::as_str)
+            .unwrap_or_default()
+            .to_string();
+        let url = body
+            .pointer("/data/checkout/url")
+            .and_then(Value::as_str)
+            .map(str::to_string)
+            .ok_or_else(|| {
+                BillingError::upstream(
+                    "Paddle returned no checkout URL — configure a default payment link",
+                )
+            })?;
+        Ok((id, url))
     }
 
     async fn paddle_portal_url(&self, email: &str) -> Result<String, BillingError> {
@@ -364,6 +441,29 @@ fn transaction_total_cents(data: &Value) -> i64 {
 }
 
 fn map_paddle_event(event_type: &str, data: &Value) -> BillingEvent {
+    // Marketplace one-off purchases short-circuit the subscription lifecycle:
+    // on a completed/paid transaction carrying our marketplace marker, grant
+    // the copy + credit the creator. Checked first so it never falls into the
+    // recurring-subscription branch below.
+    if matches!(event_type, "transaction.completed" | "transaction.paid")
+        && custom(data, "checkout_kind").as_deref() == Some("marketplace_strategy")
+    {
+        if let Some(purchase_id) = custom(data, "purchase_id") {
+            let provider_ref = data
+                .pointer("/id")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            return BillingEvent::MarketplaceStrategyPurchase {
+                purchase_id,
+                provider: "paddle",
+                provider_ref,
+            };
+        }
+        tracing::error!("Paddle marketplace_strategy transaction missing purchase_id");
+        return BillingEvent::Ignored;
+    }
+
     let email = custom(data, "user_email")
         .or_else(|| data.pointer("/customer/email").and_then(Value::as_str).map(str::to_string));
     let billing_period = custom(data, "billing_period").unwrap_or_else(|| "monthly".to_string());
@@ -439,6 +539,16 @@ fn map_paddle_event(event_type: &str, data: &Value) -> BillingEvent {
                 full,
                 refunded_cents,
                 monthly_amount: stored_amount_cents.map(|a| monthly_from(a, &billing_period)),
+                // A refund adjustment references its original transaction. We
+                // stored that transaction id as `provider_ref` at completion, so
+                // the handler can recognize a marketplace purchase and reverse it
+                // (rather than downgrade a subscription). `purchase_id` is also
+                // forwarded when Paddle echoes the transaction's custom_data.
+                purchase_id: custom(data, "purchase_id"),
+                provider_ref: data
+                    .pointer("/transaction_id")
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
             }
         }
         other => {
@@ -531,5 +641,41 @@ mod tests {
             }
             _ => panic!("expected RecurringPaymentSucceeded"),
         }
+    }
+
+    #[test]
+    fn refund_carries_transaction_ref_for_marketplace_match() {
+        // A refund adjustment must forward the originating transaction id as
+        // provider_ref so the handler can recognize a marketplace purchase
+        // (matched on marketplace_purchases.provider_ref) and reverse the sale
+        // rather than downgrade a subscription.
+        let data = serde_json::json!({
+            "action": "refund",
+            "type": "full",
+            "transaction_id": "txn_marketplace_1",
+            "totals": { "total": "2500" }
+        });
+        match map_paddle_event("adjustment.created", &data) {
+            BillingEvent::Refunded {
+                full,
+                refunded_cents,
+                provider_ref,
+                ..
+            } => {
+                assert!(full);
+                assert_eq!(refunded_cents, 2500);
+                assert_eq!(provider_ref.as_deref(), Some("txn_marketplace_1"));
+            }
+            _ => panic!("expected Refunded"),
+        }
+    }
+
+    #[test]
+    fn non_refund_adjustment_is_ignored() {
+        let data = serde_json::json!({ "action": "credit", "transaction_id": "txn_1" });
+        assert!(matches!(
+            map_paddle_event("adjustment.created", &data),
+            BillingEvent::Ignored
+        ));
     }
 }

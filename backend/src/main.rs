@@ -8,7 +8,7 @@ use axum::{
     http::{header, HeaderMap, HeaderValue, Method, Request, StatusCode},
     middleware,
     response::{Html, IntoResponse, Response},
-    routing::{delete, get, post, put},
+    routing::{any, delete, get, post, put},
     Extension, Router,
 };
 use ethers::middleware::SignerMiddleware;
@@ -40,6 +40,7 @@ use uuid::Uuid;
 mod affiliate;
 mod affiliate_commissions;
 mod api_client;
+mod arbitrage_proxy;
 mod auth;
 mod blog;
 mod bot_user_sync;
@@ -115,6 +116,7 @@ use crypto_payment::CryptoPaymentService;
 use email_service::EmailService;
 use marketplace::MarketplaceService;
 use notification_service::NotificationService;
+use billing_provider::BillingProvider;
 use payouts::{PayoutStatus, PayoutsService, PrincipalType, WithdrawRequestPayload};
 use reseller::ResellerService;
 use stripe_payment::StripeService;
@@ -1145,6 +1147,10 @@ async fn main() {
             put(admin_marketplace_update_handler).delete(admin_marketplace_delete_handler),
         )
         .route(
+            "/marketplace/purchases/{id}/complete",
+            post(admin_complete_purchase_handler),
+        )
+        .route(
             "/notifications/broadcast",
             post(notification_service::admin_broadcast_handler),
         )
@@ -1218,6 +1224,14 @@ async fn main() {
             get(notification_service::history_handler),
         )
         .route(
+            "/api/notifications/inbox",
+            get(notification_service::inbox_handler),
+        )
+        .route(
+            "/api/notifications/inbox/read",
+            post(notification_service::inbox_read_handler),
+        )
+        .route(
             "/api/notifications/test",
             post(notification_service::test_handler),
         )
@@ -1238,6 +1252,11 @@ async fn main() {
             get(proxy_bot_technical_indicators),
         )
         .route("/api/bots/indicators", get(list_indicators))
+        // Arbitrage service (EpochalQuant_Arbitrage container). Same-origin
+        // reverse proxy: the dashboard's Arbitrage panel calls
+        // /api/arbitrage/... and we forward to the container with the caller's
+        // access token. See `arbitrage_proxy`.
+        .route("/api/arbitrage/{*rest}", any(arbitrage_proxy::proxy))
         // Limit orders
         .route("/api/limit-orders", post(proxy_create_limit_order))
         .route("/api/limit-orders", get(proxy_list_limit_orders))
@@ -1477,6 +1496,22 @@ async fn main() {
         .route(
             "/api/marketplace/strategies/{id}/copy",
             post(marketplace_copy_handler),
+        )
+        .route(
+            "/api/marketplace/strategies/{id}/purchase",
+            post(marketplace_purchase_handler),
+        )
+        .route(
+            "/api/creator/payouts/balance",
+            get(creator_payouts_balance_handler),
+        )
+        .route(
+            "/api/creator/payouts/history",
+            get(creator_payouts_history_handler),
+        )
+        .route(
+            "/api/creator/payouts/withdraw",
+            post(creator_payouts_withdraw_handler),
         )
         .route(
             "/api/marketplace/strategies/{id}/rate",
@@ -3317,6 +3352,115 @@ async fn marketplace_my_copies_handler(
         .await
         .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))?;
     Ok(Json(serde_json::to_value(copies).unwrap_or_default()))
+}
+
+async fn marketplace_purchase_handler(
+    Extension(marketplace): Extension<Arc<MarketplaceService>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(billing): Extension<Option<Arc<dyn BillingProvider>>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|c| (c, "Unauthorized".into()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+    let provider = billing.ok_or((
+        StatusCode::SERVICE_UNAVAILABLE,
+        "Card payments are not configured".to_string(),
+    ))?;
+    // Title for the checkout line item (also validates the strategy exists).
+    let strategy = marketplace
+        .get_strategy(id)
+        .await
+        .map_err(|e| (StatusCode::NOT_FOUND, e))?;
+    // Records a pending purchase + computes the platform/creator split, then
+    // opens a hosted checkout on the active provider (Stripe or Paddle). The
+    // provider webhook calls complete_purchase to grant the copy + credit the
+    // creator once payment confirms.
+    let purchase = marketplace
+        .begin_purchase(id, identity.user_id)
+        .await
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))?;
+    let purchase_id = purchase.id.to_string();
+    let (provider_ref, checkout_url) = provider
+        .create_marketplace_checkout(&purchase_id, &strategy.title, purchase.price_cents)
+        .await
+        .map_err(|e| {
+            (
+                billing_provider::map_billing_error(e),
+                "Failed to start checkout".to_string(),
+            )
+        })?;
+    Ok(Json(serde_json::json!({
+        "purchase": purchase,
+        "provider": provider.name(),
+        "provider_ref": provider_ref,
+        "checkout_url": checkout_url,
+    })))
+}
+
+async fn creator_payouts_balance_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    headers: HeaderMap,
+) -> Result<Json<payouts::BalanceSummary>, (StatusCode, String)> {
+    let identity = authed_user(&auth_service, &headers).await?;
+    payouts_service
+        .compute_balance(PrincipalType::Creator, &identity.user_id.to_string())
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e))
+}
+
+async fn creator_payouts_history_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<payouts::PayoutRequestRecord>>, (StatusCode, String)> {
+    let identity = authed_user(&auth_service, &headers).await?;
+    Ok(Json(
+        payouts_service
+            .list_for_principal(PrincipalType::Creator, &identity.user_id.to_string())
+            .await,
+    ))
+}
+
+async fn creator_payouts_withdraw_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    headers: HeaderMap,
+    Json(payload): Json<WithdrawRequestPayload>,
+) -> Result<Json<payouts::PayoutRequestRecord>, (StatusCode, String)> {
+    let identity = authed_user(&auth_service, &headers).await?;
+    payouts_service
+        .request_withdrawal(PrincipalType::Creator, &identity.user_id.to_string(), payload)
+        .await
+        .map(Json)
+        .map_err(|e| (map_withdraw_error_status(&e), e))
+}
+
+async fn admin_complete_purchase_handler(
+    Extension(marketplace): Extension<Arc<MarketplaceService>>,
+    Path(id): Path<Uuid>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let provider = body
+        .get("provider")
+        .and_then(|v| v.as_str())
+        .unwrap_or("manual")
+        .to_string();
+    let provider_ref = body
+        .get("provider_ref")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let purchase = marketplace
+        .complete_purchase(id, &provider, &provider_ref)
+        .await
+        .map_err(|_| StatusCode::BAD_REQUEST)?;
+    Ok(Json(serde_json::to_value(purchase).unwrap_or_default()))
 }
 
 async fn admin_marketplace_list_handler(

@@ -7,6 +7,8 @@ use serde_json::json;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use crate::components::admin_broadcast_panel::AdminBroadcastPanel;
+
 #[cfg(target_arch = "wasm32")]
 use js_sys::{Date, Uint8Array};
 #[cfg(target_arch = "wasm32")]
@@ -762,11 +764,11 @@ pub fn VaultPage(lang: Language) -> Element {
     let mut affiliate_whitelist_wallet = use_signal(String::new);
     let mut affiliate_whitelist_email_verified = use_signal(|| true);
     let mut affiliate_whitelist_wallet_verified = use_signal(|| false);
-    let mut reseller_basic_price = use_signal(|| "2770".to_string());
-    let mut reseller_pro_price = use_signal(|| "7770".to_string());
-    let mut reseller_advanced_price = use_signal(|| "14770".to_string());
-    let mut reseller_vip_price = use_signal(|| "27770".to_string());
-    let mut reseller_fund_price = use_signal(|| "47770".to_string());
+    let mut reseller_basic_price = use_signal(|| "1470".to_string());
+    let mut reseller_pro_price = use_signal(|| "3470".to_string());
+    let mut reseller_advanced_price = use_signal(|| "6970".to_string());
+    let mut reseller_vip_price = use_signal(|| "9970".to_string());
+    let mut reseller_fund_price = use_signal(|| "16970".to_string());
     let mut reseller_enterprise_price = use_signal(|| "0".to_string());
     let mut reseller_discount_tiers = use_signal(|| "5:5,10:10,25:15,50:20".to_string());
     let mut new_coupon_code = use_signal(String::new);
@@ -3672,21 +3674,21 @@ pub fn VaultPage(lang: Language) -> Element {
                     match fetch_reseller_pricing_config().await {
                         Ok(config) => {
                             reseller_basic_price.set(
-                                reseller_tier_price(&config, "basic").unwrap_or(2770).to_string(),
+                                reseller_tier_price(&config, "basic").unwrap_or(1470).to_string(),
                             );
                             reseller_pro_price.set(
-                                reseller_tier_price(&config, "pro").unwrap_or(7770).to_string(),
+                                reseller_tier_price(&config, "pro").unwrap_or(3470).to_string(),
                             );
                             reseller_advanced_price.set(
                                 reseller_tier_price(&config, "advanced")
-                                    .unwrap_or(14770)
+                                    .unwrap_or(6970)
                                     .to_string(),
                             );
                             reseller_vip_price.set(
-                                reseller_tier_price(&config, "vip").unwrap_or(27770).to_string(),
+                                reseller_tier_price(&config, "vip").unwrap_or(9970).to_string(),
                             );
                             reseller_fund_price.set(
-                                reseller_tier_price(&config, "fund").unwrap_or(47770).to_string(),
+                                reseller_tier_price(&config, "fund").unwrap_or(16970).to_string(),
                             );
                             reseller_enterprise_price.set(
                                 reseller_tier_price(&config, "enterprise")
@@ -3955,6 +3957,7 @@ pub fn VaultPage(lang: Language) -> Element {
             div { class: "vault-jumpbar",
                 a { href: "#overview", "Overview" }
                 a { href: "#users", "Users" }
+                a { href: "#notifications", "Notifications" }
                 a { href: "#coupons", "Coupons" }
                 a { href: "#resellers", "Resellers" }
                 a { href: "#content", "Content" }
@@ -3963,6 +3966,8 @@ pub fn VaultPage(lang: Language) -> Element {
                 a { href: "#qr_codes", "QR Codes" }
                 a { href: "#newsletter", "Newsletter" }
             }
+
+            AdminBroadcastPanel { lang: language }
 
             div { class: "row", id: "overview",
                 div { class: "col-md-4 col-sm-6 mb-3",

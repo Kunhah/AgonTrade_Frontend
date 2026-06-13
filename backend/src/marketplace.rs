@@ -5,6 +5,24 @@ use uuid::Uuid;
 
 use crate::shared::postgres;
 
+/// Hard ceiling on what a creator can list a strategy for ($5,000).
+const MAX_PRICE_CENTS: i64 = 5_000_00;
+/// Platform take-rate on paid strategy sales, in basis points (20%).
+/// The remaining 80% is credited to the creator's `creator_earnings` ledger.
+const PLATFORM_FEE_BPS: i64 = 2_000;
+
+/// Clamp a requested listing price into `[0, MAX_PRICE_CENTS]`. `None` → free.
+fn sanitize_price_cents(value: Option<i64>) -> i64 {
+    value.unwrap_or(0).clamp(0, MAX_PRICE_CENTS)
+}
+
+/// Split a gross sale into (platform_fee_cents, creator_net_cents).
+fn split_sale(price_cents: i64) -> (i64, i64) {
+    let fee = (price_cents.max(0) * PLATFORM_FEE_BPS) / 10_000;
+    let net = (price_cents - fee).max(0);
+    (fee, net)
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Strategy {
     pub id: Uuid,
@@ -150,6 +168,35 @@ pub struct StrategyListResponse {
     pub per_page: i64,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct MarketplacePurchase {
+    pub id: Uuid,
+    pub strategy_id: Uuid,
+    pub buyer_id: Uuid,
+    pub creator_id: Uuid,
+    pub price_cents: i64,
+    pub platform_fee_cents: i64,
+    pub creator_net_cents: i64,
+    pub currency: String,
+    pub status: String,
+    pub provider: Option<String>,
+    pub provider_ref: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub paid_at: Option<DateTime<Utc>>,
+}
+
+/// Engine-computed verification record for a strategy config, written by the Bot
+/// (Phase 0). The marketplace only reads it; it never trusts client-supplied
+/// numbers. Lives in the shared `epochalquant` DB.
+#[derive(Clone, Debug, Serialize)]
+pub struct VerificationRecord {
+    pub author_id: Uuid,
+    pub config_hash: String,
+    pub verdict: String,
+    pub report_json: serde_json::Value,
+    pub verified_at: DateTime<Utc>,
+}
+
 #[derive(Clone)]
 pub struct MarketplaceService {
     pool: PgPool,
@@ -177,7 +224,7 @@ impl MarketplaceService {
         let now = Utc::now();
         let tags = req.tags.unwrap_or_default();
         let is_public = req.is_public.unwrap_or(true);
-        let price_cents = 0_i64;
+        let price_cents = sanitize_price_cents(req.price_cents);
         let performance_source = normalize_performance_source(req.performance_source.as_deref());
         let performance_data_origin =
             normalize_performance_data_origin(req.performance_data_origin.as_deref());
@@ -194,6 +241,11 @@ impl MarketplaceService {
         let allow_redistribution = req.allow_redistribution.unwrap_or(false);
         let allow_commercial_use = req.allow_commercial_use.unwrap_or(false);
         let moderation_status = "active".to_string();
+
+        // Phase 0 gate: a priced listing must carry a passing engine verification.
+        if price_cents > 0 {
+            self.assert_sellable(author_id, &req.config_json).await?;
+        }
 
         sqlx::query(
             r#"
@@ -285,6 +337,17 @@ impl MarketplaceService {
             return Err("Not authorized to edit this strategy".to_string());
         }
 
+        // Phase 0 gate: pricing a listing (now or via this edit) requires a
+        // passing engine verification for the effective config.
+        let effective_price = sanitize_price_cents(req.price_cents.or(Some(existing.price_cents)));
+        if effective_price > 0 {
+            let cfg = req
+                .config_json
+                .clone()
+                .unwrap_or_else(|| existing.config_json.clone());
+            self.assert_sellable(author_id, &cfg).await?;
+        }
+
         let title = req.title.unwrap_or(existing.title);
         let description = req.description.unwrap_or(existing.description);
         let pair = req.pair.unwrap_or(existing.pair);
@@ -295,7 +358,7 @@ impl MarketplaceService {
         let config_json = req.config_json.unwrap_or(existing.config_json);
         let tags = req.tags.unwrap_or(existing.tags);
         let is_public = req.is_public.unwrap_or(existing.is_public);
-        let price_cents = 0_i64;
+        let price_cents = sanitize_price_cents(req.price_cents.or(Some(existing.price_cents)));
         let performance_source = normalize_performance_source(
             req.performance_source
                 .as_deref()
@@ -397,7 +460,7 @@ impl MarketplaceService {
         let config_json = req.config_json.unwrap_or(existing.config_json);
         let tags = req.tags.unwrap_or(existing.tags);
         let is_public = req.is_public.unwrap_or(existing.is_public);
-        let price_cents = 0_i64;
+        let price_cents = sanitize_price_cents(req.price_cents.or(Some(existing.price_cents)));
         let performance_source = normalize_performance_source(
             req.performance_source
                 .as_deref()
@@ -507,6 +570,103 @@ impl MarketplaceService {
         Ok(())
     }
 
+    /// Reverse a marketplace strategy sale on refund/chargeback. Idempotent:
+    /// only a purchase still in `paid` status is reversed (its status flips to
+    /// `refunded` in the same transaction, so a replayed webhook is a no-op).
+    /// The purchase is resolved by `purchase_id` (Stripe charge metadata) or, as
+    /// a fallback, by `provider_ref` (the Paddle transaction id stored at
+    /// completion). On reversal it (a) marks the purchase `refunded`, (b) posts a
+    /// negative `creator_earnings` offset so payout `lifetime_cents` drops by the
+    /// creator's net, and (c) deactivates the buyer's copy (revoking access —
+    /// `viewer_has_config_access` requires `is_active`). Returns `Ok(true)` when a
+    /// paid purchase was reversed, `Ok(false)` when none matched (e.g. an actual
+    /// subscription refund, which the caller then handles normally).
+    pub async fn refund_strategy_purchase(
+        &self,
+        purchase_id: Option<Uuid>,
+        provider_ref: Option<&str>,
+    ) -> Result<bool, String> {
+        if purchase_id.is_none() && provider_ref.is_none() {
+            return Ok(false);
+        }
+
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("refund: begin tx failed: {e}"))?;
+
+        // Lock the purchase row so a concurrent webhook retry can't double-reverse.
+        let row = if let Some(pid) = purchase_id {
+            sqlx::query(
+                "SELECT id, buyer_id, creator_id, strategy_id, creator_net_cents, status \
+                 FROM marketplace_purchases WHERE id=$1 FOR UPDATE",
+            )
+            .bind(pid)
+            .fetch_optional(&mut *tx)
+            .await
+        } else {
+            sqlx::query(
+                "SELECT id, buyer_id, creator_id, strategy_id, creator_net_cents, status \
+                 FROM marketplace_purchases WHERE provider_ref=$1 FOR UPDATE",
+            )
+            .bind(provider_ref.unwrap_or_default())
+            .fetch_optional(&mut *tx)
+            .await
+        }
+        .map_err(|e| format!("refund: purchase lookup failed: {e}"))?;
+
+        let Some(row) = row else {
+            return Ok(false); // not a marketplace purchase (likely a subscription)
+        };
+        let status: String = row.get("status");
+        if status != "paid" {
+            return Ok(false); // already refunded or never completed — no-op
+        }
+        let id: Uuid = row.get("id");
+        let buyer_id: Uuid = row.get("buyer_id");
+        let creator_id: Uuid = row.get("creator_id");
+        let strategy_id: Uuid = row.get("strategy_id");
+        let creator_net_cents: i64 = row.get("creator_net_cents");
+
+        sqlx::query("UPDATE marketplace_purchases SET status='refunded' WHERE id=$1")
+            .bind(id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("refund: mark refunded failed: {e}"))?;
+
+        // Negative offset so SUM(amount_cents) (the creator payout lifetime) drops
+        // by the credited net. Keeps an auditable ledger rather than deleting.
+        if creator_net_cents != 0 {
+            sqlx::query(
+                "INSERT INTO creator_earnings \
+                    (id, creator_id, strategy_id, purchase_id, amount_cents, created_at) \
+                 VALUES ($1,$2,$3,$4,$5,NOW())",
+            )
+            .bind(Uuid::new_v4())
+            .bind(creator_id)
+            .bind(strategy_id)
+            .bind(id)
+            .bind(-creator_net_cents)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("refund: creator-earnings offset failed: {e}"))?;
+        }
+
+        // Revoke the buyer's copy (access is gated on is_active downstream).
+        sqlx::query("UPDATE marketplace_copies SET is_active=false WHERE strategy_id=$1 AND user_id=$2")
+            .bind(strategy_id)
+            .bind(buyer_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("refund: deactivate copy failed: {e}"))?;
+
+        tx.commit()
+            .await
+            .map_err(|e| format!("refund: commit failed: {e}"))?;
+        Ok(true)
+    }
+
     pub async fn get_strategy(&self, id: Uuid) -> Result<Strategy, String> {
         let row = sqlx::query("SELECT * FROM marketplace_strategies WHERE id=$1")
             .bind(id)
@@ -518,16 +678,46 @@ impl MarketplaceService {
         Ok(row_to_strategy(&row))
     }
 
+    /// True if the viewer is entitled to the executable `config_json` of a
+    /// strategy: the author always is, and any user who has copied or
+    /// purchased it (both insert a `marketplace_copies` row) is too.
+    async fn viewer_has_config_access(
+        &self,
+        strategy: &Strategy,
+        viewer_user_id: Option<Uuid>,
+    ) -> bool {
+        match viewer_user_id {
+            Some(uid) if uid == strategy.author_id => true,
+            Some(uid) => sqlx::query(
+                "SELECT 1 FROM marketplace_copies WHERE strategy_id=$1 AND user_id=$2 AND is_active = true",
+            )
+            .bind(strategy.id)
+            .bind(uid)
+            .fetch_optional(&self.pool)
+            .await
+            .map(|row| row.is_some())
+            .unwrap_or(false),
+            None => false,
+        }
+    }
+
     pub async fn get_strategy_for_viewer(
         &self,
         id: Uuid,
         viewer_user_id: Option<Uuid>,
     ) -> Result<Strategy, String> {
-        let strategy = self.get_strategy(id).await?;
-        if strategy.is_public || viewer_user_id == Some(strategy.author_id) {
-            return Ok(strategy);
+        let mut strategy = self.get_strategy(id).await?;
+        // Visibility: a non-public strategy is only visible to its author.
+        if !strategy.is_public && viewer_user_id != Some(strategy.author_id) {
+            return Err("Strategy not found".to_string());
         }
-        Err("Strategy not found".to_string())
+        // Paywall: the executable config is the product. Only the author or a
+        // buyer/copier may see it — everyone else gets the public listing
+        // (title, performance, price, …) with config_json blanked.
+        if !self.viewer_has_config_access(&strategy, viewer_user_id).await {
+            strategy.config_json = String::new();
+        }
+        Ok(strategy)
     }
 
     pub async fn list_strategies(
@@ -668,7 +858,20 @@ impl MarketplaceService {
             .await
             .map_err(|e| format!("List query failed: {e}"))?;
 
-        let strategies = rows.iter().map(row_to_strategy).collect();
+        // Browse/list views never need the executable config, and exposing it
+        // here would bypass the paywall. Blank config_json on every listing the
+        // viewer doesn't author; buyers get the real config on the detail
+        // endpoint (get_strategy_for_viewer) and in their library.
+        let strategies = rows
+            .iter()
+            .map(row_to_strategy)
+            .map(|mut s| {
+                if current_user_id != Some(s.author_id) {
+                    s.config_json = String::new();
+                }
+                s
+            })
+            .collect();
 
         Ok(StrategyListResponse {
             strategies,
@@ -686,6 +889,11 @@ impl MarketplaceService {
         let strategy = self.get_strategy(strategy_id).await?;
         if !strategy.is_public && strategy.author_id != user_id {
             return Err("Strategy is not available".to_string());
+        }
+        // Paid strategies must go through purchase → payment → complete_purchase.
+        // The author can always copy their own listing for free.
+        if strategy.price_cents > 0 && strategy.author_id != user_id {
+            return Err("This is a paid strategy — purchase it to add it to your library".to_string());
         }
 
         let existing =
@@ -921,6 +1129,267 @@ impl MarketplaceService {
                 .map_err(|e| format!("Failed to list admin marketplace strategies: {e}"))?;
         Ok(rows.iter().map(row_to_strategy).collect())
     }
+
+    // ---- Phase 0/1: verification gate + paid purchases ---------------------
+
+    /// Stable hash of a config for a given author, used to match the engine's
+    /// verification records (written by the Bot in Phase 0). Uses FNV-1a over
+    /// `"{author_id}\n{trimmed_config}"` so the Bot and Frontend — separate
+    /// crates — compute byte-identical values regardless of toolchain.
+    /// The Bot MUST use the exact same algorithm.
+    pub fn config_hash(author_id: Uuid, config_json: &str) -> String {
+        let input = format!("{}\n{}", author_id, config_json.trim());
+        let mut hash: u64 = 0xcbf2_9ce4_8422_2325; // FNV offset basis
+        for b in input.as_bytes() {
+            hash ^= *b as u64;
+            hash = hash.wrapping_mul(0x0000_0100_0000_01b3); // FNV prime
+        }
+        format!("{hash:016x}")
+    }
+
+    /// Latest engine verification for a strategy's (author, config), if any.
+    pub async fn get_verification(
+        &self,
+        author_id: Uuid,
+        config_hash: &str,
+    ) -> Result<Option<VerificationRecord>, String> {
+        let row = sqlx::query(
+            "SELECT author_id, config_hash, verdict, report_json, verified_at \
+             FROM strategy_verification WHERE author_id=$1 AND config_hash=$2 \
+             ORDER BY verified_at DESC LIMIT 1",
+        )
+        .bind(author_id)
+        .bind(config_hash)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to read verification: {e}"))?;
+        Ok(row.map(|r| VerificationRecord {
+            author_id: r.get("author_id"),
+            config_hash: r.get("config_hash"),
+            verdict: r.get("verdict"),
+            report_json: r.get("report_json"),
+            verified_at: r.get("verified_at"),
+        }))
+    }
+
+    /// A paid listing must carry a passing engine verification ("live" or
+    /// "validated"). Self-reported numbers are never sellable.
+    pub async fn assert_sellable(&self, author_id: Uuid, config_json: &str) -> Result<(), String> {
+        let hash = Self::config_hash(author_id, config_json);
+        match self.get_verification(author_id, &hash).await? {
+            Some(v) if matches!(v.verdict.as_str(), "live" | "validated") => Ok(()),
+            Some(_) => Err("This strategy did not pass validation, so it cannot be sold. \
+                 Only strategies verified live or by walk-forward validation may be priced."
+                .to_string()),
+            None => Err("Run validation on this strategy before listing it for sale. \
+                 Paid listings require an engine-verified track record."
+                .to_string()),
+        }
+    }
+
+    /// Begin a paid purchase: validate, compute the platform/creator split, and
+    /// record a pending purchase. Free strategies must use `copy_strategy`.
+    pub async fn begin_purchase(
+        &self,
+        strategy_id: Uuid,
+        buyer_id: Uuid,
+    ) -> Result<MarketplacePurchase, String> {
+        let strategy = self.get_strategy(strategy_id).await?;
+        if strategy.price_cents <= 0 {
+            return Err("This strategy is free — use copy instead of purchase".to_string());
+        }
+        if !strategy.is_public {
+            return Err("Strategy is not available".to_string());
+        }
+        if strategy.author_id == buyer_id {
+            return Err("You cannot purchase your own strategy".to_string());
+        }
+        let owned =
+            sqlx::query("SELECT id FROM marketplace_copies WHERE strategy_id=$1 AND user_id=$2")
+                .bind(strategy_id)
+                .bind(buyer_id)
+                .fetch_optional(&self.pool)
+                .await
+                .map_err(|e| format!("Failed to check existing copy: {e}"))?;
+        if owned.is_some() {
+            return Err("You already own this strategy".to_string());
+        }
+
+        let (platform_fee_cents, creator_net_cents) = split_sale(strategy.price_cents);
+        let id = Uuid::new_v4();
+        let now = Utc::now();
+        sqlx::query(
+            r#"
+            INSERT INTO marketplace_purchases
+                (id, strategy_id, buyer_id, creator_id, price_cents, platform_fee_cents,
+                 creator_net_cents, currency, status, created_at)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,'pending',$9)
+            "#,
+        )
+        .bind(id)
+        .bind(strategy_id)
+        .bind(buyer_id)
+        .bind(strategy.author_id)
+        .bind(strategy.price_cents)
+        .bind(platform_fee_cents)
+        .bind(creator_net_cents)
+        .bind(&strategy.currency)
+        .bind(now)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| format!("Failed to record purchase: {e}"))?;
+
+        Ok(MarketplacePurchase {
+            id,
+            strategy_id,
+            buyer_id,
+            creator_id: strategy.author_id,
+            price_cents: strategy.price_cents,
+            platform_fee_cents,
+            creator_net_cents,
+            currency: strategy.currency,
+            status: "pending".to_string(),
+            provider: None,
+            provider_ref: None,
+            created_at: now,
+            paid_at: None,
+        })
+    }
+
+    /// Complete a purchase after payment is confirmed (called by the billing
+    /// webhook / internal confirm). Idempotent: re-confirming a paid purchase is
+    /// a no-op. On first confirmation it grants the copy and credits the creator.
+    pub async fn complete_purchase(
+        &self,
+        purchase_id: Uuid,
+        provider: &str,
+        provider_ref: &str,
+    ) -> Result<MarketplacePurchase, String> {
+        let mut tx = self
+            .pool
+            .begin()
+            .await
+            .map_err(|e| format!("Failed to begin tx: {e}"))?;
+
+        let row = sqlx::query(
+            "SELECT strategy_id, buyer_id, creator_id, price_cents, platform_fee_cents, \
+             creator_net_cents, currency, status, created_at \
+             FROM marketplace_purchases WHERE id=$1 FOR UPDATE",
+        )
+        .bind(purchase_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(|e| format!("Failed to load purchase: {e}"))?
+        .ok_or_else(|| "Purchase not found".to_string())?;
+
+        let status: String = row.get("status");
+        let strategy_id: Uuid = row.get("strategy_id");
+        let buyer_id: Uuid = row.get("buyer_id");
+        let creator_id: Uuid = row.get("creator_id");
+        let price_cents: i64 = row.get("price_cents");
+        let platform_fee_cents: i64 = row.get("platform_fee_cents");
+        let creator_net_cents: i64 = row.get("creator_net_cents");
+        let currency: String = row.get("currency");
+        let created_at: DateTime<Utc> = row.get("created_at");
+        let now = Utc::now();
+
+        if status == "paid" {
+            tx.rollback().await.ok();
+            return Ok(MarketplacePurchase {
+                id: purchase_id,
+                strategy_id,
+                buyer_id,
+                creator_id,
+                price_cents,
+                platform_fee_cents,
+                creator_net_cents,
+                currency,
+                status,
+                provider: Some(provider.to_string()),
+                provider_ref: Some(provider_ref.to_string()),
+                created_at,
+                paid_at: None,
+            });
+        }
+
+        sqlx::query(
+            "UPDATE marketplace_purchases SET status='paid', provider=$1, provider_ref=$2, \
+             paid_at=$3 WHERE id=$4",
+        )
+        .bind(provider)
+        .bind(provider_ref)
+        .bind(now)
+        .bind(purchase_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("Failed to mark purchase paid: {e}"))?;
+
+        let strategy = self.get_strategy(strategy_id).await?;
+        sqlx::query(
+            r#"
+            INSERT INTO marketplace_copies
+                (id, strategy_id, user_id, copied_at, config_snapshot, license_kind_snapshot,
+                 allow_modifications, allow_redistribution, allow_commercial_use, is_active)
+            VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,true)
+            ON CONFLICT (strategy_id, user_id) DO UPDATE SET is_active = true
+            "#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(strategy_id)
+        .bind(buyer_id)
+        .bind(now)
+        .bind(&strategy.config_json)
+        .bind(&strategy.license_kind)
+        .bind(strategy.allow_modifications)
+        .bind(strategy.allow_redistribution)
+        .bind(strategy.allow_commercial_use)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("Failed to grant copy: {e}"))?;
+
+        sqlx::query("UPDATE marketplace_strategies SET total_copies = total_copies + 1 WHERE id=$1")
+            .bind(strategy_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(|e| format!("Failed to bump copy count: {e}"))?;
+
+        sqlx::query(
+            r#"
+            INSERT INTO creator_earnings
+                (id, creator_id, strategy_id, purchase_id, amount_cents, created_at)
+            VALUES ($1,$2,$3,$4,$5,$6)
+            "#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(creator_id)
+        .bind(strategy_id)
+        .bind(purchase_id)
+        .bind(creator_net_cents)
+        .bind(now)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| format!("Failed to credit creator earnings: {e}"))?;
+
+        tx.commit()
+            .await
+            .map_err(|e| format!("Failed to commit purchase: {e}"))?;
+
+        Ok(MarketplacePurchase {
+            id: purchase_id,
+            strategy_id,
+            buyer_id,
+            creator_id,
+            price_cents,
+            platform_fee_cents,
+            creator_net_cents,
+            currency,
+            status: "paid".to_string(),
+            provider: Some(provider.to_string()),
+            provider_ref: Some(provider_ref.to_string()),
+            created_at,
+            paid_at: Some(now),
+        })
+    }
 }
 
 fn row_to_strategy(row: &sqlx::postgres::PgRow) -> Strategy {
@@ -1129,6 +1598,65 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), String> {
     .await
     .map_err(|e| format!("Failed to create marketplace_ratings: {e}"))?;
 
+    // Phase 1: paid purchases (pending → paid) and the creator earnings ledger.
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS marketplace_purchases (
+            id UUID PRIMARY KEY,
+            strategy_id UUID NOT NULL REFERENCES marketplace_strategies(id) ON DELETE CASCADE,
+            buyer_id UUID NOT NULL,
+            creator_id UUID NOT NULL,
+            price_cents BIGINT NOT NULL CHECK (price_cents > 0),
+            platform_fee_cents BIGINT NOT NULL DEFAULT 0,
+            creator_net_cents BIGINT NOT NULL DEFAULT 0,
+            currency TEXT NOT NULL DEFAULT 'USD',
+            status TEXT NOT NULL DEFAULT 'pending'
+                CHECK (status IN ('pending','paid','refunded')),
+            provider TEXT,
+            provider_ref TEXT,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            paid_at TIMESTAMPTZ
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| format!("Failed to create marketplace_purchases: {e}"))?;
+
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS creator_earnings (
+            id UUID PRIMARY KEY,
+            creator_id UUID NOT NULL,
+            strategy_id UUID,
+            purchase_id UUID,
+            amount_cents BIGINT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| format!("Failed to create creator_earnings: {e}"))?;
+
+    // Phase 0: engine verification records (written by the Bot, read here). The
+    // shared `epochalquant` DB lets the marketplace gate on them directly.
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS strategy_verification (
+            id UUID PRIMARY KEY,
+            author_id UUID NOT NULL,
+            config_hash TEXT NOT NULL,
+            verdict TEXT NOT NULL CHECK (verdict IN ('live','validated','weak','failed')),
+            report_json JSONB NOT NULL DEFAULT '{}',
+            verified_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| format!("Failed to create strategy_verification: {e}"))?;
+
     for stmt in [
         "ALTER TABLE marketplace_strategies ADD COLUMN IF NOT EXISTS performance_source TEXT NOT NULL DEFAULT 'self_reported'",
         "ALTER TABLE marketplace_strategies ADD COLUMN IF NOT EXISTS performance_data_origin TEXT NOT NULL DEFAULT 'user_upload'",
@@ -1159,6 +1687,10 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), String> {
         "CREATE INDEX IF NOT EXISTS idx_mp_copies_user ON marketplace_copies(user_id)",
         "CREATE INDEX IF NOT EXISTS idx_mp_copies_strategy ON marketplace_copies(strategy_id)",
         "CREATE INDEX IF NOT EXISTS idx_mp_ratings_strategy ON marketplace_ratings(strategy_id)",
+        "CREATE INDEX IF NOT EXISTS idx_mp_purchases_buyer ON marketplace_purchases(buyer_id)",
+        "CREATE INDEX IF NOT EXISTS idx_mp_purchases_strategy ON marketplace_purchases(strategy_id)",
+        "CREATE INDEX IF NOT EXISTS idx_creator_earnings_creator ON creator_earnings(creator_id)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS idx_strategy_verification_key ON strategy_verification(author_id, config_hash)",
     ] {
         let _ = sqlx::query(stmt).execute(pool).await;
     }

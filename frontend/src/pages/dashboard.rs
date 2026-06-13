@@ -22,6 +22,7 @@ use crate::components::bot_form::{
     BotForm, BotResearchKind, BotResearchRequest, StatusKind, StoredCredentialOption,
     SupportedBrokerOption,
 };
+use crate::components::notification_bell::NotificationBell;
 use crate::components::risk_disclosure::RiskDisclosureBanner;
 use crate::components::strategy_presets::BuiltInStrategiesSection;
 use crate::pages::beginner_guide::BeginnerQuizPanel;
@@ -8366,6 +8367,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                 }
                                 div { class: "dex-cockpit-actions",
                                     if signed_in {
+                                        NotificationBell { lang: language }
                                         button {
                                             r#type: "button",
                                             class: "dex-cta",

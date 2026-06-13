@@ -40,6 +40,7 @@ use crate::{
         solana_dashboard::SolanaDashboardPage,
         evm_dashboard::EvmDashboardPage,
         options_dashboard::OptionsDashboardPage,
+        arbitrage::ArbitragePage,
         home::HomePage,
         profile::ProfilePage,
         register::RegisterPage,
@@ -533,6 +534,9 @@ pub enum Route {
     #[route("/options")]
     OptionsDashboardAuto {},
 
+    #[route("/arbitrage")]
+    ArbitrageAuto {},
+
     #[route("/analytics")]
     AnalyticsAuto {},
 
@@ -645,6 +649,9 @@ pub enum Route {
 
     #[route("/:lang/options")]
     OptionsDashboardRoute { lang: Language },
+
+    #[route("/:lang/arbitrage")]
+    ArbitrageRoute { lang: Language },
 
     #[route("/:lang/vault-9f3c7b")]
     VaultRoute { lang: Language },
@@ -822,6 +829,11 @@ fn EvmDashboardRoute(lang: Language) -> Element {
 #[component]
 fn OptionsDashboardRoute(lang: Language) -> Element {
     rsx!( OptionsDashboardPage { lang } )
+}
+
+#[component]
+fn ArbitrageRoute(lang: Language) -> Element {
+    rsx!( ArbitragePage { lang } )
 }
 
 #[component]
@@ -1193,6 +1205,11 @@ fn AppShell() -> Element {
                             }
                             li { class: "nav-item",
                                 if header_user.read().is_some() {
+                                    Link { class: "nav-link", to: Route::ArbitrageRoute { lang: language }, "Arbitrage" }
+                                }
+                            }
+                            li { class: "nav-item",
+                                if header_user.read().is_some() {
                                     // Fund (asset-manager) dashboard. Visible to all signed-in
                                     // users; the page itself enforces Fund-tier access.
                                     Link { class: "nav-link", to: Route::FundsManagerRoute { lang: language }, "Funds" }
@@ -1549,6 +1566,18 @@ fn EvmDashboardAuto() -> Element {
 
     use_effect(move || {
         navigator.replace(Route::EvmDashboardRoute { lang: preferred });
+    });
+
+    rsx!( div {} )
+}
+
+#[component]
+fn ArbitrageAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::ArbitrageRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -2204,6 +2233,7 @@ fn current_language(route: &Route) -> Language {
         | Route::SolanaDashboardRoute { lang }
         | Route::EvmDashboardRoute { lang }
         | Route::OptionsDashboardRoute { lang }
+        | Route::ArbitrageRoute { lang }
         | Route::VaultRoute { lang }
         | Route::RegisterRoute { lang }
         | Route::RegisterSuccessRoute { lang }
@@ -2242,6 +2272,7 @@ fn current_language(route: &Route) -> Language {
         | Route::SolanaDashboardAuto {}
         | Route::EvmDashboardAuto {}
         | Route::OptionsDashboardAuto {}
+        | Route::ArbitrageAuto {}
         | Route::AnalyticsAuto {}
         | Route::AgentAuto {}
         | Route::VaultAuto {}
@@ -2301,6 +2332,7 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::SolanaDashboardAuto {} | Route::SolanaDashboardRoute { .. } => Route::SolanaDashboardRoute { lang: language },
         Route::EvmDashboardAuto {} | Route::EvmDashboardRoute { .. } => Route::EvmDashboardRoute { lang: language },
         Route::OptionsDashboardAuto {} | Route::OptionsDashboardRoute { .. } => Route::OptionsDashboardRoute { lang: language },
+        Route::ArbitrageAuto {} | Route::ArbitrageRoute { .. } => Route::ArbitrageRoute { lang: language },
         Route::AnalyticsAuto {} | Route::AnalyticsRoute { .. } => Route::AnalyticsRoute { lang: language },
         Route::AgentAuto {} | Route::AgentRoute { .. } => Route::AgentRoute { lang: language },
         Route::VaultAuto {} | Route::VaultRoute { .. } => Route::VaultRoute { lang: language },

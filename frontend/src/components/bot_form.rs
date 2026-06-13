@@ -1486,6 +1486,17 @@ pub struct BotFormState {
     pub cc_max_symbols: String,
     #[serde(default)]
     pub cc_perp_leverage: String,
+    // Funding-fade fields; used when bot_type == "funding_fade".
+    #[serde(default)]
+    pub fd_symbols: String,
+    #[serde(default)]
+    pub fd_total_quote: String,
+    #[serde(default)]
+    pub fd_gate_quantile: String,
+    #[serde(default)]
+    pub fd_hold_hours: String,
+    #[serde(default)]
+    pub fd_z_window: String,
     pub only_best_signal: bool,
     pub is_minimal: bool,
     pub simulation_mode: bool,
@@ -1578,6 +1589,11 @@ impl Default for BotFormState {
             cc_min_funding: "0".to_string(),
             cc_max_symbols: String::new(),
             cc_perp_leverage: "1".to_string(),
+            fd_symbols: "BTCUSDT, ETHUSDT".to_string(),
+            fd_total_quote: String::new(),
+            fd_gate_quantile: "0.50".to_string(),
+            fd_hold_hours: "24".to_string(),
+            fd_z_window: "30".to_string(),
             only_best_signal: false,
             is_minimal: false,
             simulation_mode: true,
@@ -2017,6 +2033,8 @@ pub fn BotForm(
             let mut submitted = submitted;
             let mut quick_risk = quick_risk;
             let mut quick_style = quick_style;
+            let mut risk_acked = risk_acked;
+            let mut show_risk_modal = show_risk_modal;
             let on_created = on_created;
             is_submitting.set(true);
             status.set(None);
@@ -2042,7 +2060,17 @@ pub fn BotForm(
                         on_created.call(message);
                     }
                     Err(err) => {
-                        status.set(Some((err, StatusKind::Error)));
+                        if err == ACK_LIVE_RISK_SENTINEL {
+                            // Server has no durable acknowledgement yet (e.g. a
+                            // returning user whose acceptance only lived in this
+                            // browser before the gate existed). Re-show the
+                            // disclosure; accepting it syncs the server, then
+                            // retries the create.
+                            risk_acked.set(false);
+                            show_risk_modal.set(true);
+                        } else {
+                            status.set(Some((err, StatusKind::Error)));
+                        }
                     }
                 }
                 is_submitting.set(false);
@@ -2389,6 +2417,7 @@ pub fn BotForm(
                         option { value: "signal", "Signal — indicator-driven" }
                         option { value: "grid", "Grid — spot grid trading" }
                         option { value: "cash_carry", "Funding Yield — cash & carry (market-neutral)" }
+                        option { value: "funding_fade", "Funding Fade — contrarian funding-rate fade" }
                     }
                 }
 
@@ -2547,6 +2576,78 @@ pub fn BotForm(
                             "Coin selection matters: stick to deep, persistently-positive-funding majors. The Min funding rate keeps the book out of negative-funding regimes (where carry bleeds). Indicator weights below are ignored." }
                     }
                 }
+
+                if form_state.bot_type == "funding_fade" {
+                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(63, 207, 155, 0.18);",
+                        h4 { style: "margin: 0 0 0.4rem; font-size: 1rem;", "Funding-fade configuration" }
+                        p { style: "margin: 0 0 0.6rem; font-size: 0.85rem; opacity: 0.75;",
+                            "Directional contrarian fade: when perpetual funding is crowded (high z-score, longs paying) it goes SHORT; when very negative it goes LONG. Trades only top-conviction signals, holds 24h, equal-weight across the pool. The platform's one walk-forward-validated return edge." }
+                        div { style: "margin: 0 0 0.85rem; padding: 0.6rem 0.75rem; background: rgba(255,196,0,0.10); border: 1px solid rgba(255,196,0,0.35); border-radius: 6px; font-size: 0.82rem;",
+                            "⚠ Validated on MAJORS only (BTC, ETH) — extra symbols are experimental. Live trading places real perpetual orders and additionally requires operator enablement on the server; until then a Live bot runs as a paper simulation." }
+                        div { class: "form-grid",
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Symbols * (comma-separated)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "text",
+                                    placeholder: "BTCUSDT, ETHUSDT",
+                                    value: "{form_state.fd_symbols}",
+                                    oninput: move |evt| form.with_mut(|f| f.fd_symbols = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Total quote * (USDT to deploy)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    placeholder: "Split equally across the pool",
+                                    value: "{form_state.fd_total_quote}",
+                                    oninput: move |evt| form.with_mut(|f| f.fd_total_quote = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Conviction gate quantile (0–1)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    min: "0",
+                                    max: "1",
+                                    placeholder: "0.50 = trade top 50% of |z|",
+                                    value: "{form_state.fd_gate_quantile}",
+                                    oninput: move |evt| form.with_mut(|f| f.fd_gate_quantile = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Hold (hours)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "1",
+                                    min: "1",
+                                    placeholder: "24",
+                                    value: "{form_state.fd_hold_hours}",
+                                    oninput: move |evt| form.with_mut(|f| f.fd_hold_hours = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Z-score window (settlements)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "1",
+                                    min: "2",
+                                    placeholder: "30 (~10 days at 8h funding)",
+                                    value: "{form_state.fd_z_window}",
+                                    oninput: move |evt| form.with_mut(|f| f.fd_z_window = evt.value()),
+                                }
+                            }
+                        }
+                        small { style: "display: block; opacity: 0.7; margin-top: 0.5rem; font-size: 0.8rem;",
+                            "Defaults are the validated config (BTC+ETH, top-50% gate, 24h hold, 30-settlement z-window). Indicator weights below are ignored." }
+                    }
+                }
             }
 
             // ── 3. Strategy preset ─────────────────────────────────────────
@@ -2598,6 +2699,16 @@ pub fn BotForm(
                                                         span { class: "bot-form-chip__sub", "{tpl.summary}" }
                                                         span { style: "font-size: 0.72rem; color: var(--text-muted); font-style: italic;",
                                                             "Heads-up: {tpl.honest_caveat}" }
+                                                        if !tpl.metrics.is_empty() {
+                                                            span { style: "display: flex; flex-direction: column; gap: 0.15rem; margin-top: 0.2rem; border-top: 1px solid rgba(148,163,184,0.15); padding-top: 0.25rem;",
+                                                                for stat in tpl.metrics.iter() {
+                                                                    span { style: "display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.7rem;",
+                                                                        span { style: "color: var(--text-muted);", "{stat.label}" }
+                                                                        span { style: "color: var(--text-secondary); font-weight: 600; text-align: right;", "{stat.value}" }
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
                                                         span { style: "display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.15rem;",
                                                             span { style: "font-size: 0.66rem; padding: 0.1rem 0.4rem; border-radius: 0.4rem; background: rgba(120,180,120,0.15); color: #6cc06c;",
                                                                 "{tpl.validation}" }
@@ -3392,6 +3503,24 @@ pub fn BotForm(
                             persist_risk_disclosure();
                             risk_acked.set(true);
                             show_risk_modal.set(false);
+                            // Record the acknowledgement server-side (the durable
+                            // source of truth the live-trading guard checks) BEFORE
+                            // retrying the create, so the guard sees it. Falls back
+                            // to an immediate submit off-wasm.
+                            #[cfg(target_arch = "wasm32")]
+                            {
+                                let submit_bot = submit_bot.clone();
+                                spawn_local(async move {
+                                    let _ = grpc_text(
+                                        "POST",
+                                        "/api/users/me/risk-acknowledge",
+                                        None,
+                                    )
+                                    .await;
+                                    submit_bot();
+                                });
+                            }
+                            #[cfg(not(target_arch = "wasm32"))]
                             submit_bot();
                         }
                     },
@@ -3811,6 +3940,12 @@ fn apply_quick_launch_preset(
 // the live behaviour they produce — always match what was validated.
 
 #[derive(Clone, PartialEq, serde::Deserialize)]
+pub struct StrategyStatDto {
+    pub label: String,
+    pub value: String,
+}
+
+#[derive(Clone, PartialEq, serde::Deserialize)]
 pub struct StrategyTemplateDto {
     pub id: String,
     pub name: String,
@@ -3818,6 +3953,10 @@ pub struct StrategyTemplateDto {
     pub summary: String,
     pub honest_caveat: String,
     pub validation: String,
+    /// Labelled walk-forward performance stats, shown on the card so users see
+    /// how each strategy did in testing before choosing it.
+    #[serde(default)]
+    pub metrics: Vec<StrategyStatDto>,
     #[serde(default)]
     pub fund_deployable: bool,
     /// Resolved validated IndicatorConfig (raw JSON; fields read on apply).
@@ -3914,6 +4053,14 @@ pub fn apply_strategy_template(form: &mut BotFormState, tpl: &StrategyTemplateDt
     }
     if let Some(v) = c.get("vol_lookback_bars").filter(|v| !v.is_null()) {
         blob.insert("vol_lookback_bars".to_string(), v.clone());
+    }
+    // Slow-trend gate (Drawdown / Balanced Shield) — no dedicated form fields,
+    // so carry them in the indicator_config blob like the vol-target params.
+    if let Some(v) = c.get("trend_filter_ma_bars").filter(|v| !v.is_null()) {
+        blob.insert("trend_filter_ma_bars".to_string(), v.clone());
+    }
+    if let Some(v) = c.get("trend_below_exposure").filter(|v| !v.is_null()) {
+        blob.insert("trend_below_exposure".to_string(), v.clone());
     }
     form.indicator_config = if blob.is_empty() {
         String::new()
@@ -4542,6 +4689,51 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
         indicator_config = Some(Value::Object(cfg_map));
     }
 
+    // Funding-fade bots merge a typed `funding_fade_config` block (field names
+    // match the Rust struct). Backend validation owns the sanity checks.
+    if form.bot_type.trim() == "funding_fade" {
+        let total_quote = parse_f64("Funding fade total quote", &form.fd_total_quote)?;
+        let symbols: Vec<String> = parse_csv_list(&form.fd_symbols)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|s| s.trim().to_uppercase())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if symbols.is_empty() {
+            return Err("Funding fade requires at least one symbol.".to_string());
+        }
+        let gate_quantile = optional_f64("Funding fade gate quantile", &form.fd_gate_quantile)?;
+        let hold_hours = optional_i32("Funding fade hold hours", &form.fd_hold_hours)?;
+        let z_window = optional_i32("Funding fade z-window", &form.fd_z_window)?;
+
+        let mut fd = serde_json::Map::new();
+        fd.insert("symbols".to_string(), serde_json::to_value(&symbols).unwrap());
+        fd.insert("total_quote".to_string(), serde_json::to_value(total_quote).unwrap());
+        if let Some(v) = gate_quantile {
+            fd.insert("gate_quantile".to_string(), serde_json::to_value(v).unwrap());
+        }
+        if let Some(v) = hold_hours {
+            fd.insert("hold_hours".to_string(), serde_json::to_value(v).unwrap());
+        }
+        if let Some(v) = z_window {
+            fd.insert("z_window".to_string(), serde_json::to_value(v).unwrap());
+        }
+
+        let mut cfg_map = match indicator_config.take() {
+            Some(Value::Object(m)) => m,
+            Some(_) => {
+                return Err(
+                    "Indicator config JSON must be an object when bot_type is 'funding_fade'."
+                        .to_string(),
+                )
+            }
+            None => serde_json::Map::new(),
+        };
+        cfg_map.insert("bot_type".to_string(), Value::String("funding_fade".to_string()));
+        cfg_map.insert("funding_fade_config".to_string(), Value::Object(fd));
+        indicator_config = Some(Value::Object(cfg_map));
+    }
+
     let mut body = serde_json::Map::new();
     body.insert("name".to_string(), Value::String(form.name.trim().to_string()));
     body.insert("broker".to_string(), Value::String(form.broker.trim().to_string()));
@@ -4674,12 +4866,28 @@ pub fn bot_payload_from_form_or_default(form: &BotFormState) -> Value {
 }
 
 #[cfg(target_arch = "wasm32")]
+/// The backend rejects a live bot when the user hasn't recorded a durable
+/// risk acknowledgement, returning `{"error":"acknowledge_live_risk"}`. We pass
+/// that token through unchanged so the submit flow can re-show the disclosure
+/// (and sync the server) instead of surfacing a raw error.
+const ACK_LIVE_RISK_SENTINEL: &str = "acknowledge_live_risk";
+
+#[cfg(target_arch = "wasm32")]
+fn map_create_error(raw: String) -> String {
+    if raw == ACK_LIVE_RISK_SENTINEL {
+        raw
+    } else {
+        friendly_error_message(&raw)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
 async fn create_bot(form: &BotFormState, advanced_raw: &str) -> Result<String, String> {
     let body = bot_payload_from_form(form)?;
     let merged = merge_form_with_advanced(body, advanced_raw);
     let text = grpc_text("POST", "/api/bots", Some(merged.to_string()))
         .await
-        .map_err(|raw| friendly_error_message(&raw))?;
+        .map_err(map_create_error)?;
     parse_bot_create_response(&text)
 }
 
@@ -4689,7 +4897,7 @@ async fn create_bot_from_json(raw: &str) -> Result<String, String> {
         serde_json::from_str(raw).map_err(|err| format!("Advanced bot payload is invalid JSON: {err}"))?;
     let text = grpc_text("POST", "/api/bots", Some(body.to_string()))
         .await
-        .map_err(|raw| friendly_error_message(&raw))?;
+        .map_err(map_create_error)?;
     parse_bot_create_response(&text)
 }
 
@@ -5286,6 +5494,21 @@ pub fn render_walk_forward_result_card(value: &Value) -> Element {
     let mean_alpha = value.get("mean_alpha_pct").and_then(|v| v.as_f64());
     let segments_beating_hold = value.get("segments_beating_hold").and_then(|v| v.as_u64());
     let summary = value.get("summary").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    // Honest, plain-language verdict computed by the backend from the same
+    // out-of-sample evidence. Shown first so a beginner reads the conclusion
+    // before the numbers.
+    let verdict = value.get("verdict").and_then(|v| v.as_str()).unwrap_or("").to_string();
+    let verdict_detail = value
+        .get("verdict_detail")
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let verdict_color = match verdict.as_str() {
+        "Validated" => "#22c55e",
+        "Promising" => "#eab308",
+        "Likely no edge" => "#ef4444",
+        _ => "#94a3b8",
+    };
     let segments = value
         .get("segments")
         .and_then(|v| v.as_array())
@@ -5322,6 +5545,20 @@ pub fn render_walk_forward_result_card(value: &Value) -> Element {
                 }
             }
             div { class: "bot-form-result-card__hero",
+                if !verdict.is_empty() {
+                    div { style: "margin-bottom: 0.6rem;",
+                        span {
+                            style: "display: inline-flex; align-items: center; padding: 0.28rem 0.7rem; border-radius: 999px; font-size: 0.74rem; font-weight: 800; letter-spacing: 0.05em; text-transform: uppercase; color: {verdict_color}; border: 1px solid {verdict_color}55; background: {verdict_color}1a;",
+                            "{verdict}"
+                        }
+                        if !verdict_detail.is_empty() {
+                            div {
+                                style: "margin-top: 0.4rem; color: var(--text-muted); font-size: 0.86rem; line-height: 1.5;",
+                                "{verdict_detail}"
+                            }
+                        }
+                    }
+                }
                 div {
                     class: "bot-form-result-card__headline {robustness_class}",
                     "Robustness {robustness:.0}/100 · {robustness_label}"

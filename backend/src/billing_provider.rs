@@ -157,10 +157,20 @@ pub enum BillingEvent {
     },
     Refunded {
         email: Option<String>,
-        /// `true` for a full refund (triggers a tier downgrade).
+        /// `true` for a full refund (triggers a tier downgrade) — but ONLY for an
+        /// actual subscription charge. A one-off marketplace purchase is reversed
+        /// instead (see `purchase_id`/`provider_ref`) and never downgrades a tier.
         full: bool,
         refunded_cents: i64,
         monthly_amount: Option<f64>,
+        /// Marketplace purchase id, when the refunded charge carried it (Stripe
+        /// charge metadata). Lets the handler reverse the sale instead of
+        /// treating it as a subscription refund.
+        purchase_id: Option<String>,
+        /// Originating charge/transaction id of the refunded payment. Matched
+        /// against `marketplace_purchases.provider_ref` (Paddle transaction id)
+        /// as a fallback way to recognize a marketplace refund.
+        provider_ref: Option<String>,
     },
     DisputeOpened {
         email: Option<String>,
@@ -181,6 +191,13 @@ pub enum BillingEvent {
     /// A previously-failing subscription paid successfully — clear dunning.
     PaymentRecovered {
         email: Option<String>,
+    },
+    /// A one-off marketplace strategy purchase was paid. Grants the buyer's
+    /// copy and credits the creator via `MarketplaceService::complete_purchase`.
+    MarketplaceStrategyPurchase {
+        purchase_id: String,
+        provider: &'static str,
+        provider_ref: String,
     },
     /// An event we acknowledge but take no action on.
     Ignored,
@@ -213,6 +230,17 @@ pub trait BillingProvider: Send + Sync {
         &'a self,
         email: &'a str,
     ) -> BoxFuture<'a, Result<String, BillingError>>;
+
+    /// Create a one-off hosted checkout for a marketplace strategy purchase.
+    /// Returns `(provider_ref, checkout_url)`. The `purchase_id` is carried in
+    /// provider metadata so the webhook can resolve it back to
+    /// `MarketplaceService::complete_purchase`.
+    fn create_marketplace_checkout<'a>(
+        &'a self,
+        purchase_id: &'a str,
+        title: &'a str,
+        amount_cents: i64,
+    ) -> BoxFuture<'a, Result<(String, String), BillingError>>;
 }
 
 /// Borrowed bundle of the downstream services every webhook side effect needs.
@@ -224,6 +252,7 @@ pub struct BillingServices<'a> {
     pub notification: &'a NotificationService,
     pub affiliate: &'a AffiliateService,
     pub reseller: &'a ResellerService,
+    pub marketplace: Option<&'a crate::marketplace::MarketplaceService>,
 }
 
 /// Run the shared, provider-agnostic side effects for one normalized event.
@@ -234,6 +263,38 @@ pub async fn apply_billing_event(
     svc: &BillingServices<'_>,
 ) -> Result<(), StatusCode> {
     match &event.kind {
+        BillingEvent::MarketplaceStrategyPurchase {
+            purchase_id,
+            provider,
+            provider_ref,
+        } => {
+            let Some(marketplace) = svc.marketplace else {
+                tracing::error!(
+                    "MarketplaceStrategyPurchase event but no MarketplaceService wired"
+                );
+                return Ok(());
+            };
+            match uuid::Uuid::parse_str(purchase_id) {
+                Ok(pid) => {
+                    if let Err(err) = marketplace
+                        .complete_purchase(pid, provider, provider_ref)
+                        .await
+                    {
+                        tracing::error!(
+                            "Failed to complete marketplace purchase {}: {}",
+                            purchase_id,
+                            err
+                        );
+                        // Make the provider retry — the buyer paid and must get
+                        // their copy / the creator their credit.
+                        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+                    }
+                }
+                Err(_) => {
+                    tracing::error!("Marketplace purchase id is not a UUID: {}", purchase_id);
+                }
+            }
+        }
         BillingEvent::ResellerBulkPurchase {
             session_id,
             amount_cents,
@@ -502,7 +563,54 @@ pub async fn apply_billing_event(
             full,
             refunded_cents,
             monthly_amount,
+            purchase_id,
+            provider_ref,
         } => {
+            // Marketplace-first: if this refund maps to a one-off strategy
+            // purchase, reverse the SALE (mark refunded, offset creator earnings,
+            // revoke the copy) and STOP — it must never downgrade the buyer's
+            // subscription tier. Only fall through to the subscription-refund
+            // path when no marketplace purchase matches.
+            if let Some(marketplace) = svc.marketplace {
+                let pid = purchase_id
+                    .as_deref()
+                    .and_then(|s| uuid::Uuid::parse_str(s).ok());
+                if pid.is_some() || provider_ref.is_some() {
+                    match marketplace
+                        .refund_strategy_purchase(pid, provider_ref.as_deref())
+                        .await
+                    {
+                        Ok(true) => {
+                            tracing::info!(
+                                "marketplace refund: reversed sale (purchase_id={:?}, provider_ref={:?})",
+                                purchase_id,
+                                provider_ref
+                            );
+                            if *refunded_cents > 0 {
+                                let mut delta = MetricsDelta::default();
+                                let amount_dollars = *refunded_cents as f64 / 100.0;
+                                delta.refunds = amount_dollars;
+                                delta.revenue_net = -amount_dollars;
+                                // One-off sale: no MRR/ARR impact.
+                                let _ = svc
+                                    .business_metrics
+                                    .apply_delta(&event.id, &event.month, delta)
+                                    .await;
+                            }
+                            return Ok(());
+                        }
+                        Ok(false) => {
+                            // Not a marketplace purchase — fall through to the
+                            // subscription-refund handling below.
+                        }
+                        Err(err) => {
+                            tracing::error!("marketplace refund reversal failed: {}", err);
+                            return Err(StatusCode::INTERNAL_SERVER_ERROR);
+                        }
+                    }
+                }
+            }
+
             if *refunded_cents > 0 {
                 let mut delta = MetricsDelta::default();
                 let amount_dollars = *refunded_cents as f64 / 100.0;
@@ -645,6 +753,7 @@ pub async fn handle_provider_webhook(
     axum::Extension(auth_service): axum::Extension<Arc<AuthService>>,
     axum::Extension(bot_user_sync): axum::Extension<Option<Arc<BotUserSyncService>>>,
     axum::Extension(business_metrics): axum::Extension<Arc<BusinessMetricsService>>,
+    axum::Extension(marketplace): axum::Extension<Arc<crate::marketplace::MarketplaceService>>,
     headers: HeaderMap,
     body: String,
 ) -> Result<StatusCode, StatusCode> {
@@ -676,6 +785,7 @@ pub async fn handle_provider_webhook(
             notification: notification_service.as_ref(),
             affiliate: affiliate_service.as_ref(),
             reseller: reseller_service.as_ref(),
+            marketplace: Some(marketplace.as_ref()),
         };
 
         if let Err(status) = apply_billing_event(&event, &services).await {

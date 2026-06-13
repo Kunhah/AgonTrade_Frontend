@@ -112,7 +112,26 @@ pub struct AdminBroadcastRequest {
     pub message: String,
     pub action_url: Option<String>,
     pub channels: Option<Vec<String>>,
+    /// Segment target: deliver to every active user at or above this tier. Used
+    /// only when no explicit recipients (`user_ids`/`user_emails`/`usernames`)
+    /// are supplied. `None` here with no explicit recipients = all active users.
     pub tier_at_least: Option<i32>,
+    /// Explicit recipients by raw user id. Combined (union, de-duplicated) with
+    /// `user_emails` and `usernames` when any are present.
+    pub user_ids: Option<Vec<Uuid>>,
+    /// Explicit recipients by email (case-insensitive).
+    pub user_emails: Option<Vec<String>>,
+    /// Explicit recipients by username (case-insensitive).
+    pub usernames: Option<Vec<String>>,
+}
+
+impl AdminBroadcastRequest {
+    /// True when the admin pinned explicit recipients rather than a segment.
+    fn has_explicit_targets(&self) -> bool {
+        self.user_ids.as_ref().is_some_and(|v| !v.is_empty())
+            || self.user_emails.as_ref().is_some_and(|v| !v.is_empty())
+            || self.usernames.as_ref().is_some_and(|v| !v.is_empty())
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -127,6 +146,32 @@ pub struct AdminIncidentRequest {
 #[derive(Debug, Deserialize)]
 pub struct HistoryQuery {
     pub limit: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InboxItem {
+    pub id: Uuid,
+    pub event_type: String,
+    pub category: String,
+    pub severity: String,
+    pub title: String,
+    pub message: String,
+    pub action_url: Option<String>,
+    pub created_at: DateTime<Utc>,
+    pub read: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InboxResponse {
+    pub items: Vec<InboxItem>,
+    pub unread_count: i64,
+}
+
+#[derive(Debug, Default, Deserialize)]
+pub struct InboxReadRequest {
+    /// Specific entries to mark read. Omit (or empty) to mark everything read.
+    #[serde(default)]
+    pub ids: Option<Vec<Uuid>>,
 }
 
 #[derive(Debug, Clone)]
@@ -479,24 +524,121 @@ impl NotificationService {
         payload: AdminBroadcastRequest,
         email_service: &EmailService,
     ) -> Result<usize, NotificationError> {
+        if payload.title.trim().is_empty() || payload.message.trim().is_empty() {
+            return Err(NotificationError::Validation(
+                "Notification title and message are required".into(),
+            ));
+        }
+
+        let explicit = payload.has_explicit_targets();
+        let channels = payload.channels.clone();
+        let tier_at_least = payload.tier_at_least;
         let event = NotificationEvent {
             event_type: payload
                 .event_type
+                .clone()
                 .unwrap_or_else(|| format!("broadcast:{}", Uuid::new_v4())),
-            category: payload.category,
-            severity: payload.severity.unwrap_or_else(|| "info".to_string()),
-            title: payload.title,
-            message: payload.message,
-            action_url: payload.action_url,
+            category: payload.category.clone(),
+            severity: payload
+                .severity
+                .clone()
+                .unwrap_or_else(|| "info".to_string()),
+            title: payload.title.clone(),
+            message: payload.message.clone(),
+            action_url: payload.action_url.clone(),
             metadata: json!({ "kind": "admin_broadcast" }),
         };
-        self.broadcast(
-            &event,
-            payload.channels,
-            payload.tier_at_least,
-            email_service,
-        )
-        .await
+
+        // Explicit recipients (by id / email / username) take precedence over the
+        // tier segment. When none are supplied we fall back to the segment
+        // broadcast (tier_at_least = None means every active user).
+        if explicit {
+            let target_ids = self.resolve_explicit_target_ids(&payload).await?;
+            let mut sent = 0usize;
+            for user_id in target_ids {
+                if self
+                    .notify_user_by_id(user_id, channels.clone(), &event, email_service)
+                    .await
+                    .is_ok()
+                {
+                    sent += 1;
+                }
+            }
+            return Ok(sent);
+        }
+
+        self.broadcast(&event, channels, tier_at_least, email_service)
+            .await
+    }
+
+    /// Resolve the union of explicit recipients (ids + emails + usernames) to a
+    /// de-duplicated set of existing, active user ids. Unknown handles are
+    /// silently skipped so a single bad address doesn't fail the whole send.
+    async fn resolve_explicit_target_ids(
+        &self,
+        payload: &AdminBroadcastRequest,
+    ) -> Result<Vec<Uuid>, NotificationError> {
+        let mut seen = std::collections::HashSet::new();
+        let mut ordered = Vec::new();
+
+        let mut push = |id: Uuid, ordered: &mut Vec<Uuid>| {
+            if seen.insert(id) {
+                ordered.push(id);
+            }
+        };
+
+        if let Some(ids) = &payload.user_ids {
+            let rows = sqlx::query("SELECT id FROM users WHERE id = ANY($1) AND is_active = TRUE")
+                .bind(ids)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| NotificationError::Database(e.to_string()))?;
+            for row in rows {
+                push(row.try_get("id").map_err(db_err)?, &mut ordered);
+            }
+        }
+
+        if let Some(emails) = &payload.user_emails {
+            let normalized: Vec<String> = emails
+                .iter()
+                .map(|e| e.trim().to_lowercase())
+                .filter(|e| !e.is_empty())
+                .collect();
+            if !normalized.is_empty() {
+                let rows = sqlx::query(
+                    "SELECT id FROM users WHERE lower(email) = ANY($1) AND is_active = TRUE",
+                )
+                .bind(&normalized)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| NotificationError::Database(e.to_string()))?;
+                for row in rows {
+                    push(row.try_get("id").map_err(db_err)?, &mut ordered);
+                }
+            }
+        }
+
+        if let Some(usernames) = &payload.usernames {
+            let normalized: Vec<String> = usernames
+                .iter()
+                .map(|u| u.trim().to_lowercase())
+                .filter(|u| !u.is_empty())
+                .collect();
+            if !normalized.is_empty() {
+                let rows = sqlx::query(
+                    "SELECT id FROM users WHERE lower(username) = ANY($1) AND is_active = TRUE",
+                )
+                .bind(&normalized)
+                .fetch_all(&self.pool)
+                .await
+                .map_err(|e| NotificationError::Database(e.to_string()))?;
+                for row in rows {
+                    push(row.try_get("id").map_err(db_err)?, &mut ordered);
+                }
+            }
+        }
+
+        Ok(ordered)
     }
 
     pub async fn run_trial_nudge_worker(self: Arc<Self>, email_service: Arc<EmailService>) {
@@ -578,8 +720,147 @@ impl NotificationService {
                 self.dispatch_stream_audit_event(envelope, email_service)
                     .await
             }
+            "order.executed" => {
+                self.dispatch_stream_order_executed_event(envelope, email_service)
+                    .await
+            }
+            "order.failed" => {
+                self.dispatch_stream_order_failed_event(envelope, email_service)
+                    .await
+            }
+            "subscription.expired" => {
+                self.dispatch_stream_subscription_expired_event(envelope, email_service)
+                    .await
+            }
             _ => Ok(()),
         }
+    }
+
+    /// `order.executed` → a "Trade executed" alert. Only entries (`side = buy`)
+    /// notify here; exits are already covered by the `audit.event_recorded`
+    /// (`trade.sell`) handler, so this avoids a duplicate on the closing leg.
+    async fn dispatch_stream_order_executed_event(
+        &self,
+        envelope: EventEnvelope,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let Some(user_id) = envelope.user_id else {
+            return Ok(());
+        };
+        let side = envelope
+            .payload
+            .get("side")
+            .and_then(|v| v.as_str())
+            .unwrap_or_default()
+            .to_lowercase();
+        if !matches!(side.as_str(), "buy" | "long" | "open") {
+            return Ok(());
+        }
+        let Some(target) = self.lookup_target_by_id(user_id).await? else {
+            return Ok(());
+        };
+        if !target.prefs.bot_alert_notifications {
+            return Ok(());
+        }
+
+        let event_key = format!("order_executed:{}", envelope.event_id);
+        if self.has_event_delivery(user_id, &event_key).await? {
+            return Ok(());
+        }
+        let symbol = envelope
+            .payload
+            .get("symbol")
+            .and_then(|v| v.as_str())
+            .unwrap_or("--");
+        let event = NotificationEvent {
+            event_type: event_key,
+            category: "bot_alert".to_string(),
+            severity: "success".to_string(),
+            title: format!("Trade executed: {symbol}"),
+            message: format!("A position was opened for {symbol}."),
+            action_url: Some("/en-us/dashboard".to_string()),
+            metadata: envelope.payload.clone(),
+        };
+        self.notify_target(target, None, &event, email_service)
+            .await
+    }
+
+    /// `order.failed` → a "Trade failed" alert (the direct executor failure,
+    /// distinct from lifecycle `rejected/cancelled/expired`).
+    async fn dispatch_stream_order_failed_event(
+        &self,
+        envelope: EventEnvelope,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let Some(user_id) = envelope.user_id else {
+            return Ok(());
+        };
+        let Some(target) = self.lookup_target_by_id(user_id).await? else {
+            return Ok(());
+        };
+        if !target.prefs.bot_alert_notifications {
+            return Ok(());
+        }
+        let event_key = format!("order_failed:{}", envelope.event_id);
+        if self.has_event_delivery(user_id, &event_key).await? {
+            return Ok(());
+        }
+        let symbol = envelope
+            .payload
+            .get("symbol")
+            .and_then(|v| v.as_str())
+            .unwrap_or("--");
+        let reason = envelope
+            .payload
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("No additional detail was provided.");
+        let event = NotificationEvent {
+            event_type: event_key,
+            category: "bot_alert".to_string(),
+            severity: "error".to_string(),
+            title: format!("Trade failed: {symbol}"),
+            message: format!("A trade for {symbol} could not be executed. {reason}"),
+            action_url: Some("/en-us/dashboard".to_string()),
+            metadata: envelope.payload.clone(),
+        };
+        self.notify_target(target, None, &event, email_service)
+            .await
+    }
+
+    /// `subscription.expired` → a billing alert that the plan lapsed back to the
+    /// free tier. Gated on the user's `upgrade_notifications` preference.
+    async fn dispatch_stream_subscription_expired_event(
+        &self,
+        envelope: EventEnvelope,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let Some(user_id) = envelope.user_id else {
+            return Ok(());
+        };
+        let Some(target) = self.lookup_target_by_id(user_id).await? else {
+            return Ok(());
+        };
+        if !target.prefs.upgrade_notifications {
+            return Ok(());
+        }
+        let event_key = format!("subscription_expired:{}", envelope.event_id);
+        if self.has_event_delivery(user_id, &event_key).await? {
+            return Ok(());
+        }
+        let event = NotificationEvent {
+            event_type: event_key,
+            category: "upgrade".to_string(),
+            severity: "warning".to_string(),
+            title: "Your subscription has expired".to_string(),
+            message:
+                "Your plan lapsed and your account was moved to the free tier. Renew any time to restore your previous limits."
+                    .to_string(),
+            action_url: Some("/en-us/pricing".to_string()),
+            metadata: envelope.payload.clone(),
+        };
+        self.notify_target(target, None, &event, email_service)
+            .await
     }
 
     async fn dispatch_stream_order_lifecycle_event(
@@ -1153,6 +1434,12 @@ impl NotificationService {
         let requested = normalize_channels(channels);
         let mut last_error = None;
 
+        // Always record a canonical in-app inbox entry (marked delivered) so the
+        // notification bell shows it even when the user has external channels off.
+        if let Err(err) = self.record_inapp(target.user_id, event).await {
+            tracing::warn!("failed to record in-app notification: {}", err);
+        }
+
         if should_send_channel("email", &requested)
             && target.prefs.email_enabled
             && category_enabled(&target.prefs, &event.category)
@@ -1432,6 +1719,124 @@ impl NotificationService {
         .map_err(|e| NotificationError::Database(e.to_string()))?;
         Ok(row.is_some())
     }
+
+    /// Insert the canonical in-app inbox row for a notification. Marked
+    /// `delivered` immediately (the inbox is local, nothing to send) and left
+    /// unread (`read_at IS NULL`).
+    async fn record_inapp(
+        &self,
+        user_id: Uuid,
+        event: &NotificationEvent,
+    ) -> Result<(), NotificationError> {
+        // Fold the click-through target into metadata so the inbox can surface a
+        // link without widening the deliveries table.
+        let mut metadata = event.metadata.clone();
+        if let (Some(url), Value::Object(map)) = (event.action_url.as_ref(), &mut metadata) {
+            map.entry("action_url")
+                .or_insert_with(|| Value::String(url.clone()));
+        }
+        sqlx::query(
+            r#"
+            INSERT INTO notification_deliveries
+                (id, user_id, event_type, category, channel, severity, subject, message, status, metadata, delivered_at)
+            VALUES ($1, $2, $3, $4, 'in_app', $5, $6, $7, 'delivered', $8, NOW())
+            "#,
+        )
+        .bind(Uuid::new_v4())
+        .bind(user_id)
+        .bind(&event.event_type)
+        .bind(&event.category)
+        .bind(&event.severity)
+        .bind(&event.title)
+        .bind(&event.message)
+        .bind(&metadata)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    /// List the user's in-app inbox (most recent first) plus the unread count.
+    pub async fn list_inbox(
+        &self,
+        user_id: Uuid,
+        limit: i64,
+    ) -> Result<InboxResponse, NotificationError> {
+        let limit = limit.clamp(1, 100);
+        let rows = sqlx::query(
+            r#"
+            SELECT id, event_type, category, severity, subject, message,
+                   metadata, created_at, read_at
+            FROM notification_deliveries
+            WHERE user_id = $1 AND channel = 'in_app'
+            ORDER BY created_at DESC
+            LIMIT $2
+            "#,
+        )
+        .bind(user_id)
+        .bind(limit)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+        let items = rows
+            .into_iter()
+            .map(|row| InboxItem {
+                id: row.try_get("id").unwrap_or_else(|_| Uuid::new_v4()),
+                event_type: row.try_get("event_type").unwrap_or_default(),
+                category: row.try_get("category").unwrap_or_default(),
+                severity: row.try_get("severity").unwrap_or_default(),
+                title: row.try_get("subject").unwrap_or_default(),
+                message: row.try_get("message").unwrap_or_default(),
+                action_url: row
+                    .try_get::<Value, _>("metadata")
+                    .ok()
+                    .and_then(|m| m.get("action_url").and_then(|v| v.as_str().map(String::from))),
+                created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),
+                read: row.try_get::<Option<DateTime<Utc>>, _>("read_at").ok().flatten().is_some(),
+            })
+            .collect();
+
+        let unread_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM notification_deliveries WHERE user_id = $1 AND channel = 'in_app' AND read_at IS NULL",
+        )
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+        Ok(InboxResponse {
+            items,
+            unread_count,
+        })
+    }
+
+    /// Mark inbox entries read. `ids = None` marks every unread entry read.
+    /// Returns the number of rows updated.
+    pub async fn mark_inbox_read(
+        &self,
+        user_id: Uuid,
+        ids: Option<Vec<Uuid>>,
+    ) -> Result<u64, NotificationError> {
+        let result = match ids {
+            Some(ids) if !ids.is_empty() => sqlx::query(
+                "UPDATE notification_deliveries SET read_at = NOW() WHERE user_id = $1 AND channel = 'in_app' AND read_at IS NULL AND id = ANY($2)",
+            )
+            .bind(user_id)
+            .bind(&ids)
+            .execute(&self.pool)
+            .await,
+            _ => sqlx::query(
+                "UPDATE notification_deliveries SET read_at = NOW() WHERE user_id = $1 AND channel = 'in_app' AND read_at IS NULL",
+            )
+            .bind(user_id)
+            .execute(&self.pool)
+            .await,
+        };
+        result
+            .map(|r| r.rows_affected())
+            .map_err(|e| NotificationError::Database(e.to_string()))
+    }
 }
 
 pub async fn preferences_handler(
@@ -1473,6 +1878,34 @@ pub async fn history_handler(
         .await
         .map(Json)
         .map_err(map_notification_error)
+}
+
+pub async fn inbox_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(notification_service): Extension<Arc<NotificationService>>,
+    headers: HeaderMap,
+    Query(query): Query<HistoryQuery>,
+) -> Result<Json<InboxResponse>, (StatusCode, String)> {
+    let identity = current_identity(&auth_service, &headers).await?;
+    notification_service
+        .list_inbox(identity.user_id, query.limit.unwrap_or(25))
+        .await
+        .map(Json)
+        .map_err(map_notification_error)
+}
+
+pub async fn inbox_read_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(notification_service): Extension<Arc<NotificationService>>,
+    headers: HeaderMap,
+    Json(payload): Json<InboxReadRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let identity = current_identity(&auth_service, &headers).await?;
+    let updated = notification_service
+        .mark_inbox_read(identity.user_id, payload.ids)
+        .await
+        .map_err(map_notification_error)?;
+    Ok(Json(json!({ "success": true, "updated": updated })))
 }
 
 pub async fn incidents_handler(
@@ -1755,9 +2188,18 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), NotificationError> {
     .await
     .map_err(|e| NotificationError::Database(e.to_string()))?;
 
+    // `read_at` powers the in-app inbox: NULL = unread. Every notification also
+    // lands one canonical `channel = 'in_app'` delivery row regardless of the
+    // user's email/telegram/discord preferences, so the bell always reflects it.
+    sqlx::query("ALTER TABLE notification_deliveries ADD COLUMN IF NOT EXISTS read_at TIMESTAMPTZ")
+        .execute(pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+
     for statement in [
         "CREATE INDEX IF NOT EXISTS notification_deliveries_user_idx ON notification_deliveries(user_id, created_at DESC)",
         "CREATE INDEX IF NOT EXISTS notification_deliveries_event_idx ON notification_deliveries(user_id, event_type, status)",
+        "CREATE INDEX IF NOT EXISTS notification_deliveries_inbox_idx ON notification_deliveries(user_id, channel, read_at)",
         "CREATE INDEX IF NOT EXISTS notification_incidents_created_idx ON notification_incidents(created_at DESC)",
     ] {
         sqlx::query(statement)

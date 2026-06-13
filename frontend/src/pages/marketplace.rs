@@ -277,6 +277,9 @@ pub fn MarketplacePage(lang: Language) -> Element {
     let mut pub_description = use_signal(String::new);
     let mut pub_type = use_signal(|| "grid".to_string());
     let mut pub_risk = use_signal(|| "medium".to_string());
+    // Listing price in whole-dollar form (empty / "0" = free). Converted to
+    // cents and clamped server-side (`sanitize_price_cents`, max $5,000).
+    let mut pub_price = use_signal(String::new);
 
     let mut rating_value = use_signal(|| 5i32);
     let mut rating_review = use_signal(String::new);
@@ -413,7 +416,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
     // metadata always matches the real config. Title/description/type/risk come
     // from the page's own inputs above the form.
     let publish_strategy = {
-        to_owned![pub_title, pub_description, pub_type, pub_risk, show_publish, success_msg, error_msg];
+        to_owned![pub_title, pub_description, pub_type, pub_risk, pub_price, show_publish, success_msg, error_msg];
         let fetch = fetch_strategies.clone();
         move |payload: serde_json::Value| {
             #[cfg(target_arch = "wasm32")]
@@ -445,6 +448,20 @@ pub fn MarketplacePage(lang: Language) -> Element {
                     .unwrap_or("1h")
                     .to_string();
                 let config = payload.to_string();
+                // Parse the dollar input into cents. Blank / unparseable / negative
+                // → free (0). The server re-clamps to [0, $5,000].
+                let price_cents: i64 = {
+                    let raw = pub_price.read();
+                    let trimmed = raw.trim().trim_start_matches('$').trim();
+                    if trimmed.is_empty() {
+                        0
+                    } else {
+                        match trimmed.parse::<f64>() {
+                            Ok(dollars) if dollars > 0.0 => (dollars * 100.0).round() as i64,
+                            _ => 0,
+                        }
+                    }
+                };
                 error_msg.set(None);
                 let mut fetch = fetch.clone();
 
@@ -459,7 +476,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                         "risk_level": risk,
                         "config_json": config,
                         "is_public": true,
-                        "price_cents": 0,
+                        "price_cents": price_cents,
                     });
 
                     match grpc_text("POST", "/api/marketplace/strategies", Some(body.to_string())).await {
@@ -468,6 +485,7 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             show_publish.set(false);
                             pub_title.set(String::new());
                             pub_description.set(String::new());
+                            pub_price.set(String::new());
                             fetch();
                         }
                         Err(e) => error_msg.set(Some(e)),
@@ -531,6 +549,49 @@ pub fn MarketplacePage(lang: Language) -> Element {
                     }
                 });
             }
+        }
+    };
+
+    // Buy a paid strategy: open a pending purchase server-side, then redirect the
+    // browser to the hosted checkout (Stripe / Paddle). On payment the provider
+    // webhook calls `complete_purchase`, which grants the copy (unlocking the
+    // config) and credits the creator. Free strategies never reach this path.
+    let purchase_strategy = {
+        to_owned![success_msg, error_msg];
+        move |strategy_id: String| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                let mut error_msg = error_msg.clone();
+                let mut success_msg = success_msg.clone();
+                spawn_local(async move {
+                    let url = format!("/api/marketplace/strategies/{}/purchase", strategy_id);
+                    match grpc_text("POST", &url, Some("{}".to_string())).await {
+                        Ok(text) => {
+                            let checkout_url = serde_json::from_str::<Value>(&text)
+                                .ok()
+                                .and_then(|v| {
+                                    v.get("checkout_url")
+                                        .and_then(|u| u.as_str())
+                                        .map(|u| u.to_string())
+                                });
+                            match checkout_url {
+                                Some(u) if !u.is_empty() => {
+                                    success_msg.set(Some("Redirecting to secure checkout…".to_string()));
+                                    if let Some(window) = web_sys::window() {
+                                        let _ = window.location().set_href(&u);
+                                    }
+                                }
+                                _ => error_msg.set(Some(
+                                    "Could not start checkout — no payment URL was returned.".to_string(),
+                                )),
+                            }
+                        }
+                        Err(e) => error_msg.set(Some(e)),
+                    }
+                });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = strategy_id;
         }
     };
 
@@ -827,6 +888,22 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                 option { value: "extreme", "Extreme" }
                             }
                         }
+                        div { class: "mp-form-group",
+                            label { "Price (USD)" }
+                            input {
+                                r#type: "number",
+                                min: "0",
+                                max: "5000",
+                                step: "1",
+                                placeholder: "0 = free",
+                                value: "{pub_price}",
+                                oninput: move |e| pub_price.set(e.value()),
+                            }
+                            small {
+                                style: "color: var(--text-muted, #8899a6); font-size: 0.78rem;",
+                                "Leave at 0 to list for free. Buyers pay once; you keep 80% (20% platform fee). Max $5,000."
+                            }
+                        }
                         div { class: "mp-form-group mp-form-full",
                             label { { marketplace_text(language, "field.config") } }
                             // Reuse the same rich bot-configuration component used
@@ -999,6 +1076,10 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             }
                             p { class: "mp-detail-desc", "{detail.description}" }
                             div { class: "mp-detail-stats",
+                                div { class: "mp-detail-stat",
+                                    span { class: "mp-detail-stat-value", "{format_price_cents(detail.price_cents)}" }
+                                    span { class: "mp-detail-stat-label", "Price" }
+                                }
                                 if let Some(ret) = detail.monthly_return_pct {
                                     div { class: "mp-detail-stat",
                                         span { class: "mp-detail-stat-value mp-positive", "{ret:.1}%" }
@@ -1020,7 +1101,15 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             }
                             div { class: "mp-detail-config",
                                 h4 { "Configuration" }
-                                pre { code { "{detail.config_json}" } }
+                                if detail.config_json.trim().is_empty() {
+                                    p {
+                                        class: "mp-detail-config-locked",
+                                        style: "font-size: 0.9rem; color: var(--text-muted, #8899a6);",
+                                        "🔒 The strategy configuration unlocks after you purchase or save this strategy to your library."
+                                    }
+                                } else {
+                                    pre { code { "{detail.config_json}" } }
+                                }
                             }
                             div { class: "mp-detail-author",
                                 "Published by ",
@@ -1038,25 +1127,43 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             }
                             div { class: "mp-detail-actions",
                                 if *is_logged_in.read() {
-                                    {
-                                        let strategy_for_create = detail.clone();
-                                        let create = create_bot_from_strategy.clone();
-                                        rsx! {
-                                            button {
-                                                class: "mp-btn mp-btn-accent",
-                                                onclick: move |_| create(strategy_for_create.clone()),
-                                                "Create Bot"
+                                    // A paid strategy the viewer hasn't bought yet has its
+                                    // config blanked by the server, so Create Bot / Save
+                                    // (which clone the config) can't work — show Buy instead.
+                                    if detail.price_cents > 0 && detail.config_json.trim().is_empty() {
+                                        {
+                                            let sid = detail.id.clone();
+                                            let buy = purchase_strategy.clone();
+                                            let label = format!("Buy for {}", format_price_cents(detail.price_cents));
+                                            rsx! {
+                                                button {
+                                                    class: "mp-btn mp-btn-accent",
+                                                    onclick: move |_| buy(sid.clone()),
+                                                    "{label}"
+                                                }
                                             }
                                         }
-                                    }
-                                    {
-                                        let sid = detail.id.clone();
-                                        let copy = copy_strategy.clone();
-                                        rsx! {
-                                            button {
-                                                class: "mp-btn mp-btn-primary",
-                                                onclick: move |_| copy(sid.clone()),
-                                                "Save Snapshot"
+                                    } else {
+                                        {
+                                            let strategy_for_create = detail.clone();
+                                            let create = create_bot_from_strategy.clone();
+                                            rsx! {
+                                                button {
+                                                    class: "mp-btn mp-btn-accent",
+                                                    onclick: move |_| create(strategy_for_create.clone()),
+                                                    "Create Bot"
+                                                }
+                                            }
+                                        }
+                                        {
+                                            let sid = detail.id.clone();
+                                            let copy = copy_strategy.clone();
+                                            rsx! {
+                                                button {
+                                                    class: "mp-btn mp-btn-primary",
+                                                    onclick: move |_| copy(sid.clone()),
+                                                    "Save Snapshot"
+                                                }
                                             }
                                         }
                                     }
@@ -1264,7 +1371,12 @@ pub fn MarketplacePage(lang: Language) -> Element {
                             let sid = strategy.id.clone();
                             let sid2 = strategy.id.clone();
                             let sid3 = strategy.id.clone();
+                            let sid4 = strategy.id.clone();
                             let copy = copy_strategy.clone();
+                            let buy = purchase_strategy.clone();
+                            let buy_label = format!("Buy {}", format_price_cents(strategy.price_cents));
+                            let is_owned = !strategy.config_json.trim().is_empty();
+                            let is_paid = strategy.price_cents > 0;
                                             let mut ld = load_detail.clone();
                             rsx! {
                                 div { class: "mp-card",
@@ -1283,6 +1395,10 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                         span { class: "mp-chip", "{strategy.timeframe}" }
                                         span { class: "mp-chip mp-chip-type", "{strategy.strategy_type}" }
                                         span { class: "mp-chip mp-chip-risk mp-risk-{strategy.risk_level}", "{strategy.risk_level}" }
+                                        span {
+                                            class: if is_paid { "mp-chip mp-chip-price" } else { "mp-chip" },
+                                            "{format_price_cents(strategy.price_cents)}"
+                                        }
                                     }
                                     p { class: "mp-card-desc",
                                         {strategy.description.chars().take(120).collect::<String>()}
@@ -1303,21 +1419,29 @@ pub fn MarketplacePage(lang: Language) -> Element {
                                         }
                                         div { class: "mp-card-actions",
                                             if *is_logged_in.read() {
-                                                {
-                                                    let strategy_for_create = strategy.clone();
-                                                    let create = create_bot_from_strategy.clone();
-                                                    rsx! {
-                                                        button {
-                                                            class: "mp-btn mp-btn-small mp-btn-accent",
-                                                            onclick: move |_| create(strategy_for_create.clone()),
-                                                            "Create Bot"
+                                                if is_paid && !is_owned {
+                                                    button {
+                                                        class: "mp-btn mp-btn-small mp-btn-accent",
+                                                        onclick: move |_| buy(sid4.clone()),
+                                                        "{buy_label}"
+                                                    }
+                                                } else {
+                                                    {
+                                                        let strategy_for_create = strategy.clone();
+                                                        let create = create_bot_from_strategy.clone();
+                                                        rsx! {
+                                                            button {
+                                                                class: "mp-btn mp-btn-small mp-btn-accent",
+                                                                onclick: move |_| create(strategy_for_create.clone()),
+                                                                "Create Bot"
+                                                            }
                                                         }
                                                     }
-                                                }
-                                                button {
-                                                    class: "mp-btn mp-btn-small mp-btn-primary",
-                                                    onclick: move |_| copy(sid2.clone()),
-                                                    "Save"
+                                                    button {
+                                                        class: "mp-btn mp-btn-small mp-btn-primary",
+                                                        onclick: move |_| copy(sid2.clone()),
+                                                        "Save"
+                                                    }
                                                 }
                                                 button {
                                                     class: "mp-btn mp-btn-small mp-btn-outline",
@@ -1422,6 +1546,20 @@ fn performance_source_label(value: &str) -> &'static str {
         "verified_paper" => "Paper, verified",
         "backtest" => "Backtested",
         _ => "Seller-reported",
+    }
+}
+
+/// Human price label for a listing. `<= 0` cents → "Free".
+fn format_price_cents(cents: i64) -> String {
+    if cents <= 0 {
+        return "Free".to_string();
+    }
+    let dollars = cents / 100;
+    let rem = cents % 100;
+    if rem == 0 {
+        format!("${dollars}")
+    } else {
+        format!("${dollars}.{rem:02}")
     }
 }
 
@@ -1717,6 +1855,7 @@ const MARKETPLACE_CSS: &str = r#"
     letter-spacing: 0.03em;
 }
 .mp-chip-type { background: rgba(0,200,150,0.12); color: #00c896; }
+.mp-chip-price { background: rgba(99,102,241,0.16); color: #a5b4fc; font-weight: 600; }
 .mp-chip-risk { }
 .mp-risk-low { background: rgba(0,200,150,0.12); color: #00c896; }
 .mp-risk-medium { background: rgba(255,200,0,0.12); color: #ffc800; }

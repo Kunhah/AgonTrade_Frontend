@@ -225,6 +225,72 @@ pub async fn create_reseller_bulk_checkout_session(
     Ok((session.id.to_string(), session.url.unwrap_or_default()))
 }
 
+/// One-off hosted checkout for a marketplace strategy purchase. Mirrors the
+/// reseller-bulk session: inline `price_data`, `checkout_kind` +`purchase_id`
+/// metadata so the webhook can complete the purchase.
+pub async fn create_marketplace_strategy_checkout_session(
+    stripe_service: &StripeService,
+    purchase_id: &str,
+    title: &str,
+    amount_cents: i64,
+) -> Result<(String, String), StatusCode> {
+    if amount_cents <= 0 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let mut params = CreateCheckoutSession::new();
+    params.mode = Some(CheckoutSessionMode::Payment);
+    params.success_url = Some(&stripe_service.success_url);
+    params.cancel_url = Some(&stripe_service.cancel_url);
+    params.payment_method_types = None;
+
+    let product_name = format!("EpochalQuant Strategy — {title}");
+    let price_data = CreateCheckoutSessionLineItemsPriceData {
+        currency: Currency::USD,
+        product_data: Some(stripe::CreateCheckoutSessionLineItemsPriceDataProductData {
+            name: product_name,
+            ..Default::default()
+        }),
+        unit_amount: Some(amount_cents),
+        recurring: None,
+        tax_behavior: Some(CreateCheckoutSessionLineItemsPriceDataTaxBehavior::Exclusive),
+        ..Default::default()
+    };
+    params.line_items = Some(vec![CreateCheckoutSessionLineItems {
+        price_data: Some(price_data),
+        quantity: Some(1),
+        ..Default::default()
+    }]);
+
+    apply_stripe_tax(&mut params);
+
+    let metadata = HashMap::from([
+        (
+            "checkout_kind".to_string(),
+            "marketplace_strategy".to_string(),
+        ),
+        ("purchase_id".to_string(), purchase_id.to_string()),
+    ]);
+    // Stripe does NOT copy checkout-session metadata onto the resulting charge,
+    // but `charge.refunded` webhooks only carry CHARGE metadata. Stamp the
+    // payment intent too so the refund handler can recognize a marketplace
+    // purchase (and reverse the sale) instead of mis-reading it as a
+    // subscription refund and downgrading the buyer's tier.
+    params.payment_intent_data = Some(stripe::CreateCheckoutSessionPaymentIntentData {
+        metadata: Some(metadata.clone()),
+        ..Default::default()
+    });
+    params.metadata = Some(metadata);
+
+    let session = CheckoutSession::create(&stripe_service.client, params)
+        .await
+        .map_err(|e| {
+            tracing::error!("Stripe marketplace checkout error: {:?}", e);
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+
+    Ok((session.id.to_string(), session.url.unwrap_or_default()))
+}
+
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PaymentResponse {
     pub id: String,
@@ -1110,6 +1176,24 @@ impl BillingProvider for StripeProvider {
     ) -> BoxFuture<'a, Result<String, BillingError>> {
         Box::pin(async move { self.stripe_billing_portal_url(email).await })
     }
+
+    fn create_marketplace_checkout<'a>(
+        &'a self,
+        purchase_id: &'a str,
+        title: &'a str,
+        amount_cents: i64,
+    ) -> BoxFuture<'a, Result<(String, String), BillingError>> {
+        Box::pin(async move {
+            create_marketplace_strategy_checkout_session(
+                &self.service,
+                purchase_id,
+                title,
+                amount_cents,
+            )
+            .await
+            .map_err(map_status_to_billing)
+        })
+    }
 }
 
 impl StripeProvider {
@@ -1181,6 +1265,17 @@ impl StripeProvider {
                         session_id: session.id.to_string(),
                         amount_cents: session.amount_total.unwrap_or(0),
                     });
+                }
+                if meta("checkout_kind").unwrap_or_default() == "marketplace_strategy" {
+                    if let Some(purchase_id) = meta("purchase_id").filter(|s| !s.is_empty()) {
+                        return Ok(BillingEvent::MarketplaceStrategyPurchase {
+                            purchase_id,
+                            provider: "stripe",
+                            provider_ref: session.id.to_string(),
+                        });
+                    }
+                    tracing::error!("marketplace_strategy checkout missing purchase_id metadata");
+                    return Ok(BillingEvent::Ignored);
                 }
 
                 let billing_period =
@@ -1340,6 +1435,15 @@ impl StripeProvider {
                     full: charge.refunded,
                     refunded_cents: charge.amount_refunded,
                     monthly_amount: monthly_amount_from_metadata(&charge.metadata),
+                    // Present only for marketplace charges (stamped onto the
+                    // payment intent at checkout); the handler reverses the sale
+                    // instead of downgrading a subscription.
+                    purchase_id: charge
+                        .metadata
+                        .get("purchase_id")
+                        .filter(|v| !v.is_empty())
+                        .cloned(),
+                    provider_ref: Some(charge.id.to_string()),
                 })
             }
             EventType::ChargeDisputeCreated => {
@@ -1630,21 +1734,21 @@ pub async fn delete_coupon(
 pub fn get_tier_price(tier: &str, billing_period: &str) -> (i64, &'static str, i32) {
     match (tier, billing_period) {
         ("free", _) | ("starter", _) => (0, "Starter", 0),
-        ("basic", "monthly") => (2770, "Basic", 1),
-        ("basic", "annual") => (28254, "Basic Annual", 1), // $27.70 * 12 * 0.85 = $282.54
-        ("basic", "annual_installments") => (28254, "Basic Annual Installments", 1),
-        ("pro", "monthly") => (7770, "Pro", 2),
-        ("pro", "annual") => (79254, "Pro Annual", 2), // $77.70 * 12 * 0.85 = $792.54
-        ("pro", "annual_installments") => (79254, "Pro Annual Installments", 2),
-        ("advanced", "monthly") => (14770, "Advanced", 3),
-        ("advanced", "annual") => (150654, "Advanced Annual", 3), // $147.70 * 12 * 0.85 = $1,506.54
-        ("advanced", "annual_installments") => (150654, "Advanced Annual Installments", 3),
-        ("vip", "monthly") => (27770, "VIP", 4),
-        ("vip", "annual") => (283254, "VIP Annual", 4), // $277.70 * 12 * 0.85 = $2,832.54
-        ("vip", "annual_installments") => (283254, "VIP Annual Installments", 4),
-        ("fund", "monthly") => (47770, "Fund", 5),
-        ("fund", "annual") => (487254, "Fund Annual", 5), // $477.70 * 12 * 0.85 = $4,872.54
-        ("fund", "annual_installments") => (487254, "Fund Annual Installments", 5),
+        ("basic", "monthly") => (1470, "Basic", 1),
+        ("basic", "annual") => (14994, "Basic Annual", 1), // $14.70 * 12 * 0.85 = $149.94
+        ("basic", "annual_installments") => (14994, "Basic Annual Installments", 1),
+        ("pro", "monthly") => (3470, "Pro", 2),
+        ("pro", "annual") => (35394, "Pro Annual", 2), // $34.70 * 12 * 0.85 = $353.94
+        ("pro", "annual_installments") => (35394, "Pro Annual Installments", 2),
+        ("advanced", "monthly") => (6970, "Advanced", 3),
+        ("advanced", "annual") => (71094, "Advanced Annual", 3), // $69.70 * 12 * 0.85 = $710.94
+        ("advanced", "annual_installments") => (71094, "Advanced Annual Installments", 3),
+        ("vip", "monthly") => (9970, "VIP", 4),
+        ("vip", "annual") => (101694, "VIP Annual", 4), // $99.70 * 12 * 0.85 = $1,016.94
+        ("vip", "annual_installments") => (101694, "VIP Annual Installments", 4),
+        ("fund", "monthly") => (16970, "Fund", 5),
+        ("fund", "annual") => (173094, "Fund Annual", 5), // $169.70 * 12 * 0.85 = $1,730.94
+        ("fund", "annual_installments") => (173094, "Fund Annual Installments", 5),
         ("enterprise", _) => (0, "Enterprise", 6), // Custom pricing, handled separately
         _ => (0, "Starter", 0),
     }

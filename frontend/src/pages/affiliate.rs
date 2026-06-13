@@ -169,52 +169,52 @@ fn affiliate_examples(lang: Language) -> Vec<ExampleEarning> {
         Language::PtBr => vec![
             ExampleEarning {
                 title: "10 traders Pro",
-                detail: "Plano de US$77,70/mes x 10 indicacoes",
-                payout: "US$466,20/mes a 60%",
+                detail: "Plano de US$34,70/mes x 10 indicacoes",
+                payout: "US$208,20/mes a 60%",
             },
             ExampleEarning {
                 title: "5 traders Advanced",
-                detail: "Plano de US$147,70/mes x 5 indicacoes",
-                payout: "US$443,10/mes a 60%",
+                detail: "Plano de US$69,70/mes x 5 indicacoes",
+                payout: "US$209,10/mes a 60%",
             },
             ExampleEarning {
                 title: "Ganhos de nivel 2",
                 detail: "Seu afiliado indica 8 traders Pro",
-                payout: "US$63/mes a 10%",
+                payout: "US$28/mes a 10%",
             },
         ],
         Language::Es => vec![
             ExampleEarning {
                 title: "10 traders Pro",
-                detail: "Plan de US$77,70/mes x 10 referidos",
-                payout: "US$466,20/mes al 60%",
+                detail: "Plan de US$34,70/mes x 10 referidos",
+                payout: "US$208,20/mes al 60%",
             },
             ExampleEarning {
                 title: "5 traders Advanced",
-                detail: "Plan de US$147,70/mes x 5 referidos",
-                payout: "US$443,10/mes al 60%",
+                detail: "Plan de US$69,70/mes x 5 referidos",
+                payout: "US$209,10/mes al 60%",
             },
             ExampleEarning {
                 title: "Ganancias de nivel 2",
                 detail: "Tu afiliado refiere a 8 traders Pro",
-                payout: "US$63/mes al 10%",
+                payout: "US$28/mes al 10%",
             },
         ],
         Language::EnUs => vec![
             ExampleEarning {
                 title: "10 Pro traders",
-                detail: "$77.70/mo plan x 10 referrals",
-                payout: "$466.20/mo at 60%",
+                detail: "$34.70/mo plan x 10 referrals",
+                payout: "$208.20/mo at 60%",
             },
             ExampleEarning {
                 title: "5 Advanced traders",
-                detail: "$147.70/mo plan x 5 referrals",
-                payout: "$443.10/mo at 60%",
+                detail: "$69.70/mo plan x 5 referrals",
+                payout: "$209.10/mo at 60%",
             },
             ExampleEarning {
                 title: "Tier 2 earnings",
                 detail: "Your affiliate refers 8 Pro traders",
-                payout: "$63/mo at 10%",
+                payout: "$28/mo at 10%",
             },
         ],
     }
@@ -511,7 +511,7 @@ pub fn AffiliatePage(lang: Language) -> Element {
                             let mut input_signal = calculator_input.clone();
                             let input_value = calculator_input.read().clone();
                             let count: f64 = input_value.trim().parse::<f64>().unwrap_or(0.0).max(0.0);
-                            let pro = 77.70_f64;
+                            let pro = 34.70_f64;
                             let t1_monthly = (count * pro * 0.60 * 100.0).round() / 100.0;
                             let t1_yearly = t1_monthly * 12.0;
                             let t2_monthly = (count * 5.0 * pro * 0.10 * 100.0).round() / 100.0;
@@ -529,7 +529,7 @@ pub fn AffiliatePage(lang: Language) -> Element {
                                         oninput: move |evt| input_signal.set(evt.value()),
                                     }
                                     p { class: "form-hint", style: "margin-top: 0.4rem;",
-                                        "Pro plan reference: $77.70/mo. Estimate uses default tier percentages."
+                                        "Pro plan reference: $34.70/mo. Estimate uses default tier percentages."
                                     }
                                     div { class: "aff-calc-total",
                                         span { class: "aff-stat-label", "Total per month (all tiers)" }

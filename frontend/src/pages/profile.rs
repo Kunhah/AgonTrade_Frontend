@@ -517,80 +517,80 @@ pub fn ProfilePage(lang: Language) -> Element {
     if matches!(current_pricing_region, DisplayPricingRegion::BrazilBrl) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "R$ 97,70/mês",
-                "pro" => plan.monthly_price = "R$ 247,70/mês",
-                "advanced" => plan.monthly_price = "R$ 497,70/mês",
-                "vip" => plan.monthly_price = "R$ 847,70/mês",
+                "basic" => plan.monthly_price = "R$ 49,70/mês",
+                "pro" => plan.monthly_price = "R$ 109,70/mês",
+                "advanced" => plan.monthly_price = "R$ 229,70/mês",
+                "vip" => plan.monthly_price = "R$ 299,70/mês",
                 _ => {}
             }
         }
     } else if matches!(current_pricing_region, DisplayPricingRegion::MexicoMxn) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "MX$ 397.00/mo",
-                "pro" => plan.monthly_price = "MX$ 997.00/mo",
-                "advanced" => plan.monthly_price = "MX$ 1,997.00/mo",
-                "vip" => plan.monthly_price = "MX$ 3,497.00/mo",
+                "basic" => plan.monthly_price = "MX$ 199.00/mo",
+                "pro" => plan.monthly_price = "MX$ 449.00/mo",
+                "advanced" => plan.monthly_price = "MX$ 949.00/mo",
+                "vip" => plan.monthly_price = "MX$ 1,249.00/mo",
                 _ => {}
             }
         }
     } else if matches!(current_pricing_region, DisplayPricingRegion::ColombiaCop) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "COP$ 97.700/mo",
-                "pro" => plan.monthly_price = "COP$ 247.700/mo",
-                "advanced" => plan.monthly_price = "COP$ 497.700/mo",
-                "vip" => plan.monthly_price = "COP$ 847.700/mo",
+                "basic" => plan.monthly_price = "COP$ 49.700/mo",
+                "pro" => plan.monthly_price = "COP$ 109.700/mo",
+                "advanced" => plan.monthly_price = "COP$ 229.700/mo",
+                "vip" => plan.monthly_price = "COP$ 299.700/mo",
                 _ => {}
             }
         }
     } else if matches!(current_pricing_region, DisplayPricingRegion::ChileClp) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "CLP$ 18.997/mo",
-                "pro" => plan.monthly_price = "CLP$ 47.997/mo",
-                "advanced" => plan.monthly_price = "CLP$ 96.997/mo",
-                "vip" => plan.monthly_price = "CLP$ 164.997/mo",
+                "basic" => plan.monthly_price = "CLP$ 9.997/mo",
+                "pro" => plan.monthly_price = "CLP$ 21.997/mo",
+                "advanced" => plan.monthly_price = "CLP$ 45.997/mo",
+                "vip" => plan.monthly_price = "CLP$ 58.997/mo",
                 _ => {}
             }
         }
     } else if matches!(current_pricing_region, DisplayPricingRegion::ArgentinaUsd) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "US$ 17.70/mo",
-                "pro" => plan.monthly_price = "US$ 47.70/mo",
-                "advanced" => plan.monthly_price = "US$ 97.70/mo",
-                "vip" => plan.monthly_price = "US$ 167.70/mo",
+                "basic" => plan.monthly_price = "US$ 9.70/mo",
+                "pro" => plan.monthly_price = "US$ 21.70/mo",
+                "advanced" => plan.monthly_price = "US$ 45.70/mo",
+                "vip" => plan.monthly_price = "US$ 59.70/mo",
                 _ => {}
             }
         }
     } else if matches!(current_pricing_region, DisplayPricingRegion::CanadaCad) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "CA$ 27.70/mo",
-                "pro" => plan.monthly_price = "CA$ 77.70/mo",
-                "advanced" => plan.monthly_price = "CA$ 147.70/mo",
-                "vip" => plan.monthly_price = "CA$ 277.70/mo",
+                "basic" => plan.monthly_price = "CA$ 14.70/mo",
+                "pro" => plan.monthly_price = "CA$ 34.70/mo",
+                "advanced" => plan.monthly_price = "CA$ 69.70/mo",
+                "vip" => plan.monthly_price = "CA$ 99.70/mo",
                 _ => {}
             }
         }
     } else if matches!(current_pricing_region, DisplayPricingRegion::EurozoneEur) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "€27,70/mo",
-                "pro" => plan.monthly_price = "€77,70/mo",
-                "advanced" => plan.monthly_price = "€147,70/mo",
-                "vip" => plan.monthly_price = "€277,00/mo",
+                "basic" => plan.monthly_price = "€14,70/mo",
+                "pro" => plan.monthly_price = "€34,70/mo",
+                "advanced" => plan.monthly_price = "€69,70/mo",
+                "vip" => plan.monthly_price = "€99,70/mo",
                 _ => {}
             }
         }
     } else if matches!(current_pricing_region, DisplayPricingRegion::AustraliaAud) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "A$ 27.70/mo",
-                "pro" => plan.monthly_price = "A$ 77.70/mo",
-                "advanced" => plan.monthly_price = "A$ 147.70/mo",
-                "vip" => plan.monthly_price = "A$ 277.70/mo",
+                "basic" => plan.monthly_price = "A$ 14.70/mo",
+                "pro" => plan.monthly_price = "A$ 34.70/mo",
+                "advanced" => plan.monthly_price = "A$ 69.70/mo",
+                "vip" => plan.monthly_price = "A$ 99.70/mo",
                 _ => {}
             }
         }
@@ -3221,32 +3221,32 @@ fn upgrade_plans() -> Vec<UpgradePlan> {
         UpgradePlan {
             id: "basic",
             name: "Basic",
-            monthly_price: "$27.70/mo",
-            summary: "Three bots, more backtests, and a stronger starter operating range. Monthly trading volume: $10,000.",
+            monthly_price: "$14.70/mo",
+            summary: "Six bots, more backtests, and a stronger starter operating range. Monthly trading volume: $25,000.",
             tier_value: 1,
             featured: false,
         },
         UpgradePlan {
             id: "pro",
             name: "Pro",
-            monthly_price: "$77.70/mo",
-            summary: "The most balanced plan for active users. More bots, more simulations, and better execution depth. Monthly trading volume: $35,000.",
+            monthly_price: "$34.70/mo",
+            summary: "The most balanced plan for active users. More bots, more simulations, and better execution depth. Monthly trading volume: $100,000.",
             tier_value: 2,
             featured: true,
         },
         UpgradePlan {
             id: "advanced",
             name: "Advanced",
-            monthly_price: "$147.70/mo",
-            summary: "Higher throughput, stronger research limits, and better support posture. Monthly trading volume: $100,000.",
+            monthly_price: "$69.70/mo",
+            summary: "Higher throughput, stronger research limits, and better support posture. Monthly trading volume: $250,000.",
             tier_value: 3,
             featured: false,
         },
         UpgradePlan {
             id: "vip",
             name: "VIP",
-            monthly_price: "$277.70/mo",
-            summary: "Large-scale retail access with premium limits and expanded operational headroom. Monthly trading volume: $350,000.",
+            monthly_price: "$99.70/mo",
+            summary: "Large-scale retail access with premium limits and expanded operational headroom. Monthly trading volume: $750,000.",
             tier_value: 4,
             featured: false,
         },
@@ -3273,199 +3273,199 @@ fn display_upgrade_price(
     pricing_region: DisplayPricingRegion,
 ) -> String {
     match (plan.id, billing_period, pricing_region) {
-        ("basic", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 996,54/ano".to_string(),
+        ("basic", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 506,94/ano".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::BrazilBrl) => {
             format!(
                 "{}/mês",
-                format_region_amount(996.54 / 12.0, pricing_region)
+                format_region_amount(506.94 / 12.0, pricing_region)
             )
         }
-        ("pro", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 2.526,54/ano".to_string(),
+        ("pro", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 1.118,94/ano".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::BrazilBrl) => {
             format!(
                 "{}/mês",
-                format_region_amount(2526.54 / 12.0, pricing_region)
+                format_region_amount(1118.94 / 12.0, pricing_region)
             )
         }
-        ("advanced", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 5.076,54/ano".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 2.342,94/ano".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::BrazilBrl) => {
             format!(
                 "{}/mês",
-                format_region_amount(5076.54 / 12.0, pricing_region)
+                format_region_amount(2342.94 / 12.0, pricing_region)
             )
         }
-        ("vip", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 8.646,54/ano".to_string(),
+        ("vip", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 3.056,94/ano".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::BrazilBrl) => {
             format!(
                 "{}/mês",
-                format_region_amount(8646.54 / 12.0, pricing_region)
+                format_region_amount(3056.94 / 12.0, pricing_region)
             )
         }
-        ("basic", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 4,049.40/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 2,029.80/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::MexicoMxn) => {
             format!(
                 "{}/mo",
-                format_region_amount(4049.40 / 12.0, pricing_region)
+                format_region_amount(2029.80 / 12.0, pricing_region)
             )
         }
-        ("pro", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 10,169.40/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 4,579.80/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::MexicoMxn) => {
             format!(
                 "{}/mo",
-                format_region_amount(10169.40 / 12.0, pricing_region)
+                format_region_amount(4579.80 / 12.0, pricing_region)
             )
         }
-        ("advanced", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 20,369.40/yr".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 9,679.80/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::MexicoMxn) => {
             format!(
                 "{}/mo",
-                format_region_amount(20369.40 / 12.0, pricing_region)
+                format_region_amount(9679.80 / 12.0, pricing_region)
             )
         }
-        ("vip", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 35,669.40/yr".to_string(),
+        ("vip", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 12,739.80/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::MexicoMxn) => {
             format!(
                 "{}/mo",
-                format_region_amount(35669.40 / 12.0, pricing_region)
+                format_region_amount(12739.80 / 12.0, pricing_region)
             )
         }
-        ("basic", "annual", DisplayPricingRegion::ColombiaCop) => "COP$ 996.540/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::ColombiaCop) => "COP$ 506.940/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::ColombiaCop) => {
             format!(
                 "{}/mo",
-                format_region_amount(996540.0 / 12.0, pricing_region)
+                format_region_amount(506940.0 / 12.0, pricing_region)
             )
         }
-        ("pro", "annual", DisplayPricingRegion::ColombiaCop) => "COP$ 2.526.540/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::ColombiaCop) => "COP$ 1.118.940/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::ColombiaCop) => {
             format!(
                 "{}/mo",
-                format_region_amount(2526540.0 / 12.0, pricing_region)
+                format_region_amount(1118940.0 / 12.0, pricing_region)
             )
         }
         ("advanced", "annual", DisplayPricingRegion::ColombiaCop) => {
-            "COP$ 5.076.540/yr".to_string()
+            "COP$ 2.342.940/yr".to_string()
         }
         ("advanced", "annual_installments", DisplayPricingRegion::ColombiaCop) => {
             format!(
                 "{}/mo",
-                format_region_amount(5076540.0 / 12.0, pricing_region)
+                format_region_amount(2342940.0 / 12.0, pricing_region)
             )
         }
-        ("vip", "annual", DisplayPricingRegion::ColombiaCop) => "COP$ 8.646.540/yr".to_string(),
+        ("vip", "annual", DisplayPricingRegion::ColombiaCop) => "COP$ 3.056.940/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::ColombiaCop) => {
             format!(
                 "{}/mo",
-                format_region_amount(8646540.0 / 12.0, pricing_region)
+                format_region_amount(3056940.0 / 12.0, pricing_region)
             )
         }
-        ("basic", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 193.769/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 101.969/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::ChileClp) => {
             format!(
                 "{}/mo",
-                format_region_amount(193769.0 / 12.0, pricing_region)
+                format_region_amount(101969.0 / 12.0, pricing_region)
             )
         }
-        ("pro", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 489.569/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 224.369/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::ChileClp) => {
             format!(
                 "{}/mo",
-                format_region_amount(489569.0 / 12.0, pricing_region)
+                format_region_amount(224369.0 / 12.0, pricing_region)
             )
         }
-        ("advanced", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 989.369/yr".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 469.169/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::ChileClp) => {
             format!(
                 "{}/mo",
-                format_region_amount(989369.0 / 12.0, pricing_region)
+                format_region_amount(469169.0 / 12.0, pricing_region)
             )
         }
-        ("vip", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 1.682.969/yr".to_string(),
+        ("vip", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 601.769/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::ChileClp) => {
             format!(
                 "{}/mo",
-                format_region_amount(1682969.0 / 12.0, pricing_region)
+                format_region_amount(601769.0 / 12.0, pricing_region)
             )
         }
-        ("basic", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 180.54/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 98.94/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::ArgentinaUsd) => {
-            format!("{}/mo", format_region_amount(180.54 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(98.94 / 12.0, pricing_region))
         }
-        ("pro", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 486.54/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 221.34/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::ArgentinaUsd) => {
-            format!("{}/mo", format_region_amount(486.54 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(221.34 / 12.0, pricing_region))
         }
-        ("advanced", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 996.54/yr".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 466.14/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::ArgentinaUsd) => {
-            format!("{}/mo", format_region_amount(996.54 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(466.14 / 12.0, pricing_region))
         }
-        ("vip", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 1,710.54/yr".to_string(),
+        ("vip", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 608.94/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::ArgentinaUsd) => {
             format!(
                 "{}/mo",
-                format_region_amount(1710.54 / 12.0, pricing_region)
+                format_region_amount(608.94 / 12.0, pricing_region)
             )
         }
-        ("basic", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 277.70/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 149.94/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::CanadaCad) => {
-            format!("{}/mo", format_region_amount(277.70 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(149.94 / 12.0, pricing_region))
         }
-        ("pro", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 777.70/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 353.94/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::CanadaCad) => {
-            format!("{}/mo", format_region_amount(777.70 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(353.94 / 12.0, pricing_region))
         }
-        ("advanced", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 1,477.70/yr".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 710.94/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::CanadaCad) => {
-            format!("{}/mo", format_region_amount(1477.70 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(710.94 / 12.0, pricing_region))
         }
-        ("vip", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 2,777.70/yr".to_string(),
+        ("vip", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 1,016.94/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::CanadaCad) => {
-            format!("{}/mo", format_region_amount(2777.70 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(1016.94 / 12.0, pricing_region))
         }
-        ("basic", "annual", DisplayPricingRegion::EurozoneEur) => "€277,70/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::EurozoneEur) => "€149,94/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::EurozoneEur) => {
-            format!("{}/mo", format_region_amount(277.70 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(149.94 / 12.0, pricing_region))
         }
-        ("pro", "annual", DisplayPricingRegion::EurozoneEur) => "€777,70/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::EurozoneEur) => "€353,94/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::EurozoneEur) => {
-            format!("{}/mo", format_region_amount(777.70 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(353.94 / 12.0, pricing_region))
         }
-        ("advanced", "annual", DisplayPricingRegion::EurozoneEur) => "€1.477,70/yr".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::EurozoneEur) => "€710,94/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::EurozoneEur) => {
-            format!("{}/mo", format_region_amount(1477.70 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(710.94 / 12.0, pricing_region))
         }
-        ("vip", "annual", DisplayPricingRegion::EurozoneEur) => "€2.777,70/yr".to_string(),
+        ("vip", "annual", DisplayPricingRegion::EurozoneEur) => "€1.016,94/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::EurozoneEur) => {
-            format!("{}/mo", format_region_amount(2777.70 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(1016.94 / 12.0, pricing_region))
         }
-        ("basic", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 277.70/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 149.94/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
-            format!("{}/mo", format_region_amount(277.70 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(149.94 / 12.0, pricing_region))
         }
-        ("pro", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 777.70/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 353.94/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
-            format!("{}/mo", format_region_amount(777.70 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(353.94 / 12.0, pricing_region))
         }
-        ("advanced", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 1,477.70/yr".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 710.94/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
-            format!("{}/mo", format_region_amount(1477.70 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(710.94 / 12.0, pricing_region))
         }
-        ("vip", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 2,777.70/yr".to_string(),
+        ("vip", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 1,016.94/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
-            format!("{}/mo", format_region_amount(2777.70 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(1016.94 / 12.0, pricing_region))
         }
-        ("basic", "annual", DisplayPricingRegion::GlobalUsd) => "$282.54/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::GlobalUsd) => "$149.94/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::GlobalUsd) => {
-            "$23.08/mo".to_string()
+            "$12.50/mo".to_string()
         }
-        ("pro", "annual", DisplayPricingRegion::GlobalUsd) => "$792.54/yr".to_string(),
-        ("pro", "annual_installments", DisplayPricingRegion::GlobalUsd) => "$64.75/mo".to_string(),
-        ("advanced", "annual", DisplayPricingRegion::GlobalUsd) => "$1,506.54/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::GlobalUsd) => "$353.94/yr".to_string(),
+        ("pro", "annual_installments", DisplayPricingRegion::GlobalUsd) => "$29.50/mo".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::GlobalUsd) => "$710.94/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::GlobalUsd) => {
-            "$123.08/mo".to_string()
+            "$59.25/mo".to_string()
         }
-        ("vip", "annual", DisplayPricingRegion::GlobalUsd) => "$2,832.54/yr".to_string(),
-        ("vip", "annual_installments", DisplayPricingRegion::GlobalUsd) => "$231.42/mo".to_string(),
+        ("vip", "annual", DisplayPricingRegion::GlobalUsd) => "$1,016.94/yr".to_string(),
+        ("vip", "annual_installments", DisplayPricingRegion::GlobalUsd) => "$84.75/mo".to_string(),
         _ => plan.monthly_price.to_string(),
     }
 }

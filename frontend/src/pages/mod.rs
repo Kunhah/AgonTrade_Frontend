@@ -7,6 +7,7 @@ pub mod dashboard;
 pub mod solana_dashboard;
 pub mod evm_dashboard;
 pub mod options_dashboard;
+pub mod arbitrage;
 pub mod analytics;
 pub mod agent_chat;
 pub mod vault;

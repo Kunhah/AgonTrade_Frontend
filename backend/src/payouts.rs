@@ -13,6 +13,7 @@ const MAX_PENDING_NOTES_LEN: usize = 1000;
 pub enum PrincipalType {
     Affiliate,
     Reseller,
+    Creator,
 }
 
 impl PrincipalType {
@@ -20,6 +21,7 @@ impl PrincipalType {
         match self {
             PrincipalType::Affiliate => "affiliate",
             PrincipalType::Reseller => "reseller",
+            PrincipalType::Creator => "creator",
         }
     }
 
@@ -27,6 +29,7 @@ impl PrincipalType {
         match value {
             "affiliate" => Some(PrincipalType::Affiliate),
             "reseller" => Some(PrincipalType::Reseller),
+            "creator" => Some(PrincipalType::Creator),
             _ => None,
         }
     }
@@ -377,6 +380,14 @@ impl PayoutsService {
             .fetch_one(&self.pool)
             .await
             .map_err(|e| format!("Failed to read reseller lifetime payouts: {e}"))?,
+            // Creator earnings are keyed by the creator's user UUID (as text).
+            PrincipalType::Creator => sqlx::query_scalar(
+                "SELECT COALESCE(SUM(amount_cents), 0)::BIGINT FROM creator_earnings WHERE creator_id = $1::uuid",
+            )
+            .bind(principal_id)
+            .fetch_one(&self.pool)
+            .await
+            .map_err(|e| format!("Failed to read creator lifetime earnings: {e}"))?,
         };
         Ok(total.unwrap_or(0))
     }
@@ -485,7 +496,7 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), String> {
         r#"
         CREATE TABLE IF NOT EXISTS payout_requests (
             id UUID PRIMARY KEY,
-            principal_type TEXT NOT NULL CHECK (principal_type IN ('affiliate','reseller')),
+            principal_type TEXT NOT NULL CHECK (principal_type IN ('affiliate','reseller','creator')),
             principal_id TEXT NOT NULL,
             amount_cents BIGINT NOT NULL CHECK (amount_cents > 0),
             currency TEXT NOT NULL DEFAULT 'usd',
@@ -504,6 +515,36 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), String> {
     .execute(pool)
     .await
     .map_err(|e| format!("Failed to create payout_requests: {e}"))?;
+
+    // Migrate the principal_type CHECK on pre-existing DBs to allow 'creator'.
+    let _ = sqlx::query(
+        "ALTER TABLE payout_requests DROP CONSTRAINT IF EXISTS payout_requests_principal_type_check",
+    )
+    .execute(pool)
+    .await;
+    let _ = sqlx::query(
+        "ALTER TABLE payout_requests ADD CONSTRAINT payout_requests_principal_type_check \
+         CHECK (principal_type IN ('affiliate','reseller','creator'))",
+    )
+    .execute(pool)
+    .await;
+
+    // Defensive: the creator earnings ledger is owned by the marketplace module,
+    // but payout balance reads it — ensure it exists regardless of init order.
+    let _ = sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS creator_earnings (
+            id UUID PRIMARY KEY,
+            creator_id UUID NOT NULL,
+            strategy_id UUID,
+            purchase_id UUID,
+            amount_cents BIGINT NOT NULL,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        "#,
+    )
+    .execute(pool)
+    .await;
 
     sqlx::query(
         "CREATE INDEX IF NOT EXISTS payout_requests_principal_idx \

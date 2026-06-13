@@ -1671,7 +1671,7 @@ fn default_base_license_price_cents() -> i64 {
         .ok()
         .and_then(|v| v.parse::<i64>().ok())
         .filter(|v| *v > 0)
-        .unwrap_or(7770)
+        .unwrap_or(3470)
 }
 
 fn default_discount_tiers() -> Vec<ResellerDiscountTier> {
@@ -1763,11 +1763,11 @@ fn legacy_tier_pricing_from_base(
 
 fn default_base_price_for_tier(tier: &str) -> i64 {
     match tier {
-        "basic" => 2770,
-        "pro" => 7770,
-        "advanced" => 14770,
-        "vip" => 27770,
-        "fund" => 47770,
+        "basic" => 1470,
+        "pro" => 3470,
+        "advanced" => 6970,
+        "vip" => 9970,
+        "fund" => 16970,
         "enterprise" => 0,
         _ => default_base_license_price_cents(),
     }

@@ -6,6 +6,11 @@ target-local/
 .gitignore
 node_modules
 dist
+# Local WASM build artifact — the Dockerfile rebuilds web-dist from source via
+# wasm-pack into a clean dir. Keep any stale host copy out of the build context
+# so it can never be mistaken for the built bundle (stale-deploy footgun).
+web-dist
+web-dist.OLD
 .DS_Store
 *.log
 /.vscode
