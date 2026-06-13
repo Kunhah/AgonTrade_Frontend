@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::components::admin_broadcast_panel::AdminBroadcastPanel;
+use crate::components::compliance_audit_panel::ComplianceAuditPanel;
 
 #[cfg(target_arch = "wasm32")]
 use js_sys::{Date, Uint8Array};
@@ -3965,9 +3966,12 @@ pub fn VaultPage(lang: Language) -> Element {
                 a { href: "#analytics", "Analytics" }
                 a { href: "#qr_codes", "QR Codes" }
                 a { href: "#newsletter", "Newsletter" }
+                a { href: "#compliance-audit", "Compliance" }
             }
 
             AdminBroadcastPanel { lang: language }
+
+            ComplianceAuditPanel { lang: language }
 
             div { class: "row", id: "overview",
                 div { class: "col-md-4 col-sm-6 mb-3",

@@ -460,6 +460,13 @@ pub struct AuthService {
 }
 
 impl AuthService {
+    /// Shared Postgres pool, exposed so the compliance audit writer
+    /// (`crate::audit`) can persist append-only audit records from HTTP
+    /// handlers that already hold an `Arc<AuthService>`.
+    pub fn pool(&self) -> &PgPool {
+        &self.pool
+    }
+
     pub async fn new_from_env(email_service: Arc<EmailService>) -> Result<Self, AuthError> {
         dotenv().ok();
         let database_url = postgres::database_url_from_env().map_err(|_| {
@@ -1755,6 +1762,122 @@ impl AuthService {
         self.delete_user_by_id(user_id).await
     }
 
+    /// GDPR right-to-erasure via pseudonymisation. Scrubs every piece of personal
+    /// data from the user's row but KEEPS the row (marked `anonymized_at`) so the
+    /// append-only AML audit trail (`audit_log`, `subscription_events`) that
+    /// references this `user_id` stays resolvable — erase the person, preserve the
+    /// legally-required record. Also revokes all sessions and disables the
+    /// account. Idempotent.
+    pub async fn anonymize_current_user(&self, user_id: Uuid) -> Result<(), AuthError> {
+        let placeholder_username = format!("deleted-{user_id}");
+        let placeholder_email = format!("deleted-{user_id}@deleted.invalid");
+        sqlx::query(
+            "UPDATE users SET \
+                username = $2, \
+                email = $3, \
+                password_hash = '!', \
+                two_factor_secret = NULL, \
+                totp_enabled = FALSE, \
+                two_factor_enabled = FALSE, \
+                email_two_factor_enabled = FALSE, \
+                confirmation_token = NULL, \
+                password_reset_token_hash = NULL, \
+                password_reset_expires_at = NULL, \
+                last_login_ip = NULL, \
+                last_machine_fingerprint = NULL, \
+                consent_ip = NULL, \
+                consent_user_agent = NULL, \
+                is_active = FALSE, \
+                access_tokens_invalid_before = NOW(), \
+                anonymized_at = COALESCE(anonymized_at, NOW()), \
+                updated_at = NOW() \
+             WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(&placeholder_username)
+        .bind(&placeholder_email)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    /// Record the user's optional marketing-communications consent (grant or
+    /// withdraw). Required terms/privacy/risk consent is unaffected — withdrawing
+    /// those means closing the account, not toggling a flag.
+    pub async fn set_marketing_consent(
+        &self,
+        user_id: Uuid,
+        granted: bool,
+    ) -> Result<(), AuthError> {
+        sqlx::query(
+            "UPDATE users SET marketing_consent = $2, marketing_consent_at = NOW(), \
+             updated_at = NOW() WHERE id = $1",
+        )
+        .bind(user_id)
+        .bind(granted)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(())
+    }
+
+    /// Gather the compliance-relevant records this auth DB owns for a user, for a
+    /// GDPR subject-access export: tier-change history, crypto payment records,
+    /// and every audit-log entry where the user is the actor or the target.
+    /// Best-effort per source — a missing cross-service table yields an empty
+    /// array rather than failing the whole export.
+    pub async fn export_user_records(&self, user_id: Uuid) -> serde_json::Value {
+        let fetch_json = |sql: String| async move {
+            sqlx::query_scalar::<_, serde_json::Value>(&sql)
+                .bind(user_id)
+                .fetch_one(&self.pool)
+                .await
+                .unwrap_or_else(|_| serde_json::json!([]))
+        };
+
+        let subscription_events = fetch_json(
+            "SELECT COALESCE(jsonb_agg(to_jsonb(se) ORDER BY se.occurred_at), '[]'::jsonb) \
+             FROM subscription_events se WHERE se.user_id = $1"
+                .to_string(),
+        )
+        .await;
+
+        // crypto_payments is created by another service; tolerate its absence.
+        let crypto_payments = if self.table_exists("crypto_payments").await {
+            fetch_json(
+                "SELECT COALESCE(jsonb_agg(to_jsonb(cp) ORDER BY cp.created_at), '[]'::jsonb) \
+                 FROM crypto_payments cp WHERE cp.user_id = $1"
+                    .to_string(),
+            )
+            .await
+        } else {
+            serde_json::json!([])
+        };
+
+        let audit_events = fetch_json(
+            "SELECT COALESCE(jsonb_agg(to_jsonb(al) ORDER BY al.occurred_at), '[]'::jsonb) \
+             FROM audit_log al WHERE al.actor_user_id = $1 OR al.target_user_id = $1"
+                .to_string(),
+        )
+        .await;
+
+        serde_json::json!({
+            "subscription_events": subscription_events,
+            "crypto_payments": crypto_payments,
+            "audit_events": audit_events,
+        })
+    }
+
+    async fn table_exists(&self, name: &str) -> bool {
+        let reg: Result<Option<String>, _> =
+            sqlx::query_scalar("SELECT to_regclass($1)::text")
+                .bind(format!("public.{name}"))
+                .fetch_one(&self.pool)
+                .await;
+        matches!(reg, Ok(Some(_)))
+    }
+
     /// Append a row to `subscription_events`. Best-effort: a failure here is
     /// logged but never fails the tier change itself, since these events feed
     /// analytics, not billing.
@@ -1790,6 +1913,25 @@ impl AuthService {
                 err
             );
         }
+
+        // Mirror into the compliance audit log. The actor here is the system /
+        // payment provider (no HTTP user), so the affected user is the target.
+        // This gives AML/payments review a single place to see tier movements
+        // alongside admin/auth/credential events.
+        let event = crate::audit::AuditEvent::new(
+            crate::audit::Actor::default(),
+            crate::audit::category::SUBSCRIPTION,
+            format!("subscription_{event_type}"),
+        )
+        .target_user(user_id)
+        .target("user", user_id.to_string(), Some(email.to_string()))
+        .metadata(serde_json::json!({
+            "from_tier": from_tier,
+            "to_tier": to_tier,
+            "source": source,
+            "billing_period": billing_period,
+        }));
+        crate::audit::record(&self.pool, event).await;
     }
 
     /// Record a subscription audit event that doesn't change the tier (e.g.
@@ -3123,6 +3265,14 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
         // once this instant passes; a successful payment clears it. NULL = the
         // subscription is in good standing.
         "ALTER TABLE users ADD COLUMN IF NOT EXISTS dunning_deadline TIMESTAMPTZ",
+        // GDPR: optional marketing-communications consent, separate from the
+        // required terms/privacy/risk acknowledgements. NULL = never asked.
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS marketing_consent BOOLEAN",
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS marketing_consent_at TIMESTAMPTZ",
+        // GDPR right-to-erasure tombstone: set when a self-serve account deletion
+        // anonymises the row. The row is kept (pseudonymised) so the immutable
+        // AML audit trail that references this user_id stays resolvable.
+        "ALTER TABLE users ADD COLUMN IF NOT EXISTS anonymized_at TIMESTAMPTZ",
     ] {
         sqlx::query(statement)
             .execute(pool)
@@ -3316,6 +3466,14 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
     }
 
     backfill_subscription_events(pool).await?;
+
+    // Append-only compliance audit log (auth/admin/payment/gdpr/credential
+    // events). Kept deliberately separate from `subscription_events` so a single
+    // table can answer "who did what, from where, when" for AML / GDPR / admin
+    // security reviews. See COMPLIANCE_AUDIT_LOG_PLAN.md.
+    crate::audit::initialize_audit_schema(pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
 
     Ok(())
 }

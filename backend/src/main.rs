@@ -41,6 +41,7 @@ mod affiliate;
 mod affiliate_commissions;
 mod api_client;
 mod arbitrage_proxy;
+mod audit;
 mod auth;
 mod blog;
 mod bot_user_sync;
@@ -1108,6 +1109,15 @@ async fn main() {
             "/users/{id}/audit-events",
             get(admin_list_user_audit_handler),
         )
+        .route("/compliance/audit", get(admin_compliance_audit_handler))
+        .route(
+            "/compliance/audit/export",
+            get(admin_compliance_audit_export_handler),
+        )
+        .route(
+            "/compliance/audit/verify",
+            get(admin_compliance_audit_verify_handler),
+        )
         .route(
             "/users/{user_id}/bots/{bot_id}",
             delete(admin_delete_user_bot_handler),
@@ -1210,6 +1220,7 @@ async fn main() {
             delete(identity_routes::current_user_totp_disable_handler),
         )
         .route("/api/users/me/export", get(current_user_export_handler))
+        .route("/api/users/me/consent", post(current_user_consent_handler))
         .route(
             "/api/trial/activate",
             post(identity_routes::trial_activate_handler),
@@ -3520,11 +3531,34 @@ async fn current_user_export_handler(
         .await
         .unwrap_or_else(|_| serde_json::json!([]));
 
+    // Identity (for the actor on the audit row + to scope DB-owned records).
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(map_auth_error_public)?;
+    let compliance_records = auth_service.export_user_records(identity.user_id).await;
+
+    // A subject-access export is itself a GDPR-auditable data-access event.
+    audit::record(
+        auth_service.pool(),
+        audit::AuditEvent::new(
+            audit::Actor::from_identity(&identity, &headers),
+            audit::category::GDPR,
+            "dsar_export",
+        )
+        .target_user(identity.user_id)
+        .description("user exported their personal data (subject access request)"),
+    )
+    .await;
+
     Ok(Json(serde_json::json!({
         "exported_at": chrono::Utc::now(),
         "auth_account": auth_account,
         "trading_account": trading_account,
         "bots": bots,
+        "subscription_events": compliance_records.get("subscription_events"),
+        "crypto_payments": compliance_records.get("crypto_payments"),
+        "audit_events": compliance_records.get("audit_events"),
     })))
 }
 
@@ -3538,6 +3572,32 @@ async fn current_user_delete_handler(
         .get_user_identity(&token)
         .await
         .map_err(map_auth_error_public)?;
+
+    // Erasure is irreversible and in the must-log-or-refuse set: record the
+    // request BEFORE acting so a failed audit write aborts the deletion. The
+    // audit row carries no PII beyond the user_id it must reference.
+    let deletion_event =
+        audit::AuditEvent::new(
+            audit::Actor::from_identity(&identity, &headers),
+            audit::category::GDPR,
+            "account_deletion_requested",
+        )
+        .severity(audit::severity::CRITICAL)
+        .target_user(identity.user_id)
+        .description("self-serve account deletion (GDPR erasure, AML records preserved)");
+    if audit::record_or_refuse(auth_service.pool(), &deletion_event)
+        .await
+        .is_err()
+    {
+        return Err((
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Unable to process deletion right now".to_string(),
+        ));
+    }
+
+    // Erase operational/personal data: the trading account (Bot) and the auth
+    // PII. The append-only AML audit trail (audit_log / event_audit_log) is NOT
+    // touched — that is the legally-required record we deliberately preserve.
     api_client
         .delete_json(&token, "/api/users/me")
         .await
@@ -3548,7 +3608,7 @@ async fn current_user_delete_handler(
             )
         })?;
     auth_service
-        .delete_current_user(identity.user_id)
+        .anonymize_current_user(identity.user_id)
         .await
         .map_err(map_auth_error_public)?;
     Ok(
@@ -3556,6 +3616,48 @@ async fn current_user_delete_handler(
             .await
             .into_response(),
     )
+}
+
+#[derive(Debug, Deserialize)]
+struct ConsentUpdateRequest {
+    /// Optional marketing-communications consent. `true` = grant, `false` =
+    /// withdraw. Required terms/privacy/risk consent is not affected here.
+    marketing: bool,
+}
+
+/// `POST /api/users/me/consent` — record the user's marketing-consent choice and
+/// emit a GDPR consent audit event.
+async fn current_user_consent_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Json(payload): Json<ConsentUpdateRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|code| (code, "Unauthorized".to_string()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(map_auth_error_public)?;
+    auth_service
+        .set_marketing_consent(identity.user_id, payload.marketing)
+        .await
+        .map_err(map_auth_error_public)?;
+    let event_type = if payload.marketing {
+        "consent_granted"
+    } else {
+        "consent_withdrawn"
+    };
+    audit::record(
+        auth_service.pool(),
+        audit::AuditEvent::new(
+            audit::Actor::from_identity(&identity, &headers),
+            audit::category::GDPR,
+            event_type,
+        )
+        .target_user(identity.user_id)
+        .metadata(serde_json::json!({ "scope": "marketing", "granted": payload.marketing })),
+    )
+    .await;
+    Ok(Json(serde_json::json!({ "marketing_consent": payload.marketing })))
 }
 
 async fn admin_list_users_handler(
@@ -3633,6 +3735,28 @@ async fn admin_update_user_handler(
     let token = extract_auth_token(&headers)?;
     let current = fetch_admin_mirror_user(api_client.as_ref(), &token, id).await?;
     let sanitized = sanitize_admin_user_update_payload(payload)?;
+
+    // Admin user mutation can grant tier/roles — a privileged action in the
+    // must-log-or-refuse set. Record the *intent* (who, target, requested
+    // changes) BEFORE applying so a failed audit write refuses the change
+    // outright (fail closed) rather than mutating state we couldn't log.
+    let actor = match auth_service.get_user_identity(&token).await {
+        Ok(identity) => audit::Actor::from_identity(&identity, &headers),
+        Err(_) => audit::Actor::anonymous(&headers, None),
+    };
+    let event = audit::AuditEvent::new(actor, audit::category::ADMIN, "admin_user_updated")
+        .severity(audit::severity::CRITICAL)
+        .target_user(id)
+        .target("user", id.to_string(), Some(current.username.clone()))
+        .metadata(serde_json::json!({ "changes": sanitized }))
+        .description("admin updated user record (tier/roles/status)");
+    if audit::record_or_refuse(auth_service.pool(), &event)
+        .await
+        .is_err()
+    {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
     // Write to AuthService FIRST. /api/users/me (dashboard tier display) reads
     // from there, and a stale AuthService is what makes a saved tier appear
     // not to apply. If this fails (validation / not found / db error), we
@@ -3664,6 +3788,26 @@ async fn admin_delete_user_handler(
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
     let current = fetch_admin_mirror_user(api_client.as_ref(), &token, id).await?;
+
+    // Account deletion is irreversible and in the must-log-or-refuse set. Record
+    // the intent before deleting; a failed audit write aborts the deletion.
+    let actor = match auth_service.get_user_identity(&token).await {
+        Ok(identity) => audit::Actor::from_identity(&identity, &headers),
+        Err(_) => audit::Actor::anonymous(&headers, None),
+    };
+    let event = audit::AuditEvent::new(actor, audit::category::ADMIN, "admin_user_deleted")
+        .severity(audit::severity::CRITICAL)
+        .target_user(id)
+        .target("user", id.to_string(), Some(current.username.clone()))
+        .metadata(serde_json::json!({ "email": current.email }))
+        .description("admin deleted user account");
+    if audit::record_or_refuse(auth_service.pool(), &event)
+        .await
+        .is_err()
+    {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+
     let response = api_client
         .delete_admin_json(&token, &format!("/api/admin/users/{}", id))
         .await
@@ -3842,6 +3986,125 @@ async fn admin_list_user_audit_handler(
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+/// Query params for the cross-service compliance audit endpoints. All optional;
+/// timestamps are RFC-3339 and silently ignored if unparseable.
+#[derive(Debug, Default, Deserialize)]
+struct ComplianceAuditQuery {
+    category: Option<String>,
+    event_type: Option<String>,
+    source_service: Option<String>,
+    actor_user_id: Option<Uuid>,
+    target_user_id: Option<Uuid>,
+    since: Option<String>,
+    until: Option<String>,
+    limit: Option<i64>,
+}
+
+impl ComplianceAuditQuery {
+    fn into_audit_query(self) -> audit::AuditQuery {
+        let parse_ts = |s: Option<String>| {
+            s.and_then(|v| {
+                chrono::DateTime::parse_from_rfc3339(v.trim())
+                    .ok()
+                    .map(|d| d.with_timezone(&chrono::Utc))
+            })
+        };
+        audit::AuditQuery {
+            category: self.category,
+            event_type: self.event_type,
+            source_service: self.source_service,
+            actor_user_id: self.actor_user_id,
+            target_user_id: self.target_user_id,
+            since: parse_ts(self.since),
+            until: parse_ts(self.until),
+            limit: self.limit.unwrap_or(0),
+        }
+    }
+}
+
+/// Record that an admin read the compliance audit log — accessing the audit
+/// trail is itself an auditable (GDPR data-access) event. Best-effort.
+async fn audit_compliance_access(
+    auth_service: &Arc<AuthService>,
+    headers: &HeaderMap,
+    token: &str,
+    event_type: &'static str,
+    rows: usize,
+) {
+    let actor = match auth_service.get_user_identity(token).await {
+        Ok(identity) => audit::Actor::from_identity(&identity, headers),
+        Err(_) => audit::Actor::anonymous(headers, None),
+    };
+    audit::record(
+        auth_service.pool(),
+        audit::AuditEvent::new(actor, audit::category::GDPR, event_type)
+            .metadata(serde_json::json!({ "rows_returned": rows })),
+    )
+    .await;
+}
+
+/// `GET /api/vault-9f3c7b/compliance/audit` — filtered JSON read of the unified
+/// cross-service compliance audit view (admin-gated by the surrounding layer).
+async fn admin_compliance_audit_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Query(query): Query<ComplianceAuditQuery>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let rows = audit::query(auth_service.pool(), &query.into_audit_query())
+        .await
+        .map_err(|err| {
+            tracing::error!("compliance audit query failed: {err}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    audit_compliance_access(&auth_service, &headers, &token, "compliance_audit_queried", rows.len())
+        .await;
+    Ok(Json(serde_json::json!({ "count": rows.len(), "events": rows })))
+}
+
+/// `GET /api/vault-9f3c7b/compliance/audit/export` — same filters, returned as a
+/// CSV download for handing to auditors/regulators.
+async fn admin_compliance_audit_export_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Query(query): Query<ComplianceAuditQuery>,
+) -> Result<Response, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let rows = audit::query(auth_service.pool(), &query.into_audit_query())
+        .await
+        .map_err(|err| {
+            tracing::error!("compliance audit export failed: {err}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    audit_compliance_access(&auth_service, &headers, &token, "compliance_audit_exported", rows.len())
+        .await;
+    let csv = audit::rows_to_csv(&rows);
+    let mut out_headers = HeaderMap::new();
+    out_headers.insert(header::CONTENT_TYPE, HeaderValue::from_static("text/csv; charset=utf-8"));
+    out_headers.insert(
+        header::CONTENT_DISPOSITION,
+        HeaderValue::from_static("attachment; filename=\"compliance_audit_export.csv\""),
+    );
+    Ok((out_headers, csv).into_response())
+}
+
+/// `GET /api/vault-9f3c7b/compliance/audit/verify` — recompute the audit-log
+/// hash chain and report whether it's intact (tamper detection). Only meaningful
+/// when `AUDIT_HASH_CHAIN` is enabled; otherwise reports `checked: 0, ok: true`.
+async fn admin_compliance_audit_verify_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    let _token = extract_auth_token(&headers)?;
+    let report = audit::verify_chain(auth_service.pool())
+        .await
+        .map_err(|err| {
+            tracing::error!("audit chain verification failed: {err}");
+            StatusCode::INTERNAL_SERVER_ERROR
+        })?;
+    Ok(Json(serde_json::to_value(report).unwrap_or_default()))
 }
 
 async fn admin_create_user_bot_handler(
@@ -4710,6 +4973,7 @@ async fn proxy_list_credentials(
 
 async fn proxy_create_credential(
     Extension(api_client): Extension<Arc<ApiClient>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
     headers: HeaderMap,
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
@@ -4729,6 +4993,16 @@ async fn proxy_create_credential(
     {
         Ok(value) => {
             tracing::info!(broker = %broker, "proxy_create_credential: backend OK");
+            audit_credential_action(
+                &auth_service,
+                &headers,
+                &token,
+                "credential_created",
+                value.get("id").and_then(|v| v.as_str()).unwrap_or(""),
+                serde_json::json!({ "broker": broker, "label": label, "has_org": has_org }),
+                true,
+            )
+            .await;
             Ok(Json(value))
         }
         Err(e) => {
@@ -4745,56 +5019,125 @@ async fn proxy_create_credential(
 
 async fn proxy_rotate_credential(
     Extension(api_client): Extension<Arc<ApiClient>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
     Json(payload): Json<Value>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
-    api_client
+    let value = api_client
         .post_json(&token, &format!("/api/credentials/{}/rotate", id), &payload)
         .await
-        .map(Json)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    audit_credential_action(
+        &auth_service,
+        &headers,
+        &token,
+        "credential_rotated",
+        &id.to_string(),
+        serde_json::json!({}),
+        true,
+    )
+    .await;
+    Ok(Json(value))
 }
 
 async fn proxy_reveal_credential(
     Extension(api_client): Extension<Arc<ApiClient>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
     Query(query): Query<OrgQuery>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
+    let org_id_meta = query.org_id.clone();
     let path = if let Some(org_id) = query.org_id {
         let qs = build_query(&[("org_id", org_id)]);
         format!("/api/credentials/{}/reveal?{}", id, qs)
     } else {
         format!("/api/credentials/{}/reveal", id)
     };
-    api_client
+    let value = api_client
         .get_json(&token, &path)
         .await
-        .map(Json)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    // Revealing a credential returns a plaintext exchange secret — the single
+    // most sensitive read in the system. This is in the must-log-or-refuse set:
+    // if we cannot durably record WHO revealed WHICH credential, we do not hand
+    // the secret back (fail closed). The secret value itself is never logged.
+    let actor = match auth_service.get_user_identity(&token).await {
+        Ok(identity) => audit::Actor::from_identity(&identity, &headers),
+        Err(_) => audit::Actor::anonymous(&headers, None),
+    };
+    let event = audit::AuditEvent::new(actor, audit::category::CREDENTIAL, "credential_revealed")
+        .severity(audit::severity::CRITICAL)
+        .target("credential", id.to_string(), None)
+        .metadata(serde_json::json!({ "org_id": org_id_meta }))
+        .description("exchange credential secret revealed");
+    if audit::record_or_refuse(auth_service.pool(), &event)
+        .await
+        .is_err()
+    {
+        return Err(StatusCode::INTERNAL_SERVER_ERROR);
+    }
+    Ok(Json(value))
 }
 
 async fn proxy_revoke_credential(
     Extension(api_client): Extension<Arc<ApiClient>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
     Query(query): Query<OrgQuery>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
+    let org_id_meta = query.org_id.clone();
     let path = if let Some(org_id) = query.org_id {
         let qs = build_query(&[("org_id", org_id)]);
         format!("/api/credentials/{}?{}", id, qs)
     } else {
         format!("/api/credentials/{}", id)
     };
-    api_client
+    let value = api_client
         .delete_json(&token, &path)
         .await
-        .map(Json)
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    audit_credential_action(
+        &auth_service,
+        &headers,
+        &token,
+        "credential_revoked",
+        &id.to_string(),
+        serde_json::json!({ "org_id": org_id_meta }),
+        true,
+    )
+    .await;
+    Ok(Json(value))
+}
+
+/// Best-effort audit helper for non-reveal credential lifecycle actions
+/// (create/rotate/revoke). Resolves the actor from the bearer token and writes
+/// a single `credential` audit row; never blocks the action on a log failure.
+async fn audit_credential_action(
+    auth_service: &Arc<AuthService>,
+    headers: &HeaderMap,
+    token: &str,
+    event_type: &'static str,
+    credential_id: &str,
+    metadata: Value,
+    success: bool,
+) {
+    let actor = match auth_service.get_user_identity(token).await {
+        Ok(identity) => audit::Actor::from_identity(&identity, headers),
+        Err(_) => audit::Actor::anonymous(headers, None),
+    };
+    let event = audit::AuditEvent::new(actor, audit::category::CREDENTIAL, event_type)
+        .severity(audit::severity::WARNING)
+        .success(success)
+        .target("credential", credential_id, None)
+        .metadata(metadata);
+    audit::record(auth_service.pool(), event).await;
 }
 
 // Risk

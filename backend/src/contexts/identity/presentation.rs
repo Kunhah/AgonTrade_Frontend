@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 const AUTH_HANDLER_TIMEOUT: Duration = Duration::from_secs(12);
 
+use crate::audit;
 use crate::affiliate::AffiliateRegisterRequest;
 use crate::auth::{
     self, AuthService, ConfirmationResponse, CurrentUserResponse, CurrentUserUpdateRequest,
@@ -86,12 +87,22 @@ pub async fn login_handler(
         }
     }
 
-    match auth_service.authenticate(login_req, client_ip).await {
+    match auth_service.authenticate(login_req, client_ip.clone()).await {
         Ok(resp) => {
             println!(
                 "[auth][login] success identifier={} user_id={} tier={}",
                 identifier, resp.user_id, resp.tier
             );
+            let mut actor = audit::Actor::anonymous(&headers, Some(identifier.clone()));
+            actor.user_id = Some(resp.user_id);
+            actor.ip = client_ip.clone();
+            audit::record(
+                auth_service.pool(),
+                audit::AuditEvent::new(actor, audit::category::AUTH, "login_success")
+                    .target_user(resp.user_id)
+                    .metadata(serde_json::json!({ "tier": resp.tier })),
+            )
+            .await;
             let mut headers = HeaderMap::new();
             let access_max_age = resp.expires_in;
             let refresh_max_age = 60 * 60 * 24 * 30;
@@ -121,12 +132,21 @@ pub async fn login_handler(
         }
         Err(err) => {
             IdentityApplication::auth_failure_delay().await;
+            let cause = classify_auth_error(&err.to_string());
             println!(
                 "[auth][login] failure identifier={} cause={} detail={}",
-                identifier,
-                classify_auth_error(&err.to_string()),
-                err
+                identifier, cause, err
             );
+            let mut actor = audit::Actor::anonymous(&headers, Some(identifier.clone()));
+            actor.ip = client_ip.clone();
+            audit::record(
+                auth_service.pool(),
+                audit::AuditEvent::new(actor, audit::category::AUTH, "login_failure")
+                    .severity(audit::severity::WARNING)
+                    .success(false)
+                    .metadata(serde_json::json!({ "cause": cause })),
+            )
+            .await;
             Err(map_auth_error_public(err))
         }
     }
@@ -196,12 +216,24 @@ pub async fn logout_handler(
 ) -> impl IntoResponse {
     let refresh_token = cookie_value(&headers, "refresh_token");
     let access_token = extract_auth_token(&headers).ok();
+    let actor = match access_token.as_deref() {
+        Some(token) => match auth_service.get_user_identity(token).await {
+            Ok(identity) => audit::Actor::from_identity(&identity, &headers),
+            Err(_) => audit::Actor::anonymous(&headers, None),
+        },
+        None => audit::Actor::anonymous(&headers, None),
+    };
     if let Err(err) = auth_service
         .logout_session(refresh_token.as_deref(), access_token.as_deref())
         .await
     {
         eprintln!("[auth][logout] failed to revoke refresh session: {err}");
     }
+    audit::record(
+        auth_service.pool(),
+        audit::AuditEvent::new(actor, audit::category::AUTH, "logout"),
+    )
+    .await;
 
     let mut response = Response::builder()
         .status(StatusCode::NO_CONTENT)
@@ -269,6 +301,14 @@ pub async fn register_handler(
                 resp.user_id.is_some(),
                 resp.message
             );
+            let mut actor = audit::Actor::anonymous(&headers, Some(username.trim().to_string()));
+            actor.user_id = resp.user_id;
+            audit::record(
+                auth_service.pool(),
+                audit::AuditEvent::new(actor, audit::category::AUTH, "register")
+                    .metadata(serde_json::json!({ "legal_accepted": legal_accepted })),
+            )
+            .await;
             resp
         }
         Err(auth::AuthError::AlreadyExists(message)) => {
@@ -362,7 +402,19 @@ pub async fn request_password_reset_handler(
         IdentityApplication::auth_failure_delay().await;
         return Err((StatusCode::BAD_REQUEST, message));
     }
-    match auth_service.request_password_reset(payload).await {
+    let result = auth_service.request_password_reset(payload).await;
+    audit::record(
+        auth_service.pool(),
+        audit::AuditEvent::new(
+            audit::Actor::anonymous(&headers, None),
+            audit::category::AUTH,
+            "password_reset_requested",
+        )
+        .severity(audit::severity::WARNING)
+        .success(result.is_ok()),
+    )
+    .await;
+    match result {
         Ok(resp) => Ok(Json(resp)),
         Err(err) => {
             IdentityApplication::auth_failure_delay().await;
@@ -373,9 +425,22 @@ pub async fn request_password_reset_handler(
 
 pub async fn reset_password_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
     Json(payload): Json<PasswordResetConfirmRequest>,
 ) -> Result<Json<PasswordResetResponse>, (StatusCode, String)> {
-    match auth_service.reset_password(payload).await {
+    let result = auth_service.reset_password(payload).await;
+    audit::record(
+        auth_service.pool(),
+        audit::AuditEvent::new(
+            audit::Actor::anonymous(&headers, None),
+            audit::category::AUTH,
+            "password_reset_completed",
+        )
+        .severity(audit::severity::WARNING)
+        .success(result.is_ok()),
+    )
+    .await;
+    match result {
         Ok(resp) => Ok(Json(resp)),
         Err(err) => {
             IdentityApplication::auth_failure_delay().await;
