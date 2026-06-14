@@ -109,6 +109,103 @@ struct AnalyticsIndicators {
     recommendation: Option<String>,
 }
 
+/// Rich performance metrics — shape shared by the bot service
+/// (`/api/account/performance`) and the arbitrage service
+/// (`/api/arbitrage/api/v1/metrics`). Unknown fields (e.g. arbitrage's extra
+/// `volume`) are ignored by serde.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct PerfMetrics {
+    #[serde(default)]
+    total_realized_pnl: f64,
+    #[serde(default)]
+    gross_profit: f64,
+    #[serde(default)]
+    gross_loss: f64,
+    #[serde(default)]
+    total_fees: f64,
+    #[serde(default)]
+    closed_trades: i64,
+    #[serde(default)]
+    winning_trades: i64,
+    #[serde(default)]
+    losing_trades: i64,
+    #[serde(default)]
+    win_rate: f64,
+    #[serde(default)]
+    profit_factor: Option<f64>,
+    #[serde(default)]
+    expectancy: f64,
+    #[serde(default)]
+    best_trade: f64,
+    #[serde(default)]
+    worst_trade: f64,
+    #[serde(default)]
+    max_drawdown: f64,
+    #[serde(default)]
+    max_drawdown_pct: Option<f64>,
+    #[serde(default)]
+    sharpe_ratio: Option<f64>,
+    #[serde(default)]
+    sortino_ratio: Option<f64>,
+    #[serde(default)]
+    capital_base: Option<f64>,
+    #[serde(default)]
+    return_pct: Option<f64>,
+    #[serde(default)]
+    annualized_return_pct: Option<f64>,
+    #[serde(default)]
+    monthly: Vec<PeriodReturn>,
+    #[serde(default)]
+    annual: Vec<PeriodReturn>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct PeriodReturn {
+    #[serde(default)]
+    period: String,
+    #[serde(default)]
+    realized_pnl: f64,
+    #[serde(default)]
+    trades: i64,
+    #[serde(default)]
+    return_pct: Option<f64>,
+}
+
+/// All-time totals straight from the never-expiring counter tables.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct LifetimeTotals {
+    #[serde(default)]
+    total_pnl: f64,
+    #[serde(default)]
+    total_trades: i64,
+    #[serde(default)]
+    winning_trades: i64,
+    #[serde(default)]
+    win_rate: f64,
+    #[serde(default)]
+    best_trade: f64,
+    #[serde(default)]
+    worst_trade: f64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct AccountPerformanceResponse {
+    #[serde(default)]
+    bot_count: i64,
+    #[serde(default)]
+    active_bots: i64,
+    #[serde(default)]
+    lifetime: LifetimeTotals,
+    #[serde(default)]
+    metrics: PerfMetrics,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct ArbMetricsResponse {
+    #[serde(default)]
+    metrics: PerfMetrics,
+}
+
 fn analytics_text(lang: Language, key: &'static str) -> &'static str {
     match lang {
         Language::EnUs => match key {
@@ -215,20 +312,31 @@ pub fn AnalyticsPage(lang: Language) -> Element {
     let indicators = use_signal(AnalyticsIndicators::default);
     let status = use_signal(|| Option::<String>::None);
     let snapshot = use_signal(BotRealtimeSnapshot::default);
+    // Account-wide performance (all bots aggregated) + arbitrage performance.
+    let account = use_signal(|| Option::<AccountPerformanceResponse>::None);
+    let arb = use_signal(|| Option::<PerfMetrics>::None);
 
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![auth_checked, bots, selected_bot_id, status];
+            to_owned![auth_checked, bots, selected_bot_id, status, account, arb];
             let navigator = navigator.clone();
             move || {
                 if *auth_checked.read() {
                     return;
                 }
                 spawn_local({
-                    to_owned![auth_checked, bots, selected_bot_id, status];
+                    to_owned![auth_checked, bots, selected_bot_id, status, account, arb];
                     let navigator = navigator.clone();
                     async move {
+                        // Account-wide + arbitrage performance load in parallel
+                        // with the bot list; failures leave the panel empty.
+                        if let Ok(acc) = fetch_account_performance().await {
+                            account.set(Some(acc));
+                        }
+                        if let Ok(m) = fetch_arbitrage_metrics().await {
+                            arb.set(Some(m));
+                        }
                         let list = fetch_analytics_bots().await;
                         match list {
                             Ok(items) => {
@@ -343,6 +451,8 @@ pub fn AnalyticsPage(lang: Language) -> Element {
                     }
                 }
             }
+
+            { account_section(language, account.read().clone(), arb.read().clone()) }
 
             if let Some(status_msg) = status.read().clone() {
                 div { style: "margin-bottom: 1rem; padding: 0.75rem 1rem; border-radius: 14px; background: rgba(255, 255, 255, 0.04); color: var(--text-muted); border: 1px solid rgba(255,255,255,0.08);",
@@ -507,6 +617,211 @@ pub fn AnalyticsPage(lang: Language) -> Element {
     }
 }
 
+const PANEL_STYLE: &str = "border-radius: 24px; border: 1px solid rgba(148, 163, 184, 0.14); background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97));";
+
+/// Merge two period (month or year) lists into one, summing PnL + trades by key.
+/// `return_pct` is recomputed against `capital_base` when available.
+fn merge_periods(a: &[PeriodReturn], b: &[PeriodReturn], capital_base: Option<f64>) -> Vec<PeriodReturn> {
+    use std::collections::BTreeMap;
+    let mut map: BTreeMap<String, (f64, i64)> = BTreeMap::new();
+    for p in a.iter().chain(b.iter()) {
+        let e = map.entry(p.period.clone()).or_insert((0.0, 0));
+        e.0 += p.realized_pnl;
+        e.1 += p.trades;
+    }
+    map.into_iter()
+        .map(|(period, (pnl, trades))| PeriodReturn {
+            period,
+            realized_pnl: pnl,
+            trades,
+            return_pct: capital_base.and_then(|cb| (cb > 0.0).then_some(pnl / cb * 100.0)),
+        })
+        .collect()
+}
+
+fn fmt_opt_pct(value: Option<f64>) -> String {
+    value.map(|v| format!("{:+.2}%", v)).unwrap_or_else(|| "--".to_string())
+}
+
+fn fmt_opt_ratio(value: Option<f64>) -> String {
+    value.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string())
+}
+
+/// A KPI tile with a colored value and a muted meta line.
+fn kpi_tile(label: &'static str, value: String, color: &str, meta: String) -> Element {
+    rsx! {
+        div { style: "padding: 0.8rem 0.9rem; border-radius: 16px; border: 1px solid rgba(148, 163, 184, 0.12); background: rgba(255,255,255,0.025);",
+            div { style: "color: var(--text-muted); font-size: 0.72rem; letter-spacing: 0.05em; text-transform: uppercase;", "{label}" }
+            div { style: format!("margin-top: 0.3rem; font-weight: 800; font-size: 1.25rem; color: {};", color), "{value}" }
+            div { style: "margin-top: 0.2rem; color: rgba(148,163,184,0.6); font-size: 0.72rem;", "{meta}" }
+        }
+    }
+}
+
+/// One row in the period-returns table.
+fn period_row(p: &PeriodReturn) -> Element {
+    let pnl_color = if p.realized_pnl >= 0.0 { "#00c896" } else { "#ff7070" };
+    let pnl = signed_money(p.realized_pnl);
+    let ret = fmt_opt_pct(p.return_pct);
+    let ret_color = match p.return_pct {
+        Some(v) if v >= 0.0 => "#00c896",
+        Some(_) => "#ff7070",
+        None => "rgba(148,163,184,0.6)",
+    };
+    let period = p.period.clone();
+    let trades = p.trades;
+    rsx! {
+        tr { style: "border-top: 1px solid rgba(148, 163, 184, 0.08);",
+            td { style: "padding: 0.5rem 0.65rem; color: var(--text-light);", "{period}" }
+            td { style: format!("padding: 0.5rem 0.65rem; text-align: right; font-weight: 700; color: {};", pnl_color), "{pnl}" }
+            td { style: format!("padding: 0.5rem 0.65rem; text-align: right; color: {};", ret_color), "{ret}" }
+            td { style: "padding: 0.5rem 0.65rem; text-align: right; color: rgba(148,163,184,0.7);", "{trades}" }
+        }
+    }
+}
+
+fn period_table(title: &'static str, periods: Vec<PeriodReturn>) -> Element {
+    rsx! {
+        div { class: "card", style: format!("flex: 1 1 320px; min-width: 280px; {}", PANEL_STYLE),
+            h4 { style: "margin: 0 0 0.7rem; color: var(--text-light); font-size: 0.95rem;", "{title}" }
+            if periods.is_empty() {
+                p { style: "color: var(--text-muted); margin: 0; font-size: 0.85rem;", "No closed trades in this period yet." }
+            } else {
+                div { style: "overflow-x: auto;",
+                    table { style: "width: 100%; border-collapse: collapse;",
+                        thead {
+                            tr {
+                                th { style: "text-align: left; padding: 0.45rem 0.65rem; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;", "Period" }
+                                th { style: "text-align: right; padding: 0.45rem 0.65rem; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;", "P&L" }
+                                th { style: "text-align: right; padding: 0.45rem 0.65rem; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;", "Return" }
+                                th { style: "text-align: right; padding: 0.45rem 0.65rem; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;", "Trades" }
+                            }
+                        }
+                        tbody {
+                            for p in periods.iter() {
+                                { period_row(p) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Compact source summary card (bots vs arbitrage).
+fn source_card(label: &'static str, pnl: f64, trades: i64, win_rate: f64) -> Element {
+    let color = if pnl >= 0.0 { "#00c896" } else { "#ff7070" };
+    let pnl_str = signed_money(pnl);
+    rsx! {
+        div { style: "flex: 1 1 200px; min-width: 180px; padding: 0.85rem 1rem; border-radius: 16px; border: 1px solid rgba(148, 163, 184, 0.12); background: rgba(255,255,255,0.02);",
+            div { style: "color: var(--text-muted); font-size: 0.74rem; letter-spacing: 0.05em; text-transform: uppercase;", "{label}" }
+            div { style: format!("margin-top: 0.3rem; font-weight: 800; font-size: 1.1rem; color: {};", color), "{pnl_str}" }
+            div { style: "margin-top: 0.25rem; color: rgba(148,163,184,0.7); font-size: 0.78rem;", "{trades} trades · {win_rate:.1}% win" }
+        }
+    }
+}
+
+/// Account-wide performance overview: combines all the user's trading bots
+/// (all-time totals + windowed returns) with the arbitrage engine into one
+/// headline, a per-source split, and monthly / annual return tables.
+fn account_section(
+    _language: Language,
+    account: Option<AccountPerformanceResponse>,
+    arb: Option<PerfMetrics>,
+) -> Element {
+    if account.is_none() && arb.is_none() {
+        return rsx! {
+            div { class: "card", style: format!("margin-bottom: 1.1rem; padding: 1rem 1.25rem; {}", PANEL_STYLE),
+                p { style: "margin: 0; color: var(--text-muted);", "Loading account performance…" }
+            }
+        };
+    }
+
+    let acc = account.unwrap_or_default();
+    let arb = arb.unwrap_or_default();
+
+    // All-time P&L: bot counters never expire and arbitrage PnL is Postgres-
+    // backed (also all-time), so this is a true lifetime figure.
+    let bots_pnl = acc.lifetime.total_pnl;
+    let arb_pnl = arb.total_realized_pnl;
+    let combined_pnl = bots_pnl + arb_pnl;
+    let pnl_color = if combined_pnl >= 0.0 { "#00c896" } else { "#ff7070" };
+
+    // Combined all-time trades + win rate.
+    let total_trades = acc.lifetime.total_trades + arb.closed_trades;
+    let total_wins = acc.lifetime.winning_trades + arb.winning_trades;
+    let combined_win_rate = if total_trades > 0 {
+        total_wins as f64 / total_trades as f64 * 100.0
+    } else {
+        0.0
+    };
+
+    // Return on capital (windowed): sum windowed PnL over summed capital bases.
+    let bot_cap = acc.metrics.capital_base.unwrap_or(0.0);
+    let arb_cap = arb.capital_base.unwrap_or(0.0);
+    let combined_cap = bot_cap + arb_cap;
+    let combined_window_pnl = acc.metrics.total_realized_pnl + arb_pnl;
+    let combined_return = (combined_cap > 0.0).then(|| combined_window_pnl / combined_cap * 100.0);
+
+    // Drawdown is an additive upper bound across independent sleeves.
+    let combined_dd = acc.metrics.max_drawdown + arb.max_drawdown;
+    let combined_dd_pct = (combined_cap > 0.0).then(|| combined_dd / combined_cap * 100.0);
+
+    let monthly = {
+        let mut m = merge_periods(&acc.metrics.monthly, &arb.monthly, Some(combined_cap));
+        // Most recent 12 months, newest first.
+        m.reverse();
+        m.truncate(12);
+        m
+    };
+    let annual = {
+        let mut a = merge_periods(&acc.metrics.annual, &arb.annual, Some(combined_cap));
+        a.reverse();
+        a
+    };
+
+    let active_bots = acc.active_bots;
+    let bot_count = acc.bot_count;
+    let sharpe = acc.metrics.sharpe_ratio;
+
+    rsx! {
+        div { class: "card", style: format!("margin-bottom: 1.25rem; padding: 1.1rem 1.25rem; {}", PANEL_STYLE),
+            div { style: "display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.9rem;",
+                div {
+                    p { style: "margin: 0; color: var(--accent-green); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;", "Account performance" }
+                    h2 { style: "margin: 0.3rem 0 0; color: var(--text-light); font-size: clamp(1.4rem, 2.4vw, 1.9rem);", "Everything you run, combined" }
+                    p { style: "margin: 0.35rem 0 0; color: var(--text-muted); font-size: 0.86rem; max-width: 46rem;", "All trading bots plus the arbitrage engine — lifetime P&L, return on capital, and month-by-month history." }
+                }
+            }
+
+            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem;",
+                { kpi_tile("Total P&L (all-time)", signed_money(combined_pnl), pnl_color, format!("{} bots + arbitrage", bot_count)) }
+                { kpi_tile("Return on capital", fmt_opt_pct(combined_return), if combined_return.unwrap_or(0.0) >= 0.0 { "#00c896" } else { "#ff7070" }, format!("annualized {}", fmt_opt_pct(acc.metrics.annualized_return_pct))) }
+                { kpi_tile("Win rate", format!("{:.1}%", combined_win_rate), "var(--text-light)", format!("{} of {} trades", total_wins, total_trades)) }
+                { kpi_tile("Sharpe (bots)", fmt_opt_ratio(sharpe), "var(--text-light)", "daily, annualized".to_string()) }
+                { kpi_tile("Max drawdown", signed_money(-combined_dd), "#ff7070", fmt_opt_pct(combined_dd_pct.map(|v| -v))) }
+                { kpi_tile("Active bots", format!("{}/{}", active_bots, bot_count), "var(--text-light)", "running now".to_string()) }
+            }
+
+            div { style: "display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.85rem;",
+                { source_card("Trading bots", bots_pnl, acc.lifetime.total_trades, acc.lifetime.win_rate) }
+                { source_card("Arbitrage", arb_pnl, arb.closed_trades, arb.win_rate) }
+            }
+
+            div { style: "display: flex; gap: 0.85rem; flex-wrap: wrap; margin-top: 0.95rem;",
+                { period_table("Monthly returns", monthly) }
+                { period_table("Annual returns", annual) }
+            }
+
+            if combined_cap > 0.0 {
+                p { style: "margin: 0.85rem 0 0; color: rgba(148,163,184,0.6); font-size: 0.76rem;",
+                    "Returns are on deployed capital ≈ ${combined_cap:.0} (configured allocation, else peak capital at risk). Sharpe and drawdown cover the live window; lifetime P&L is the full history." }
+            }
+        }
+    }
+}
+
 fn tiny_metric(label: &'static str, value: String) -> Element {
     rsx! {
         div {
@@ -631,6 +946,19 @@ async fn fetch_analytics_bots() -> Result<Vec<AnalyticsBot>, String> {
 #[cfg(target_arch = "wasm32")]
 async fn fetch_analytics_performance(bot_id: &str) -> Result<AnalyticsPerformanceResponse, String> {
     rest_json("GET", &format!("/api/bots/{bot_id}/performance"), None).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_account_performance() -> Result<AccountPerformanceResponse, String> {
+    rest_json("GET", "/api/account/performance", None).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_arbitrage_metrics() -> Result<PerfMetrics, String> {
+    // Reverse-proxied to the arbitrage container's /api/v1/metrics.
+    let resp: ArbMetricsResponse =
+        rest_json("GET", "/api/arbitrage/api/v1/metrics", None).await?;
+    Ok(resp.metrics)
 }
 
 #[cfg(target_arch = "wasm32")]

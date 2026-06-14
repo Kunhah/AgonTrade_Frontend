@@ -241,6 +241,22 @@ const PAGE_CSS: &str = r#"
     }
     .arb-loadmore:hover:not(:disabled) { border-color: rgba(63, 207, 155, 0.4); color: #fff; }
     .arb-loadmore:disabled { opacity: 0.5; cursor: default; }
+    .arb-num { text-align: right; font-variant-numeric: tabular-nums; }
+    .arb-num.pos { color: var(--accent-green, #3fcf9b); }
+    .arb-num.neg { color: #f76b6b; }
+    .arb-num.flat { color: #c6d2de; }
+    .arb-table tr.bad td { background: rgba(247, 107, 107, 0.06); }
+    .arb-drop {
+        margin-left: 0.4rem;
+        font-size: 0.66rem;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: #f76b6b;
+        border: 1px solid rgba(247, 107, 107, 0.4);
+        border-radius: 999px;
+        padding: 0.02rem 0.4rem;
+    }
 "#;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -337,6 +353,9 @@ fn OverviewTab() -> Element {
             "position lifecycle (net-APR scoring, funding accrual, and exits on funding flip / APR decay / "
             "basis blowout / max hold) with restart-safe persistence."
         }
+
+        // Realized PnL breakdown + projected return + per-pair/-exchange performance.
+        PnlBreakdownPanel {}
     }
 }
 
@@ -547,8 +566,6 @@ fn TradesTab() -> Element {
     let has_more = cursor().is_some() && !at_end;
 
     rsx! {
-        PnlBreakdownPanel {}
-
         h2 { class: "arb-section-h", "Recent trades" }
 
         // Status-filter chips — isolate a single execution status server-side.
@@ -618,21 +635,32 @@ fn TradesTab() -> Element {
 const BREAKDOWN_PAGE_LIMIT: u64 = 200;
 const BREAKDOWN_MAX_PAGES: usize = 20;
 
-/// PnL breakdown panel.
+/// Scope windows shared by every analytics section. Rolling windows off `now`
+/// ("Today" = last 24h — avoids per-timezone midnight math). "all" = no cutoff.
+const ANALYTICS_SCOPES: &[(&str, &str)] = &[
+    ("today", "Today"),
+    ("7d", "7d"),
+    ("30d", "30d"),
+    ("all", "All"),
+];
+
+/// Assets treated as ≈ $1 when valuing free balances into deployed capital.
+const USD_STABLES: &[&str] = &[
+    "USDT", "USDC", "USD", "DAI", "FDUSD", "TUSD", "BUSD", "USDD", "USDP", "PYUSD",
+];
+
+/// Overview analytics panel: realized PnL breakdown by cause, a projected-return
+/// estimate, and per-pair / per-exchange performance — all computed client-side
+/// off ONE fetched trades ledger, filtered by the shared scope toggle.
 ///
-/// Splits the **realized** total (from the trades ledger) into a second row of
-/// stat cards attributed *by cause*, so the operator sees what drove it. Each
-/// non-zero-P&L trade is bucketed — using its `status` and the `from_hold`
-/// flag — into four subtotals that sum back to the realized total:
-///   • Buy-only / Sell-only hedge (the half-fill hedge costs),
-///   • Holding (P&L realized by re-selling a previously-held lot),
-///   • Arbitrage (clean two-leg cross-venue — the fall-through bucket).
-///
-/// Bucketing ORDER MATTERS: the hedge statuses are tested FIRST, then
-/// `from_hold`, then everything else falls through to Arbitrage — so a deferred
-/// resell (also `status == "success"`) isn't miscounted as a clean arbitrage.
+/// Bucketing ORDER MATTERS in the by-cause split: the hedge statuses are tested
+/// FIRST, then `from_hold`, then everything else falls through to Arbitrage — so
+/// a deferred resell (also `status == "success"`) isn't miscounted.
 #[component]
 fn PnlBreakdownPanel() -> Element {
+    // Shared scope toggle for every section below.
+    let mut scope = use_signal(|| "all".to_string());
+
     // Walk the trades ledger back over a bounded number of pages on mount.
     let ledger = use_resource(|| async move {
         let mut collected: Vec<Value> = Vec::new();
@@ -662,31 +690,111 @@ fn PnlBreakdownPanel() -> Element {
         }
     });
 
-    // Bind the read guard to a local so its temporary lives to the end of the
-    // function — `render_breakdown` only borrows `trades` to build owned VNodes.
+    // Live snapshot — only used for the projection denominator (deployed capital
+    // = free balances valued in USD). Absent → projection degrades gracefully.
+    let state = use_resource(|| async move { fetch("/api/arbitrage/api/v1/state").await });
+
     let ledger_read = ledger.read();
-    match ledger_read.as_ref() {
-        Some(Some(trades)) => render_breakdown(trades),
-        Some(None) => rsx!(),
-        None => rsx!( div { class: "arb-empty", "Loading PnL breakdown…" } ),
+    let trades_all = match ledger_read.as_ref() {
+        Some(Some(trades)) => trades,
+        Some(None) => return rsx!(),
+        None => return rsx!( div { class: "arb-empty", "Loading analytics…" } ),
+    };
+
+    // Filter the fetched ledger by the active scope window (client-side; the
+    // endpoint has no `since`). "all" keeps everything.
+    let active = scope();
+    let now = now_ms();
+    let window = scope_window_ms(&active);
+    let trades: Vec<Value> = match window {
+        Some(w) => trades_all
+            .iter()
+            .filter(|t| trade_ts_ms(t).map(|ts| now - ts <= w).unwrap_or(false))
+            .cloned()
+            .collect(),
+        None => trades_all.clone(),
+    };
+    let scope_label = ANALYTICS_SCOPES
+        .iter()
+        .find(|(v, _)| *v == active.as_str())
+        .map(|(_, l)| *l)
+        .unwrap_or("All");
+
+    // One pass over the scoped ledger feeds every section.
+    let breakdown = compute_breakdown(&trades);
+    let state_read = state.read();
+    let capital = state_read
+        .as_ref()
+        .and_then(|opt| opt.as_ref())
+        .and_then(total_capital_usd);
+    let estimate = compute_return_estimate(&trades, breakdown.realized, capital, now);
+    let pair_perf = compute_pair_perf(&trades);
+    let exchange_perf = compute_exchange_perf(&trades);
+
+    rsx! {
+        // Shared scope toggle.
+        div { class: "arb-filters",
+            for (value, label) in ANALYTICS_SCOPES.iter().copied() {
+                button {
+                    class: if active == value { "arb-filter active" } else { "arb-filter" },
+                    onclick: move |_| scope.set(value.to_string()),
+                    "{label}"
+                }
+            }
+        }
+
+        { render_breakdown_section(&breakdown, &estimate, scope_label, capital) }
+
+        section { class: "arb-perf-section",
+            { perf_table(
+                "Performance by pair",
+                "Realized net P&L grouped by pair, worst-first — net-negative pairs are removal candidates. Return % is each pair's share of whole-book return (same capital denominator), not an isolated per-pair ROI.",
+                &pair_perf,
+                capital,
+                "Pair",
+            ) }
+        }
+
+        section { class: "arb-perf-section",
+            { perf_table(
+                "Performance by exchange",
+                "Each trade is credited to BOTH the venue it buys on and the venue it sells on (participation), so these nets intentionally don't sum to the realized total.",
+                &exchange_perf,
+                capital,
+                "Exchange",
+            ) }
+        }
     }
 }
 
-/// Tally a realized ledger into the realized total plus the four by-cause
-/// subtotals (each a USD value + a count), then render the composition cards.
-fn render_breakdown(trades: &[Value]) -> Element {
-    let mut realized = 0.0_f64;
-    let mut realized_count = 0u32;
+/// By-cause subtotals of a scoped realized ledger. The four cause buckets sum
+/// back to `realized` exactly (only non-zero-P&L rows are counted).
+struct Breakdown {
+    realized: f64,
+    realized_count: u32,
+    arb_usd: f64,
+    arb_count: u32,
+    hold_usd: f64,
+    hold_count: u32,
+    buy_hedge_usd: f64,
+    buy_hedge_count: u32,
+    sell_hedge_usd: f64,
+    sell_hedge_count: u32,
+}
 
-    let mut arb_usd = 0.0;
-    let mut arb_count = 0u32;
-    let mut hold_usd = 0.0;
-    let mut hold_count = 0u32;
-    let mut buy_hedge_usd = 0.0;
-    let mut buy_hedge_count = 0u32;
-    let mut sell_hedge_usd = 0.0;
-    let mut sell_hedge_count = 0u32;
-
+fn compute_breakdown(trades: &[Value]) -> Breakdown {
+    let mut b = Breakdown {
+        realized: 0.0,
+        realized_count: 0,
+        arb_usd: 0.0,
+        arb_count: 0,
+        hold_usd: 0.0,
+        hold_count: 0,
+        buy_hedge_usd: 0.0,
+        buy_hedge_count: 0,
+        sell_hedge_usd: 0.0,
+        sell_hedge_count: 0,
+    };
     for trade in trades {
         // Only non-zero realized-P&L rows count, so the buckets sum to the
         // realized total exactly (matches the source's win/loss split).
@@ -694,26 +802,36 @@ fn render_breakdown(trades: &[Value]) -> Element {
         if pnl == 0.0 {
             continue;
         }
-        realized += pnl;
-        realized_count += 1;
+        b.realized += pnl;
+        b.realized_count += 1;
 
         // ORDER MATTERS: hedge statuses first, then from-hold, then arbitrage.
         let status = str_field(trade, "status");
         if status == "buy_only_hedged" {
-            buy_hedge_usd += pnl;
-            buy_hedge_count += 1;
+            b.buy_hedge_usd += pnl;
+            b.buy_hedge_count += 1;
         } else if status == "sell_only_hedged" {
-            sell_hedge_usd += pnl;
-            sell_hedge_count += 1;
+            b.sell_hedge_usd += pnl;
+            b.sell_hedge_count += 1;
         } else if from_hold(trade) {
-            hold_usd += pnl;
-            hold_count += 1;
+            b.hold_usd += pnl;
+            b.hold_count += 1;
         } else {
-            arb_usd += pnl;
-            arb_count += 1;
+            b.arb_usd += pnl;
+            b.arb_count += 1;
         }
     }
+    b
+}
 
+/// Render the PnL-breakdown section (composition + by-cause cards) with the
+/// projected-return block appended inside it.
+fn render_breakdown_section(
+    b: &Breakdown,
+    estimate: &Option<ReturnEstimate>,
+    scope_label: &str,
+    capital: Option<f64>,
+) -> Element {
     rsx! {
         h2 { class: "arb-section-h", "PnL breakdown" }
         p { class: "arb-sub",
@@ -722,18 +840,409 @@ fn render_breakdown(trades: &[Value]) -> Element {
             "buckets sum back to the realized total."
         }
 
-        // Composition row: the realized total (the panel's anchor figure).
         div { class: "arb-stat-grid",
-            { stat_card("Realized (trades)", realized, Some(realized_count), "post-fee, actual size") }
+            { stat_card("Realized (trades)", b.realized, Some(b.realized_count), "post-fee, actual size") }
+        }
+        div { class: "arb-stat-grid",
+            { stat_card("Arbitrage", b.arb_usd, Some(b.arb_count), "clean two-leg cross-venue") }
+            { stat_card("Holding", b.hold_usd, Some(b.hold_count), "resold from a held lot") }
+            { stat_card("Buy-only hedge", b.buy_hedge_usd, Some(b.buy_hedge_count), "buy filled, sell missed") }
+            { stat_card("Sell-only hedge", b.sell_hedge_usd, Some(b.sell_hedge_count), "sell filled, buy missed") }
         }
 
-        // Second row: the realized total decomposed by cause.
-        div { class: "arb-stat-grid",
-            { stat_card("Arbitrage", arb_usd, Some(arb_count), "clean two-leg cross-venue") }
-            { stat_card("Holding", hold_usd, Some(hold_count), "resold from a held lot") }
-            { stat_card("Buy-only hedge", buy_hedge_usd, Some(buy_hedge_count), "buy filled, sell missed") }
-            { stat_card("Sell-only hedge", sell_hedge_usd, Some(sell_hedge_count), "sell filled, buy missed") }
+        { render_projection(estimate, scope_label, capital) }
+    }
+}
+
+/// Linear extrapolation of the window's realized net P&L to a daily / monthly /
+/// yearly rate off current deployed capital. `None` when capital ≤ 0 or there
+/// are no realized trades; the day/month/year cards show "—" under ~1h.
+struct ReturnEstimate {
+    period_pct: f64,
+    daily_pct: Option<f64>,
+    monthly_pct: Option<f64>,
+    yearly_pct: Option<f64>,
+    trades: u32,
+    elapsed_days: f64,
+}
+
+fn compute_return_estimate(
+    trades: &[Value],
+    net_usd: f64,
+    capital: Option<f64>,
+    now: f64,
+) -> Option<ReturnEstimate> {
+    let capital = capital?;
+    if capital <= 0.0 {
+        return None;
+    }
+    // Count realized rows + find the earliest scored trade in the window.
+    let mut count = 0u32;
+    let mut earliest: Option<f64> = None;
+    for t in trades {
+        let Some(pnl) = trade_pnl(t) else { continue };
+        if pnl == 0.0 {
+            continue;
         }
+        count += 1;
+        if let Some(ts) = trade_ts_ms(t) {
+            earliest = Some(earliest.map_or(ts, |e| e.min(ts)));
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    let period_pct = net_usd / capital * 100.0;
+    // Real accrual span = now − earliest scored trade (captures idle time too).
+    let elapsed_days = match earliest {
+        Some(e) if now > e => (now - e) / 86_400_000.0,
+        _ => 0.0,
+    };
+    // Under ~1h of history the rate is meaningless — show the period only.
+    let (daily, monthly, yearly) = if elapsed_days >= 1.0 / 24.0 {
+        let d = period_pct / elapsed_days;
+        (Some(d), Some(d * 30.0), Some(d * 365.0))
+    } else {
+        (None, None, None)
+    };
+    Some(ReturnEstimate {
+        period_pct,
+        daily_pct: daily,
+        monthly_pct: monthly,
+        yearly_pct: yearly,
+        trades: count,
+        elapsed_days,
+    })
+}
+
+fn render_projection(
+    estimate: &Option<ReturnEstimate>,
+    scope_label: &str,
+    capital: Option<f64>,
+) -> Element {
+    match estimate {
+        Some(e) => rsx! {
+            h3 { class: "arb-section-h", "Projected return (estimate)" }
+            p { class: "arb-sub",
+                "Linear (not compounded) extrapolation of this window's realized net P&L off current "
+                "deployed capital. Based on {e.trades} trades over ≈{format_span(e.elapsed_days)}. "
+                "Short windows are noisy and exclude held/unrealized P&L."
+            }
+            div { class: "arb-stat-grid",
+                { pct_card(&format!("Return ({scope_label})"), Some(e.period_pct), "realized ÷ capital") }
+                { pct_card("≈ Per day", e.daily_pct, "period ÷ days") }
+                { pct_card("≈ Per month (est.)", e.monthly_pct, "× 30 days") }
+                { pct_card("≈ Per year (est.)", e.yearly_pct, "× 365 days") }
+            }
+        },
+        None => {
+            let reason = match capital {
+                None => "live balances are unavailable, so deployed capital can't be measured",
+                Some(c) if c <= 0.0 => "deployed capital is zero",
+                _ => "there are no realized trades in this window yet",
+            };
+            rsx! {
+                h3 { class: "arb-section-h", "Projected return (estimate)" }
+                p { class: "arb-note", "Projection unavailable — {reason}. (Projections also exclude held/unrealized P&L.)" }
+            }
+        }
+    }
+}
+
+/// One realized-performance group (a pair or a venue).
+struct PerfRow {
+    name: String,
+    net_usd: f64,
+    wins: u32,
+    losses: u32,
+    count: u32,
+}
+
+#[derive(Default)]
+struct PerfAccum {
+    net: f64,
+    wins: u32,
+    losses: u32,
+    count: u32,
+}
+
+impl PerfAccum {
+    fn add(&mut self, pnl: f64) {
+        self.net += pnl;
+        self.count += 1;
+        if pnl > 0.0 {
+            self.wins += 1;
+        } else if pnl < 0.0 {
+            self.losses += 1;
+        }
+    }
+}
+
+fn accum_to_rows(map: std::collections::HashMap<String, PerfAccum>) -> Vec<PerfRow> {
+    let mut rows: Vec<PerfRow> = map
+        .into_iter()
+        .map(|(name, a)| PerfRow {
+            name,
+            net_usd: a.net,
+            wins: a.wins,
+            losses: a.losses,
+            count: a.count,
+        })
+        .collect();
+    // Worst-first so removal candidates surface at the top.
+    rows.sort_by(|a, b| {
+        a.net_usd
+            .partial_cmp(&b.net_usd)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    rows
+}
+
+/// Group the realized ledger by `symbol` — one bucket per pair so the nets
+/// reconcile with the realized total.
+fn compute_pair_perf(trades: &[Value]) -> Vec<PerfRow> {
+    let mut map: std::collections::HashMap<String, PerfAccum> = std::collections::HashMap::new();
+    for t in trades {
+        let Some(pnl) = trade_pnl(t) else { continue };
+        if pnl == 0.0 {
+            continue;
+        }
+        let symbol = str_field(t, "symbol");
+        if symbol.is_empty() {
+            continue;
+        }
+        map.entry(symbol).or_default().add(pnl);
+    }
+    accum_to_rows(map)
+}
+
+/// Group the realized ledger by venue, crediting each trade to BOTH its buy and
+/// sell venue (participation attribution). A same-venue guard avoids counting
+/// one exchange twice on a single trade — so the nets don't sum to the total.
+fn compute_exchange_perf(trades: &[Value]) -> Vec<PerfRow> {
+    let mut map: std::collections::HashMap<String, PerfAccum> = std::collections::HashMap::new();
+    for t in trades {
+        let Some(pnl) = trade_pnl(t) else { continue };
+        if pnl == 0.0 {
+            continue;
+        }
+        let buy = str_field(t, "buy_exchange");
+        let sell = str_field(t, "sell_exchange");
+        if !buy.is_empty() {
+            map.entry(buy.clone()).or_default().add(pnl);
+        }
+        if !sell.is_empty() && sell != buy {
+            map.entry(sell).or_default().add(pnl);
+        }
+    }
+    accum_to_rows(map)
+}
+
+/// Render a performance table (pair or exchange). Net-negative rows are tinted
+/// and tagged "drop?". `Return %` (when capital is known) is the group's share
+/// of whole-book return.
+fn perf_table(
+    title: &str,
+    caption: &str,
+    rows: &[PerfRow],
+    capital: Option<f64>,
+    name_header: &str,
+) -> Element {
+    if rows.is_empty() {
+        return rsx! {
+            h3 { class: "arb-section-h", "{title}" }
+            div { class: "arb-empty", "No realized trades in this window yet." }
+        };
+    }
+    rsx! {
+        h3 { class: "arb-section-h", "{title}" }
+        p { class: "arb-sub", "{caption}" }
+        table { class: "arb-table",
+            thead { tr {
+                th { "{name_header}" }
+                th { class: "arb-num", "Net" }
+                th { class: "arb-num", "Win rate" }
+                th { class: "arb-num", "Return %" }
+                th { class: "arb-num", "Trades" }
+            } }
+            tbody {
+                for r in rows.iter() {
+                    { perf_row(r, capital) }
+                }
+            }
+        }
+    }
+}
+
+fn perf_row(r: &PerfRow, capital: Option<f64>) -> Element {
+    let bad = r.net_usd < 0.0;
+    let tone = if r.net_usd > 0.0 {
+        "pos"
+    } else if r.net_usd < 0.0 {
+        "neg"
+    } else {
+        "flat"
+    };
+    let win_rate = if r.count > 0 {
+        r.wins as f64 / r.count as f64 * 100.0
+    } else {
+        0.0
+    };
+    let return_pct = capital
+        .filter(|c| *c > 0.0)
+        .map(|c| format_signed_pct(r.net_usd / c * 100.0))
+        .unwrap_or_else(|| "—".to_string());
+    rsx! {
+        tr { class: if bad { "bad" } else { "" },
+            td {
+                "{r.name}"
+                if bad { span { class: "arb-drop", "drop?" } }
+            }
+            td { class: "arb-num {tone}", { format_signed_usd(r.net_usd) } }
+            td { class: "arb-num", { format!("{win_rate:.0}% ({}/{})", r.wins, r.count) } }
+            td { class: "arb-num", "{return_pct}" }
+            td { class: "arb-num", "{r.count}" }
+        }
+    }
+}
+
+/// A percent stat card (sibling of `stat_card`). `None` → "—".
+fn pct_card(label: &str, value: Option<f64>, hint: &str) -> Element {
+    let (tone, text) = match value {
+        Some(v) if v > 0.0 => ("sv pos", format_signed_pct(v)),
+        Some(v) if v < 0.0 => ("sv neg", format_signed_pct(v)),
+        Some(_) => ("sv flat", "+0.00%".to_string()),
+        None => ("sv flat", "—".to_string()),
+    };
+    rsx! {
+        div { class: "arb-stat",
+            p { class: "sl", "{label}" }
+            div { class: "{tone}", "{text}" }
+            p { class: "sh", "{hint}" }
+        }
+    }
+}
+
+fn format_signed_usd(v: f64) -> String {
+    let sign = if v >= 0.0 { "+" } else { "−" };
+    format!("{sign}${:.2}", v.abs())
+}
+
+fn format_signed_pct(v: f64) -> String {
+    let sign = if v >= 0.0 { "+" } else { "−" };
+    format!("{sign}{:.2}%", v.abs())
+}
+
+/// "≈X days" / "≈Xh" basis label for the projection.
+fn format_span(days: f64) -> String {
+    if days < 1.0 {
+        format!("{:.1}h", days * 24.0)
+    } else {
+        format!("{days:.1} days")
+    }
+}
+
+/// Scope window length in ms, or `None` for "all" (no cutoff).
+fn scope_window_ms(scope: &str) -> Option<f64> {
+    match scope {
+        "today" => Some(86_400_000.0),
+        "7d" => Some(7.0 * 86_400_000.0),
+        "30d" => Some(30.0 * 86_400_000.0),
+        _ => None,
+    }
+}
+
+fn is_usd_stable(asset: &str) -> bool {
+    USD_STABLES.iter().any(|s| s.eq_ignore_ascii_case(asset))
+}
+
+/// Current wall-clock in ms since epoch. Browser-only; on native/SSR the panel
+/// never renders real data (fetch parks), so 0.0 is fine there.
+#[cfg(target_arch = "wasm32")]
+fn now_ms() -> f64 {
+    js_sys::Date::now()
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn now_ms() -> f64 {
+    0.0
+}
+
+/// Parse an RFC3339 timestamp string to ms since epoch via the browser's
+/// `Date.parse`. `None` on a non-wasm build or an unparseable string.
+#[cfg(target_arch = "wasm32")]
+fn parse_iso_ms(s: &str) -> Option<f64> {
+    let v = js_sys::Date::parse(s);
+    if v.is_nan() {
+        None
+    } else {
+        Some(v)
+    }
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn parse_iso_ms(_s: &str) -> Option<f64> {
+    None
+}
+
+/// A trade's timestamp (ms since epoch), preferring `detected_at` and falling
+/// back to `recorded_at`.
+fn trade_ts_ms(row: &Value) -> Option<f64> {
+    row.get("detected_at")
+        .and_then(|v| v.as_str())
+        .and_then(parse_iso_ms)
+        .or_else(|| {
+            row.get("recorded_at")
+                .and_then(|v| v.as_str())
+                .and_then(parse_iso_ms)
+        })
+}
+
+/// Deployed capital = sum of free balances across the bot's exchanges, valued
+/// in USD: stablecoins at $1, everything else via a USD-quoted snapshot quote.
+/// Assets with no USD price are skipped (best-effort). `None` if nothing could
+/// be valued. NOTE: there is no stored "deployed capital" field — this live
+/// free-balance total drifts as balances move and counts idle funds; swap in a
+/// configured figure here if one is ever added.
+fn total_capital_usd(state: &Value) -> Option<f64> {
+    let exchanges = state.get("exchanges")?.as_array()?;
+    // BASE → USD price from any USD-quoted quote (first wins).
+    let mut price: std::collections::HashMap<String, f64> = std::collections::HashMap::new();
+    if let Some(quotes) = state.get("quotes").and_then(|q| q.as_array()) {
+        for q in quotes {
+            let sym = str_field(q, "symbol");
+            let Some((base, quote)) = sym.split_once('/') else { continue };
+            if !is_usd_stable(quote) {
+                continue;
+            }
+            if let Some(bid) = num_opt(q, "best_bid") {
+                if bid > 0.0 {
+                    price.entry(base.to_uppercase()).or_insert(bid);
+                }
+            }
+        }
+    }
+    let mut total = 0.0_f64;
+    let mut valued_any = false;
+    for ex in exchanges {
+        let Some(balances) = ex.get("balances").and_then(|b| b.as_array()) else { continue };
+        for bal in balances {
+            let asset = str_field(bal, "asset");
+            let free = match num_opt(bal, "free") {
+                Some(f) if f > 0.0 => f,
+                _ => continue,
+            };
+            if is_usd_stable(&asset) {
+                total += free;
+                valued_any = true;
+            } else if let Some(p) = price.get(&asset.to_uppercase()) {
+                total += free * p;
+                valued_any = true;
+            }
+        }
+    }
+    if valued_any && total > 0.0 {
+        Some(total)
+    } else {
+        None
     }
 }
 
