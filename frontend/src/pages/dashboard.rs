@@ -8752,7 +8752,29 @@ async fn fetch_public_leaders() -> Result<Vec<PublicLeader>, String> {
     if bytes.iter().all(|b| b.is_ascii_whitespace()) {
         return Ok(Vec::new());
     }
-    serde_json::from_slice(&bytes).map_err(|e| format!("{e}"))
+    match serde_json::from_slice::<Vec<PublicLeader>>(&bytes) {
+        Ok(items) => Ok(items),
+        Err(err) => {
+            // A 2xx response that isn't a JSON array — e.g. the SPA HTML
+            // fallback or an upstream error page when the request doesn't
+            // reach the bot route — must NOT crash this non-critical section
+            // with a raw parse error ("expected value at line 1 column 1").
+            // The desired state here is simply "no strategies", so degrade to
+            // the honest empty state and log the cause for diagnosis.
+            #[cfg(target_arch = "wasm32")]
+            {
+                let preview = String::from_utf8_lossy(&bytes[..bytes.len().min(120)]);
+                web_sys::console::warn_1(
+                    &format!(
+                        "fetch_public_leaders: non-JSON response ({} bytes) — showing empty state. err={err}; first bytes={preview:?}",
+                        bytes.len()
+                    )
+                    .into(),
+                );
+            }
+            Ok(Vec::new())
+        }
+    }
 }
 
 /// rust_decimal serializes via Display (string) by default; the backend
