@@ -95,14 +95,28 @@ impl FrontendGrpcService {
 #[tonic::async_trait]
 impl FrontendService for FrontendGrpcService {
     async fn proxy(&self, req: Request<ProxyRequest>) -> Result<Response<ProxyResponse>, Status> {
-        let token = Self::extract_token(req.metadata())?;
-        validate_access_token(&token)
-            .map_err(|e| Status::unauthenticated(format!("invalid token: {e}")))?;
-
         let metadata = req.metadata().clone();
         let payload = req.into_inner();
         let method = Self::normalize_method(&payload.method)?;
         let path = Self::sanitize_path(&payload.path)?;
+
+        // Public, read-only endpoints are served to logged-out visitors on public
+        // pages (the strategy catalog, public market data, fee/tier info), so they
+        // must NOT require a session token — otherwise the Trading Presets page and
+        // the strategy picker show "couldn't load" for anyone not signed in.
+        // Everything else still requires a valid access token.
+        let is_public_get = method == reqwest::Method::GET
+            && (path.starts_with("/api/strategy-library")
+                || path.starts_with("/api/public/")
+                || path == "/api/fees"
+                || path.starts_with("/api/tiers")
+                || path == "/health");
+        if !is_public_get {
+            let token = Self::extract_token(&metadata)?;
+            validate_access_token(&token)
+                .map_err(|e| Status::unauthenticated(format!("invalid token: {e}")))?;
+        }
+
         let url = format!("{}{}", self.base_url.trim_end_matches('/'), path);
 
         let mut builder = self.client.request(method, url);
