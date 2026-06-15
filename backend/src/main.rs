@@ -1385,6 +1385,11 @@ async fn main() {
         .route("/api/sniper/{id}", get(proxy_sniper_get))
         .route("/api/sniper/{id}", put(proxy_sniper_update))
         .route("/api/sniper/{id}", delete(proxy_sniper_delete))
+        // Curated strategy library (public, read-only) — proxied so the
+        // same-origin fetch from the strategy picker / Trading Presets page gets
+        // the catalog instead of falling through to the SPA (which returned HTML
+        // and showed "couldn't load the built-in strategies").
+        .route("/api/strategy-library", get(proxy_strategy_library))
         // Swaps (public)
         .route("/api/public/tokens", get(proxy_public_tokens))
         .route("/api/public/prices", get(proxy_public_prices))
@@ -5562,6 +5567,16 @@ async fn proxy_sniper_delete(
 }
 
 // Public trading info
+async fn proxy_strategy_library(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+) -> Result<Json<Value>, StatusCode> {
+    api_client
+        .get_public_json("/api/strategy-library")
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
 async fn proxy_public_tokens(
     Extension(api_client): Extension<Arc<ApiClient>>,
 ) -> Result<Json<Value>, StatusCode> {
