@@ -2,7 +2,7 @@
 use dioxus::prelude::*;
 use serde::Deserialize;
 
-use crate::i18n::Language;
+use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, copy_trading_seo};
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
@@ -144,152 +144,6 @@ fn format_usd(value: f64) -> String {
     }
 }
 
-fn copy_trading_text(lang: Language, key: &'static str) -> &'static str {
-    match lang {
-        Language::EnUs => match key {
-            "hero.eyebrow" => "Copy Trading",
-            "hero.title" => "Copy real top traders",
-            "hero.intro" => "Mirror live lead traders from real exchanges (OKX / Bitget) straight into your own account. Your funds stay on your exchange — we never custody money. Copies are polling-based (not millisecond-latency HFT), and every new copy starts in simulation by default so you can watch it before going live.",
-            "disclaimer" => "\u{26a0} Copy trading involves real risk and past performance does not guarantee future results. Bitget live execution is not yet available (simulation only) — only OKX supports live mirroring today.",
-            "filter.all" => "All",
-            "leaders.loading" => "Loading lead traders...",
-            "leaders.empty" => "No lead traders available right now. Try a different exchange filter.",
-            "leader.view_profile" => "View profile \u{2197}",
-            "leader.roi" => "ROI",
-            "leader.win_rate" => "Win rate",
-            "leader.max_dd" => "Max DD",
-            "leader.aum" => "AUM",
-            "leader.followers" => "Followers",
-            "leader.trade_days" => "Trade days",
-            "leader.score" => "Score",
-            "leader.markets" => "Markets: ",
-            "leader.copy" => "Copy this trader",
-            "subs.title" => "Your copy subscriptions",
-            "subs.empty" => "You're not copying any traders yet. Pick a lead trader above and click \u{201c}Copy this trader\u{201d}.",
-            "dialog.intro_suffix" => ". Trades from this leader will mirror into your account based on the settings below.",
-            "dialog.copy_mode" => "Copy mode",
-            "dialog.mode.fixed" => "Fixed notional (USD per position)",
-            "dialog.mode.proportional" => "Proportional (multiplier)",
-            "dialog.alloc.multiplier" => "Multiplier (e.g. 0.01)",
-            "dialog.alloc.usd" => "USD per position",
-            "dialog.max_notional" => "Max notional / trade",
-            "dialog.leverage_cap" => "Leverage cap",
-            "dialog.max_open" => "Max open positions",
-            "dialog.optional" => "optional",
-            "dialog.sim_mode" => "Simulation mode (recommended) — no real orders are placed",
-            "dialog.live_mode" => "Live mode — real orders will be placed on your exchange",
-            "dialog.credential_label" => "Exchange credential ID (UUID, same venue as leader)",
-            "dialog.credential_placeholder" => "e.g. 123e4567-e89b-12d3-a456-426614174000",
-            "dialog.credential_hint" => "Live mirroring requires a stored exchange credential on the same venue as this leader. Bitget live execution is not yet available.",
-            "dialog.cancel" => "Cancel",
-            "dialog.start" => "Start copying",
-            "dialog.need_credential" => "Live mode needs a stored exchange credential ID (UUID).",
-            "dialog.submitting" => "Submitting...",
-            "dialog.created" => "Copy subscription created. See it below.",
-            "dialog.failed_prefix" => "Failed: ",
-            "row.remove_failed_prefix" => "Remove failed: ",
-            "row.remove" => "Remove",
-            "row.removing" => "Removing...",
-            "row.mirrored" => "mirrored",
-            _ => key,
-        },
-        Language::PtBr => match key {
-            "hero.eyebrow" => "Copy Trading",
-            "hero.title" => "Copie os melhores traders reais",
-            "hero.intro" => "Espelhe traders lideres ao vivo de corretoras reais (OKX / Bitget) diretamente na sua propria conta. Seus fundos permanecem na sua corretora — nunca custodiamos dinheiro. As copias sao baseadas em polling (nao HFT de latencia em milissegundos), e toda nova copia comeca em simulacao por padrao para que voce possa observar antes de ir ao vivo.",
-            "disclaimer" => "\u{26a0} O copy trading envolve risco real e o desempenho passado nao garante resultados futuros. A execucao ao vivo da Bitget ainda nao esta disponivel (apenas simulacao) — somente a OKX suporta espelhamento ao vivo hoje.",
-            "filter.all" => "Todas",
-            "leaders.loading" => "Carregando traders lideres...",
-            "leaders.empty" => "Nenhum trader lider disponivel no momento. Tente outro filtro de corretora.",
-            "leader.view_profile" => "Ver perfil \u{2197}",
-            "leader.roi" => "ROI",
-            "leader.win_rate" => "Taxa de acerto",
-            "leader.max_dd" => "Drawdown max.",
-            "leader.aum" => "AUM",
-            "leader.followers" => "Seguidores",
-            "leader.trade_days" => "Dias operando",
-            "leader.score" => "Pontuacao",
-            "leader.markets" => "Mercados: ",
-            "leader.copy" => "Copiar este trader",
-            "subs.title" => "Suas assinaturas de copia",
-            "subs.empty" => "Voce ainda nao esta copiando nenhum trader. Escolha um trader lider acima e clique em \u{201c}Copiar este trader\u{201d}.",
-            "dialog.intro_suffix" => ". As operacoes deste lider serao espelhadas na sua conta com base nas configuracoes abaixo.",
-            "dialog.copy_mode" => "Modo de copia",
-            "dialog.mode.fixed" => "Notional fixo (USD por posicao)",
-            "dialog.mode.proportional" => "Proporcional (multiplicador)",
-            "dialog.alloc.multiplier" => "Multiplicador (ex.: 0,01)",
-            "dialog.alloc.usd" => "USD por posicao",
-            "dialog.max_notional" => "Notional max. / operacao",
-            "dialog.leverage_cap" => "Limite de alavancagem",
-            "dialog.max_open" => "Posicoes abertas max.",
-            "dialog.optional" => "opcional",
-            "dialog.sim_mode" => "Modo simulacao (recomendado) — nenhuma ordem real e enviada",
-            "dialog.live_mode" => "Modo ao vivo — ordens reais serao enviadas na sua corretora",
-            "dialog.credential_label" => "ID de credencial da corretora (UUID, mesma corretora do lider)",
-            "dialog.credential_placeholder" => "ex.: 123e4567-e89b-12d3-a456-426614174000",
-            "dialog.credential_hint" => "O espelhamento ao vivo exige uma credencial de corretora armazenada na mesma corretora deste lider. A execucao ao vivo da Bitget ainda nao esta disponivel.",
-            "dialog.cancel" => "Cancelar",
-            "dialog.start" => "Comecar a copiar",
-            "dialog.need_credential" => "O modo ao vivo precisa de um ID de credencial da corretora armazenado (UUID).",
-            "dialog.submitting" => "Enviando...",
-            "dialog.created" => "Assinatura de copia criada. Veja abaixo.",
-            "dialog.failed_prefix" => "Falhou: ",
-            "row.remove_failed_prefix" => "Falha ao remover: ",
-            "row.remove" => "Remover",
-            "row.removing" => "Removendo...",
-            "row.mirrored" => "espelhadas",
-            _ => copy_trading_text(Language::EnUs, key),
-        },
-        Language::Es => match key {
-            "hero.eyebrow" => "Copy Trading",
-            "hero.title" => "Copia a los mejores traders reales",
-            "hero.intro" => "Replica traders lideres en vivo de exchanges reales (OKX / Bitget) directamente en tu propia cuenta. Tus fondos permanecen en tu exchange — nunca custodiamos dinero. Las copias se basan en sondeo (no HFT de latencia de milisegundos), y cada nueva copia empieza en simulacion por defecto para que puedas observarla antes de pasar a vivo.",
-            "disclaimer" => "\u{26a0} El copy trading implica riesgo real y el rendimiento pasado no garantiza resultados futuros. La ejecucion en vivo de Bitget aun no esta disponible (solo simulacion) — solo OKX admite replica en vivo hoy.",
-            "filter.all" => "Todos",
-            "leaders.loading" => "Cargando traders lideres...",
-            "leaders.empty" => "No hay traders lideres disponibles ahora mismo. Prueba con otro filtro de exchange.",
-            "leader.view_profile" => "Ver perfil \u{2197}",
-            "leader.roi" => "ROI",
-            "leader.win_rate" => "Tasa de acierto",
-            "leader.max_dd" => "Drawdown max.",
-            "leader.aum" => "AUM",
-            "leader.followers" => "Seguidores",
-            "leader.trade_days" => "Dias operando",
-            "leader.score" => "Puntuacion",
-            "leader.markets" => "Mercados: ",
-            "leader.copy" => "Copiar a este trader",
-            "subs.title" => "Tus suscripciones de copia",
-            "subs.empty" => "Aun no estas copiando a ningun trader. Elige un trader lider arriba y haz clic en \u{201c}Copiar a este trader\u{201d}.",
-            "dialog.intro_suffix" => ". Las operaciones de este lider se replicaran en tu cuenta segun la configuracion de abajo.",
-            "dialog.copy_mode" => "Modo de copia",
-            "dialog.mode.fixed" => "Notional fijo (USD por posicion)",
-            "dialog.mode.proportional" => "Proporcional (multiplicador)",
-            "dialog.alloc.multiplier" => "Multiplicador (p. ej. 0,01)",
-            "dialog.alloc.usd" => "USD por posicion",
-            "dialog.max_notional" => "Notional max. / operacion",
-            "dialog.leverage_cap" => "Limite de apalancamiento",
-            "dialog.max_open" => "Posiciones abiertas max.",
-            "dialog.optional" => "opcional",
-            "dialog.sim_mode" => "Modo simulacion (recomendado) — no se envian ordenes reales",
-            "dialog.live_mode" => "Modo en vivo — se enviaran ordenes reales en tu exchange",
-            "dialog.credential_label" => "ID de credencial del exchange (UUID, mismo exchange que el lider)",
-            "dialog.credential_placeholder" => "p. ej. 123e4567-e89b-12d3-a456-426614174000",
-            "dialog.credential_hint" => "La replica en vivo requiere una credencial de exchange almacenada en el mismo exchange que este lider. La ejecucion en vivo de Bitget aun no esta disponible.",
-            "dialog.cancel" => "Cancelar",
-            "dialog.start" => "Empezar a copiar",
-            "dialog.need_credential" => "El modo en vivo necesita un ID de credencial del exchange almacenado (UUID).",
-            "dialog.submitting" => "Enviando...",
-            "dialog.created" => "Suscripcion de copia creada. Mirala abajo.",
-            "dialog.failed_prefix" => "Fallo: ",
-            "row.remove_failed_prefix" => "Fallo al eliminar: ",
-            "row.remove" => "Eliminar",
-            "row.removing" => "Eliminando...",
-            "row.mirrored" => "replicadas",
-            _ => copy_trading_text(Language::EnUs, key),
-        },
-    }
-}
-
 #[component]
 pub fn CopyTradingPage(lang: Language) -> Element {
     let language = lang;
@@ -350,22 +204,22 @@ pub fn CopyTradingPage(lang: Language) -> Element {
             // Hero
             div { style: "margin-bottom: 1.5rem;",
                 span { style: "display: inline-block; padding: 0.25rem 0.65rem; border: 1px solid rgba(0,182,133,0.45); color: #9ef8c7; border-radius: 999px; font-size: 0.75rem; letter-spacing: 0.04em; text-transform: uppercase;",
-                    { copy_trading_text(language, "hero.eyebrow") }
+                    { t(language, "copy_trading.hero.eyebrow") }
                 }
-                h1 { style: "margin: 0.5rem 0 0.25rem; font-size: 1.85rem;", { copy_trading_text(language, "hero.title") } }
+                h1 { style: "margin: 0.5rem 0 0.25rem; font-size: 1.85rem;", { t(language, "copy_trading.hero.title") } }
                 p { style: "margin: 0; color: var(--text-muted); max-width: 65ch; line-height: 1.6;",
-                    { copy_trading_text(language, "hero.intro") }
+                    { t(language, "copy_trading.hero.intro") }
                 }
             }
 
             // Disclaimer
             div { style: "margin-bottom: 1.5rem; padding: 0.85rem 1rem; border-radius: 10px; border: 1px solid rgba(251,191,36,0.32); background: rgba(251,191,36,0.08); color: #fde68a; font-size: 0.84rem; line-height: 1.55;",
-                { copy_trading_text(language, "disclaimer") }
+                { t(language, "copy_trading.disclaimer") }
             }
 
             // Exchange filter
             div { style: "display: flex; gap: 0.5rem; margin: 1rem 0; flex-wrap: wrap;",
-                FilterButton { label: copy_trading_text(language, "filter.all").to_string(), active: active_filter == ExchangeFilter::All, on_click: move |_| filter.set(ExchangeFilter::All) }
+                FilterButton { label: t(language, "copy_trading.filter.all").to_string(), active: active_filter == ExchangeFilter::All, on_click: move |_| filter.set(ExchangeFilter::All) }
                 FilterButton { label: "OKX", active: active_filter == ExchangeFilter::Okx, on_click: move |_| filter.set(ExchangeFilter::Okx) }
                 FilterButton { label: "Bitget", active: active_filter == ExchangeFilter::Bitget, on_click: move |_| filter.set(ExchangeFilter::Bitget) }
             }
@@ -374,11 +228,11 @@ pub fn CopyTradingPage(lang: Language) -> Element {
             section { style: "display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));",
                 if is_loading {
                     div { style: "grid-column: 1 / -1; color: var(--text-muted); padding: 2rem; text-align: center;",
-                        { copy_trading_text(language, "leaders.loading") }
+                        { t(language, "copy_trading.leaders.loading") }
                     }
                 } else if leader_list.is_empty() {
                     div { style: "grid-column: 1 / -1; color: var(--text-muted); padding: 2rem; text-align: center;",
-                        { copy_trading_text(language, "leaders.empty") }
+                        { t(language, "copy_trading.leaders.empty") }
                     }
                 } else {
                     for leader in leader_list.iter() {
@@ -413,10 +267,10 @@ pub fn CopyTradingPage(lang: Language) -> Element {
 
             // Subscriptions section
             section { style: "margin-top: 2.5rem;",
-                h2 { style: "margin: 0 0 0.75rem; font-size: 1.25rem;", { copy_trading_text(language, "subs.title") } }
+                h2 { style: "margin: 0 0 0.75rem; font-size: 1.25rem;", { t(language, "copy_trading.subs.title") } }
                 if sub_list.is_empty() {
                     div { style: "padding: 1.25rem; border: 1px dashed rgba(148,163,184,0.25); border-radius: 12px; color: var(--text-muted); font-size: 0.9rem;",
-                        { copy_trading_text(language, "subs.empty") }
+                        { t(language, "copy_trading.subs.empty") }
                     }
                 } else {
                     div { style: "display: flex; flex-direction: column; gap: 0.75rem;",
@@ -472,7 +326,7 @@ fn LeaderCard(lang: Language, leader: Leader, on_copy: EventHandler<MouseEvent>)
                 div { style: "min-width: 0;",
                     div { style: "color: var(--text-primary); font-weight: 700; font-size: 0.98rem; line-height: 1.2; overflow: hidden; text-overflow: ellipsis;", "{leader.display_name}" }
                     if let Some(url) = leader.profile_url.as_ref() {
-                        a { href: "{url}", target: "_blank", rel: "noopener noreferrer", style: "color: rgba(147,197,253,0.85); font-size: 0.72rem; text-decoration: none;", { copy_trading_text(lang, "leader.view_profile") } }
+                        a { href: "{url}", target: "_blank", rel: "noopener noreferrer", style: "color: rgba(147,197,253,0.85); font-size: 0.72rem; text-decoration: none;", { t(lang, "copy_trading.leader.view_profile") } }
                     }
                 }
                 div { style: "display: flex; flex-direction: column; gap: 0.25rem; align-items: flex-end; flex-shrink: 0;",
@@ -489,27 +343,27 @@ fn LeaderCard(lang: Language, leader: Leader, on_copy: EventHandler<MouseEvent>)
             // ROI headline
             div { style: "display: flex; align-items: baseline; gap: 0.45rem;",
                 span { style: "color: {roi_color}; font-size: 1.4rem; font-weight: 700; line-height: 1;", "{roi_str}" }
-                span { style: "color: rgba(148,163,184,0.65); font-size: 0.78rem;", { copy_trading_text(lang, "leader.roi") } }
+                span { style: "color: rgba(148,163,184,0.65); font-size: 0.78rem;", { t(lang, "copy_trading.leader.roi") } }
             }
             // Stats grid
             div { style: "display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; padding: 0.55rem 0.6rem; border-radius: 8px; background: rgba(148,163,184,0.06); border: 1px solid rgba(148,163,184,0.15);",
-                StatCell { label: copy_trading_text(lang, "leader.win_rate").to_string(), value: win_str }
-                StatCell { label: copy_trading_text(lang, "leader.max_dd").to_string(), value: dd_str }
-                StatCell { label: copy_trading_text(lang, "leader.aum").to_string(), value: aum_str }
-                StatCell { label: copy_trading_text(lang, "leader.followers").to_string(), value: leader.followers.to_string() }
-                StatCell { label: copy_trading_text(lang, "leader.trade_days").to_string(), value: leader.trade_days.to_string() }
-                StatCell { label: copy_trading_text(lang, "leader.score").to_string(), value: format!("{:.0}", leader.score) }
+                StatCell { label: t(lang, "copy_trading.leader.win_rate").to_string(), value: win_str }
+                StatCell { label: t(lang, "copy_trading.leader.max_dd").to_string(), value: dd_str }
+                StatCell { label: t(lang, "copy_trading.leader.aum").to_string(), value: aum_str }
+                StatCell { label: t(lang, "copy_trading.leader.followers").to_string(), value: leader.followers.to_string() }
+                StatCell { label: t(lang, "copy_trading.leader.trade_days").to_string(), value: leader.trade_days.to_string() }
+                StatCell { label: t(lang, "copy_trading.leader.score").to_string(), value: format!("{:.0}", leader.score) }
             }
             if !symbols_preview.is_empty() {
                 div { style: "color: rgba(148,163,184,0.72); font-size: 0.72rem; line-height: 1.4;",
-                    { copy_trading_text(lang, "leader.markets") } span { style: "color: rgba(203,213,225,0.9);", "{symbols_preview}" }
+                    { t(lang, "copy_trading.leader.markets") } span { style: "color: rgba(203,213,225,0.9);", "{symbols_preview}" }
                 }
             }
             button {
                 r#type: "button",
                 style: "appearance: none; cursor: pointer; border: none; display: block; width: 100%; text-align: center; margin-top: auto; padding: 0.6rem 0.7rem; border-radius: 8px; background: #00b685; color: #02110b; font-weight: 700; font-size: 0.88rem;",
                 onclick: move |evt| on_copy.call(evt),
-                { copy_trading_text(lang, "leader.copy") }
+                { t(lang, "copy_trading.leader.copy") }
             }
         }
     }
@@ -545,9 +399,9 @@ fn CopyDialog(
     let mode_now = copy_mode.read().clone();
     let is_sim = *simulation_mode.read();
     let alloc_label = if mode_now == "proportional" {
-        copy_trading_text(lang, "dialog.alloc.multiplier")
+        t(lang, "copy_trading.dialog.alloc.multiplier")
     } else {
-        copy_trading_text(lang, "dialog.alloc.usd")
+        t(lang, "copy_trading.dialog.alloc.usd")
     };
     let leader_name = leader.display_name.clone();
     let close_evt = on_close.clone();
@@ -557,20 +411,20 @@ fn CopyDialog(
             onclick: move |evt| close_evt.call(evt),
             div { style: "max-width: 540px; width: 100%; max-height: 90vh; overflow-y: auto; background: #0b1220; border: 1px solid rgba(0,182,133,0.35); border-radius: 12px; padding: 1.5rem;",
                 onclick: move |evt| { evt.stop_propagation(); },
-                h2 { style: "margin: 0 0 0.25rem; font-size: 1.2rem;", { copy_trading_text(lang, "leader.copy") } ": {leader_name}" }
+                h2 { style: "margin: 0 0 0.25rem; font-size: 1.2rem;", { t(lang, "copy_trading.leader.copy") } ": {leader_name}" }
                 p { style: "margin: 0 0 1rem; color: var(--text-muted); font-size: 0.86rem;",
-                    "{leader.exchange.to_uppercase()} \u{00b7} {leader.instrument_type}" { copy_trading_text(lang, "dialog.intro_suffix") }
+                    "{leader.exchange.to_uppercase()} \u{00b7} {leader.instrument_type}" { t(lang, "copy_trading.dialog.intro_suffix") }
                 }
 
                 // Copy mode
                 label { style: "display: block; margin-bottom: 0.85rem; font-size: 0.88rem;",
-                    span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", { copy_trading_text(lang, "dialog.copy_mode") } }
+                    span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", { t(lang, "copy_trading.dialog.copy_mode") } }
                     select {
                         style: "width: 100%; padding: 0.55rem 0.7rem; background: #02080f; border: 1px solid rgba(148,163,184,0.3); color: var(--text-primary); border-radius: 8px;",
                         value: "{mode_now}",
                         onchange: move |evt| copy_mode.set(evt.value()),
-                        option { value: "fixed_notional", { copy_trading_text(lang, "dialog.mode.fixed") } }
-                        option { value: "proportional", { copy_trading_text(lang, "dialog.mode.proportional") } }
+                        option { value: "fixed_notional", { t(lang, "copy_trading.dialog.mode.fixed") } }
+                        option { value: "proportional", { t(lang, "copy_trading.dialog.mode.proportional") } }
                     }
                 }
 
@@ -590,38 +444,38 @@ fn CopyDialog(
                 // Optional risk caps
                 div { style: "display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.6rem; margin-bottom: 0.85rem;",
                     label { style: "font-size: 0.88rem;",
-                        span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", { copy_trading_text(lang, "dialog.max_notional") } }
+                        span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", { t(lang, "copy_trading.dialog.max_notional") } }
                         input {
                             r#type: "number",
                             value: "{max_notional.read()}",
                             min: "0",
                             step: "any",
-                            placeholder: copy_trading_text(lang, "dialog.optional"),
+                            placeholder: t(lang, "copy_trading.dialog.optional"),
                             style: "width: 100%; padding: 0.55rem 0.7rem; background: #02080f; border: 1px solid rgba(148,163,184,0.3); color: var(--text-primary); border-radius: 8px;",
                             oninput: move |evt| max_notional.set(evt.value()),
                         }
                     }
                     label { style: "font-size: 0.88rem;",
-                        span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", { copy_trading_text(lang, "dialog.leverage_cap") } }
+                        span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", { t(lang, "copy_trading.dialog.leverage_cap") } }
                         input {
                             r#type: "number",
                             value: "{leverage_cap.read()}",
                             min: "1",
                             step: "1",
-                            placeholder: copy_trading_text(lang, "dialog.optional"),
+                            placeholder: t(lang, "copy_trading.dialog.optional"),
                             style: "width: 100%; padding: 0.55rem 0.7rem; background: #02080f; border: 1px solid rgba(148,163,184,0.3); color: var(--text-primary); border-radius: 8px;",
                             oninput: move |evt| leverage_cap.set(evt.value()),
                         }
                     }
                 }
                 label { style: "display: block; margin-bottom: 0.85rem; font-size: 0.88rem;",
-                    span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", { copy_trading_text(lang, "dialog.max_open") } }
+                    span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", { t(lang, "copy_trading.dialog.max_open") } }
                     input {
                         r#type: "number",
                         value: "{max_open_positions.read()}",
                         min: "1",
                         step: "1",
-                        placeholder: copy_trading_text(lang, "dialog.optional"),
+                        placeholder: t(lang, "copy_trading.dialog.optional"),
                         style: "width: 100%; padding: 0.55rem 0.7rem; background: #02080f; border: 1px solid rgba(148,163,184,0.3); color: var(--text-primary); border-radius: 8px;",
                         oninput: move |evt| max_open_positions.set(evt.value()),
                     }
@@ -638,25 +492,25 @@ fn CopyDialog(
                         },
                     }
                     if is_sim {
-                        { copy_trading_text(lang, "dialog.sim_mode") }
+                        { t(lang, "copy_trading.dialog.sim_mode") }
                     } else {
-                        { copy_trading_text(lang, "dialog.live_mode") }
+                        { t(lang, "copy_trading.dialog.live_mode") }
                     }
                 }
 
                 // Credential id (only required in Live mode)
                 if !is_sim {
                     label { style: "display: block; margin-bottom: 0.85rem; font-size: 0.88rem;",
-                        span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", { copy_trading_text(lang, "dialog.credential_label") } }
+                        span { style: "display: block; margin-bottom: 0.25rem; color: var(--text-secondary);", { t(lang, "copy_trading.dialog.credential_label") } }
                         input {
                             r#type: "text",
                             value: "{credential_id.read()}",
-                            placeholder: copy_trading_text(lang, "dialog.credential_placeholder"),
+                            placeholder: t(lang, "copy_trading.dialog.credential_placeholder"),
                             style: "width: 100%; padding: 0.55rem 0.7rem; background: #02080f; border: 1px solid rgba(148,163,184,0.3); color: var(--text-primary); border-radius: 8px;",
                             oninput: move |evt| credential_id.set(evt.value()),
                         }
                         span { style: "display: block; margin-top: 0.3rem; color: rgba(148,163,184,0.65); font-size: 0.74rem;",
-                            { copy_trading_text(lang, "dialog.credential_hint") }
+                            { t(lang, "copy_trading.dialog.credential_hint") }
                         }
                     }
                 }
@@ -672,7 +526,7 @@ fn CopyDialog(
                         r#type: "button",
                         style: "appearance: none; cursor: pointer; padding: 0.55rem 1rem; border-radius: 8px; background: transparent; color: var(--text-primary); border: 1px solid rgba(148,163,184,0.4);",
                         onclick: move |evt| on_close.call(evt),
-                        { copy_trading_text(lang, "dialog.cancel") }
+                        { t(lang, "copy_trading.dialog.cancel") }
                     }
                     button {
                         r#type: "button",
@@ -702,7 +556,7 @@ fn CopyDialog(
                                     let cred = credential_id.read().trim().to_string();
                                     if !sim && cred.is_empty() {
                                         status.set(Some(
-                                            copy_trading_text(lang, "dialog.need_credential").to_string(),
+                                            t(lang, "copy_trading.dialog.need_credential").to_string(),
                                         ));
                                         return;
                                     }
@@ -736,7 +590,7 @@ fn CopyDialog(
                                     })
                                     .to_string();
                                     submitting.set(true);
-                                    status.set(Some(copy_trading_text(lang, "dialog.submitting").to_string()));
+                                    status.set(Some(t(lang, "copy_trading.dialog.submitting").to_string()));
                                     to_owned![status, submitting, refresh_subs];
                                     spawn_local(async move {
                                         match grpc_json::<CopySubscription>(
@@ -748,7 +602,7 @@ fn CopyDialog(
                                         {
                                             Ok(_) => {
                                                 status.set(Some(
-                                                    copy_trading_text(lang, "dialog.created")
+                                                    t(lang, "copy_trading.dialog.created")
                                                         .to_string(),
                                                 ));
                                                 let cur = *refresh_subs.read();
@@ -757,7 +611,7 @@ fn CopyDialog(
                                             Err(e) => {
                                                 status.set(Some(format!(
                                                     "{}{e}",
-                                                    copy_trading_text(lang, "dialog.failed_prefix")
+                                                    t(lang, "copy_trading.dialog.failed_prefix")
                                                 )));
                                             }
                                         }
@@ -766,7 +620,7 @@ fn CopyDialog(
                                 }
                             }
                         },
-                        { copy_trading_text(lang, "dialog.start") }
+                        { t(lang, "copy_trading.dialog.start") }
                     }
                 }
             }
@@ -798,7 +652,7 @@ fn SubscriptionRow(lang: Language, sub: CopySubscription, refresh_subs: Signal<u
                     span { style: "font-size: 0.66rem; padding: 0.14rem 0.5rem; border-radius: 999px; border: 1px solid {mode_color}; color: {mode_color};", "{mode_label}" }
                 }
                 div { style: "color: rgba(148,163,184,0.78); font-size: 0.78rem;",
-                    "{sub.copy_mode} \u{00b7} {alloc_str} \u{00b7} " { copy_trading_text(lang, "row.mirrored") } " {sub.total_mirrored} (\u{2713} {sub.successful_mirrors} / \u{2717} {sub.failed_mirrors})"
+                    "{sub.copy_mode} \u{00b7} {alloc_str} \u{00b7} " { t(lang, "copy_trading.row.mirrored") } " {sub.total_mirrored} (\u{2713} {sub.successful_mirrors} / \u{2717} {sub.failed_mirrors})"
                 }
                 if let Some(msg) = row_status.read().as_ref() {
                     div { style: "color: #fca5a5; font-size: 0.74rem;", "{msg}" }
@@ -830,7 +684,7 @@ fn SubscriptionRow(lang: Language, sub: CopySubscription, refresh_subs: Signal<u
                                     Err(e) => {
                                         row_status.set(Some(format!(
                                             "{}{e}",
-                                            copy_trading_text(lang, "row.remove_failed_prefix")
+                                            t(lang, "copy_trading.row.remove_failed_prefix")
                                         )));
                                         removing.set(false);
                                     }
@@ -839,7 +693,7 @@ fn SubscriptionRow(lang: Language, sub: CopySubscription, refresh_subs: Signal<u
                         }
                     }
                 },
-                if *removing.read() { { copy_trading_text(lang, "row.removing") } } else { { copy_trading_text(lang, "row.remove") } }
+                if *removing.read() { { t(lang, "copy_trading.row.removing") } } else { { t(lang, "copy_trading.row.remove") } }
             }
         }
     }

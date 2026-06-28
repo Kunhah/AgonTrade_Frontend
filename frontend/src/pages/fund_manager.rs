@@ -11,9 +11,11 @@
 #![allow(non_snake_case)]
 
 use dioxus::prelude::*;
+use dioxus_router::Link;
 use serde::Deserialize;
 
-use crate::i18n::Language;
+use crate::app::Route;
+use crate::i18n::{t, Language};
 
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
@@ -79,6 +81,32 @@ struct ManagedAccount {
     /// Allocated AUM (quote currency). rust_decimal serializes as a string.
     #[serde(default)]
     allocation_target_usd: Option<String>,
+    /// Set once the client has granted trade-only consent. Until then the
+    /// account cannot be activated (backend rejects activate without consent).
+    #[serde(default)]
+    consent_granted_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Deployment {
+    #[serde(default)]
+    strategy_kind: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    per_account_sizing: String,
+    #[serde(default)]
+    target_account_ids: Vec<String>,
+    #[serde(default)]
+    created_at: String,
+}
+
+/// Minimal view of the signed-in user — we only need the tier to gate the page.
+/// Unknown fields from /api/users/me are ignored.
+#[derive(Debug, Clone, Deserialize)]
+struct CurrentUser {
+    #[serde(default)]
+    tier: i32,
 }
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -100,12 +128,21 @@ async fn fetch_funds() -> Result<Vec<Fund>, String> {
     grpc_json("GET", "/api/funds", None).await
 }
 
+#[cfg(target_arch = "wasm32")]
+async fn fetch_current_user() -> Result<CurrentUser, String> {
+    grpc_json("GET", "/api/users/me", None).await
+}
+
 #[component]
 pub fn FundManagerPage(lang: Language) -> Element {
-    let _language = lang;
+    // Access gate: resolved tier (None = still checking), and whether the lookup
+    // has completed at least once (so we can distinguish "loading" from "denied").
+    let me = use_signal(|| Option::<CurrentUser>::None);
+    let me_loaded = use_signal(|| false);
     let funds = use_signal(Vec::<Fund>::new);
     let selected = use_signal(|| Option::<String>::None);
     let accounts = use_signal(Vec::<ManagedAccount>::new);
+    let deployments = use_signal(Vec::<Deployment>::new);
     let perf = use_signal(FundPerformance::default);
     let loading = use_signal(|| true);
     let error = use_signal(|| Option::<String>::None);
@@ -155,18 +192,72 @@ pub fn FundManagerPage(lang: Language) -> Element {
         });
     }
 
+    // Resolve the signed-in user's tier so we can gate the page to Fund/Enterprise.
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
+            to_owned![me, me_loaded];
+            move || {
+                to_owned![me, me_loaded];
+                spawn_local(async move {
+                    if let Ok(u) = fetch_current_user().await {
+                        me.set(Some(u));
+                    }
+                    me_loaded.set(true);
+                });
+            }
+        });
+    }
+
+    // ── Access gate (Fund tier 5 + Enterprise tier 6+ only) ────────────────
+    // Mirrors the backend require_fund_tier guard in EpochalQuant_Bot. We render
+    // the gate (not the console) until the tier check resolves so the management
+    // tooling never flashes for ineligible users.
+    let tier = me.read().as_ref().map(|u| u.tier);
+    let allowed = tier.map(|t| t >= 5).unwrap_or(false);
+    if !allowed {
+        let checked = *me_loaded.read();
+        return rsx! {
+            style { "{FUND_CSS}" }
+            main { class: "fund-shell",
+                div { class: "fund-card", style: "text-align:center; padding:2.5rem 1.4rem;",
+                    if !checked {
+                        p { class: "fund-sub", { t(lang, "fund_manager.gate_checking") } }
+                    } else {
+                        h1 { class: "fund-h", { t(lang, "fund_manager.gate_title") } }
+                        p { class: "fund-sub", style: "max-width:560px; margin:0.6rem auto 1.2rem;",
+                            { t(lang, "fund_manager.gate_body") }
+                        }
+                        Link {
+                            class: "fund-btn",
+                            to: Route::PricingRoute { lang },
+                            { t(lang, "fund_manager.gate_cta") }
+                        }
+                    }
+                }
+            }
+        };
+    }
+
     let load_fund_detail = {
-        to_owned![accounts, perf, selected, error];
+        to_owned![accounts, deployments, perf, selected, error, notice];
         move |fund_id: String| {
             #[cfg(target_arch = "wasm32")]
             {
-                to_owned![accounts, perf, selected, error];
+                to_owned![accounts, deployments, perf, selected, error, notice];
                 selected.set(Some(fund_id.clone()));
+                notice.set(None);
+                error.set(None);
                 spawn_local(async move {
                     if let Ok(a) =
                         grpc_json::<Vec<ManagedAccount>>("GET", &format!("/api/funds/{fund_id}/managed-accounts"), None).await
                     {
                         accounts.set(a);
+                    }
+                    if let Ok(d) =
+                        grpc_json::<Vec<Deployment>>("GET", &format!("/api/funds/{fund_id}/deployments"), None).await
+                    {
+                        deployments.set(d);
                     }
                     match grpc_json::<FundPerformance>("GET", &format!("/api/funds/{fund_id}/performance"), None).await {
                         Ok(p) => perf.set(p),
@@ -187,12 +278,12 @@ pub fn FundManagerPage(lang: Language) -> Element {
                 to_owned![funds, new_name, attest, error];
                 let name = new_name.read().trim().to_string();
                 if name.is_empty() {
-                    error.set(Some("Fund name is required".into()));
+                    error.set(Some(t(lang, "fund_manager.err_fund_name_required").into()));
                     return;
                 }
                 if !*attest.read() {
                     error.set(Some(
-                        "You must attest you hold any required adviser/asset-manager license.".into(),
+                        t(lang, "fund_manager.err_attest_required").into(),
                     ));
                     return;
                 }
@@ -229,7 +320,7 @@ pub fn FundManagerPage(lang: Language) -> Element {
                 let Some(fund_id) = selected.read().clone() else { return };
                 let cid = invite_client_id.read().trim().to_string();
                 if cid.is_empty() {
-                    error.set(Some("Client user id is required".into()));
+                    error.set(Some(t(lang, "fund_manager.err_client_id_required").into()));
                     return;
                 }
                 let alias = invite_alias.read().trim().to_string();
@@ -241,7 +332,7 @@ pub fn FundManagerPage(lang: Language) -> Element {
                     match alloc_raw.parse::<f64>() {
                         Ok(v) if v > 0.0 => Some(v),
                         _ => {
-                            error.set(Some("Allocation must be a positive number (USDT)".into()));
+                            error.set(Some(t(lang, "fund_manager.err_allocation_positive").into()));
                             return;
                         }
                     }
@@ -264,7 +355,7 @@ pub fn FundManagerPage(lang: Language) -> Element {
                             invite_client_id.set(String::new());
                             invite_alias.set(String::new());
                             invite_allocation.set(String::new());
-                            notice.set(Some("Client invited. They must connect a trade-only key and grant consent before deployment.".into()));
+                            notice.set(Some(t(lang, "fund_manager.notice_client_invited").into()));
                             error.set(None);
                             if let Ok(a) = grpc_json::<Vec<ManagedAccount>>(
                                 "GET",
@@ -280,6 +371,102 @@ pub fn FundManagerPage(lang: Language) -> Element {
                     }
                 });
             }
+        }
+    };
+
+    // Activate a consented client account so it becomes deployable. The backend
+    // rejects this if the client has not yet granted trade-only consent.
+    let activate_account = {
+        to_owned![accounts, perf, selected, error, notice];
+        move |managed_account_id: String| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                to_owned![accounts, perf, selected, error, notice];
+                let Some(fund_id) = selected.read().clone() else { return };
+                spawn_local(async move {
+                    match grpc_json::<ManagedAccount>(
+                        "POST",
+                        &format!("/api/funds/{fund_id}/managed-accounts/{managed_account_id}/activate"),
+                        None,
+                    )
+                    .await
+                    {
+                        Ok(_) => {
+                            notice.set(Some(t(lang, "fund_manager.notice_account_activated").into()));
+                            error.set(None);
+                            if let Ok(a) = grpc_json::<Vec<ManagedAccount>>(
+                                "GET",
+                                &format!("/api/funds/{fund_id}/managed-accounts"),
+                                None,
+                            )
+                            .await
+                            {
+                                accounts.set(a);
+                            }
+                            if let Ok(p) = grpc_json::<FundPerformance>(
+                                "GET",
+                                &format!("/api/funds/{fund_id}/performance"),
+                                None,
+                            )
+                            .await
+                            {
+                                perf.set(p);
+                            }
+                        }
+                        Err(e) => error.set(Some(e)),
+                    }
+                });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = managed_account_id;
+        }
+    };
+
+    // Revoke a managed account — stops trading and removes it from deployments.
+    // Either the manager or the client may revoke (backend enforces).
+    let revoke_account = {
+        to_owned![accounts, perf, selected, error, notice];
+        move |managed_account_id: String| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                to_owned![accounts, perf, selected, error, notice];
+                let Some(fund_id) = selected.read().clone() else { return };
+                spawn_local(async move {
+                    match grpc_json::<ManagedAccount>(
+                        "DELETE",
+                        &format!("/api/managed-accounts/{managed_account_id}"),
+                        None,
+                    )
+                    .await
+                    {
+                        Ok(_) => {
+                            notice.set(Some(t(lang, "fund_manager.notice_account_revoked").into()));
+                            error.set(None);
+                            if let Ok(a) = grpc_json::<Vec<ManagedAccount>>(
+                                "GET",
+                                &format!("/api/funds/{fund_id}/managed-accounts"),
+                                None,
+                            )
+                            .await
+                            {
+                                accounts.set(a);
+                            }
+                            if let Ok(p) = grpc_json::<FundPerformance>(
+                                "GET",
+                                &format!("/api/funds/{fund_id}/performance"),
+                                None,
+                            )
+                            .await
+                            {
+                                perf.set(p);
+                            }
+                        }
+                        Err(e) => error.set(Some(e)),
+                    }
+                });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = managed_account_id;
         }
     };
 
@@ -299,7 +486,7 @@ pub fn FundManagerPage(lang: Language) -> Element {
                     .map(|a| a.managed_account_id.clone())
                     .collect();
                 if targets.is_empty() {
-                    error.set(Some("No active, consented accounts to deploy to.".into()));
+                    error.set(Some(t(lang, "fund_manager.err_no_active_accounts").into()));
                     return;
                 }
                 let strat = deploy_strategy.read().clone();
@@ -324,8 +511,17 @@ pub fn FundManagerPage(lang: Language) -> Element {
                             let created = v.get("bots_created").and_then(|c| c.as_array()).map(|a| a.len()).unwrap_or(0);
                             let failed = v.get("bots_failed").and_then(|c| c.as_array()).map(|a| a.len()).unwrap_or(0);
                             notice.set(Some(format!(
-                                "Deployed: {created} bot(s) created, {failed} failed{}.",
-                                if sim { " (paper mode)" } else { " (LIVE)" }
+                                "{} {} {} {} {}{}.",
+                                t(lang, "fund_manager.notice_deployed_prefix"),
+                                created,
+                                t(lang, "fund_manager.notice_deployed_created"),
+                                failed,
+                                t(lang, "fund_manager.notice_deployed_failed"),
+                                if sim {
+                                    format!(" {}", t(lang, "fund_manager.notice_deployed_paper"))
+                                } else {
+                                    format!(" {}", t(lang, "fund_manager.notice_deployed_live"))
+                                }
                             )));
                             error.set(None);
                         }
@@ -339,11 +535,9 @@ pub fn FundManagerPage(lang: Language) -> Element {
     rsx! {
         style { "{FUND_CSS}" }
         main { class: "fund-shell",
-            h1 { class: "fund-h", "Asset-Manager Console" }
+            h1 { class: "fund-h", { t(lang, "fund_manager.title") } }
             p { class: "fund-sub",
-                "Deploy validated, risk-managed strategies across your clients' own exchange "
-                "accounts — they keep custody, you operate. We do not promise returns; these are "
-                "drawdown-managed strategies validated out-of-sample."
+                { t(lang, "fund_manager.intro") }
             }
 
             if let Some(e) = error.read().clone() {
@@ -355,11 +549,11 @@ pub fn FundManagerPage(lang: Language) -> Element {
 
             // ── Create fund ────────────────────────────────────────────────
             div { class: "fund-card",
-                h2 { class: "fund-h", "Create a fund" }
+                h2 { class: "fund-h", { t(lang, "fund_manager.create_fund") } }
                 input {
                     class: "fund-field",
                     r#type: "text",
-                    placeholder: "Fund name",
+                    placeholder: t(lang, "fund_manager.ph_fund_name"),
                     value: "{new_name}",
                     oninput: move |e| new_name.set(e.value()),
                 }
@@ -369,27 +563,24 @@ pub fn FundManagerPage(lang: Language) -> Element {
                         checked: "{attest}",
                         onchange: move |e| attest.set(e.checked()),
                     }
-                    "I attest that I hold any investment-adviser / asset-manager license required "
-                    "in my jurisdiction. I am the principal; EpochalQuant provides tooling only."
+                    { t(lang, "fund_manager.attest_label") }
                 }
-                button { class: "fund-btn", onclick: create_fund, "Create fund" }
+                button { class: "fund-btn", onclick: create_fund, { t(lang, "fund_manager.create_fund") } }
                 p { class: "fund-note",
-                    "Default fees: 1% annual management + 20% performance (high-water-mark). "
-                    "Clients connect their OWN trade-only API key (withdrawals disabled) and grant "
-                    "explicit, revocable consent before any trading."
+                    { t(lang, "fund_manager.create_fund_note") }
                 }
             }
 
             // ── Fund list ──────────────────────────────────────────────────
             div { class: "fund-card",
-                h2 { class: "fund-h", "Your funds" }
+                h2 { class: "fund-h", { t(lang, "fund_manager.your_funds") } }
                 if *loading.read() {
-                    p { class: "fund-sub", "Loading…" }
+                    p { class: "fund-sub", { t(lang, "fund_manager.loading") } }
                 } else if funds.read().is_empty() {
-                    p { class: "fund-sub", "No funds yet. Create one above." }
+                    p { class: "fund-sub", { t(lang, "fund_manager.no_funds") } }
                 } else {
                     table { class: "fund-tbl",
-                        thead { tr { th { "Name" } th { "Status" } th { "Mgmt" } th { "Perf" } th { "" } } }
+                        thead { tr { th { { t(lang, "fund_manager.th_name") } } th { { t(lang, "fund_manager.th_status") } } th { { t(lang, "fund_manager.th_mgmt") } } th { { t(lang, "fund_manager.th_perf") } } th { "" } } }
                         tbody {
                             for f in funds.read().iter().cloned() {
                                 {
@@ -405,7 +596,7 @@ pub fn FundManagerPage(lang: Language) -> Element {
                                                 button {
                                                     class: "fund-btn",
                                                     onclick: move |_| open(fid.clone()),
-                                                    "Open"
+                                                    { t(lang, "fund_manager.open") }
                                                 }
                                             }
                                         }
@@ -420,44 +611,78 @@ pub fn FundManagerPage(lang: Language) -> Element {
             // ── Selected fund detail ───────────────────────────────────────
             if selected.read().is_some() {
                 div { class: "fund-card",
-                    h2 { class: "fund-h", "Performance" }
+                    h2 { class: "fund-h", { t(lang, "fund_manager.performance") } }
                     div { class: "fund-row",
                         div { class: "fund-metric",
-                            div { class: "v", "${perf.read().aum_usd:.0}" } div { class: "l", "AUM" }
+                            div { class: "v", "${perf.read().aum_usd:.0}" } div { class: "l", { t(lang, "fund_manager.metric_aum") } }
                         }
                         div { class: "fund-metric",
-                            div { class: "v", "${perf.read().total_pnl_usd:.0}" } div { class: "l", "Total P&L" }
+                            div { class: "v", "${perf.read().total_pnl_usd:.0}" } div { class: "l", { t(lang, "fund_manager.metric_total_pnl") } }
                         }
                         div { class: "fund-metric",
-                            div { class: "v", "{perf.read().active_clients}" } div { class: "l", "Clients" }
+                            div { class: "v", "{perf.read().active_clients}" } div { class: "l", { t(lang, "fund_manager.metric_clients") } }
                         }
                         div { class: "fund-metric",
                             div { class: "v", "${(perf.read().total_mgmt_fee_usd + perf.read().total_perf_fee_usd):.0}" }
-                            div { class: "l", "Fees accrued" }
+                            div { class: "l", { t(lang, "fund_manager.metric_fees_accrued") } }
                         }
                     }
                 }
                 div { class: "fund-card",
-                    h2 { class: "fund-h", "Managed accounts" }
+                    h2 { class: "fund-h", { t(lang, "fund_manager.managed_accounts") } }
                     if accounts.read().is_empty() {
-                        p { class: "fund-sub", "No client accounts yet. Invite clients to connect a trade-only key." }
+                        p { class: "fund-sub", { t(lang, "fund_manager.no_accounts") } }
                     } else {
                         table { class: "fund-tbl",
-                            thead { tr { th { "Client / alias" } th { "Status" } th { "Allocated AUM" } } }
+                            thead { tr {
+                                th { { t(lang, "fund_manager.th_client_alias") } }
+                                th { { t(lang, "fund_manager.th_status") } }
+                                th { { t(lang, "fund_manager.th_allocated_aum") } }
+                                th { { t(lang, "fund_manager.th_actions") } }
+                            } }
                             tbody {
                                 for a in accounts.read().iter().cloned() {
-                                    tr {
-                                        td { "{a.alias.clone().unwrap_or_else(|| a.managed_account_id.clone())}" }
-                                        td { "{a.status}" }
-                                        td {
-                                            {
-                                                let alloc = a.allocation_target_usd.clone().unwrap_or_default();
-                                                let shown = if alloc.is_empty() || alloc == "0" {
-                                                    "—".to_string()
-                                                } else {
-                                                    format!("{alloc} USDT")
-                                                };
-                                                rsx! { "{shown}" }
+                                    {
+                                        let act = activate_account.clone();
+                                        let rev = revoke_account.clone();
+                                        let aid_act = a.managed_account_id.clone();
+                                        let aid_rev = a.managed_account_id.clone();
+                                        let is_active = a.status == "active";
+                                        let is_revoked = a.status == "revoked";
+                                        let consented = a.consent_granted_at.is_some();
+                                        let alloc = a.allocation_target_usd.clone().unwrap_or_default();
+                                        let alloc_shown = if alloc.is_empty() || alloc == "0" {
+                                            "—".to_string()
+                                        } else {
+                                            format!("{alloc} USDT")
+                                        };
+                                        rsx! {
+                                            tr {
+                                                td { "{a.alias.clone().unwrap_or_else(|| a.managed_account_id.clone())}" }
+                                                td { "{a.status}" }
+                                                td { "{alloc_shown}" }
+                                                td {
+                                                    if is_revoked {
+                                                        span { class: "fund-sub", "—" }
+                                                    } else {
+                                                        if !is_active && consented {
+                                                            button {
+                                                                class: "fund-btn",
+                                                                style: "padding:0.35rem 0.7rem; font-size:0.8rem;",
+                                                                onclick: move |_| act(aid_act.clone()),
+                                                                { t(lang, "fund_manager.activate") }
+                                                            }
+                                                        } else if !is_active {
+                                                            span { class: "fund-sub", { t(lang, "fund_manager.awaiting_consent") } }
+                                                        }
+                                                        button {
+                                                            class: "fund-btn",
+                                                            style: "padding:0.35rem 0.7rem; font-size:0.8rem; margin-left:0.4rem; background:rgba(255,71,87,0.15); border-color:rgba(255,71,87,0.5); color:#ff8b95;",
+                                                            onclick: move |_| rev(aid_rev.clone()),
+                                                            { t(lang, "fund_manager.revoke") }
+                                                        }
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -466,18 +691,18 @@ pub fn FundManagerPage(lang: Language) -> Element {
                         }
                     }
                     // Invite a client account.
-                    h3 { class: "fund-h", style: "font-size:1rem; margin-top:1rem;", "Invite a client" }
+                    h3 { class: "fund-h", style: "font-size:1rem; margin-top:1rem;", { t(lang, "fund_manager.invite_client") } }
                     input {
                         class: "fund-field",
                         r#type: "text",
-                        placeholder: "Client user id (UUID)",
+                        placeholder: t(lang, "fund_manager.ph_client_id"),
                         value: "{invite_client_id}",
                         oninput: move |e| invite_client_id.set(e.value()),
                     }
                     input {
                         class: "fund-field",
                         r#type: "text",
-                        placeholder: "Alias (optional)",
+                        placeholder: t(lang, "fund_manager.ph_alias"),
                         value: "{invite_alias}",
                         oninput: move |e| invite_alias.set(e.value()),
                     }
@@ -486,19 +711,18 @@ pub fn FundManagerPage(lang: Language) -> Element {
                         r#type: "number",
                         min: "0",
                         step: "any",
-                        placeholder: "Allocated AUM in USDT (e.g. 20000) — caps each bot's sizing",
+                        placeholder: t(lang, "fund_manager.ph_allocation"),
                         value: "{invite_allocation}",
                         oninput: move |e| invite_allocation.set(e.value()),
                     }
-                    button { class: "fund-btn", onclick: invite_client, "Invite client" }
+                    button { class: "fund-btn", onclick: invite_client, { t(lang, "fund_manager.invite_client") } }
                 }
 
                 // ── Deploy a validated strategy ────────────────────────────
                 div { class: "fund-card",
-                    h2 { class: "fund-h", "Deploy strategy" }
+                    h2 { class: "fund-h", { t(lang, "fund_manager.deploy_strategy") } }
                     p { class: "fund-sub",
-                        "Only validated, risk-managed strategies can be deployed. Runs on every "
-                        "ACTIVE (consented) client account. Starts in paper mode by default."
+                        { t(lang, "fund_manager.deploy_intro") }
                     }
                     match strategy_library.read().as_ref() {
                         Some(list) if !list.is_empty() => {
@@ -515,7 +739,9 @@ pub fn FundManagerPage(lang: Language) -> Element {
                                 }
                                 if let Some(t) = chosen {
                                     p { class: "fund-sub", style: "margin:0.3rem 0 0;", "{t.summary}" }
-                                    p { class: "fund-sub", style: "margin:0.2rem 0 0; font-style:italic;", "Heads-up: {t.honest_caveat}" }
+                                    p { class: "fund-sub", style: "margin:0.2rem 0 0; font-style:italic;",
+                                        { format!("{} {}", crate::i18n::t(lang, "fund_manager.heads_up"), t.honest_caveat) }
+                                    }
                                 }
                             }
                         }
@@ -525,15 +751,15 @@ pub fn FundManagerPage(lang: Language) -> Element {
                                 class: "fund-field",
                                 value: "{deploy_strategy}",
                                 onchange: move |e| deploy_strategy.set(e.value()),
-                                option { value: "vol_gated_mean_reversion", "Defensive — choppy & high-volatility" }
-                                option { value: "regime_defensive", "All-weather defensive — bull up / cash in bear" }
+                                option { value: "vol_gated_mean_reversion", { t(lang, "fund_manager.opt_vol_gated") } }
+                                option { value: "regime_defensive", { t(lang, "fund_manager.opt_regime_defensive") } }
                             }
                         }
                     }
                     input {
                         class: "fund-field",
                         r#type: "text",
-                        placeholder: "Symbol (e.g. ADAUSDT)",
+                        placeholder: t(lang, "fund_manager.ph_symbol"),
                         value: "{deploy_symbol}",
                         oninput: move |e| deploy_symbol.set(e.value()),
                     }
@@ -543,13 +769,40 @@ pub fn FundManagerPage(lang: Language) -> Element {
                             checked: "{deploy_sim}",
                             onchange: move |e| deploy_sim.set(e.checked()),
                         }
-                        "Paper mode (simulate — uncheck only when you've reviewed and intend to trade live client funds)"
+                        { t(lang, "fund_manager.paper_mode_label") }
                     }
-                    button { class: "fund-btn", onclick: deploy, "Deploy to consented accounts" }
+                    button { class: "fund-btn", onclick: deploy, { t(lang, "fund_manager.deploy_btn") } }
                     p { class: "fund-note",
-                        "We do not promise returns. These strategies are validated to reduce "
-                        "drawdown vs. holding; they lag in strong bull markets. Clients keep custody "
-                        "of their funds at all times."
+                        { t(lang, "fund_manager.deploy_note") }
+                    }
+                }
+
+                // ── Deployment history ─────────────────────────────────────
+                div { class: "fund-card",
+                    h2 { class: "fund-h", { t(lang, "fund_manager.deployments") } }
+                    if deployments.read().is_empty() {
+                        p { class: "fund-sub", { t(lang, "fund_manager.no_deployments") } }
+                    } else {
+                        table { class: "fund-tbl",
+                            thead { tr {
+                                th { { t(lang, "fund_manager.th_strategy") } }
+                                th { { t(lang, "fund_manager.th_status") } }
+                                th { { t(lang, "fund_manager.th_accounts") } }
+                                th { { t(lang, "fund_manager.th_sizing") } }
+                                th { { t(lang, "fund_manager.th_created") } }
+                            } }
+                            tbody {
+                                for d in deployments.read().iter().cloned() {
+                                    tr {
+                                        td { "{d.strategy_kind}" }
+                                        td { "{d.status}" }
+                                        td { "{d.target_account_ids.len()}" }
+                                        td { "{d.per_account_sizing}" }
+                                        td { "{d.created_at.chars().take(10).collect::<String>()}" }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

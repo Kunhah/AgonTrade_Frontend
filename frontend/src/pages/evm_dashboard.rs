@@ -33,9 +33,7 @@ use crate::utils::evm_wallet::TxParams;
 use crate::utils::http::rest_json;
 
 use crate::app::Route;
-use crate::i18n::Language;
-#[cfg(target_arch = "wasm32")]
-use crate::i18n::t;
+use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, dashboard_seo};
 
 const PAGE_CSS: &str = r#"
@@ -352,17 +350,17 @@ pub fn EvmDashboardPage(lang: Language) -> Element {
         div { class: "evm-shell",
             ChainSwitcher { lang, active: "evm" }
             div {
-                h1 { class: "evm-h", "EVM Dashboard" }
+                h1 { class: "evm-h", { t(lang, "evm.page_title") } }
                 p { class: "evm-sub",
-                    "Quote, route, and execute swaps across Ethereum, BSC, Polygon, Arbitrum, Optimism, Base, and Avalanche. Aggregator routes through Uniswap, Sushi, Curve, and Balancer."
+                    { t(lang, "evm.page_subtitle") }
                 }
             }
 
-            ChainsPanel {}
-            AnalyticsPanel {}
+            ChainsPanel { lang }
+            AnalyticsPanel { lang }
             QuotePanel { lang }
             ActionPanel { lang }
-            HistoryPanel {}
+            HistoryPanel { lang }
         }
     }
 }
@@ -378,17 +376,17 @@ pub fn EvmDashboardEmbed(lang: Language) -> Element {
         style { dangerous_inner_html: "{PAGE_CSS}" }
         div { class: "evm-shell",
             div {
-                h2 { class: "evm-h", "EVM" }
+                h2 { class: "evm-h", { t(lang, "evm.embed_title") } }
                 p { class: "evm-sub",
-                    "Quote, route, and execute swaps across Ethereum, BSC, Polygon, Arbitrum, Optimism, Base, and Avalanche. Aggregator routes through Uniswap, Sushi, Curve, and Balancer."
+                    { t(lang, "evm.page_subtitle") }
                 }
             }
 
-            ChainsPanel {}
-            AnalyticsPanel {}
+            ChainsPanel { lang }
+            AnalyticsPanel { lang }
             QuotePanel { lang }
             ActionPanel { lang }
-            HistoryPanel {}
+            HistoryPanel { lang }
         }
     }
 }
@@ -400,7 +398,7 @@ fn ChainSwitcher(lang: Language, active: &'static str) -> Element {
     let solana_class = if active == "solana" { "evm-tab evm-tab-active" } else { "evm-tab" };
     let evm_class = if active == "evm" { "evm-tab evm-tab-active" } else { "evm-tab" };
     rsx! {
-        nav { class: "evm-tabs", "aria-label": "Chain dashboard",
+        nav { class: "evm-tabs", "aria-label": t(lang, "evm.nav_aria"),
             Link { class: "{solana_class}", to: Route::SolanaDashboardRoute { lang }, "Solana" }
             Link { class: "{evm_class}", to: Route::EvmDashboardRoute { lang }, "EVM" }
         }
@@ -410,7 +408,8 @@ fn ChainSwitcher(lang: Language, active: &'static str) -> Element {
 /* ---------------------------- chains panel ------------------------- */
 
 #[component]
-fn ChainsPanel() -> Element {
+fn ChainsPanel(lang: Language) -> Element {
+    let _ = lang;
     #[cfg(target_arch = "wasm32")]
     let chains = use_resource(|| async move {
         rest_json::<ChainsResponse>("GET", "/api/evm/chains", None).await.ok()
@@ -418,18 +417,18 @@ fn ChainsPanel() -> Element {
 
     rsx! {
         section { class: "evm-section",
-            h2 { class: "evm-section-h", "Supported chains" }
+            h2 { class: "evm-section-h", { t(lang, "evm.chains_title") } }
             p { class: "evm-section-sub",
-                "EVM networks the bot can quote and route on. Switching chains pops the wallet's switch dialog."
+                { t(lang, "evm.chains_subtitle") }
             }
             {
                 #[cfg(target_arch = "wasm32")]
                 match chains.read().as_ref() {
                     Some(Some(c)) => {
                         let fee_line = match (c.user_performance_fee_bps, c.user_performance_fee_percent) {
-                            (Some(bps), Some(pct)) => format!("Performance fee: {bps} bps ({pct:.2}% of profit)"),
-                            (Some(bps), None) => format!("Performance fee: {bps} bps"),
-                            _ => "Performance fee: see deployment".to_string(),
+                            (Some(bps), Some(pct)) => format!("{}: {bps} bps ({pct:.2}% {})", t(lang, "evm.performance_fee"), t(lang, "evm.of_profit")),
+                            (Some(bps), None) => format!("{}: {bps} bps", t(lang, "evm.performance_fee")),
+                            _ => format!("{}: {}", t(lang, "evm.performance_fee"), t(lang, "evm.see_deployment")),
                         };
                         rsx! {
                             div { class: "evm-grid",
@@ -441,7 +440,7 @@ fn ChainsPanel() -> Element {
                                         div { key: "{id}", class: "evm-card",
                                             p { class: "evm-card-h", "{name}" }
                                             div { class: "evm-card-v", "{sym}" }
-                                            p { class: "evm-card-foot", "Chain ID {id}" }
+                                            p { class: "evm-card-foot", { format!("{} {id}", t(lang, "evm.chain_id_label")) } }
                                         }
                                     }
                                 })}
@@ -454,11 +453,11 @@ fn ChainsPanel() -> Element {
                             }
                         }
                     }
-                    Some(None) => rsx! { div { class: "evm-note", "Could not load /api/evm/chains." } },
-                    None => rsx! { div { class: "evm-note", "Loading chains…" } },
+                    Some(None) => rsx! { div { class: "evm-note", { t(lang, "evm.chains_load_error") } } },
+                    None => rsx! { div { class: "evm-note", { t(lang, "evm.chains_loading") } } },
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                rsx! { div { class: "evm-note", "Chain list loads in the browser." } }
+                rsx! { div { class: "evm-note", { t(lang, "evm.chains_browser") } } }
             }
         }
     }
@@ -467,7 +466,8 @@ fn ChainsPanel() -> Element {
 /* ---------------------------- analytics panel ---------------------- */
 
 #[component]
-fn AnalyticsPanel() -> Element {
+fn AnalyticsPanel(lang: Language) -> Element {
+    let _ = lang;
     #[cfg(target_arch = "wasm32")]
     let analytics = use_resource(|| async move {
         rest_json::<AnalyticsResponse>("GET", "/api/evm/analytics", None).await.ok()
@@ -475,9 +475,9 @@ fn AnalyticsPanel() -> Element {
 
     rsx! {
         section { class: "evm-section",
-            h2 { class: "evm-section-h", "Your swap activity" }
+            h2 { class: "evm-section-h", { t(lang, "evm.analytics_title") } }
             p { class: "evm-section-sub",
-                "Lifetime totals for EVM swaps you've routed through EpochalQuant. Sign in to see your numbers; counters are zero until your first swap."
+                { t(lang, "evm.analytics_subtitle") }
             }
             {
                 #[cfg(target_arch = "wasm32")]
@@ -494,37 +494,37 @@ fn AnalyticsPanel() -> Element {
                         rsx! {
                             div { class: "evm-grid",
                                 div { class: "evm-card",
-                                    p { class: "evm-card-h", "Total swaps" }
+                                    p { class: "evm-card-h", { t(lang, "evm.total_swaps") } }
                                     div { class: "evm-card-v", "{a.total_swaps}" }
-                                    p { class: "evm-card-foot", "Across all EVM chains" }
+                                    p { class: "evm-card-foot", { t(lang, "evm.across_all_chains") } }
                                 }
                                 div { class: "evm-card",
-                                    p { class: "evm-card-h", "Total volume (USD)" }
+                                    p { class: "evm-card-h", { t(lang, "evm.total_volume_usd") } }
                                     div { class: "evm-card-v", "${volume}" }
-                                    p { class: "evm-card-foot", "Estimated at quote time" }
+                                    p { class: "evm-card-foot", { t(lang, "evm.estimated_at_quote") } }
                                 }
                                 div { class: "evm-card",
-                                    p { class: "evm-card-h", "Total fees paid" }
+                                    p { class: "evm-card-h", { t(lang, "evm.total_fees_paid") } }
                                     div { class: "evm-card-v", "${fees}" }
-                                    p { class: "evm-card-foot", "Performance fee on profit" }
+                                    p { class: "evm-card-foot", { t(lang, "evm.performance_fee_on_profit") } }
                                 }
                                 div { class: "evm-card",
-                                    p { class: "evm-card-h", "Favorite DEX" }
+                                    p { class: "evm-card-h", { t(lang, "evm.favorite_dex") } }
                                     div { class: "evm-card-v", "{fav}" }
-                                    p { class: "evm-card-foot", "Chains used: {chains_used}" }
+                                    p { class: "evm-card-foot", { format!("{} {chains_used}", t(lang, "evm.chains_used_label")) } }
                                 }
                             }
                         }
                     }
                     Some(None) => rsx! {
                         div { class: "evm-note",
-                            "Analytics unavailable — make sure you're signed in. /api/evm/analytics requires auth."
+                            { t(lang, "evm.analytics_unavailable") }
                         }
                     },
-                    None => rsx! { div { class: "evm-note", "Loading analytics…" } },
+                    None => rsx! { div { class: "evm-note", { t(lang, "evm.analytics_loading") } } },
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                rsx! { div { class: "evm-note", "Analytics loads in the browser." } }
+                rsx! { div { class: "evm-note", { t(lang, "evm.analytics_browser") } } }
             }
         }
     }
@@ -535,7 +535,6 @@ fn AnalyticsPanel() -> Element {
 #[component]
 fn QuotePanel(lang: Language) -> Element {
     let language = lang;
-    let _ = language;
     let mut chain = use_signal(|| "polygon".to_string());
     let mut from_token = use_signal(String::new);
     let mut to_token = use_signal(String::new);
@@ -590,7 +589,7 @@ fn QuotePanel(lang: Language) -> Element {
             match rest_json::<QuoteResponse>("POST", "/api/evm/quote", Some(body.to_string())).await {
                 Ok(q) => {
                     let route_desc = if q.route.is_empty() {
-                        "direct".to_string()
+                        t(language, "evm.route_direct").to_string()
                     } else {
                         q.route.iter().map(|s| format!("{} ({}%)", s.dex, s.percentage)).collect::<Vec<_>>().join(" → ")
                     };
@@ -599,14 +598,20 @@ fn QuotePanel(lang: Language) -> Element {
                     let now_secs = (js_sys::Date::now() / 1000.0) as i64;
                     let ttl_remaining = (q.expires_at - now_secs).max(0);
                     let summary = format!(
-                        "Quote {}: in {} → out {} | fee {} ({} bps) | route: {} | quote_id: {} (expires in {}s)",
+                        "{} {}: {} {} → {} {} | {} {} ({} bps) | {} {} | quote_id: {} ({} {}s)",
+                        t(language, "evm.summary_quote"),
                         q.chain.clone().unwrap_or_default(),
+                        t(language, "evm.summary_in"),
                         q.amount_in,
+                        t(language, "evm.summary_out"),
                         q.amount_out,
+                        t(language, "evm.summary_fee"),
                         q.fee_amount,
                         q.fee_bps,
+                        t(language, "evm.summary_route"),
                         route_desc,
                         q.quote_id,
+                        t(language, "evm.summary_expires_in"),
                         ttl_remaining,
                     );
                     active_quote.set(Some(ActiveQuote {
@@ -655,7 +660,7 @@ fn QuotePanel(lang: Language) -> Element {
 
             // Make sure the wallet is connected; pulls the address
             // without re-prompting if the user already approved.
-            last_quote_text.set(Some("Reading wallet address…".to_string()));
+            last_quote_text.set(Some(t(language, "evm.status_reading_wallet").to_string()));
             let wallet_addr = match evm_wallet::connect().await {
                 Ok(r) => r,
                 Err(e) => {
@@ -698,7 +703,7 @@ fn QuotePanel(lang: Language) -> Element {
 
             // Build calldata server-side. /api/evm/build-tx round-trips
             // the cached quote and returns wallet-ready tx params.
-            last_quote_text.set(Some("Building calldata…".to_string()));
+            last_quote_text.set(Some(t(language, "evm.status_building_calldata").to_string()));
             let build_body = serde_json::json!({
                 "quote_id": quote.quote_id,
                 "chain": quote.chain,
@@ -731,7 +736,7 @@ fn QuotePanel(lang: Language) -> Element {
             // not — this pops the wallet's switch dialog. If the user
             // declines, the tx will fail; surface the error.
             if wallet_addr.chain_id != built.chain_id {
-                last_quote_text.set(Some(format!("Switching wallet to chain {}…", built.chain_id)));
+                last_quote_text.set(Some(format!("{} {}…", t(language, "evm.status_switching_wallet"), built.chain_id)));
                 if let Err(e) = evm_wallet::switch_chain(built.chain_id).await {
                     last_error.set(Some(format!("{}: {}", t(language, "errors.evm.wallet_wrong_chain"), e)));
                     last_quote_text.set(None);
@@ -741,7 +746,7 @@ fn QuotePanel(lang: Language) -> Element {
             }
 
             // User signs + wallet broadcasts. Returns the tx hash.
-            last_quote_text.set(Some("Awaiting wallet signature…".to_string()));
+            last_quote_text.set(Some(t(language, "evm.status_awaiting_signature").to_string()));
             let signed = match evm_wallet::sign_and_send(&params).await {
                 Ok(r) => r,
                 Err(e) => {
@@ -760,7 +765,7 @@ fn QuotePanel(lang: Language) -> Element {
 
             // Tell the bot the user broadcast it — this records for
             // billing/history and polls until we have a receipt.
-            last_quote_text.set(Some(format!("Broadcast: {} — recording…", signed.tx_hash)));
+            last_quote_text.set(Some(format!("{}: {} — {}", t(language, "evm.status_broadcast"), signed.tx_hash, t(language, "evm.status_recording"))));
             let swap_body = serde_json::json!({
                 "quote_id": quote.quote_id,
                 "chain": quote.chain,
@@ -771,14 +776,16 @@ fn QuotePanel(lang: Language) -> Element {
             match rest_json::<EvmSwapResult>("POST", "/api/evm/swap", Some(swap_body.to_string())).await {
                 Ok(r) => {
                     let status = r.status.as_deref().unwrap_or("submitted");
-                    last_quote_text.set(Some(format!("Status: {status} | tx: {}", r.tx_hash)));
+                    last_quote_text.set(Some(format!("{}: {status} | tx: {}", t(language, "evm.status_label"), r.tx_hash)));
                 }
                 Err(e) => {
                     // Don't fail loudly — the tx is on-chain regardless of
                     // whether the server recorded it.
                     last_quote_text.set(Some(format!(
-                        "Broadcast {} (server tracking failed: {e})",
-                        signed.tx_hash
+                        "{} {} ({}: {e})",
+                        t(language, "evm.status_broadcast"),
+                        signed.tx_hash,
+                        t(language, "evm.status_server_tracking_failed")
                     )));
                 }
             }
@@ -804,7 +811,9 @@ fn QuotePanel(lang: Language) -> Element {
                             .unwrap_or("pending")
                             .to_string();
                         last_quote_text.set(Some(format!(
-                            "Status: {status} (poll {}/20) | tx: {tx_for_poll}",
+                            "{}: {status} ({} {}/20) | tx: {tx_for_poll}",
+                            t(language, "evm.status_label"),
+                            t(language, "evm.status_poll"),
                             attempt + 1
                         )));
                         if status == "confirmed" || status == "failed" {
@@ -842,7 +851,7 @@ fn QuotePanel(lang: Language) -> Element {
             last_error.set(None);
             explorer_url.set(None);
 
-            last_quote_text.set(Some("Reading wallet address…".to_string()));
+            last_quote_text.set(Some(t(language, "evm.status_reading_wallet").to_string()));
             let wallet_addr = match evm_wallet::connect().await {
                 Ok(r) => r,
                 Err(e) => {
@@ -852,7 +861,7 @@ fn QuotePanel(lang: Language) -> Element {
                 }
             };
 
-            last_quote_text.set(Some("Building approve calldata…".to_string()));
+            last_quote_text.set(Some(t(language, "evm.status_building_approve").to_string()));
             let body = serde_json::json!({
                 "chain": chain_v,
                 "token": from_v,
@@ -869,7 +878,7 @@ fn QuotePanel(lang: Language) -> Element {
             };
 
             if wallet_addr.chain_id != built.chain_id {
-                last_quote_text.set(Some(format!("Switching wallet to chain {}…", built.chain_id)));
+                last_quote_text.set(Some(format!("{} {}…", t(language, "evm.status_switching_wallet"), built.chain_id)));
                 if let Err(e) = evm_wallet::switch_chain(built.chain_id).await {
                     last_error.set(Some(format!("{}: {}", t(language, "errors.evm.wallet_wrong_chain"), e)));
                     last_quote_text.set(None);
@@ -888,7 +897,7 @@ fn QuotePanel(lang: Language) -> Element {
                 chain_id: Some(built.chain_id),
             };
 
-            last_quote_text.set(Some("Awaiting wallet signature (approve)…".to_string()));
+            last_quote_text.set(Some(t(language, "evm.status_awaiting_approve_signature").to_string()));
             let signed = match evm_wallet::sign_and_send(&params).await {
                 Ok(r) => r,
                 Err(e) => {
@@ -903,8 +912,10 @@ fn QuotePanel(lang: Language) -> Element {
                 explorer_url.set(Some(format!("{prefix}{}", signed.tx_hash)));
             }
             last_quote_text.set(Some(format!(
-                "Approve broadcast: {}. Wait ~15s for it to mine, then click Execute.",
-                signed.tx_hash
+                "{}: {}. {}",
+                t(language, "evm.status_approve_broadcast"),
+                signed.tx_hash,
+                t(language, "evm.status_wait_then_execute")
             )));
             busy.set(false);
         });
@@ -925,9 +936,9 @@ fn QuotePanel(lang: Language) -> Element {
 
     rsx! {
         section { class: "evm-section",
-            h2 { class: "evm-section-h", "Quote a swap" }
+            h2 { class: "evm-section-h", { t(lang, "evm.quote_title") } }
             p { class: "evm-section-sub",
-                "Best-route quote across Uniswap v2/v3, Sushi, Curve, and Balancer for the selected chain. No tx is built or signed."
+                { t(lang, "evm.quote_subtitle") }
             }
             div { class: "evm-form",
                 select {
@@ -945,14 +956,14 @@ fn QuotePanel(lang: Language) -> Element {
                 input {
                     class: "evm-input",
                     r#type: "text",
-                    placeholder: "From token (0x…)",
+                    placeholder: t(lang, "evm.placeholder_from_token").to_string(),
                     value: "{from_token}",
                     oninput: move |e| from_token.set(e.value()),
                 }
                 input {
                     class: "evm-input",
                     r#type: "text",
-                    placeholder: "To token (0x…)",
+                    placeholder: t(lang, "evm.placeholder_to_token").to_string(),
                     value: "{to_token}",
                     oninput: move |e| to_token.set(e.value()),
                 }
@@ -961,37 +972,37 @@ fn QuotePanel(lang: Language) -> Element {
                 input {
                     class: "evm-input",
                     r#type: "text",
-                    placeholder: "Amount (raw or decimal, e.g. 1.5)",
+                    placeholder: t(lang, "evm.placeholder_amount").to_string(),
                     value: "{amount}",
                     oninput: move |e| amount.set(e.value()),
                 }
                 input {
                     class: "evm-input",
                     r#type: "text",
-                    placeholder: "Wallet address (optional)",
+                    placeholder: t(lang, "evm.placeholder_wallet_optional").to_string(),
                     value: "{wallet}",
                     oninput: move |e| wallet.set(e.value()),
                 }
                 button { class: "evm-btn",
                     disabled: busy(),
                     onclick: trigger_quote,
-                    "Get quote"
+                    { t(lang, "evm.btn_get_quote") }
                 }
             }
             div { class: "evm-form",
                 button { class: "evm-btn evm-btn-secondary",
                     disabled: approve_disabled,
                     onclick: trigger_approve,
-                    "Approve token (one-time)"
+                    { t(lang, "evm.btn_approve_token") }
                 }
                 button { class: "evm-btn",
                     disabled: exec_disabled,
                     onclick: trigger_execute,
-                    "Execute via wallet"
+                    { t(lang, "evm.btn_execute_wallet") }
                 }
             }
             div { class: "evm-note",
-                "Approve grants EpochalQuant's swap contract permission to move your input token — required once per token, then any future swap of that token reuses it. Execute builds calldata server-side, signs in your wallet, broadcasts via the wallet's RPC. The bot only records the resulting tx hash."
+                { t(lang, "evm.quote_note") }
             }
             {
                 if let Some(err) = last_error.read().as_ref() {
@@ -1007,14 +1018,14 @@ fn QuotePanel(lang: Language) -> Element {
                                         target: "_blank",
                                         rel: "noopener noreferrer",
                                         style: "display: inline-block; margin-top: 0.4rem; color: #4cd9b4; font-size: 0.85rem;",
-                                        "View on explorer ↗"
+                                        { format!("{} ↗", t(lang, "evm.view_on_explorer")) }
                                     }
                                 }
                             } else { rsx! { div {} } }
                         }
                     }
                 } else {
-                    rsx! { div { class: "evm-note", "Quotes are server-cached for 60s. Click Execute after quoting to sign + broadcast via your wallet." } }
+                    rsx! { div { class: "evm-note", { t(lang, "evm.quote_cached_note") } } }
                 }
             }
         }
@@ -1040,7 +1051,6 @@ fn to_hex_wei(decimal: &str) -> Option<String> {
 #[component]
 fn ActionPanel(lang: Language) -> Element {
     let language = lang;
-    let _ = language;
     let mut address = use_signal(String::new);
     let mut chain_id = use_signal(|| Option::<u64>::None);
     let mut status = use_signal(|| Option::<String>::None);
@@ -1058,12 +1068,12 @@ fn ActionPanel(lang: Language) -> Element {
         spawn_local(async move {
             busy.set(true);
             error.set(None);
-            status.set(Some("Connecting wallet…".to_string()));
+            status.set(Some(t(language, "evm.status_connecting").to_string()));
             match evm_wallet::connect().await {
                 Ok(r) => {
                     address.set(r.address.clone());
                     chain_id.set(Some(r.chain_id));
-                    status.set(Some(format!("Connected: {} on chain {}", short_addr(&r.address), r.chain_id)));
+                    status.set(Some(format!("{}: {} {} {}", t(language, "evm.status_connected"), short_addr(&r.address), t(language, "evm.status_on_chain"), r.chain_id)));
                 }
                 Err(e) => {
                     error.set(Some(format!("{}: {}", t(language, "errors.evm.connect_failed"), e)));
@@ -1093,11 +1103,11 @@ fn ActionPanel(lang: Language) -> Element {
             };
             busy.set(true);
             error.set(None);
-            status.set(Some(format!("Asking wallet to switch to chain {target_dec}…")));
+            status.set(Some(format!("{} {target_dec}…", t(language, "evm.status_asking_switch"))));
             match evm_wallet::switch_chain(target_dec).await {
                 Ok(r) => {
                     chain_id.set(Some(r.chain_id));
-                    status.set(Some(format!("Now on chain {}", r.chain_id)));
+                    status.set(Some(format!("{} {}", t(language, "evm.status_now_on_chain"), r.chain_id)));
                 }
                 Err(e) => {
                     error.set(Some(format!("{}: {}", t(language, "errors.evm.switch_failed"), e)));
@@ -1114,21 +1124,21 @@ fn ActionPanel(lang: Language) -> Element {
 
     rsx! {
         section { class: "evm-section",
-            h2 { class: "evm-section-h", "Wallet" }
+            h2 { class: "evm-section-h", { t(lang, "evm.wallet_title") } }
             p { class: "evm-section-sub",
-                "Connect any EIP-1193 wallet (MetaMask, Rabby, Coinbase Wallet, Brave, Frame). The bot never sees your key. Use the chain id input to ask the wallet to switch networks."
+                { t(lang, "evm.wallet_subtitle") }
             }
             div { class: "evm-form",
                 button { class: "evm-btn", disabled: busy(),
                     onclick: on_connect,
                     {
-                        if connected { "Re-connect" } else { "Connect Wallet" }
+                        if connected { t(lang, "evm.btn_reconnect") } else { t(lang, "evm.btn_connect_wallet") }
                     }
                 }
                 input {
                     class: "evm-input",
                     r#type: "text",
-                    placeholder: "Address (auto-filled after Connect)",
+                    placeholder: t(lang, "evm.placeholder_address").to_string(),
                     value: "{address}",
                     oninput: move |e| address.set(e.value().trim().to_string()),
                 }
@@ -1137,20 +1147,20 @@ fn ActionPanel(lang: Language) -> Element {
                 input {
                     class: "evm-input",
                     r#type: "text",
-                    placeholder: "Chain id (e.g. 137 = Polygon)",
+                    placeholder: t(lang, "evm.placeholder_chain_id").to_string(),
                     value: "{switch_target}",
                     oninput: move |e| switch_target.set(e.value()),
                 }
                 button { class: "evm-btn evm-btn-secondary",
                     disabled: busy() || !connected,
                     onclick: on_switch,
-                    "Switch chain"
+                    { t(lang, "evm.btn_switch_chain") }
                 }
             }
             {
                 let current = chain_id.read().clone();
                 if let Some(cid) = current {
-                    rsx! { div { class: "evm-row", span { class: "evm-row-k", "Active chain" }, span { class: "evm-row-v", "{cid}" } } }
+                    rsx! { div { class: "evm-row", span { class: "evm-row-k", { t(lang, "evm.active_chain") } }, span { class: "evm-row-v", "{cid}" } } }
                 } else {
                     rsx! { div {} }
                 }
@@ -1161,13 +1171,13 @@ fn ActionPanel(lang: Language) -> Element {
                 } else if let Some(s) = status.read().as_ref() {
                     rsx! { div { class: "evm-success", "{s}" } }
                 } else if !connected {
-                    rsx! { div { class: "evm-note", "Connect your wallet to inspect / switch chains." } }
+                    rsx! { div { class: "evm-note", { t(lang, "evm.wallet_connect_hint") } } }
                 } else {
                     rsx! { div {} }
                 }
             }
             div { class: "evm-note",
-                "Use the Quote panel above to swap end-to-end with this wallet — the bot builds calldata, your wallet signs and broadcasts. The first time you sell a given ERC-20, use the Approve button to grant the swap contract permission to move it."
+                { t(lang, "evm.wallet_note") }
             }
         }
     }
@@ -1176,7 +1186,8 @@ fn ActionPanel(lang: Language) -> Element {
 /* ---------------------------- history panel ------------------------ */
 
 #[component]
-fn HistoryPanel() -> Element {
+fn HistoryPanel(lang: Language) -> Element {
+    let _ = lang;
     #[cfg(target_arch = "wasm32")]
     let history = use_resource(|| async move {
         rest_json::<Vec<HistoryRow>>("GET", "/api/evm/history", None).await.ok()
@@ -1184,9 +1195,9 @@ fn HistoryPanel() -> Element {
 
     rsx! {
         section { class: "evm-section",
-            h2 { class: "evm-section-h", "Recent EVM activity" }
+            h2 { class: "evm-section-h", { t(lang, "evm.history_title") } }
             p { class: "evm-section-sub",
-                "Last 200 EVM API calls billed to your account. /api/evm/history requires auth."
+                { t(lang, "evm.history_subtitle") }
             }
             {
                 #[cfg(target_arch = "wasm32")]
@@ -1194,9 +1205,9 @@ fn HistoryPanel() -> Element {
                     Some(Some(rows)) if !rows.is_empty() => rsx! {
                         table { class: "evm-table",
                             thead { tr {
-                                th { "When" }
-                                th { "Route" }
-                                th { "Credits" }
+                                th { { t(lang, "evm.th_when") } }
+                                th { { t(lang, "evm.th_route") } }
+                                th { { t(lang, "evm.th_credits") } }
                             } }
                             tbody {
                                 {rows.iter().take(50).enumerate().map(|(i, r)| {
@@ -1214,12 +1225,12 @@ fn HistoryPanel() -> Element {
                             }
                         }
                     },
-                    Some(Some(_)) => rsx! { div { class: "evm-note", "No EVM activity yet." } },
-                    Some(None) => rsx! { div { class: "evm-note", "History unavailable — sign in to view." } },
-                    None => rsx! { div { class: "evm-note", "Loading history…" } },
+                    Some(Some(_)) => rsx! { div { class: "evm-note", { t(lang, "evm.history_empty") } } },
+                    Some(None) => rsx! { div { class: "evm-note", { t(lang, "evm.history_unavailable") } } },
+                    None => rsx! { div { class: "evm-note", { t(lang, "evm.history_loading") } } },
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                rsx! { div { class: "evm-note", "History loads in the browser." } }
+                rsx! { div { class: "evm-note", { t(lang, "evm.history_browser") } } }
             }
         }
     }

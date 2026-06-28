@@ -16,7 +16,7 @@ use serde::Deserialize;
 #[cfg(target_arch = "wasm32")]
 use serde_json::{json, Value};
 
-use crate::i18n::Language;
+use crate::i18n::{t, Language};
 #[cfg(target_arch = "wasm32")]
 use crate::app::VAULT_API_PREFIX;
 #[cfg(target_arch = "wasm32")]
@@ -31,8 +31,6 @@ struct BroadcastResult {
 
 #[component]
 pub fn AdminBroadcastPanel(lang: Language) -> Element {
-    let _ = lang; // English-only admin surface; kept for signature parity.
-
     // "all" | "tier" | "specific"
     let mut target_mode = use_signal(|| "all".to_string());
     let mut tier_at_least = use_signal(|| "1".to_string());
@@ -70,7 +68,7 @@ pub fn AdminBroadcastPanel(lang: Language) -> Element {
         let mut error = error;
 
         if title_v.is_empty() || message_v.is_empty() {
-            error.set(Some("Title and message are required.".to_string()));
+            error.set(Some(t(lang, "admin_broadcast.err_title_message_required").to_string()));
             status.set(None);
             return;
         }
@@ -119,7 +117,7 @@ pub fn AdminBroadcastPanel(lang: Language) -> Element {
                         let (ids, emails, usernames) = classify_recipients(&recips_raw);
                         if ids.is_empty() && emails.is_empty() && usernames.is_empty() {
                             error.set(Some(
-                                "Enter at least one email, username, or user id.".to_string(),
+                                t(lang, "admin_broadcast.err_no_recipients").to_string(),
                             ));
                             sending.set(false);
                             return;
@@ -142,8 +140,10 @@ pub fn AdminBroadcastPanel(lang: Language) -> Element {
                 match grpc_json::<BroadcastResult>("POST", &url, Some(body.to_string())).await {
                     Ok(res) => {
                         status.set(Some(format!(
-                            "Notification sent to {} recipient(s).",
-                            res.sent
+                            "{} {} {}",
+                            t(lang, "admin_broadcast.sent_prefix"),
+                            res.sent,
+                            t(lang, "admin_broadcast.sent_suffix")
                         )));
                         title.set(String::new());
                         message.set(String::new());
@@ -181,9 +181,9 @@ pub fn AdminBroadcastPanel(lang: Language) -> Element {
             id: "notifications",
             style: "background: linear-gradient(160deg, rgba(7,16,24,0.98), rgba(16,24,34,0.95)); padding: 1.1rem; border: 1px solid rgba(45,212,191,0.14); margin-top: 1rem; box-shadow: 0 18px 40px rgba(0,0,0,0.18);",
 
-            h3 { style: "color: var(--accent-green); margin: 0 0 0.35rem;", "Send notification" }
+            h3 { style: "color: var(--accent-green); margin: 0 0 0.35rem;", { t(lang, "admin_broadcast.heading") } }
             p { style: "color: var(--text-muted); margin: 0 0 1rem; font-size: 0.9rem;",
-                "Deliver an in-app notification (and email / Telegram / Discord, per each recipient's preferences) to everyone, a tier segment, or specific users."
+                { t(lang, "admin_broadcast.intro") }
             }
 
             // Targeting
@@ -193,27 +193,27 @@ pub fn AdminBroadcastPanel(lang: Language) -> Element {
                         r#type: "radio", name: "broadcast-target", checked: mode == "all",
                         onchange: move |_| target_mode.set("all".to_string()),
                     }
-                    "All users"
+                    { t(lang, "admin_broadcast.target_all") }
                 }
                 label { style: "display: flex; align-items: center; gap: 0.35rem; font-size: 0.9rem;",
                     input {
                         r#type: "radio", name: "broadcast-target", checked: mode == "tier",
                         onchange: move |_| target_mode.set("tier".to_string()),
                     }
-                    "By tier"
+                    { t(lang, "admin_broadcast.target_tier") }
                 }
                 label { style: "display: flex; align-items: center; gap: 0.35rem; font-size: 0.9rem;",
                     input {
                         r#type: "radio", name: "broadcast-target", checked: mode == "specific",
                         onchange: move |_| target_mode.set("specific".to_string()),
                     }
-                    "Specific users"
+                    { t(lang, "admin_broadcast.target_specific") }
                 }
             }
 
             if mode == "tier" {
                 label { style: "display: block; margin-bottom: 0.85rem; font-size: 0.85rem; color: var(--text-muted);",
-                    "Minimum tier (0=Free, 1=Basic, 2=Pro, 3=Advanced, 4=VIP, 5=Fund)"
+                    { t(lang, "admin_broadcast.min_tier_label") }
                     input {
                         r#type: "number", min: "0", max: "6",
                         class: "form-control", style: "max-width: 160px; margin-top: 0.3rem;",
@@ -225,10 +225,10 @@ pub fn AdminBroadcastPanel(lang: Language) -> Element {
 
             if mode == "specific" {
                 label { style: "display: block; margin-bottom: 0.85rem; font-size: 0.85rem; color: var(--text-muted);",
-                    "Recipients — emails, usernames, or user ids (comma, space, or newline separated)"
+                    { t(lang, "admin_broadcast.recipients_label") }
                     textarea {
                         class: "form-control", rows: "3", style: "margin-top: 0.3rem;",
-                        placeholder: "alice@example.com, bob_trader, 7f3c...-uuid",
+                        placeholder: t(lang, "admin_broadcast.recipients_placeholder").to_string(),
                         value: "{recipients}",
                         oninput: move |e| recipients.set(e.value()),
                     }
@@ -238,52 +238,52 @@ pub fn AdminBroadcastPanel(lang: Language) -> Element {
             // Content
             div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 0.75rem; margin-bottom: 0.75rem;",
                 label { style: "font-size: 0.85rem; color: var(--text-muted);",
-                    "Category"
+                    { t(lang, "admin_broadcast.category") }
                     select {
                         class: "form-control", style: "margin-top: 0.3rem;",
                         value: "{category}",
                         onchange: move |e| category.set(e.value()),
-                        option { value: "support", "Support / general" }
-                        option { value: "incident", "Incident" }
-                        option { value: "upgrade", "Upgrade / billing" }
-                        option { value: "trial", "Trial" }
-                        option { value: "bot_alert", "Bot alert" }
+                        option { value: "support", { t(lang, "admin_broadcast.cat_support") } }
+                        option { value: "incident", { t(lang, "admin_broadcast.cat_incident") } }
+                        option { value: "upgrade", { t(lang, "admin_broadcast.cat_upgrade") } }
+                        option { value: "trial", { t(lang, "admin_broadcast.cat_trial") } }
+                        option { value: "bot_alert", { t(lang, "admin_broadcast.cat_bot_alert") } }
                     }
                 }
                 label { style: "font-size: 0.85rem; color: var(--text-muted);",
-                    "Severity"
+                    { t(lang, "admin_broadcast.severity") }
                     select {
                         class: "form-control", style: "margin-top: 0.3rem;",
                         value: "{severity}",
                         onchange: move |e| severity.set(e.value()),
-                        option { value: "info", "Info" }
-                        option { value: "success", "Success" }
-                        option { value: "warning", "Warning" }
-                        option { value: "error", "Error" }
+                        option { value: "info", { t(lang, "admin_broadcast.sev_info") } }
+                        option { value: "success", { t(lang, "admin_broadcast.sev_success") } }
+                        option { value: "warning", { t(lang, "admin_broadcast.sev_warning") } }
+                        option { value: "error", { t(lang, "admin_broadcast.sev_error") } }
                     }
                 }
             }
 
             label { style: "display: block; margin-bottom: 0.6rem; font-size: 0.85rem; color: var(--text-muted);",
-                "Title"
+                { t(lang, "admin_broadcast.field_title") }
                 input {
                     r#type: "text", class: "form-control", style: "margin-top: 0.3rem;",
-                    placeholder: "Scheduled maintenance tonight",
+                    placeholder: t(lang, "admin_broadcast.title_placeholder").to_string(),
                     value: "{title}",
                     oninput: move |e| title.set(e.value()),
                 }
             }
             label { style: "display: block; margin-bottom: 0.6rem; font-size: 0.85rem; color: var(--text-muted);",
-                "Message"
+                { t(lang, "admin_broadcast.field_message") }
                 textarea {
                     class: "form-control", rows: "4", style: "margin-top: 0.3rem;",
-                    placeholder: "We'll be upgrading our matching engine between 02:00–02:30 UTC...",
+                    placeholder: t(lang, "admin_broadcast.message_placeholder").to_string(),
                     value: "{message}",
                     oninput: move |e| message.set(e.value()),
                 }
             }
             label { style: "display: block; margin-bottom: 0.75rem; font-size: 0.85rem; color: var(--text-muted);",
-                "Action link (optional)"
+                { t(lang, "admin_broadcast.action_link_label") }
                 input {
                     r#type: "text", class: "form-control", style: "margin-top: 0.3rem;",
                     placeholder: "/en-us/dashboard",
@@ -294,10 +294,10 @@ pub fn AdminBroadcastPanel(lang: Language) -> Element {
 
             // Channels
             div { style: "display: flex; gap: 1.2rem; flex-wrap: wrap; margin-bottom: 1rem; font-size: 0.9rem;",
-                span { style: "color: var(--text-muted);", "Channels:" }
+                span { style: "color: var(--text-muted);", { t(lang, "admin_broadcast.channels_label") } }
                 label { style: "display: flex; align-items: center; gap: 0.3rem;",
                     input { r#type: "checkbox", checked: *ch_email.read(), onchange: move |e| ch_email.set(e.checked()) }
-                    "Email"
+                    { t(lang, "admin_broadcast.ch_email") }
                 }
                 label { style: "display: flex; align-items: center; gap: 0.3rem;",
                     input { r#type: "checkbox", checked: *ch_telegram.read(), onchange: move |e| ch_telegram.set(e.checked()) }
@@ -308,7 +308,7 @@ pub fn AdminBroadcastPanel(lang: Language) -> Element {
                     "Discord"
                 }
                 span { style: "color: var(--text-muted); font-size: 0.78rem;",
-                    "(In-app inbox always delivered. A channel still respects each user's own opt-outs.)"
+                    { t(lang, "admin_broadcast.channels_note") }
                 }
             }
 
@@ -317,7 +317,7 @@ pub fn AdminBroadcastPanel(lang: Language) -> Element {
                 style: "padding: 0.55rem 1.4rem;",
                 disabled: *sending.read(),
                 onclick: submit,
-                if *sending.read() { "Sending..." } else { "Send notification" }
+                if *sending.read() { { t(lang, "admin_broadcast.sending") } } else { { t(lang, "admin_broadcast.send_btn") } }
             }
 
             if let Some(msg) = status.read().clone() {

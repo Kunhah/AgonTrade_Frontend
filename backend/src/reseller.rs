@@ -235,6 +235,36 @@ pub struct ResellerLinkClaims {
     pub exp: usize,
 }
 
+#[derive(Clone, Debug, Serialize)]
+pub struct ResellerAnalyticsTotals {
+    pub signups: i64,
+    pub conversions: i64,
+    pub active_subscriptions: i64,
+    pub conversion_rate: f64,
+    pub revenue_cents: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ResellerAnalyticsMonthlyPoint {
+    pub month: String,
+    pub signups: i64,
+    pub conversions: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ResellerAnalyticsTierBreakdown {
+    pub tier: i32,
+    pub label: String,
+    pub customers: i64,
+}
+
+#[derive(Clone, Debug, Serialize)]
+pub struct ResellerAnalytics {
+    pub totals: ResellerAnalyticsTotals,
+    pub monthly: Vec<ResellerAnalyticsMonthlyPoint>,
+    pub tier_breakdown: Vec<ResellerAnalyticsTierBreakdown>,
+}
+
 #[derive(Clone)]
 pub struct ResellerService {
     pool: PgPool,
@@ -1541,6 +1571,177 @@ impl ResellerService {
         .map_err(|e| format!("Failed to update reseller stats: {e}"))?;
         Ok(())
     }
+
+    /// Self-service performance analytics for a single reseller, graphable on the
+    /// reseller earnings page. Sourced from this reseller's `reseller_sales` and
+    /// `reseller_subscriptions`, joined to `users.tier` by buyer email.
+    /// - signups = distinct buyers (sales with a user_email);
+    /// - conversions / active_subscriptions = those buyers currently paying
+    ///   (`tier > 0 AND is_active = TRUE`), matching admin analytics' definition;
+    /// - revenue_cents = REAL summed `reseller_sales.amount_cents` (not an estimate);
+    /// - tier_breakdown = current tier distribution of buyers who bought from this reseller.
+    pub async fn get_analytics(&self, reseller_id: &str) -> ResellerAnalytics {
+        // Real revenue from this reseller's recorded sales.
+        let revenue_cents: i64 = sqlx::query_scalar::<_, Option<i64>>(
+            "SELECT SUM(amount_cents) FROM reseller_sales WHERE reseller_id = $1",
+        )
+        .bind(reseller_id)
+        .fetch_one(&self.pool)
+        .await
+        .ok()
+        .flatten()
+        .unwrap_or(0);
+
+        // Distinct buyers (signups) and how many are currently paying (conversions).
+        let totals_row = sqlx::query(
+            r#"
+            WITH buyers AS (
+                SELECT DISTINCT LOWER(user_email) AS email
+                FROM reseller_sales
+                WHERE reseller_id = $1 AND user_email IS NOT NULL AND user_email <> ''
+            )
+            SELECT
+                COUNT(*)::BIGINT AS signups,
+                COUNT(*) FILTER (WHERE u.tier > 0 AND u.is_active = TRUE)::BIGINT AS conversions
+            FROM buyers b
+            LEFT JOIN users u ON LOWER(u.email) = b.email
+            "#,
+        )
+        .bind(reseller_id)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten();
+        let signups: i64 = totals_row
+            .as_ref()
+            .and_then(|r| r.try_get("signups").ok())
+            .unwrap_or(0);
+        let conversions: i64 = totals_row
+            .as_ref()
+            .and_then(|r| r.try_get("conversions").ok())
+            .unwrap_or(0);
+        let conversion_rate = if signups > 0 {
+            conversions as f64 / signups as f64
+        } else {
+            0.0
+        };
+
+        let totals = ResellerAnalyticsTotals {
+            signups,
+            conversions,
+            active_subscriptions: conversions,
+            conversion_rate,
+            revenue_cents,
+        };
+
+        // Current tier distribution of this reseller's (paying) buyers.
+        let tier_rows = sqlx::query(
+            r#"
+            WITH buyers AS (
+                SELECT DISTINCT LOWER(user_email) AS email
+                FROM reseller_sales
+                WHERE reseller_id = $1 AND user_email IS NOT NULL AND user_email <> ''
+            )
+            SELECT u.tier AS tier, COUNT(*)::BIGINT AS customers
+            FROM buyers b
+            JOIN users u ON LOWER(u.email) = b.email
+            WHERE u.tier > 0 AND u.is_active = TRUE
+            GROUP BY u.tier
+            ORDER BY u.tier
+            "#,
+        )
+        .bind(reseller_id)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default();
+        let tier_breakdown = tier_rows
+            .into_iter()
+            .map(|row| {
+                let tier: i32 = row.try_get("tier").unwrap_or(0);
+                ResellerAnalyticsTierBreakdown {
+                    tier,
+                    label: reseller_tier_label(tier).to_string(),
+                    customers: row.try_get("customers").unwrap_or(0),
+                }
+            })
+            .collect();
+
+        // Monthly series: signups bucketed by sale month; conversions = sales in that
+        // month made to buyers who are currently paying (best-effort, no per-sale
+        // subscription-status timestamp exists).
+        let monthly_rows = sqlx::query(
+            r#"
+            SELECT
+                to_char(s.created_at, 'YYYY-MM') AS m,
+                COUNT(DISTINCT LOWER(s.user_email))::BIGINT AS signups,
+                COUNT(DISTINCT LOWER(s.user_email))
+                    FILTER (WHERE u.tier > 0 AND u.is_active = TRUE)::BIGINT AS conversions
+            FROM reseller_sales s
+            LEFT JOIN users u ON LOWER(u.email) = LOWER(s.user_email)
+            WHERE s.reseller_id = $1 AND s.user_email IS NOT NULL AND s.user_email <> ''
+            GROUP BY m
+            "#,
+        )
+        .bind(reseller_id)
+        .fetch_all(&self.pool)
+        .await
+        .unwrap_or_default();
+        let mut by_month: HashMap<String, (i64, i64)> = HashMap::new();
+        for row in monthly_rows {
+            let m: String = row.try_get("m").unwrap_or_default();
+            let s: i64 = row.try_get("signups").unwrap_or(0);
+            let c: i64 = row.try_get("conversions").unwrap_or(0);
+            by_month.insert(m, (s, c));
+        }
+        let monthly = reseller_zero_filled_months(12)
+            .into_iter()
+            .map(|month| {
+                let (signups, conversions) = by_month.get(&month).copied().unwrap_or((0, 0));
+                ResellerAnalyticsMonthlyPoint {
+                    month,
+                    signups,
+                    conversions,
+                }
+            })
+            .collect();
+
+        ResellerAnalytics {
+            totals,
+            monthly,
+            tier_breakdown,
+        }
+    }
+}
+
+fn reseller_tier_label(tier: i32) -> &'static str {
+    match tier {
+        0 => "Free",
+        1 => "Basic",
+        2 => "Pro",
+        3 => "Advanced",
+        4 => "VIP",
+        5 => "Fund",
+        6 => "Enterprise",
+        _ => "Unknown",
+    }
+}
+
+/// Last `n` calendar months as `YYYY-MM`, ascending, ending with the current month.
+fn reseller_zero_filled_months(n: usize) -> Vec<String> {
+    let now = Utc::now();
+    let mut year = now.format("%Y").to_string().parse::<i32>().unwrap_or(1970);
+    let mut month = now.format("%m").to_string().parse::<i32>().unwrap_or(1);
+    let mut out: Vec<String> = Vec::with_capacity(n);
+    for _ in 0..n {
+        out.push(format!("{year:04}-{month:02}"));
+        month -= 1;
+        if month == 0 {
+            month = 12;
+            year -= 1;
+        }
+    }
+    out.reverse();
+    out
 }
 
 fn db_err<E: std::fmt::Display>(err: E) -> String {

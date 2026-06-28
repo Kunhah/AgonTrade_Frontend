@@ -1,5 +1,7 @@
 use dioxus::prelude::*;
 
+use crate::i18n::Language;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BillingCycle {
     Monthly,
@@ -9,6 +11,7 @@ pub enum BillingCycle {
 
 #[derive(Props, Clone, PartialEq)]
 pub struct BillingCycleSelectorProps {
+    pub lang: Language,
     pub selected: BillingCycle,
     pub on_change: EventHandler<BillingCycle>,
     pub title: &'static str,
@@ -21,6 +24,7 @@ pub struct BillingCycleSelectorProps {
 
 #[component]
 pub fn BillingCycleSelector(props: BillingCycleSelectorProps) -> Element {
+    let _ = props.lang;
     let selected = props.selected;
     let on_change_monthly = {
         let on_change = props.on_change.clone();

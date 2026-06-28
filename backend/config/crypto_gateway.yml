@@ -11,6 +11,30 @@ defaults:
   auto_detect_interval_seconds: 5
 
 chains:
+  # Bitcoin (UTXO) via the Esplora REST API — no full node required.
+  # `rpc.http` holds Esplora base URL(s) (blockstream.info/api or self-hosted
+  # electrs). Set `recipient` to your BTC address and `usd_price` to a live rate
+  # (or wire a price feed). type: bitcoin has no tokens. Coins not run here fall
+  # back to NOWPayments automatically.
+  bitcoin:
+    enabled: false
+    type: bitcoin
+
+    rpc:
+      http:
+        - https://blockstream.info/api
+
+    native_token:
+      symbol: BTC
+      decimals: 8
+      usd_price: 0.0
+
+    confirmations: 2
+
+    recipient: "CHANGE_ME"
+
+    tokens: {}
+
   anvil:
     enabled: false
     type: evm

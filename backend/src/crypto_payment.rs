@@ -78,6 +78,33 @@ pub struct TokenConfig {
     pub usd_price: Option<f64>,
 }
 
+/// Whether a config can serve a checkout for the requested `(chain, token)` —
+/// the routing predicate behind [`CryptoPaymentService::supports`]. With no chain
+/// it's supported iff some chain is enabled (we'd pick a default); a named chain
+/// must be enabled, and a named token must be its native symbol or a configured
+/// token. Pure over the config so it's unit-testable without the live service.
+fn config_supports(config: &CryptoGatewayConfig, chain: Option<&str>, token: Option<&str>) -> bool {
+    let chain_cfg = match chain.map(str::trim).filter(|c| !c.is_empty()) {
+        Some(key) => match config.chains.get(key) {
+            Some(c) if c.enabled => c,
+            _ => return false,
+        },
+        None => match config.chains.values().find(|c| c.enabled) {
+            Some(c) => c,
+            None => return false,
+        },
+    };
+    match token.map(str::trim).filter(|t| !t.is_empty()) {
+        None => true,
+        Some(tok) => {
+            tok.eq_ignore_ascii_case(&chain_cfg.native_token.symbol)
+                || chain_cfg.tokens.iter().any(|(k, v)| {
+                    k.eq_ignore_ascii_case(tok) || v.symbol.eq_ignore_ascii_case(tok)
+                })
+        }
+    }
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct CryptoInvoiceResponse {
     pub invoice_id: String,
@@ -198,6 +225,13 @@ pub struct CryptoPaymentService {
     // set_tier_granters(); mirror of the Stripe webhook's grant.
     auth_service: Arc<RwLock<Option<Arc<AuthService>>>>,
     bot_user_sync: Arc<RwLock<Option<Arc<crate::bot_user_sync::BotUserSyncService>>>>,
+    // Full downstream-services bundle, used to drive the shared
+    // `apply_billing_event` engine when a crypto payment confirms — so crypto
+    // grants run through the exact same path (tier + bot sync + email +
+    // notification + metrics) as every other gateway. Wired at startup via
+    // set_billing_services().
+    billing_services:
+        Arc<RwLock<Option<Arc<crate::billing_provider::BillingServicesOwned>>>>,
 }
 
 /// Map a tier key (e.g. "basic", "pro") to its numeric tier. Period-independent
@@ -308,6 +342,7 @@ impl CryptoPaymentService {
             business_metrics: Arc::new(RwLock::new(None)),
             auth_service: Arc::new(RwLock::new(None)),
             bot_user_sync: Arc::new(RwLock::new(None)),
+            billing_services: Arc::new(RwLock::new(None)),
         })
     }
 
@@ -328,6 +363,16 @@ impl CryptoPaymentService {
     ) {
         *self.auth_service.write().await = Some(auth_service);
         *self.bot_user_sync.write().await = bot_user_sync;
+    }
+
+    /// Wire the full services bundle so confirmed crypto payments grant tiers
+    /// through the shared `apply_billing_event` engine (same path as every other
+    /// gateway). Call once at startup.
+    pub async fn set_billing_services(
+        &self,
+        services: Arc<crate::billing_provider::BillingServicesOwned>,
+    ) {
+        *self.billing_services.write().await = Some(services);
     }
 
     pub async fn create_intent(
@@ -393,6 +438,11 @@ impl CryptoPaymentService {
                     .await
                     .map_err(|e| CryptoGatewayError::internal(e.message))?;
                 (None, Some(slot))
+            } else if chain_config.chain_type.eq_ignore_ascii_case("bitcoin") {
+                let tip = esplora_get_height(&self.client, &chain_config.rpc.http)
+                    .await
+                    .map_err(CryptoGatewayError::internal)?;
+                (Some(tip), None)
             } else {
                 let block_hex: String = self
                     .rpc_call_with_fallback(&chain_config.rpc.http, "eth_blockNumber", vec![])
@@ -733,13 +783,12 @@ impl CryptoPaymentService {
                         .unwrap_or_else(current_month);
                     let amount_dollars = intent.amount_cents as f64 / 100.0;
                     let mut delta = crate::business_metrics::MetricsDelta::default();
+                    // Revenue (USD) is tracked here; subscription COUNTS and
+                    // tier_purchases are owned by apply_billing_event below (so
+                    // they're recorded identically to every other gateway and not
+                    // double-counted).
                     delta.revenue_gross = amount_dollars;
                     delta.revenue_net = amount_dollars;
-                    if let Some(tier_name) = intent.tier_name.clone() {
-                        if !tier_name.is_empty() {
-                            delta.tier_purchases.insert(tier_name, 1);
-                        }
-                    }
                     let billing_period = intent
                         .billing_period
                         .clone()
@@ -755,12 +804,13 @@ impl CryptoPaymentService {
                     let _ = metrics_service.apply_delta(&event_id, &month, delta).await;
                 }
 
-                // Grant the purchased tier. This is the crypto-path equivalent
-                // of the Stripe webhook's tier provisioning; without it, the
-                // customer pays and is never upgraded. Runs once on the
-                // confirmed transition (whichever fires first: a user status
-                // poll or the background confirmation worker). The underlying
-                // set_subscription_tier_by_email is idempotent.
+                // Grant the purchased tier through the SHARED apply_billing_event
+                // engine — the same path every other gateway uses (tier + bot
+                // sync + confirmation email + notification + subscription-count
+                // metrics), tagged source "crypto" (an expiring source, so a
+                // one-off payment lapses via the expiry sweep). Runs once on the
+                // confirmed transition (the intents write-lock serializes the
+                // poll-vs-worker race); the grant itself is idempotent.
                 let email = intent
                     .user_email
                     .as_deref()
@@ -774,51 +824,65 @@ impl CryptoPaymentService {
                 match (email, tier_key) {
                     (Some(email), Some(tier_key)) => {
                         let tier = tier_number_from_key(tier_key);
-                        let auth = { self.auth_service.read().await.clone() };
-                        match auth {
-                            Some(auth) => match auth
-                                .set_subscription_tier_by_email(
-                                    email,
-                                    tier,
+                        let billing_period = intent
+                            .billing_period
+                            .clone()
+                            .unwrap_or_else(|| "monthly".to_string());
+                        let services = { self.billing_services.read().await.clone() };
+                        match services {
+                            Some(services) => {
+                                // Amounts are zeroed here: crypto's USD revenue
+                                // (revenue_gross/net/mrr/arr) is recorded in the
+                                // metrics block above, so the event only adds the
+                                // subscription counts + tier_purchases.
+                                let event = crate::billing_provider::ParsedWebhookEvent {
+                                    id: format!("crypto:confirmed:{}", intent.id),
+                                    month: intent
+                                        .confirmed_at
+                                        .as_ref()
+                                        .map(month_from_datetime)
+                                        .unwrap_or_else(current_month),
+                                    kind: crate::billing_provider::BillingEvent::SubscriptionActivated(
+                                        crate::billing_provider::ActivationData {
+                                            email: Some(email.to_string()),
+                                            tier_number: tier,
+                                            tier_name: tier_key.to_string(),
+                                            tier_label: tier_key.to_string(),
+                                            billing_period,
+                                            amount_total_cents: None,
+                                            coupon_code: None,
+                                            coupon_percent: None,
+                                            monthly_amount: 0.0,
+                                            reseller_id: None,
+                                            reseller_link_id: None,
+                                            subscription_ref: Some(intent.id.to_string()),
+                                        },
+                                    ),
+                                };
+                                match crate::billing_provider::apply_billing_event(
+                                    &event,
+                                    &services.borrow(),
                                     "crypto",
-                                    intent.billing_period.as_deref(),
                                 )
                                 .await
-                            {
-                                Ok(_) => {
-                                    tracing::info!(
+                                {
+                                    Ok(()) => tracing::info!(
                                         "crypto: granted tier {} ({}) to {} (invoice {})",
                                         tier,
                                         tier_key,
                                         email,
                                         intent.id
-                                    );
-                                    let sync = { self.bot_user_sync.read().await.clone() };
-                                    if let Some(sync) = sync {
-                                        if let Err(err) = sync
-                                            .set_subscription_tier_by_email(email, tier)
-                                            .await
-                                        {
-                                            tracing::error!(
-                                                "crypto: bot tier sync failed for {} (invoice {}): {} — auth tier set, bot mirror out of sync",
-                                                email,
-                                                intent.id,
-                                                err
-                                            );
-                                        }
-                                    }
-                                }
-                                Err(err) => {
-                                    tracing::error!(
-                                        "crypto: tier provisioning FAILED for {} (invoice {}, paid, NOT upgraded): {}",
+                                    ),
+                                    Err(status) => tracing::error!(
+                                        "crypto: tier provisioning FAILED for {} (invoice {}, paid, NOT upgraded): {:?}",
                                         email,
                                         intent.id,
-                                        err
-                                    );
+                                        status
+                                    ),
                                 }
-                            },
+                            }
                             None => tracing::error!(
-                                "crypto: tier granters not wired; invoice {} confirmed but tier NOT granted",
+                                "crypto: billing services not wired; invoice {} confirmed but tier NOT granted",
                                 intent.id
                             ),
                         }
@@ -858,6 +922,9 @@ impl CryptoPaymentService {
                 strict_balance_check,
             )
             .await;
+        }
+        if chain_config.chain_type.eq_ignore_ascii_case("bitcoin") {
+            return verify_bitcoin_transaction(&self.client, rpc_urls, intent, tx_hash).await;
         }
 
         let tx: Option<RpcTransaction> = self
@@ -1084,6 +1151,17 @@ impl CryptoPaymentService {
         }
 
         Err(last_err.unwrap_or_else(|| CryptoGatewayError::internal("RPC call failed")))
+    }
+
+    /// Whether this self-hosted on-chain gateway can serve a checkout for the
+    /// requested `(chain, token)`. Used by the checkout handler to decide between
+    /// this rail and the NOWPayments crypto fallback (coins we don't run go to
+    /// NOWPayments). Mirrors [`pick_chain`]/[`pick_token`] but returns a bool
+    /// instead of erroring. With no chain specified it's supported iff some chain
+    /// is enabled (we'd pick a default); a named chain must be enabled, and a
+    /// named token must exist (native symbol or a configured token) on it.
+    pub fn supports(&self, chain: Option<&str>, token: Option<&str>) -> bool {
+        config_supports(&self.config, chain, token)
     }
 
     fn pick_chain(
@@ -1798,9 +1876,20 @@ fn normalize_solana_signature(input: &str) -> Result<String, CryptoGatewayError>
     Ok(trimmed.to_string())
 }
 
+fn normalize_bitcoin_txid(input: &str) -> Result<String, CryptoGatewayError> {
+    let trimmed = input.trim().trim_start_matches("0x");
+    if trimmed.len() == 64 && trimmed.bytes().all(|b| b.is_ascii_hexdigit()) {
+        Ok(trimmed.to_lowercase())
+    } else {
+        Err(CryptoGatewayError::bad_request("Invalid Bitcoin transaction id"))
+    }
+}
+
 fn normalize_tx_hash(chain_type: &str, input: &str) -> Result<String, CryptoGatewayError> {
     if chain_type.eq_ignore_ascii_case("solana") {
         normalize_solana_signature(input)
+    } else if chain_type.eq_ignore_ascii_case("bitcoin") {
+        normalize_bitcoin_txid(input)
     } else {
         normalize_hash(input)
     }
@@ -1865,9 +1954,32 @@ fn normalize_solana_address(input: &str) -> Option<String> {
     Some(trimmed.to_string())
 }
 
+/// Light validation of a Bitcoin address (we validate our OWN configured
+/// recipient, not untrusted input — the real check is that Esplora reports
+/// outputs paying exactly this string). Accepts bech32 (bc1/tb1/bcrt1, lowercased
+/// to canonical form) and base58check P2PKH/P2SH (1/3 mainnet, m/n/2 testnet).
+fn normalize_bitcoin_address(input: &str) -> Option<String> {
+    let trimmed = input.trim();
+    if !(14..=90).contains(&trimmed.len()) {
+        return None;
+    }
+    let lower = trimmed.to_lowercase();
+    if lower.starts_with("bc1") || lower.starts_with("tb1") || lower.starts_with("bcrt1") {
+        return lower.bytes().all(|b| b.is_ascii_alphanumeric()).then_some(lower);
+    }
+    const B58: &str = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+    let first = trimmed.chars().next()?;
+    if matches!(first, '1' | '3' | 'm' | 'n' | '2') && trimmed.chars().all(|c| B58.contains(c)) {
+        return Some(trimmed.to_string());
+    }
+    None
+}
+
 fn normalize_recipient(chain_config: &ChainConfig, recipient: &str) -> Option<String> {
     if chain_config.chain_type.eq_ignore_ascii_case("solana") {
         normalize_solana_address(recipient)
+    } else if chain_config.chain_type.eq_ignore_ascii_case("bitcoin") {
+        normalize_bitcoin_address(recipient)
     } else {
         normalize_address(recipient)
     }
@@ -1936,6 +2048,14 @@ fn topic_to_address(topic: &str) -> String {
 }
 
 fn build_payment_uri(intent: &PaymentIntent, chain_config: &ChainConfig) -> String {
+    if chain_config.chain_type.eq_ignore_ascii_case("bitcoin") {
+        // BIP21: bitcoin:<address>?amount=<btc decimal>
+        return format!(
+            "bitcoin:{}?amount={}",
+            intent.recipient,
+            format_units(intent.amount_expected, intent.decimals)
+        );
+    }
     if chain_config.chain_type.eq_ignore_ascii_case("solana") {
         let amount_display = format_units(intent.amount_expected, intent.decimals);
         if let Some(token_address) = &intent.token_address {
@@ -2140,6 +2260,140 @@ async fn rpc_call_with_fallback_static<T: for<'de> Deserialize<'de>>(
     Err(last_err.unwrap_or_else(|| CryptoGatewayError::internal("RPC call failed")))
 }
 
+// --- Bitcoin (UTXO) support via the Esplora REST API ---------------------
+// `rpc.http` for a `type: bitcoin` chain holds Esplora base URLs (e.g.
+// https://blockstream.info/api or a self-hosted Esplora/electrs). No full node
+// or JSON-RPC is required: we read `/tx/{txid}`, `/address/{addr}/txs` and
+// `/blocks/tip/height`. Bitcoin has no token concept, so only native BTC.
+
+#[derive(Debug, Deserialize)]
+struct EsploraTx {
+    #[serde(default)]
+    txid: String,
+    #[serde(default)]
+    vout: Vec<EsploraVout>,
+    status: EsploraStatus,
+}
+
+#[derive(Debug, Deserialize)]
+struct EsploraVout {
+    #[serde(default)]
+    scriptpubkey_address: Option<String>,
+    #[serde(default)]
+    value: u64, // satoshis
+}
+
+#[derive(Debug, Deserialize)]
+struct EsploraStatus {
+    #[serde(default)]
+    confirmed: bool,
+    #[serde(default)]
+    block_height: Option<u64>,
+}
+
+/// Sum (in satoshis) of a transaction's outputs paying exactly `address`.
+fn sum_outputs_to(vout: &[EsploraVout], address: &str) -> u128 {
+    vout.iter()
+        .filter(|o| o.scriptpubkey_address.as_deref() == Some(address))
+        .map(|o| o.value as u128)
+        .sum()
+}
+
+/// GET an Esplora JSON resource, trying each base URL in turn. `Ok(None)` on a
+/// 404 (e.g. tx not seen yet); `Err` only if every endpoint fails.
+async fn esplora_get_json<T: for<'de> Deserialize<'de>>(
+    client: &Client,
+    bases: &[String],
+    path: &str,
+) -> Result<Option<T>, String> {
+    let mut last_err = None;
+    for base in bases {
+        let url = format!("{}/{}", base.trim_end_matches('/'), path.trim_start_matches('/'));
+        match client.get(&url).send().await {
+            Ok(resp) => {
+                if resp.status() == StatusCode::NOT_FOUND {
+                    return Ok(None);
+                }
+                if !resp.status().is_success() {
+                    last_err = Some(format!("Esplora HTTP {}", resp.status()));
+                    continue;
+                }
+                match resp.json::<T>().await {
+                    Ok(v) => return Ok(Some(v)),
+                    Err(e) => last_err = Some(format!("Esplora decode error: {e}")),
+                }
+            }
+            Err(e) => last_err = Some(e.to_string()),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| "No Bitcoin API endpoints configured".to_string()))
+}
+
+/// Current best block height (`/blocks/tip/height` returns a plain integer).
+async fn esplora_get_height(client: &Client, bases: &[String]) -> Result<u64, String> {
+    let mut last_err = None;
+    for base in bases {
+        let url = format!("{}/blocks/tip/height", base.trim_end_matches('/'));
+        match client.get(&url).send().await {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(t) => match t.trim().parse::<u64>() {
+                    Ok(h) => return Ok(h),
+                    Err(e) => last_err = Some(format!("parse height: {e}")),
+                },
+                Err(e) => last_err = Some(e.to_string()),
+            },
+            Ok(resp) => last_err = Some(format!("Esplora HTTP {}", resp.status())),
+            Err(e) => last_err = Some(e.to_string()),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| "No Bitcoin API endpoints configured".to_string()))
+}
+
+/// Verify a customer-submitted Bitcoin txid: confirm it pays our recipient at
+/// least the expected amount and count confirmations. Mirrors the EVM/Solana
+/// verifiers; `strict_balance_check` is irrelevant for UTXO (outputs are exact).
+async fn verify_bitcoin_transaction(
+    client: &Client,
+    api_urls: &[String],
+    intent: &mut PaymentIntent,
+    txid: &str,
+) -> Result<(), String> {
+    let tx: Option<EsploraTx> = esplora_get_json(client, api_urls, &format!("tx/{txid}")).await?;
+    let tx = match tx {
+        Some(t) => t,
+        None => {
+            // Not yet visible to the indexer — treat as broadcast, keep polling.
+            intent.status = PaymentStatus::TxSubmitted;
+            return Ok(());
+        }
+    };
+
+    let received = sum_outputs_to(&tx.vout, &intent.recipient);
+    if received == 0 {
+        return Err("No output to recipient address".to_string());
+    }
+    if received < intent.amount_minimum {
+        return Err("Amount too low".to_string());
+    }
+
+    if !tx.status.confirmed {
+        intent.status = PaymentStatus::Confirming { confirmations: 0 };
+        return Ok(());
+    }
+    let block_height = tx
+        .status
+        .block_height
+        .ok_or_else(|| "Confirmed tx missing block height".to_string())?;
+    let tip = esplora_get_height(client, api_urls).await?;
+    let confirmations = tip.saturating_sub(block_height) + 1;
+    if confirmations < intent.min_confirmations {
+        intent.status = PaymentStatus::Confirming { confirmations };
+    } else {
+        intent.status = PaymentStatus::Confirmed;
+    }
+    Ok(())
+}
+
 async fn verify_solana_transaction(
     rpc_urls: &[String],
     chain_config: &ChainConfig,
@@ -2239,8 +2493,49 @@ impl CryptoPaymentService {
             };
             if chain_config.chain_type.eq_ignore_ascii_case("solana") {
                 self.scan_solana(&chain_key, chain_config, &intents).await?;
+            } else if chain_config.chain_type.eq_ignore_ascii_case("bitcoin") {
+                self.scan_bitcoin(chain_config, &intents).await?;
             } else {
                 self.scan_evm(&chain_key, chain_config, &intents).await?;
+            }
+        }
+        Ok(())
+    }
+
+    /// Auto-detect Bitcoin payments: for each pending invoice's recipient
+    /// address, fetch its recent transactions from Esplora and submit any whose
+    /// output to that address covers the expected amount. `submit_tx_hash` then
+    /// re-verifies through [`verify_bitcoin_transaction`], so a loose match here
+    /// is safe. Customers can also confirm directly via the submit-txid endpoint.
+    async fn scan_bitcoin(
+        &self,
+        chain_config: &ChainConfig,
+        intents: &[PaymentIntent],
+    ) -> Result<(), CryptoGatewayError> {
+        let mut by_addr: HashMap<String, Vec<&PaymentIntent>> = HashMap::new();
+        for intent in intents {
+            by_addr.entry(intent.recipient.clone()).or_default().push(intent);
+        }
+
+        for (address, addr_intents) in by_addr {
+            let txs: Option<Vec<EsploraTx>> =
+                esplora_get_json(&self.client, &chain_config.rpc.http, &format!("address/{address}/txs"))
+                    .await
+                    .unwrap_or(None);
+            let Some(txs) = txs else { continue };
+            for tx in txs {
+                if tx.txid.is_empty() {
+                    continue;
+                }
+                let received = sum_outputs_to(&tx.vout, &address);
+                if received == 0 {
+                    continue;
+                }
+                for intent in &addr_intents {
+                    if received >= intent.amount_minimum {
+                        let _ = self.submit_tx_hash(&intent.id.to_string(), &tx.txid).await;
+                    }
+                }
             }
         }
         Ok(())
@@ -2626,4 +2921,153 @@ fn solana_token_deltas(
         }
     }
     deltas
+}
+
+#[cfg(test)]
+mod supports_tests {
+    use super::*;
+
+    // Minimal config: ethereum enabled (native ETH + USDC token), polygon
+    // disabled, no bitcoin chain. Only the three required `defaults` fields are
+    // set; the rest use serde defaults.
+    const YAML: &str = r#"
+version: 1
+defaults:
+  confirmations: 12
+  payment_expiry_seconds: 3600
+  amount_tolerance_bps: 100
+chains:
+  ethereum:
+    enabled: true
+    type: evm
+    chain_id: 1
+    rpc:
+      http: ["https://eth.example"]
+    native_token:
+      symbol: ETH
+      decimals: 18
+    recipient: "0xrecipient"
+    tokens:
+      USDC:
+        type: erc20
+        symbol: USDC
+        decimals: 6
+        address: "0xusdc"
+  polygon:
+    enabled: false
+    type: evm
+    chain_id: 137
+    rpc:
+      http: ["https://polygon.example"]
+    native_token:
+      symbol: MATIC
+      decimals: 18
+    recipient: "0xrecipient"
+    tokens: {}
+"#;
+
+    fn cfg() -> CryptoGatewayConfig {
+        serde_yaml::from_str(YAML).expect("valid fixture")
+    }
+
+    #[test]
+    fn enabled_chain_native_and_token_supported() {
+        let c = cfg();
+        assert!(config_supports(&c, Some("ethereum"), None));
+        assert!(config_supports(&c, Some("ethereum"), Some("ETH")));
+        assert!(config_supports(&c, Some("ethereum"), Some("usdc"))); // case-insensitive
+    }
+
+    #[test]
+    fn no_chain_supported_when_any_chain_enabled() {
+        assert!(config_supports(&cfg(), None, None));
+    }
+
+    #[test]
+    fn unknown_or_disabled_chain_not_supported() {
+        let c = cfg();
+        // Bitcoin: not in config → NOWPayments fallback.
+        assert!(!config_supports(&c, Some("bitcoin"), None));
+        // Polygon present but disabled → fallback.
+        assert!(!config_supports(&c, Some("polygon"), Some("MATIC")));
+    }
+
+    #[test]
+    fn unknown_token_on_known_chain_not_supported() {
+        assert!(!config_supports(&cfg(), Some("ethereum"), Some("DOGE")));
+    }
+
+    #[test]
+    fn no_enabled_chain_means_nothing_supported() {
+        let mut c = cfg();
+        for chain in c.chains.values_mut() {
+            chain.enabled = false;
+        }
+        assert!(!config_supports(&c, None, None));
+        assert!(!config_supports(&c, Some("ethereum"), None));
+    }
+}
+
+#[cfg(test)]
+mod bitcoin_tests {
+    use super::*;
+
+    #[test]
+    fn txid_validation() {
+        let valid = "a".repeat(64);
+        assert_eq!(normalize_bitcoin_txid(&valid).unwrap(), valid);
+        // 0x-prefixed and uppercase are normalized.
+        let upper = format!("0x{}", "AB".repeat(32));
+        assert_eq!(normalize_bitcoin_txid(&upper).unwrap(), "ab".repeat(32));
+        assert!(normalize_bitcoin_txid("tooshort").is_err());
+        assert!(normalize_bitcoin_txid(&"g".repeat(64)).is_err()); // non-hex
+    }
+
+    #[test]
+    fn address_validation() {
+        // bech32 → canonical lowercase
+        assert_eq!(
+            normalize_bitcoin_address("BC1QAR0SRRR7XFKVY5L643LYDNW9RE59GTZZWF5MDQ").as_deref(),
+            Some("bc1qar0srrr7xfkvy5l643lydnw9re59gtzzwf5mdq")
+        );
+        // base58 P2PKH / P2SH preserved as-is
+        assert_eq!(
+            normalize_bitcoin_address("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa").as_deref(),
+            Some("1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa")
+        );
+        assert!(normalize_bitcoin_address("3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy").is_some());
+        // garbage / wrong format
+        assert!(normalize_bitcoin_address("0xabc").is_none());
+        assert!(normalize_bitcoin_address("not an address").is_none());
+        assert!(normalize_bitcoin_address("short").is_none());
+    }
+
+    #[test]
+    fn sum_outputs_only_counts_matching_address() {
+        let tx: EsploraTx = serde_json::from_str(
+            r#"{
+                "txid": "deadbeef",
+                "vout": [
+                    {"scriptpubkey_address": "bc1qme", "value": 150000},
+                    {"scriptpubkey_address": "bc1qother", "value": 999},
+                    {"scriptpubkey_address": "bc1qme", "value": 50000},
+                    {"value": 42}
+                ],
+                "status": {"confirmed": true, "block_height": 800000}
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(sum_outputs_to(&tx.vout, "bc1qme"), 200_000);
+        assert_eq!(sum_outputs_to(&tx.vout, "bc1qabsent"), 0);
+        assert!(tx.status.confirmed);
+        assert_eq!(tx.status.block_height, Some(800000));
+    }
+
+    #[test]
+    fn unconfirmed_status_parses() {
+        let tx: EsploraTx =
+            serde_json::from_str(r#"{"txid":"x","vout":[],"status":{"confirmed":false}}"#).unwrap();
+        assert!(!tx.status.confirmed);
+        assert_eq!(tx.status.block_height, None);
+    }
 }

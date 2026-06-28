@@ -8,6 +8,9 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::components::admin_broadcast_panel::AdminBroadcastPanel;
+use crate::components::charts::{
+    BarChartSvg, BarDatum, DonutChartSvg, DonutSlice, FunnelSvg, FunnelStage, LineChartSvg,
+};
 use crate::components::compliance_audit_panel::ComplianceAuditPanel;
 
 #[cfg(target_arch = "wasm32")]
@@ -195,6 +198,77 @@ struct QrCodeSummary {
     created_at_ms: i64,
 }
 
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
+struct MlTierCount {
+    tier: i32,
+    tier_name: String,
+    count: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
+struct MarketingLink {
+    id: String,
+    code: String,
+    name: String,
+    target_path: String,
+    origin: String,
+    medium: Option<String>,
+    campaign: Option<String>,
+    is_active: bool,
+    tracking_url: String,
+    click_count: i64,
+    signup_count: i64,
+    subscription_count: i64,
+    signup_rate: f64,
+    conversion_rate: f64,
+    tier_breakdown: Vec<MlTierCount>,
+    created_at_ms: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
+struct MlOriginSummary {
+    origin: String,
+    link_count: i64,
+    click_count: i64,
+    signup_count: i64,
+    subscription_count: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
+struct MlChannelEntry {
+    key: String,
+    label: String,
+    signup_count: i64,
+    subscription_count: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
+struct MlChannelSummary {
+    channel: String,
+    label: String,
+    signup_count: i64,
+    subscription_count: i64,
+    tier_breakdown: Vec<MlTierCount>,
+    entries: Vec<MlChannelEntry>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
+struct MlOverview {
+    links: Vec<MarketingLink>,
+    origins: Vec<MlOriginSummary>,
+    channels: Vec<MlChannelSummary>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize, Default)]
+struct MlVisitor {
+    email: Option<String>,
+    username: Option<String>,
+    tier: i32,
+    tier_name: String,
+    subscribed: bool,
+    attributed_at_ms: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 struct VaultManagedUser {
     user_id: String,
@@ -208,6 +282,7 @@ struct VaultManagedUser {
     allowed_payment_methods: Option<serde_json::Value>,
     performance_fee_bps: Option<i32>,
     enterprise_config: Option<serde_json::Value>,
+    tier_expires_at: Option<String>,
     is_active: Option<bool>,
     email_verified: Option<bool>,
     two_factor_enabled: Option<bool>,
@@ -248,6 +323,7 @@ struct VaultUpdateUserPayload {
     allowed_payment_methods: Option<serde_json::Value>,
     performance_fee_bps: Option<i32>,
     enterprise_config: Option<serde_json::Value>,
+    tier_expires_at: Option<String>,
     roles: Option<Vec<String>>,
     is_active: Option<bool>,
     email_verified: Option<bool>,
@@ -657,6 +733,71 @@ struct AnalyticsReseller {
     active_subscriptions: i64,
 }
 
+// Program-wide affiliate analytics for admins (GET /api/vault-9f3c7b/analytics/affiliates).
+#[derive(Clone, Debug, PartialEq, Deserialize, Default)]
+struct AdminAffiliateAnalytics {
+    #[serde(default)]
+    totals: AdminAffiliateTotals,
+    #[serde(default)]
+    monthly: Vec<AffiliateMonthlyPoint>,
+    #[serde(default)]
+    tier_breakdown: Vec<AffiliateTierPoint>,
+    #[serde(default)]
+    leaderboard: Vec<AffiliateLeaderRow>,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Default)]
+struct AdminAffiliateTotals {
+    #[serde(default)]
+    total_affiliates: i64,
+    #[serde(default)]
+    active_affiliates: i64,
+    #[serde(default)]
+    signups: i64,
+    #[serde(default)]
+    conversions: i64,
+    #[serde(default)]
+    active_subscriptions: i64,
+    #[serde(default)]
+    conversion_rate: f64,
+    #[serde(default)]
+    revenue_cents: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Default)]
+struct AffiliateMonthlyPoint {
+    #[serde(default)]
+    month: String,
+    #[serde(default)]
+    signups: i64,
+    #[serde(default)]
+    conversions: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Default)]
+struct AffiliateTierPoint {
+    #[serde(default)]
+    tier: i32,
+    #[serde(default)]
+    label: String,
+    #[serde(default)]
+    customers: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize, Default)]
+struct AffiliateLeaderRow {
+    #[serde(default)]
+    affiliate: String,
+    #[serde(default)]
+    label: Option<String>,
+    #[serde(default)]
+    signups: i64,
+    #[serde(default)]
+    conversions: i64,
+    #[serde(default)]
+    revenue_cents: i64,
+}
+
 #[derive(Clone, Debug, PartialEq, Deserialize)]
 struct ResellerPerformanceRow {
     reseller_id: String,
@@ -713,6 +854,9 @@ struct ResellerPricingConfigUpdatePayload {
 struct WhitelistEntry {
     email: String,
     crypto_wallet: Option<String>,
+    /// Affiliate-only: coin the affiliate is paid in. Absent for resellers.
+    #[serde(default)]
+    payout_coin: Option<String>,
     email_verified: bool,
     wallet_verified: bool,
     created_at: Option<String>,
@@ -723,8 +867,23 @@ struct WhitelistEntry {
 struct WhitelistUpsertPayload {
     email: String,
     crypto_wallet: Option<String>,
+    /// Affiliate-only; skipped from the body when unset so reseller upserts are
+    /// unchanged.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    payout_coin: Option<String>,
     email_verified: bool,
     wallet_verified: bool,
+}
+
+/// Treasury row: how much we still owe affiliates in a given coin.
+#[derive(Clone, Debug, PartialEq, Deserialize, Default)]
+struct AffiliateOwedByCoin {
+    #[serde(default)]
+    coin: String,
+    #[serde(default)]
+    affiliates: i64,
+    #[serde(default)]
+    owed_cents: i64,
 }
 
 #[component]
@@ -763,8 +922,11 @@ pub fn VaultPage(lang: Language) -> Element {
     let affiliate_whitelist_status = use_signal(|| Option::<String>::None);
     let mut affiliate_whitelist_email = use_signal(String::new);
     let mut affiliate_whitelist_wallet = use_signal(String::new);
+    let mut affiliate_whitelist_coin = use_signal(String::new);
     let mut affiliate_whitelist_email_verified = use_signal(|| true);
     let mut affiliate_whitelist_wallet_verified = use_signal(|| false);
+    let affiliate_owed_by_coin = use_signal(|| Vec::<AffiliateOwedByCoin>::new());
+    let affiliate_owed_by_coin_error = use_signal(|| Option::<String>::None);
     let mut reseller_basic_price = use_signal(|| "1470".to_string());
     let mut reseller_pro_price = use_signal(|| "3470".to_string());
     let mut reseller_advanced_price = use_signal(|| "6970".to_string());
@@ -809,6 +971,7 @@ pub fn VaultPage(lang: Language) -> Element {
     let business_metrics_status = use_signal(|| Option::<String>::None);
     let business_metrics_loading = use_signal(|| false);
     let analytics = use_signal(|| Option::<AnalyticsOverview>::None);
+    let affiliate_analytics = use_signal(|| Option::<AdminAffiliateAnalytics>::None);
     let analytics_error = use_signal(|| Option::<String>::None);
     let analytics_loading = use_signal(|| false);
 
@@ -822,6 +985,22 @@ pub fn VaultPage(lang: Language) -> Element {
     let mut qr_new_code = use_signal(String::new);
     // code of the QR currently previewed inline (image loaded from the svg endpoint)
     let qr_preview = use_signal(|| Option::<String>::None);
+
+    // Trackable marketing links (UTM-style attribution + channel rollups)
+    let ml_overview = use_signal(MlOverview::default);
+    let ml_error = use_signal(|| Option::<String>::None);
+    let ml_loading = use_signal(|| false);
+    let ml_status = use_signal(|| Option::<String>::None);
+    let mut ml_new_name = use_signal(String::new);
+    let mut ml_new_target = use_signal(String::new);
+    let mut ml_new_origin = use_signal(String::new);
+    let mut ml_new_medium = use_signal(String::new);
+    let mut ml_new_campaign = use_signal(String::new);
+    let mut ml_new_code = use_signal(String::new);
+    // code of the link whose attributed visitors are expanded inline
+    let ml_visitors_for = use_signal(|| Option::<String>::None);
+    let ml_visitors = use_signal(|| Vec::<MlVisitor>::new());
+
     let credentials = use_signal(|| Vec::<CredentialRow>::new());
     let credential_status = use_signal(|| Option::<String>::None);
     let mut credential_broker = use_signal(String::new);
@@ -878,6 +1057,7 @@ pub fn VaultPage(lang: Language) -> Element {
     let mut managed_allowed_payment_methods_edit = use_signal(|| "[]".to_string());
     let mut managed_performance_fee_bps_edit = use_signal(|| "0".to_string());
     let mut managed_enterprise_config_edit = use_signal(|| "null".to_string());
+    let mut managed_tier_expires_at_edit = use_signal(String::new);
     let mut managed_active_edit = use_signal(|| true);
     let mut managed_email_verified_edit = use_signal(|| false);
     let mut managed_two_factor_edit = use_signal(|| false);
@@ -917,6 +1097,11 @@ pub fn VaultPage(lang: Language) -> Element {
     let hot_leads_status = use_signal(|| Option::<String>::None);
     let admin_login_approvals = use_signal(Vec::<AdminLoginApprovalRow>::new);
     let admin_login_approvals_status = use_signal(|| Option::<String>::None);
+    // Per-request UX state for the security-critical "accept blocked admin login"
+    // flow: which row is mid-approval (disable + spinner, no double-submit) and
+    // which row is awaiting a second-click confirmation before it grants access.
+    let approving_request_id = use_signal(|| Option::<String>::None);
+    let confirming_request_id = use_signal(|| Option::<String>::None);
     let vault_access_error = use_signal(|| Option::<String>::None);
 
     #[cfg(target_arch = "wasm32")]
@@ -945,7 +1130,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         Err(VaultAccessError::Backend(err)) => vault_access_error.set(Some(err)),
                     }
                     auth_checked.set(true);
-                    campaign_results_status.set(Some("Loading campaign results...".to_string()));
+                    campaign_results_status.set(Some(t(language, "vault.toast.campaign_loading").to_string()));
                     match fetch_campaigns().await {
                         Ok(list) => {
                             let recent: Vec<CampaignSummary> =
@@ -959,7 +1144,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                     Ok(_) => {}
                                     Err(err) => {
                                         campaign_results_status
-                                            .set(Some(format!("Campaign results partially loaded: {err}")));
+                                            .set(Some(format!("{} {err}", t(language, "vault.toast.campaign_partial"))));
                                         campaigns.set(recent);
                                         campaign_variant_reports.set(reports);
                                         return;
@@ -969,7 +1154,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             campaigns.set(recent);
                             campaign_variant_reports.set(reports);
                             campaign_results_status
-                                .set(Some("Campaign results loaded.".to_string()));
+                                .set(Some(t(language, "vault.toast.campaign_loaded").to_string()));
                         }
                         Err(err) => campaign_results_status.set(Some(err)),
                     }
@@ -994,6 +1179,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 managed_allowed_payment_methods_edit,
                 managed_performance_fee_bps_edit,
                 managed_enterprise_config_edit,
+                managed_tier_expires_at_edit,
                 managed_active_edit,
                 managed_email_verified_edit,
                 managed_two_factor_edit,
@@ -1050,6 +1236,8 @@ pub fn VaultPage(lang: Language) -> Element {
                             .unwrap_or(serde_json::Value::Null)
                             .to_string(),
                     );
+                    managed_tier_expires_at_edit
+                        .set(user.tier_expires_at.clone().unwrap_or_default());
                     managed_active_edit.set(user.is_active.unwrap_or(true));
                     managed_email_verified_edit.set(user.email_verified.unwrap_or(false));
                     managed_two_factor_edit.set(user.two_factor_enabled.unwrap_or(false));
@@ -1079,7 +1267,7 @@ pub fn VaultPage(lang: Language) -> Element {
         return rsx! {
             div { class: "gradient-bg", style: "min-height: 100vh; padding-top: 7rem;",
                 div { class: "container", style: "padding: 2rem 0; text-align: center; color: var(--text-muted);",
-                    "Checking access..."
+                    { t(language, "vault.access.checking") }
                 }
             }
         };
@@ -1090,21 +1278,21 @@ pub fn VaultPage(lang: Language) -> Element {
             div { class: "gradient-bg", style: "min-height: 100vh; padding-top: 7rem;",
                 div { class: "container", style: "padding: 2rem 0 3rem;",
                     div { class: "card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid rgba(220,53,69,0.45);",
-                        h2 { style: "color: #ffb3bd; margin: 0 0 0.5rem;", "Vault unavailable" }
+                        h2 { style: "color: #ffb3bd; margin: 0 0 0.5rem;", { t(language, "vault.access.unavailable_title") } }
                         p { style: "color: var(--text-muted); margin: 0 0 0.75rem;",
-                            "The admin vault route loaded, but access verification failed."
+                            { t(language, "vault.access.unavailable_body") }
                         }
                         p { style: "color: #ffb3bd; margin: 0 0 1rem;", "{access_err}" }
                         div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
                             button {
                                 class: "btn btn-primary-custom",
                                 onclick: move |_| auth_checked.set(false),
-                                "Retry"
+                                { t(language, "vault.access.retry") }
                             }
                             a {
                                 class: "btn btn-outline-custom",
                                 href: format!("/{}/dashboard", language.as_path()),
-                                "Go to dashboard"
+                                { t(language, "vault.access.go_dashboard") }
                             }
                         }
                     }
@@ -1388,7 +1576,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 let confirmed = web_sys::window()
                     .and_then(|window| {
                         window
-                            .confirm_with_message(&format!("Delete coupon {code}?"))
+                            .confirm_with_message(&format!("{} {code}?", t(language, "vault.confirm.delete_coupon")))
                             .ok()
                     })
                     .unwrap_or(false);
@@ -1413,7 +1601,7 @@ pub fn VaultPage(lang: Language) -> Element {
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
-                campaign_results_status.set(Some("Loading campaign results...".to_string()));
+                campaign_results_status.set(Some(t(language, "vault.toast.campaign_loading").to_string()));
                 spawn_local(async move {
                     match fetch_campaigns().await {
                         Ok(list) => {
@@ -1428,7 +1616,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                     Ok(_) => {}
                                     Err(err) => {
                                         campaign_results_status
-                                            .set(Some(format!("Campaign results partially loaded: {err}")));
+                                            .set(Some(format!("{} {err}", t(language, "vault.toast.campaign_partial"))));
                                         campaigns.set(recent);
                                         campaign_variant_reports.set(reports);
                                         return;
@@ -1438,7 +1626,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             campaigns.set(recent);
                             campaign_variant_reports.set(reports);
                             campaign_results_status
-                                .set(Some("Campaign results loaded.".to_string()));
+                                .set(Some(t(language, "vault.toast.campaign_loaded").to_string()));
                         }
                         Err(err) => campaign_results_status.set(Some(err)),
                     }
@@ -1551,7 +1739,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         ab_test: None,
                     }
                 };
-                newsletter_status.set(Some("Sending...".to_string()));
+                newsletter_status.set(Some(t(language, "vault.toast.sending").to_string()));
                 spawn_local(async move {
                     match send_campaign(payload).await {
                         Ok(summary) => {
@@ -1560,7 +1748,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 summary.recipient_count, summary.status
                             )));
                             campaign_results_status
-                                .set(Some("Refreshing campaign results...".to_string()));
+                                .set(Some(t(language, "vault.toast.campaign_refreshing").to_string()));
                             match fetch_campaigns().await {
                                 Ok(list) => {
                                     let recent: Vec<CampaignSummary> =
@@ -1585,7 +1773,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                     campaigns.set(recent);
                                     campaign_variant_reports.set(reports);
                                     campaign_results_status
-                                        .set(Some("Campaign results loaded.".to_string()));
+                                        .set(Some(t(language, "vault.toast.campaign_loaded").to_string()));
                                 }
                                 Err(err) => campaign_results_status.set(Some(err)),
                             }
@@ -1602,12 +1790,12 @@ pub fn VaultPage(lang: Language) -> Element {
         move |_: ()| {
             #[cfg(target_arch = "wasm32")]
             {
-                credential_status.set(Some("Loading credentials...".to_string()));
+                credential_status.set(Some(t(language, "vault.toast.cred_loading").to_string()));
                 spawn_local(async move {
                     match fetch_credentials().await {
                         Ok(list) => {
                             credentials.set(list);
-                            credential_status.set(Some("Credentials loaded.".to_string()));
+                            credential_status.set(Some(t(language, "vault.toast.cred_loaded").to_string()));
                         }
                         Err(err) => credential_status.set(Some(err)),
                     }
@@ -1639,10 +1827,10 @@ pub fn VaultPage(lang: Language) -> Element {
                         Some(credential_passphrase.read().trim().to_string())
                     },
                 };
-                credential_status.set(Some("Creating credential...".to_string()));
+                credential_status.set(Some(t(language, "vault.toast.cred_creating").to_string()));
                 spawn_local(async move {
                     match create_credential(payload).await {
-                        Ok(_) => credential_status.set(Some("Credential created.".to_string())),
+                        Ok(_) => credential_status.set(Some(t(language, "vault.toast.cred_created").to_string())),
                         Err(err) => credential_status.set(Some(err)),
                     }
                 });
@@ -1675,10 +1863,10 @@ pub fn VaultPage(lang: Language) -> Element {
                         Some(rotate_passphrase.read().trim().to_string())
                     },
                 };
-                credential_status.set(Some("Rotating credential...".to_string()));
+                credential_status.set(Some(t(language, "vault.toast.cred_rotating").to_string()));
                 spawn_local(async move {
                     match rotate_credential(&credential_id, payload).await {
-                        Ok(_) => credential_status.set(Some("Credential rotated.".to_string())),
+                        Ok(_) => credential_status.set(Some(t(language, "vault.toast.cred_rotated").to_string())),
                         Err(err) => credential_status.set(Some(err)),
                     }
                 });
@@ -1692,10 +1880,10 @@ pub fn VaultPage(lang: Language) -> Element {
             #[cfg(target_arch = "wasm32")]
             {
                 let mut credential_status = credential_status.clone();
-                credential_status.set(Some("Revoking credential...".to_string()));
+                credential_status.set(Some(t(language, "vault.toast.cred_revoking").to_string()));
                 spawn_local(async move {
                     match revoke_credential(&credential_id).await {
-                        Ok(_) => credential_status.set(Some("Credential revoked.".to_string())),
+                        Ok(_) => credential_status.set(Some(t(language, "vault.toast.cred_revoked").to_string())),
                         Err(err) => credential_status.set(Some(err)),
                     }
                 });
@@ -1738,10 +1926,10 @@ pub fn VaultPage(lang: Language) -> Element {
                     kill_switch: Some(*risk_kill_switch.read()),
                     is_paused: Some(*risk_paused.read()),
                 };
-                risk_status.set(Some("Saving risk limits...".to_string()));
+                risk_status.set(Some(t(language, "vault.toast.risk_saving").to_string()));
                 spawn_local(async move {
                     match upsert_risk_limits(payload).await {
-                        Ok(_) => risk_status.set(Some("Risk limits saved.".to_string())),
+                        Ok(_) => risk_status.set(Some(t(language, "vault.toast.risk_saved").to_string())),
                         Err(err) => risk_status.set(Some(err)),
                     }
                 });
@@ -1775,7 +1963,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     risk_status.set(Some(t(language, "errors.vault.scope_id_required").to_string()));
                     return;
                 }
-                risk_status.set(Some("Loading risk limits...".to_string()));
+                risk_status.set(Some(t(language, "vault.toast.risk_loading").to_string()));
                 spawn_local(async move {
                     match fetch_risk_limits(&scope_type, &scope_id, &org_id).await {
                         Ok(limits) => {
@@ -1792,7 +1980,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 .set(format_margin_types(limits.allowed_margin_types));
                             risk_kill_switch.set(limits.kill_switch.unwrap_or(false));
                             risk_paused.set(limits.is_paused.unwrap_or(false));
-                            risk_status.set(Some("Risk limits loaded.".to_string()));
+                            risk_status.set(Some(t(language, "vault.toast.risk_loaded").to_string()));
                         }
                         Err(err) => risk_status.set(Some(err)),
                     }
@@ -1811,12 +1999,12 @@ pub fn VaultPage(lang: Language) -> Element {
                     audit_status.set(Some(t(language, "errors.vault.select_user_first").to_string()));
                     return;
                 }
-                audit_status.set(Some("Loading trading audit log...".to_string()));
+                audit_status.set(Some(t(language, "vault.toast.audit_loading").to_string()));
                 spawn_local(async move {
                     match fetch_managed_user_audit_events(&user_id).await {
                         Ok(events) => {
                             audit_events.set(events);
-                            audit_status.set(Some("Trading audit log loaded.".to_string()));
+                            audit_status.set(Some(t(language, "vault.toast.audit_loaded").to_string()));
                         }
                         Err(err) => audit_status.set(Some(err)),
                     }
@@ -1835,12 +2023,12 @@ pub fn VaultPage(lang: Language) -> Element {
                     lifecycle_status.set(Some(t(language, "errors.vault.order_id_required").to_string()));
                     return;
                 }
-                lifecycle_status.set(Some("Loading order lifecycle...".to_string()));
+                lifecycle_status.set(Some(t(language, "vault.toast.lifecycle_loading").to_string()));
                 spawn_local(async move {
                     match fetch_order_lifecycle(&order_id).await {
                         Ok(events) => {
                             lifecycle_events.set(events);
-                            lifecycle_status.set(Some("Order lifecycle loaded.".to_string()));
+                            lifecycle_status.set(Some(t(language, "vault.toast.lifecycle_loaded").to_string()));
                         }
                         Err(err) => lifecycle_status.set(Some(err)),
                     }
@@ -1859,12 +2047,12 @@ pub fn VaultPage(lang: Language) -> Element {
                     report_status.set(Some(t(language, "errors.vault.bot_id_required").to_string()));
                     return;
                 }
-                report_status.set(Some("Loading report...".to_string()));
+                report_status.set(Some(t(language, "vault.toast.report_loading").to_string()));
                 spawn_local(async move {
                     match fetch_report_json(&bot_id).await {
                         Ok(json) => {
                             report_json.set(Some(json));
-                            report_status.set(Some("Report loaded.".to_string()));
+                            report_status.set(Some(t(language, "vault.toast.report_loaded").to_string()));
                         }
                         Err(err) => report_status.set(Some(err)),
                     }
@@ -1883,10 +2071,10 @@ pub fn VaultPage(lang: Language) -> Element {
                     report_status.set(Some(t(language, "errors.vault.bot_id_required").to_string()));
                     return;
                 }
-                report_status.set(Some("Preparing CSV download...".to_string()));
+                report_status.set(Some(t(language, "vault.toast.csv_preparing").to_string()));
                 spawn_local(async move {
                     match download_report_csv(&bot_id).await {
-                        Ok(_) => report_status.set(Some("CSV download started.".to_string())),
+                        Ok(_) => report_status.set(Some(t(language, "vault.toast.csv_started").to_string())),
                         Err(err) => report_status.set(Some(err)),
                     }
                 });
@@ -1989,7 +2177,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 let confirmed = web_sys::window()
                     .and_then(|window| {
                         window
-                            .confirm_with_message(&format!("Delete blog post {slug}?"))
+                            .confirm_with_message(&format!("{} {slug}?", t(language, "vault.confirm.delete_blog")))
                             .ok()
                     })
                     .unwrap_or(false);
@@ -2021,14 +2209,14 @@ pub fn VaultPage(lang: Language) -> Element {
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
-                business_metrics_status.set(Some("Refreshing monthly metrics...".to_string()));
+                business_metrics_status.set(Some(t(language, "vault.toast.metrics_refreshing").to_string()));
                 business_metrics_loading.set(true);
                 spawn_local(async move {
                     match fetch_business_metrics().await {
                         Ok(list) => {
                             business_metrics.set(list);
                             business_metrics_status
-                                .set(Some("Metrics refreshed from database.".to_string()));
+                                .set(Some(t(language, "vault.toast.metrics_refreshed").to_string()));
                         }
                         Err(err) => business_metrics_error.set(Some(err)),
                     }
@@ -2039,7 +2227,7 @@ pub fn VaultPage(lang: Language) -> Element {
     };
 
     let load_analytics_action = {
-        to_owned![analytics, analytics_error, analytics_loading];
+        to_owned![analytics, affiliate_analytics, analytics_error, analytics_loading];
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
@@ -2049,6 +2237,11 @@ pub fn VaultPage(lang: Language) -> Element {
                     match fetch_analytics().await {
                         Ok(data) => analytics.set(Some(data)),
                         Err(err) => analytics_error.set(Some(err)),
+                    }
+                    // Affiliate program analytics is a best-effort companion fetch;
+                    // a failure here must not block the core analytics view.
+                    if let Ok(aff) = fetch_affiliate_analytics().await {
+                        affiliate_analytics.set(Some(aff));
                     }
                     analytics_loading.set(false);
                 });
@@ -2093,7 +2286,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 let code_raw = qr_new_code.read().trim().to_string();
                 let code = if code_raw.is_empty() { None } else { Some(code_raw) };
                 if name.is_empty() || target.is_empty() {
-                    qr_error.set(Some("Name and target are required.".to_string()));
+                    qr_error.set(Some(t(language, "vault.toast.qr_name_target_required").to_string()));
                     return;
                 }
                 qr_error.set(None);
@@ -2101,7 +2294,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 spawn_local(async move {
                     match create_qr_code(name, target, code).await {
                         Ok(created) => {
-                            qr_status.set(Some(format!("Created QR code \"{}\".", created.code)));
+                            qr_status.set(Some(format!("{} \"{}\".", t(language, "vault.toast.qr_created"), created.code)));
                             qr_new_name.set(String::new());
                             qr_new_target.set(String::new());
                             qr_new_code.set(String::new());
@@ -2111,6 +2304,88 @@ pub fn VaultPage(lang: Language) -> Element {
                             }
                         }
                         Err(err) => qr_error.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
+    let load_ml_action = {
+        to_owned![ml_overview, ml_error, ml_loading];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                to_owned![ml_overview, ml_error, ml_loading];
+                ml_error.set(None);
+                ml_loading.set(true);
+                spawn_local(async move {
+                    match fetch_marketing_links().await {
+                        Ok(overview) => ml_overview.set(overview),
+                        Err(err) => ml_error.set(Some(err)),
+                    }
+                    ml_loading.set(false);
+                });
+            }
+        }
+    };
+
+    let create_ml_action = {
+        to_owned![
+            ml_overview,
+            ml_error,
+            ml_status,
+            ml_new_name,
+            ml_new_target,
+            ml_new_origin,
+            ml_new_medium,
+            ml_new_campaign,
+            ml_new_code
+        ];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                to_owned![
+                    ml_overview,
+                    ml_error,
+                    ml_status,
+                    ml_new_name,
+                    ml_new_target,
+                    ml_new_origin,
+                    ml_new_medium,
+                    ml_new_campaign,
+                    ml_new_code
+                ];
+                let name = ml_new_name.read().trim().to_string();
+                let target = ml_new_target.read().trim().to_string();
+                let origin = ml_new_origin.read().trim().to_string();
+                let medium_raw = ml_new_medium.read().trim().to_string();
+                let campaign_raw = ml_new_campaign.read().trim().to_string();
+                let code_raw = ml_new_code.read().trim().to_string();
+                let code = if code_raw.is_empty() { None } else { Some(code_raw) };
+                let medium = if medium_raw.is_empty() { None } else { Some(medium_raw) };
+                let campaign = if campaign_raw.is_empty() { None } else { Some(campaign_raw) };
+                if name.is_empty() || target.is_empty() || origin.is_empty() {
+                    ml_error.set(Some("Name, target and origin/channel are required.".to_string()));
+                    return;
+                }
+                ml_error.set(None);
+                ml_status.set(None);
+                spawn_local(async move {
+                    match create_marketing_link(name, target, origin, medium, campaign, code).await {
+                        Ok(created) => {
+                            ml_status.set(Some(format!("Created link \"{}\".", created.code)));
+                            ml_new_name.set(String::new());
+                            ml_new_target.set(String::new());
+                            ml_new_origin.set(String::new());
+                            ml_new_medium.set(String::new());
+                            ml_new_campaign.set(String::new());
+                            ml_new_code.set(String::new());
+                            match fetch_marketing_links().await {
+                                Ok(overview) => ml_overview.set(overview),
+                                Err(err) => ml_error.set(Some(err)),
+                            }
+                        }
+                        Err(err) => ml_error.set(Some(err)),
                     }
                 });
             }
@@ -2231,6 +2506,23 @@ pub fn VaultPage(lang: Language) -> Element {
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
+            to_owned![ml_overview, ml_error, ml_loading];
+            move || {
+                spawn_local(async move {
+                    ml_loading.set(true);
+                    match fetch_marketing_links().await {
+                        Ok(overview) => ml_overview.set(overview),
+                        Err(err) => ml_error.set(Some(err)),
+                    }
+                    ml_loading.set(false);
+                });
+            }
+        });
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    {
+        use_effect({
             to_owned![
                 managed_users,
                 managed_users_status,
@@ -2245,6 +2537,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 managed_allowed_payment_methods_edit,
                 managed_performance_fee_bps_edit,
                 managed_enterprise_config_edit,
+                managed_tier_expires_at_edit,
                 managed_active_edit,
                 managed_email_verified_edit,
                 managed_two_factor_edit,
@@ -2306,6 +2599,8 @@ pub fn VaultPage(lang: Language) -> Element {
                                         .unwrap_or(serde_json::Value::Null)
                                         .to_string(),
                                 );
+                                managed_tier_expires_at_edit
+                                    .set(first.tier_expires_at.clone().unwrap_or_default());
                                 managed_active_edit.set(first.is_active.unwrap_or(true));
                                 managed_email_verified_edit
                                     .set(first.email_verified.unwrap_or(false));
@@ -2351,11 +2646,11 @@ pub fn VaultPage(lang: Language) -> Element {
                     return;
                 }
                 spawn_local(async move {
-                    managed_user_bots_status.set(Some("Loading bots...".to_string()));
+                    managed_user_bots_status.set(Some(t(language, "vault.toast.bots_loading").to_string()));
                     match fetch_managed_user_bots(&user_id).await {
                         Ok(bots) => {
                             managed_user_bots.set(bots);
-                            managed_user_bots_status.set(Some("Bots loaded.".to_string()));
+                            managed_user_bots_status.set(Some(t(language, "vault.toast.bots_loaded").to_string()));
                         }
                         Err(err) => managed_user_bots_status.set(Some(err)),
                     }
@@ -2376,11 +2671,11 @@ pub fn VaultPage(lang: Language) -> Element {
                     return;
                 }
                 spawn_local(async move {
-                    audit_status.set(Some("Loading trading audit log...".to_string()));
+                    audit_status.set(Some(t(language, "vault.toast.audit_loading").to_string()));
                     match fetch_managed_user_audit_events(&user_id).await {
                         Ok(events) => {
                             audit_events.set(events);
-                            audit_status.set(Some("Trading audit log loaded.".to_string()));
+                            audit_status.set(Some(t(language, "vault.toast.audit_loaded").to_string()));
                         }
                         Err(err) => audit_status.set(Some(err)),
                     }
@@ -2520,7 +2815,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         Ok(updated) => {
                             reseller_pricing.set(Some(updated));
                             reseller_pricing_status
-                                .set(Some("Reseller pricing updated.".to_string()));
+                                .set(Some(t(language, "vault.toast.reseller_pricing_updated").to_string()));
                         }
                         Err(err) => reseller_pricing_error.set(Some(err)),
                     }
@@ -2570,6 +2865,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 let payload = WhitelistUpsertPayload {
                     email,
                     crypto_wallet: optional_string_signal(&reseller_whitelist_wallet),
+                    payout_coin: None,
                     email_verified: *reseller_whitelist_email_verified.read(),
                     wallet_verified: *reseller_whitelist_wallet_verified.read(),
                 };
@@ -2587,7 +2883,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 }
                                 Err(err) => reseller_performance_error.set(Some(err)),
                             }
-                            reseller_whitelist_status.set(Some("Reseller whitelist updated.".to_string()));
+                            reseller_whitelist_status.set(Some(t(language, "vault.toast.reseller_wl_updated").to_string()));
                         }
                         Err(err) => reseller_whitelist_error.set(Some(err)),
                     }
@@ -2611,7 +2907,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     .and_then(|window| {
                         window
                             .confirm_with_message(&format!(
-                                "Delete reseller whitelist entry for {email}?"
+                                "{} {email}?", t(language, "vault.confirm.delete_reseller_wl")
                             ))
                             .ok()
                     })
@@ -2638,7 +2934,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 }
                                 Err(err) => reseller_performance_error.set(Some(err)),
                             }
-                            reseller_whitelist_status.set(Some("Reseller whitelist entry deleted.".to_string()));
+                            reseller_whitelist_status.set(Some(t(language, "vault.toast.reseller_wl_deleted").to_string()));
                         }
                         Err(err) => reseller_whitelist_error.set(Some(err)),
                     }
@@ -2663,6 +2959,22 @@ pub fn VaultPage(lang: Language) -> Element {
         }
     };
 
+    let refresh_affiliate_owed_by_coin = {
+        to_owned![affiliate_owed_by_coin, affiliate_owed_by_coin_error];
+        move |_| {
+            #[cfg(target_arch = "wasm32")]
+            {
+                spawn_local(async move {
+                    affiliate_owed_by_coin_error.set(None);
+                    match fetch_affiliate_owed_by_coin().await {
+                        Ok(rows) => affiliate_owed_by_coin.set(rows),
+                        Err(err) => affiliate_owed_by_coin_error.set(Some(err)),
+                    }
+                });
+            }
+        }
+    };
+
     let save_affiliate_whitelist = {
         to_owned![
             affiliate_whitelist,
@@ -2670,6 +2982,7 @@ pub fn VaultPage(lang: Language) -> Element {
             affiliate_whitelist_status,
             affiliate_whitelist_email,
             affiliate_whitelist_wallet,
+            affiliate_whitelist_coin,
             affiliate_whitelist_email_verified,
             affiliate_whitelist_wallet_verified
         ];
@@ -2686,6 +2999,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 let payload = WhitelistUpsertPayload {
                     email,
                     crypto_wallet: optional_string_signal(&affiliate_whitelist_wallet),
+                    payout_coin: optional_string_signal(&affiliate_whitelist_coin),
                     email_verified: *affiliate_whitelist_email_verified.read(),
                     wallet_verified: *affiliate_whitelist_wallet_verified.read(),
                 };
@@ -2696,7 +3010,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             rows.retain(|row| row.email != saved.email);
                             rows.insert(0, saved);
                             affiliate_whitelist.set(rows);
-                            affiliate_whitelist_status.set(Some("Affiliate whitelist updated.".to_string()));
+                            affiliate_whitelist_status.set(Some(t(language, "vault.toast.affiliate_wl_updated").to_string()));
                         }
                         Err(err) => affiliate_whitelist_error.set(Some(err)),
                     }
@@ -2714,7 +3028,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     .and_then(|window| {
                         window
                             .confirm_with_message(&format!(
-                                "Delete affiliate whitelist entry for {email}?"
+                                "{} {email}?", t(language, "vault.confirm.delete_affiliate_wl")
                             ))
                             .ok()
                     })
@@ -2734,7 +3048,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 .cloned()
                                 .collect();
                             affiliate_whitelist.set(updated_rows);
-                            affiliate_whitelist_status.set(Some("Affiliate whitelist entry deleted.".to_string()));
+                            affiliate_whitelist_status.set(Some(t(language, "vault.toast.affiliate_wl_deleted").to_string()));
                         }
                         Err(err) => affiliate_whitelist_error.set(Some(err)),
                     }
@@ -2773,7 +3087,7 @@ pub fn VaultPage(lang: Language) -> Element {
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
-                managed_users_status.set(Some("Loading users...".to_string()));
+                managed_users_status.set(Some(t(language, "vault.toast.users_loading").to_string()));
                 spawn_local(async move {
                     match fetch_managed_users().await {
                         Ok(list) => {
@@ -2823,6 +3137,8 @@ pub fn VaultPage(lang: Language) -> Element {
                                         .unwrap_or(serde_json::Value::Null)
                                         .to_string(),
                                 );
+                                managed_tier_expires_at_edit
+                                    .set(first.tier_expires_at.clone().unwrap_or_default());
                                 managed_active_edit.set(first.is_active.unwrap_or(true));
                                 managed_email_verified_edit
                                     .set(first.email_verified.unwrap_or(false));
@@ -2856,6 +3172,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 managed_allowed_payment_methods_edit.set("[]".to_string());
                                 managed_performance_fee_bps_edit.set("0".to_string());
                                 managed_enterprise_config_edit.set("null".to_string());
+                                managed_tier_expires_at_edit.set(String::new());
                                 managed_active_edit.set(true);
                                 managed_email_verified_edit.set(false);
                                 managed_two_factor_edit.set(false);
@@ -2868,7 +3185,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 managed_consent_ip_edit.set(String::new());
                                 managed_consent_user_agent_edit.set(String::new());
                             }
-                            managed_users_status.set(Some("Users loaded.".to_string()));
+                            managed_users_status.set(Some(t(language, "vault.toast.users_loaded").to_string()));
                         }
                         Err(err) => managed_users_status.set(Some(err)),
                     }
@@ -2891,12 +3208,12 @@ pub fn VaultPage(lang: Language) -> Element {
                     managed_user_bots_status.set(Some(t(language, "errors.vault.select_user_first").to_string()));
                     return;
                 }
-                managed_user_bots_status.set(Some("Loading bots...".to_string()));
+                managed_user_bots_status.set(Some(t(language, "vault.toast.bots_loading").to_string()));
                 spawn_local(async move {
                     match fetch_managed_user_bots(&user_id).await {
                         Ok(bots) => {
                             managed_user_bots.set(bots);
-                            managed_user_bots_status.set(Some("Bots loaded.".to_string()));
+                            managed_user_bots_status.set(Some(t(language, "vault.toast.bots_loaded").to_string()));
                         }
                         Err(err) => managed_user_bots_status.set(Some(err)),
                     }
@@ -2928,7 +3245,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     managed_selected_bot_status.set(Some(t(language, "errors.vault.select_user_first").to_string()));
                     return;
                 }
-                managed_selected_bot_status.set(Some("Loading bot details...".to_string()));
+                managed_selected_bot_status.set(Some(t(language, "vault.toast.bot_details_loading").to_string()));
                 spawn_local(async move {
                     match fetch_managed_user_bot_detail(&user_id, &bot_id).await {
                         Ok(bot) => {
@@ -2950,7 +3267,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 .set(bot.only_best_signal.unwrap_or(false));
                             managed_selected_bot.set(Some(bot));
                             managed_selected_bot_status
-                                .set(Some("Bot details loaded.".to_string()));
+                                .set(Some(t(language, "vault.toast.bot_details_loaded").to_string()));
                         }
                         Err(err) => managed_selected_bot_status.set(Some(err)),
                     }
@@ -2998,7 +3315,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 margin_type: None,
                 timeframe: None,
             }));
-            managed_selected_bot_status.set(Some("Loading bot details...".to_string()));
+            managed_selected_bot_status.set(Some(t(language, "vault.toast.bot_details_loading").to_string()));
         }
     };
 
@@ -3041,6 +3358,7 @@ pub fn VaultPage(lang: Language) -> Element {
             let mut managed_allowed_payment_methods_edit = managed_allowed_payment_methods_edit.clone();
             let mut managed_performance_fee_bps_edit = managed_performance_fee_bps_edit.clone();
             let mut managed_enterprise_config_edit = managed_enterprise_config_edit.clone();
+            let mut managed_tier_expires_at_edit = managed_tier_expires_at_edit.clone();
             let mut managed_active_edit = managed_active_edit.clone();
             let mut managed_email_verified_edit = managed_email_verified_edit.clone();
             let mut managed_two_factor_edit = managed_two_factor_edit.clone();
@@ -3092,6 +3410,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     .unwrap_or(serde_json::Value::Null)
                     .to_string(),
             );
+            managed_tier_expires_at_edit.set(user.tier_expires_at.clone().unwrap_or_default());
             managed_active_edit.set(user.is_active.unwrap_or(true));
             managed_email_verified_edit.set(user.email_verified.unwrap_or(false));
             managed_two_factor_edit.set(user.two_factor_enabled.unwrap_or(false));
@@ -3185,7 +3504,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     margin_type: Some(managed_bot_margin_type_edit.read().trim().to_string()),
                     timeframe: Some(managed_bot_timeframe_edit.read().trim().to_string()),
                 };
-                managed_selected_bot_status.set(Some("Saving bot...".to_string()));
+                managed_selected_bot_status.set(Some(t(language, "vault.toast.bot_saving").to_string()));
                 spawn_local(async move {
                     match update_managed_user_bot(&user_id, &current_bot.id, payload).await {
                         Ok(_) => {
@@ -3198,7 +3517,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 managed_user_bots.set(bots);
                             }
                             managed_selected_bot_status
-                                .set(Some("Bot updated.".to_string()));
+                                .set(Some(t(language, "vault.toast.bot_updated").to_string()));
                         }
                         Err(err) => managed_selected_bot_status.set(Some(err)),
                     }
@@ -3305,6 +3624,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     allowed_payment_methods: Some(allowed_payment_methods),
                     performance_fee_bps: Some(performance_fee_bps),
                     enterprise_config,
+                    tier_expires_at: Some(managed_tier_expires_at_edit.read().trim().to_string()),
                     is_active: Some(*managed_active_edit.read()),
                     email_verified: Some(*managed_email_verified_edit.read()),
                     two_factor_enabled: Some(*managed_two_factor_edit.read()),
@@ -3312,7 +3632,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     privacy_accepted: Some(*managed_privacy_accepted_edit.read()),
                     risk_acknowledged: Some(*managed_risk_acknowledged_edit.read()),
                 };
-                managed_users_status.set(Some("Saving user changes...".to_string()));
+                managed_users_status.set(Some(t(language, "vault.toast.user_saving").to_string()));
                 spawn_local(async move {
                     let save_result = update_managed_user(&user_id, payload).await;
                     // Always refetch the list, success or failure. The
@@ -3327,7 +3647,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     match save_result {
                         Ok(_) => {
                             managed_user_dirty.set(false);
-                            managed_users_status.set(Some("✓ User updated.".to_string()));
+                            managed_users_status.set(Some(t(language, "vault.toast.user_updated_ok").to_string()));
                         }
                         Err(err) => managed_users_status.set(Some(format!("✗ {err}"))),
                     }
@@ -3362,10 +3682,10 @@ pub fn VaultPage(lang: Language) -> Element {
                     })
                     .unwrap_or(false);
                 if !confirmed {
-                    managed_users_status.set(Some("User deletion cancelled.".to_string()));
+                    managed_users_status.set(Some(t(language, "vault.toast.user_delete_cancelled").to_string()));
                     return;
                 }
-                managed_users_status.set(Some("Deleting user...".to_string()));
+                managed_users_status.set(Some(t(language, "vault.toast.user_deleting").to_string()));
                 spawn_local(async move {
                     match delete_managed_user(&user_id).await {
                         Ok(_) => {
@@ -3373,9 +3693,9 @@ pub fn VaultPage(lang: Language) -> Element {
                                 .with_mut(|users| users.retain(|user| user.user_id != user_id));
                             managed_selected_user_id.set(String::new());
                             managed_user_bots.set(Vec::new());
-                            managed_users_status.set(Some("User deleted.".to_string()));
+                            managed_users_status.set(Some(t(language, "vault.toast.user_deleted").to_string()));
                             managed_user_bots_status
-                                .set(Some("User deleted; bot list cleared.".to_string()));
+                                .set(Some(t(language, "vault.toast.user_deleted_botcleared").to_string()));
                         }
                         Err(err) => managed_users_status.set(Some(err)),
                     }
@@ -3390,7 +3710,7 @@ pub fn VaultPage(lang: Language) -> Element {
             #[cfg(target_arch = "wasm32")]
             {
                 managed_security_status
-                    .set(Some("Clearing your saved device/IP records...".to_string()));
+                    .set(Some(t(language, "vault.toast.clearing_device").to_string()));
                 spawn_local(async move {
                     match reset_own_admin_device_records().await {
                         Ok(_) => managed_security_status.set(Some(
@@ -3442,7 +3762,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         .set(Some(t(language, "errors.vault.bot_name_broker_symbol_required").to_string()));
                     return;
                 }
-                managed_user_bots_status.set(Some("Creating bot...".to_string()));
+                managed_user_bots_status.set(Some(t(language, "vault.toast.bot_creating").to_string()));
                 spawn_local(async move {
                     match create_managed_user_bot(&user_id, payload).await {
                         Ok(_) => {
@@ -3453,7 +3773,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                     return;
                                 }
                             }
-                            managed_user_bots_status.set(Some("Bot created.".to_string()));
+                            managed_user_bots_status.set(Some(t(language, "vault.toast.bot_created").to_string()));
                         }
                         Err(err) => managed_user_bots_status.set(Some(err)),
                     }
@@ -3481,10 +3801,10 @@ pub fn VaultPage(lang: Language) -> Element {
                     })
                     .unwrap_or(false);
                 if !confirmed {
-                    managed_user_bots_status.set(Some("Bot deletion cancelled.".to_string()));
+                    managed_user_bots_status.set(Some(t(language, "vault.toast.bot_delete_cancelled").to_string()));
                     return;
                 }
-                managed_user_bots_status.set(Some("Deleting bot...".to_string()));
+                managed_user_bots_status.set(Some(t(language, "vault.toast.bot_deleting").to_string()));
                 spawn_local(async move {
                     match delete_managed_user_bot(&user_id, &bot_id).await {
                         Ok(_) => {
@@ -3495,7 +3815,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                     return;
                                 }
                             }
-                            managed_user_bots_status.set(Some("Bot deleted.".to_string()));
+                            managed_user_bots_status.set(Some(t(language, "vault.toast.bot_deleted").to_string()));
                         }
                         Err(err) => managed_user_bots_status.set(Some(err)),
                     }
@@ -3509,12 +3829,12 @@ pub fn VaultPage(lang: Language) -> Element {
         move |_| {
             #[cfg(target_arch = "wasm32")]
             {
-                hot_leads_status.set(Some("Loading hot leads...".to_string()));
+                hot_leads_status.set(Some(t(language, "vault.toast.leads_loading").to_string()));
                 spawn_local(async move {
                     match fetch_hot_leads().await {
                         Ok(response) => {
                             hot_leads.set(response);
-                            hot_leads_status.set(Some("Hot leads loaded.".to_string()));
+                            hot_leads_status.set(Some(t(language, "vault.toast.leads_loaded").to_string()));
                         }
                         Err(err) => hot_leads_status.set(Some(err)),
                     }
@@ -3529,7 +3849,7 @@ pub fn VaultPage(lang: Language) -> Element {
             #[cfg(target_arch = "wasm32")]
             {
                 admin_login_approvals_status
-                    .set(Some("Loading admin login approvals...".to_string()));
+                    .set(Some(t(language, "vault.toast.approvals_loading").to_string()));
                 spawn_local(async move {
                     match fetch_admin_login_approvals().await {
                         Ok(list) => {
@@ -3549,15 +3869,26 @@ pub fn VaultPage(lang: Language) -> Element {
     };
 
     let approve_admin_login_action = {
-        to_owned![admin_login_approvals, admin_login_approvals_status];
+        to_owned![
+            admin_login_approvals,
+            admin_login_approvals_status,
+            approving_request_id,
+            confirming_request_id
+        ];
         move |request_id: String| {
             #[cfg(target_arch = "wasm32")]
             {
                 if request_id.trim().is_empty() {
                     return;
                 }
+                // Ignore re-entrant clicks while any approval is already in flight.
+                if approving_request_id.read().is_some() {
+                    return;
+                }
+                confirming_request_id.set(None);
+                approving_request_id.set(Some(request_id.clone()));
                 admin_login_approvals_status
-                    .set(Some(format!("Approving login request {request_id}...")));
+                    .set(Some(format!("{} {request_id}...", t(language, "vault.toast.approving_request"))));
                 spawn_local(async move {
                     match approve_admin_login_request(&request_id).await {
                         Ok(()) => match fetch_admin_login_approvals().await {
@@ -3575,6 +3906,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         },
                         Err(err) => admin_login_approvals_status.set(Some(format!("✗ {err}"))),
                     }
+                    approving_request_id.set(None);
                 });
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -3645,6 +3977,8 @@ pub fn VaultPage(lang: Language) -> Element {
                 reseller_whitelist_error,
                 affiliate_whitelist,
                 affiliate_whitelist_error,
+                affiliate_owed_by_coin,
+                affiliate_owed_by_coin_error,
                 reseller_basic_price,
                 reseller_pro_price,
                 reseller_advanced_price,
@@ -3716,6 +4050,11 @@ pub fn VaultPage(lang: Language) -> Element {
                     match fetch_affiliate_whitelist().await {
                         Ok(rows) => affiliate_whitelist.set(rows),
                         Err(err) => affiliate_whitelist_error.set(Some(err)),
+                    }
+
+                    match fetch_affiliate_owed_by_coin().await {
+                        Ok(rows) => affiliate_owed_by_coin.set(rows),
+                        Err(err) => affiliate_owed_by_coin_error.set(Some(err)),
                     }
                 });
             }
@@ -3946,27 +4285,28 @@ pub fn VaultPage(lang: Language) -> Element {
             div { class: "vault-header",
                 div {
                     h1 { style: "color: var(--text-light); font-weight: 700; margin: 0;", { t(language, "console.title") } }
-                    p { style: "color: var(--text-muted); margin: 0.25rem 0 0;", "Review users, bots, pricing, content, and business metrics from one console." }
+                    p { style: "color: var(--text-muted); margin: 0.25rem 0 0;", { t(language, "vault.header.subtitle") } }
                 }
                 div { class: "vault-header-badges",
-                    span { class: "badge badge-warning", "SOC 2 Ready" }
-                    span { class: "badge badge-success", "SSO + MFA Enforced" }
+                    span { class: "badge badge-warning", { t(language, "vault.header.badge_soc2") } }
+                    span { class: "badge badge-success", { t(language, "vault.header.badge_sso") } }
                     button { id: "vault-logout", class: "btn btn-outline-custom", onclick: logout, { t(language, "nav.logout") } }
                 }
             }
 
             div { class: "vault-jumpbar",
-                a { href: "#overview", "Overview" }
-                a { href: "#users", "Users" }
-                a { href: "#notifications", "Notifications" }
-                a { href: "#coupons", "Coupons" }
-                a { href: "#resellers", "Resellers" }
-                a { href: "#content", "Content" }
-                a { href: "#metrics", "Metrics" }
-                a { href: "#analytics", "Analytics" }
-                a { href: "#qr_codes", "QR Codes" }
-                a { href: "#newsletter", "Newsletter" }
-                a { href: "#compliance-audit", "Compliance" }
+                a { href: "#overview", { t(language, "vault.nav.overview") } }
+                a { href: "#users", { t(language, "vault.nav.users") } }
+                a { href: "#notifications", { t(language, "vault.nav.notifications") } }
+                a { href: "#coupons", { t(language, "vault.nav.coupons") } }
+                a { href: "#resellers", { t(language, "vault.nav.resellers") } }
+                a { href: "#content", { t(language, "vault.nav.content") } }
+                a { href: "#metrics", { t(language, "vault.nav.metrics") } }
+                a { href: "#analytics", { t(language, "vault.nav.analytics") } }
+                a { href: "#qr_codes", { t(language, "vault.nav.qr_codes") } }
+                a { href: "#marketing_links", "Marketing links" }
+                a { href: "#newsletter", { t(language, "vault.nav.newsletter") } }
+                a { href: "#compliance-audit", { t(language, "vault.nav.compliance") } }
             }
 
             AdminBroadcastPanel { lang: language }
@@ -3978,21 +4318,21 @@ pub fn VaultPage(lang: Language) -> Element {
                     div { class: "card vault-stat-card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                         span { style: "color: var(--text-muted); font-size: 0.9rem;", { t(language, "console.stat.users") } }
                         h3 { style: "color: var(--accent-green); margin: 0.25rem 0 0;", "{total_users}" }
-                        small { style: "color: var(--text-muted);", "Users from the database" }
+                        small { style: "color: var(--text-muted);", { t(language, "vault.stat.users_caption") } }
                     }
                 }
                 div { class: "col-md-4 col-sm-6 mb-3",
                     div { class: "card vault-stat-card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                        span { style: "color: var(--text-muted); font-size: 0.9rem;", "Active users" }
+                        span { style: "color: var(--text-muted); font-size: 0.9rem;", { t(language, "vault.stat.active_users") } }
                         h3 { style: "color: var(--accent-green); margin: 0.25rem 0 0;", "{active_users}" }
-                        small { style: "color: var(--text-muted);", "Currently enabled accounts" }
+                        small { style: "color: var(--text-muted);", { t(language, "vault.stat.active_users_caption") } }
                     }
                 }
                 div { class: "col-md-4 col-sm-6 mb-3",
                     div { class: "card vault-stat-card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                        span { style: "color: var(--text-muted); font-size: 0.9rem;", "Selected user bots" }
+                        span { style: "color: var(--text-muted); font-size: 0.9rem;", { t(language, "vault.stat.selected_user_bots") } }
                         h3 { style: "color: var(--accent-green); margin: 0.25rem 0 0;", "{total_bots}" }
-                        small { style: "color: var(--text-muted);", "{verified_users} verified email(s)" }
+                        small { style: "color: var(--text-muted);", {format!("{} {}", verified_users, t(language, "vault.stat.verified_emails_suffix"))} }
                     }
                 }
             }
@@ -4001,26 +4341,44 @@ pub fn VaultPage(lang: Language) -> Element {
             // after the stats overview. Security-critical and time-sensitive
             // (requests expire), so it lives above the fold. Glows amber when
             // anything is pending; stays compact when empty.
+            {
+                let pending_count = admin_login_approvals.read().len();
+                let has_pending = pending_count > 0;
+                rsx! {
             div {
                 class: "card vault-section-card",
                 id: "vault-admin-login-approvals",
-                style: if admin_login_approvals.read().is_empty() {
-                    "background: linear-gradient(160deg, rgba(6,20,24,0.98), rgba(20,20,34,0.96)); padding: 1rem; border: 1px solid rgba(45,212,191,0.16); margin-top: 1rem;"
+                style: if !has_pending {
+                    "background: linear-gradient(160deg, rgba(6,20,24,0.98), rgba(20,20,34,0.96)); padding: 1.1rem; border: 1px solid rgba(45,212,191,0.16); margin-top: 1rem;"
                 } else {
-                    "background: linear-gradient(160deg, rgba(30,22,8,0.98), rgba(34,24,10,0.96)); padding: 1rem; border: 1px solid rgba(251,191,36,0.5); margin-top: 1rem; box-shadow: 0 0 0 2px rgba(251,191,36,0.16), 0 18px 38px rgba(0,0,0,0.22);"
+                    "background: linear-gradient(160deg, rgba(30,22,8,0.98), rgba(34,24,10,0.96)); padding: 1.1rem; border: 1px solid rgba(251,191,36,0.5); margin-top: 1rem; box-shadow: 0 0 0 2px rgba(251,191,36,0.16), 0 18px 38px rgba(0,0,0,0.22);"
                 },
                 div { style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; gap: 0.75rem; flex-wrap: wrap;",
                     div { style: "display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;",
-                        h4 { style: "color: var(--text-light); margin: 0;", "Admin login approvals" }
-                        if !admin_login_approvals.read().is_empty() {
+                        span {
+                            style: if has_pending {
+                                "display: inline-flex; align-items: center; justify-content: center; width: 1.9rem; height: 1.9rem; border-radius: 10px; background: rgba(251,191,36,0.16); border: 1px solid rgba(251,191,36,0.5); font-size: 1rem;"
+                            } else {
+                                "display: inline-flex; align-items: center; justify-content: center; width: 1.9rem; height: 1.9rem; border-radius: 10px; background: rgba(45,212,191,0.12); border: 1px solid rgba(45,212,191,0.3); font-size: 1rem;"
+                            },
+                            if has_pending { "🛡️" } else { "🔒" }
+                        }
+                        h4 { style: "color: var(--text-light); margin: 0;", { t(language, "vault.login_approvals.title") } }
+                        if has_pending {
                             span { style: "display: inline-flex; align-items: center; padding: 0.18rem 0.55rem; border-radius: 999px; background: rgba(251,191,36,0.2); border: 1px solid rgba(251,191,36,0.5); color: #fde68a; font-size: 0.72rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;",
-                                "{admin_login_approvals.read().len()} pending"
+                                {format!("{} {}", pending_count, t(language, "vault.login_approvals.pending_suffix"))}
                             }
                         }
                     }
-                    button { class: "btn btn-outline-custom btn-sm", onclick: refresh_admin_login_approvals_action, "Refresh approvals" }
+                    button { class: "btn btn-outline-custom btn-sm", onclick: refresh_admin_login_approvals_action, { t(language, "vault.login_approvals.refresh") } }
                 }
-                p { style: "color: var(--text-muted); margin: 0 0 0.75rem; font-size: 0.86rem;", "When another admin signs in from a new device or IP, their session is held until a different admin approves it here. Approvals expire automatically." }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem; font-size: 0.86rem;", { t(language, "vault.login_approvals.description") } }
+                if has_pending {
+                    div { style: "display: flex; gap: 0.5rem; align-items: flex-start; padding: 0.55rem 0.7rem; border-radius: 10px; background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.28); color: #fde68a; font-size: 0.82rem; margin-bottom: 0.75rem; line-height: 1.45;",
+                        span { style: "flex-shrink: 0;", "⚠️" }
+                        span { { t(language, "vault.login_approvals.warning") } }
+                    }
+                }
                 if let Some(status) = admin_login_approvals_status.read().clone() {
                     div { style: if status.starts_with('✓') {
                         "padding: 0.5rem 0.7rem; border-radius: 10px; background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.32); color: #bbf7d0; font-size: 0.84rem; margin-bottom: 0.75rem;"
@@ -4030,37 +4388,107 @@ pub fn VaultPage(lang: Language) -> Element {
                         "padding: 0.5rem 0.7rem; border-radius: 10px; background: rgba(148,163,184,0.10); border: 1px solid rgba(148,163,184,0.22); color: var(--text-muted); font-size: 0.84rem; margin-bottom: 0.75rem;"
                     }, "{status}" }
                 }
-                if admin_login_approvals.read().is_empty() {
-                    p { style: "color: var(--text-muted); margin: 0; font-size: 0.86rem;", "No pending requests." }
+                if !has_pending {
+                    div { style: "display: flex; gap: 0.5rem; align-items: center; color: var(--text-muted); margin: 0; font-size: 0.86rem;",
+                        span { "✓" }
+                        span { { t(language, "vault.login_approvals.all_clear") } }
+                    }
                 } else {
-                    div { style: "display: grid; gap: 0.55rem;",
+                    div { style: "display: grid; gap: 0.6rem;",
                         for request in admin_login_approvals.read().iter().cloned() {
                             {
                                 let mut on_approve = approve_admin_login_action.clone();
+                                let mut confirming = confirming_request_id;
                                 let request_id = request.request_id.clone();
+                                let rid_for_confirm = request_id.clone();
+                                let rid_for_review = request_id.clone();
+                                let is_confirming =
+                                    confirming_request_id.read().as_deref() == Some(request_id.as_str());
+                                let is_approving =
+                                    approving_request_id.read().as_deref() == Some(request_id.as_str());
+                                let busy_elsewhere =
+                                    approving_request_id.read().is_some() && !is_approving;
+                                let initial = request
+                                    .target_username
+                                    .chars()
+                                    .next()
+                                    .map(|c| c.to_uppercase().to_string())
+                                    .unwrap_or_else(|| "?".to_string());
+                                let ip = request.ip.clone().unwrap_or_else(|| "unknown".to_string());
+                                let device = request
+                                    .machine_fingerprint
+                                    .clone()
+                                    .unwrap_or_else(|| "unknown".to_string());
+                                let card_style = if is_confirming {
+                                    "display: grid; gap: 0.55rem; border: 1px solid rgba(251,191,36,0.6); border-radius: 12px; padding: 0.85rem; background: rgba(40,28,8,0.45);"
+                                } else {
+                                    "display: grid; gap: 0.55rem; border: 1px solid rgba(251,191,36,0.32); border-radius: 12px; padding: 0.85rem; background: rgba(0,0,0,0.22);"
+                                };
                                 rsx! {
-                                    div { style: "display: grid; gap: 0.4rem; border: 1px solid rgba(251,191,36,0.32); border-radius: 12px; padding: 0.75rem; background: rgba(0,0,0,0.22);",
+                                    div { style: "{card_style}",
                                         div { style: "display: flex; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;",
-                                            div {
-                                                div { style: "color: var(--text-light); font-size: 0.95rem; font-weight: 700;", "{request.target_username}" }
-                                                div { style: "color: var(--text-muted); font-size: 0.82rem;", "{request.target_email}" }
+                                            div { style: "display: flex; gap: 0.6rem; align-items: center; min-width: 0;",
+                                                span { style: "flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; width: 2.2rem; height: 2.2rem; border-radius: 10px; background: linear-gradient(135deg, rgba(251,191,36,0.3), rgba(180,120,20,0.25)); border: 1px solid rgba(251,191,36,0.4); color: #fde68a; font-weight: 800; font-size: 0.95rem;",
+                                                    "{initial}"
+                                                }
+                                                div { style: "min-width: 0;",
+                                                    div { style: "color: var(--text-light); font-size: 0.95rem; font-weight: 700; overflow: hidden; text-overflow: ellipsis;", "{request.target_username}" }
+                                                    div { style: "color: var(--text-muted); font-size: 0.82rem; overflow: hidden; text-overflow: ellipsis;", "{request.target_email}" }
+                                                }
                                             }
-                                            div { style: "color: var(--text-muted); font-size: 0.78rem; text-align: right;",
-                                                div { "Requested: {request.created_at}" }
-                                                div { "Expires: {request.expires_at}" }
+                                            div { style: "text-align: right; font-size: 0.76rem;",
+                                                div { style: "color: var(--text-muted);", {format!("{} {}", t(language, "vault.login_approvals.requested"), request.created_at)} }
+                                                div { style: "color: #fbbf24; font-weight: 700;", {format!("{} {}", t(language, "vault.login_approvals.expires"), request.expires_at)} }
                                             }
                                         }
-                                        div { style: "color: var(--text-muted); font-size: 0.8rem;",
-                                            "IP: " { request.ip.clone().unwrap_or_else(|| "unknown".to_string()) }
-                                            " • Device: " { request.machine_fingerprint.clone().unwrap_or_else(|| "unknown".to_string()) }
+                                        div { style: "display: flex; gap: 0.45rem; flex-wrap: wrap;",
+                                            span { style: "display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.22rem 0.55rem; border-radius: 8px; background: rgba(148,163,184,0.1); border: 1px solid rgba(148,163,184,0.2); font-size: 0.76rem; color: var(--text-light); font-family: ui-monospace, SFMono-Regular, Menlo, monospace;",
+                                                span { style: "color: var(--text-muted); font-family: inherit;", { t(language, "vault.login_approvals.ip") } }
+                                                "{ip}"
+                                            }
+                                            span { style: "display: inline-flex; align-items: center; gap: 0.3rem; padding: 0.22rem 0.55rem; border-radius: 8px; background: rgba(148,163,184,0.1); border: 1px solid rgba(148,163,184,0.2); font-size: 0.76rem; color: var(--text-light); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;",
+                                                span { style: "color: var(--text-muted); font-family: inherit;", { t(language, "vault.login_approvals.device") } }
+                                                "{device}"
+                                            }
                                         }
-                                        div { style: "display: flex; gap: 0.5rem; justify-content: flex-end;",
-                                            button {
-                                                r#type: "button",
-                                                class: "btn btn-primary-custom btn-sm",
-                                                style: "padding: 0.4rem 0.95rem; font-weight: 700;",
-                                                onclick: move |_| on_approve(request_id.clone()),
-                                                "Approve login"
+                                        div { style: "display: flex; gap: 0.5rem; justify-content: flex-end; align-items: center; flex-wrap: wrap;",
+                                            if is_approving {
+                                                button {
+                                                    r#type: "button",
+                                                    class: "btn btn-primary-custom btn-sm",
+                                                    disabled: true,
+                                                    style: "padding: 0.4rem 0.95rem; font-weight: 700; opacity: 0.7;",
+                                                    { t(language, "vault.login_approvals.approving") }
+                                                }
+                                            } else if is_confirming {
+                                                span { style: "color: #fde68a; font-size: 0.8rem; margin-right: auto;", { t(language, "vault.login_approvals.grant_prompt") } }
+                                                button {
+                                                    r#type: "button",
+                                                    class: "btn btn-outline-custom btn-sm",
+                                                    style: "padding: 0.4rem 0.85rem;",
+                                                    onclick: move |_| confirming.set(None),
+                                                    { t(language, "vault.login_approvals.cancel") }
+                                                }
+                                                button {
+                                                    r#type: "button",
+                                                    class: "btn btn-primary-custom btn-sm",
+                                                    style: "padding: 0.4rem 0.95rem; font-weight: 700;",
+                                                    onclick: move |_| on_approve(rid_for_confirm.clone()),
+                                                    { t(language, "vault.login_approvals.confirm_grant") }
+                                                }
+                                            } else {
+                                                button {
+                                                    r#type: "button",
+                                                    class: "btn btn-outline-custom btn-sm",
+                                                    disabled: busy_elsewhere,
+                                                    style: if busy_elsewhere {
+                                                        "padding: 0.4rem 0.95rem; font-weight: 700; opacity: 0.5; cursor: not-allowed;"
+                                                    } else {
+                                                        "padding: 0.4rem 0.95rem; font-weight: 700;"
+                                                    },
+                                                    onclick: move |_| confirming.set(Some(rid_for_review.clone())),
+                                                    { t(language, "vault.login_approvals.review_approve") }
+                                                }
                                             }
                                         }
                                     }
@@ -4070,75 +4498,77 @@ pub fn VaultPage(lang: Language) -> Element {
                     }
                 }
             }
+                }
+            }
 
             div { class: "card vault-section-card", style: "background: linear-gradient(160deg, rgba(6,20,24,0.98), rgba(20,20,34,0.96)); padding: 1rem; border: 1px solid rgba(45,212,191,0.16); margin-top: 1rem;",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Selected User Snapshot" }
-                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "A quick operator summary of the currently selected account, so admins can confirm status before opening bots, audit history, or account edits." }
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.snapshot.title") } }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.snapshot.description") } }
                 match selected_managed_user.clone() {
                     Some(user) => rsx! {
                         div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem;" ,
                             div {
-                                div { style: "color: var(--text-muted); font-size: 0.8rem;", "User" }
+                                div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "vault.snapshot.user") } }
                                 div { style: "color: var(--text-light); font-weight: 700;", "{user.username.clone().unwrap_or_else(|| user.user_id.clone())}" }
                                 div { style: "color: var(--text-muted); font-size: 0.9rem; margin-top: 0.15rem;", "{user.email.clone().unwrap_or_else(|| user.user_id.clone())}" }
                             }
                             div {
-                                div { style: "color: var(--text-muted); font-size: 0.8rem;", "Tier" }
+                                div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "vault.snapshot.tier") } }
                                 div { style: "color: var(--text-light); font-weight: 600; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap;",
                                     if user_has_admin_role(&user) {
-                                        span { style: "display: inline-flex; align-items: center; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid rgba(251,191,36,0.55); background: rgba(251,191,36,0.16); color: #fde68a; font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;", "Admin" }
+                                        span { style: "display: inline-flex; align-items: center; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid rgba(251,191,36,0.55); background: rgba(251,191,36,0.16); color: #fde68a; font-size: 0.7rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;", { t(language, "vault.badge.admin") } }
                                     }
                                     span { "{tier_label_from_value(user.tier)}" }
                                 }
                             }
                             div {
-                                div { style: "color: var(--text-muted); font-size: 0.8rem;", "Account" }
-                                div { style: "color: var(--text-light); font-weight: 600;", if user.is_active.unwrap_or(true) { "Active" } else { "Disabled" } }
+                                div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "vault.snapshot.account") } }
+                                div { style: "color: var(--text-light); font-weight: 600;", if user.is_active.unwrap_or(true) { { t(language, "vault.status.active") } } else { { t(language, "vault.status.disabled") } } }
                             }
                             div {
-                                div { style: "color: var(--text-muted); font-size: 0.8rem;", "Email verified" }
-                                div { style: "color: var(--text-light); font-weight: 600;", if user.email_verified.unwrap_or(false) { "Yes" } else { "No" } }
+                                div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "vault.snapshot.email_verified") } }
+                                div { style: "color: var(--text-light); font-weight: 600;", if user.email_verified.unwrap_or(false) { { t(language, "vault.common.yes") } } else { { t(language, "vault.common.no") } } }
                             }
                             div {
-                                div { style: "color: var(--text-muted); font-size: 0.8rem;", "2FA" }
-                                div { style: "color: var(--text-light); font-weight: 600;", if user.two_factor_enabled.unwrap_or(false) { "Enabled" } else { "Disabled" } }
+                                div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "vault.snapshot.twofa") } }
+                                div { style: "color: var(--text-light); font-weight: 600;", if user.two_factor_enabled.unwrap_or(false) { { t(language, "vault.status.enabled") } } else { { t(language, "vault.status.disabled") } } }
                             }
                             div {
-                                div { style: "color: var(--text-muted); font-size: 0.8rem;", "Bots" }
-                                div { style: "color: var(--text-light); font-weight: 600;", "{active_bot_count} active / {total_bots} total" }
+                                div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "vault.snapshot.bots") } }
+                                div { style: "color: var(--text-light); font-weight: 600;", {format!("{} {} / {} {}", active_bot_count, t(language, "vault.snapshot.active_lower"), total_bots, t(language, "vault.snapshot.total_lower"))} }
                             }
                             div {
-                                div { style: "color: var(--text-muted); font-size: 0.8rem;", "Roles" }
+                                div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "vault.snapshot.roles") } }
                                 div { style: "color: var(--text-light); font-weight: 600;", "{user.roles.clone().unwrap_or_default().join(\", \")}" }
                             }
                             div {
-                                div { style: "color: var(--text-muted); font-size: 0.8rem;", "Consent" }
-                                div { style: "color: var(--text-light); font-weight: 600;", if user.terms_accepted.unwrap_or(false) && user.privacy_accepted.unwrap_or(false) && user.risk_acknowledged.unwrap_or(false) { "Complete" } else { "Incomplete" } }
+                                div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "vault.snapshot.consent") } }
+                                div { style: "color: var(--text-light); font-weight: 600;", if user.terms_accepted.unwrap_or(false) && user.privacy_accepted.unwrap_or(false) && user.risk_acknowledged.unwrap_or(false) { { t(language, "vault.consent.complete") } } else { { t(language, "vault.consent.incomplete") } } }
                             }
                             div {
-                                div { style: "color: var(--text-muted); font-size: 0.8rem;", "Last login" }
+                                div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "vault.snapshot.last_login") } }
                                 div { style: "color: var(--text-light); font-weight: 600;", "{user.last_login_at.clone().unwrap_or_else(|| \"-\".to_string())}" }
                             }
                             div {
-                                div { style: "color: var(--text-muted); font-size: 0.8rem;", "Billing" }
+                                div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "vault.snapshot.billing") } }
                                 div { style: "color: var(--text-light); font-weight: 600;", "{user.billing_model.clone().unwrap_or_else(|| \"-\".to_string())}" }
                             }
                             div {
-                                div { style: "color: var(--text-muted); font-size: 0.8rem;", "Payment mode" }
+                                div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "vault.snapshot.payment_mode") } }
                                 div { style: "color: var(--text-light); font-weight: 600;", "{user.payment_mode.clone().unwrap_or_else(|| \"-\".to_string())}" }
                             }
                             div {
-                                div { style: "color: var(--text-muted); font-size: 0.8rem;", "Last login IP" }
+                                div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "vault.snapshot.last_login_ip") } }
                                 div { style: "color: var(--text-light); font-weight: 600; word-break: break-word;", "{user.last_login_ip.clone().unwrap_or_else(|| \"-\".to_string())}" }
                             }
                             div {
-                                div { style: "color: var(--text-muted); font-size: 0.8rem;", "Machine fingerprint" }
+                                div { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "vault.snapshot.machine_fingerprint") } }
                                 div { style: "color: var(--text-light); font-weight: 600; word-break: break-word;", "{user.last_machine_fingerprint.clone().unwrap_or_else(|| \"-\".to_string())}" }
                             }
                         }
                     },
                     None => rsx! {
-                        p { style: "color: var(--text-muted); margin: 0;", "Select a user to see account health, billing, security, and bot status at a glance." }
+                        p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.snapshot.empty") } }
                     },
                 }
             }
@@ -4148,13 +4578,13 @@ pub fn VaultPage(lang: Language) -> Element {
                     div {
                         div { style: "display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 0.85rem; gap: 1rem; flex-wrap: wrap;",
                             div {
-                                h4 { style: "color: var(--text-light); margin: 0;", "User Workspace" }
-                                p { style: "color: var(--text-muted); margin: 0.25rem 0 0;", "Search, filter, and open a user into the workspace on the right." }
+                                h4 { style: "color: var(--text-light); margin: 0;", { t(language, "vault.workspace.title") } }
+                                p { style: "color: var(--text-muted); margin: 0.25rem 0 0;", { t(language, "vault.workspace.description") } }
                             }
                             div { style: "display: flex; gap: 0.45rem; flex-wrap: wrap; justify-content: flex-end;",
-                                span { id: "vault-user-count", style: "color: #d9fff5; font-size: 0.85rem; padding: 0.38rem 0.65rem; border-radius: 999px; background: rgba(45,212,191,0.14); border: 1px solid rgba(45,212,191,0.2);", "{filtered_users.len()} shown" }
-                                span { style: "color: var(--text-muted); font-size: 0.85rem; padding: 0.38rem 0.65rem; border-radius: 999px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);", "{total_users} total" }
-                                span { style: "color: var(--text-muted); font-size: 0.85rem; padding: 0.38rem 0.65rem; border-radius: 999px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);", "{verified_users} verified" }
+                                span { id: "vault-user-count", style: "color: #d9fff5; font-size: 0.85rem; padding: 0.38rem 0.65rem; border-radius: 999px; background: rgba(45,212,191,0.14); border: 1px solid rgba(45,212,191,0.2);", {format!("{} {}", filtered_users.len(), t(language, "vault.workspace.shown_suffix"))} }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem; padding: 0.38rem 0.65rem; border-radius: 999px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);", {format!("{} {}", total_users, t(language, "vault.workspace.total_suffix"))} }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem; padding: 0.38rem 0.65rem; border-radius: 999px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);", {format!("{} {}", verified_users, t(language, "vault.workspace.verified_suffix"))} }
                             }
                         }
                         p { id: "vault-user-status", style: "display: none; margin: 0 0 0.75rem;" }
@@ -4163,7 +4593,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 id: "vault-user-search",
                                 class: "form-control",
                                 r#type: "text",
-                                placeholder: "Search users by username, email, ID, or tier",
+                                placeholder: t(language, "vault.workspace.search_placeholder").to_string(),
                                 value: "{user_search_query.read()}",
                                 oninput: move |evt| user_search_query.set(evt.value()),
                             }
@@ -4172,11 +4602,11 @@ pub fn VaultPage(lang: Language) -> Element {
                                 class: "form-control",
                                 value: "{user_filter_mode.read()}",
                                 onchange: move |evt| user_filter_mode.set(evt.value()),
-                                option { value: "all", "All users" }
-                                option { value: "active", "Active only" }
-                                option { value: "disabled", "Disabled only" }
-                                option { value: "verified", "Verified email" }
-                                option { value: "unverified", "Unverified email" }
+                                option { value: "all", { t(language, "vault.workspace.filter_all") } }
+                                option { value: "active", { t(language, "vault.workspace.filter_active") } }
+                                option { value: "disabled", { t(language, "vault.workspace.filter_disabled") } }
+                                option { value: "verified", { t(language, "vault.workspace.filter_verified") } }
+                                option { value: "unverified", { t(language, "vault.workspace.filter_unverified") } }
                             }
                         }
                         div { id: "vault-user-list", style: "display: grid; gap: 0.75rem;" ,
@@ -4197,9 +4627,9 @@ pub fn VaultPage(lang: Language) -> Element {
                                             div { style: "display: flex; justify-content: space-between; align-items: flex-start; gap: 0.7rem; flex-wrap: wrap;",
                                                 div { style: "display: grid; gap: 0.18rem; min-width: 0;",
                                                     div { style: "display: flex; align-items: center; gap: 0.45rem; flex-wrap: wrap;",
-                                                        div { style: "color: #f3d7ac; font-weight: 760; font-size: 1rem; line-height: 1.1;", "{user.username.clone().unwrap_or_else(|| \"(no username)\".to_string())}" }
+                                                        div { style: "color: #f3d7ac; font-weight: 760; font-size: 1rem; line-height: 1.1;", "{user.username.clone().unwrap_or_else(|| t(language, \"vault.workspace.no_username\").to_string())}" }
                                                         if user_has_admin_role(user) {
-                                                            span { style: "display: inline-flex; align-items: center; padding: 0.16rem 0.5rem; border-radius: 999px; border: 1px solid rgba(251,191,36,0.55); background: rgba(251,191,36,0.16); color: #fde68a; font-size: 0.66rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;", "Admin" }
+                                                            span { style: "display: inline-flex; align-items: center; padding: 0.16rem 0.5rem; border-radius: 999px; border: 1px solid rgba(251,191,36,0.55); background: rgba(251,191,36,0.16); color: #fde68a; font-size: 0.66rem; font-weight: 800; text-transform: uppercase; letter-spacing: 0.08em;", { t(language, "vault.badge.admin") } }
                                                         }
                                                         span { style: "display: inline-flex; align-items: center; padding: 0.16rem 0.44rem; border-radius: 999px; border: 1px solid rgba(203,213,225,0.16); background: rgba(148,163,184,0.08); color: #e2e8f0; font-size: 0.66rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em;", "{tier_label_from_value(user.tier)}" }
                                                     }
@@ -4210,25 +4640,25 @@ pub fn VaultPage(lang: Language) -> Element {
                                                         "display: inline-flex; align-items: center; justify-content: center; min-height: 24px; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid rgba(34,197,94,0.28); background: rgba(34,197,94,0.12); color: #dcfce7; font-size: 0.68rem; font-weight: 700;"
                                                     } else {
                                                         "display: inline-flex; align-items: center; justify-content: center; min-height: 24px; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid rgba(239,68,68,0.28); background: rgba(127,29,29,0.22); color: #fee2e2; font-size: 0.68rem; font-weight: 700;"
-                                                    }, if user.is_active.unwrap_or(true) { "Active" } else { "Disabled" } }
+                                                    }, if user.is_active.unwrap_or(true) { { t(language, "vault.status.active") } } else { { t(language, "vault.status.disabled") } } }
                                                     span { style: if user.email_verified.unwrap_or(false) {
                                                         "display: inline-flex; align-items: center; justify-content: center; min-height: 24px; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid rgba(56,189,248,0.28); background: rgba(8,47,73,0.28); color: #e0f2fe; font-size: 0.68rem; font-weight: 700;"
                                                     } else {
                                                         "display: inline-flex; align-items: center; justify-content: center; min-height: 24px; padding: 0.1rem 0.5rem; border-radius: 999px; border: 1px solid rgba(148,163,184,0.18); background: rgba(51,65,85,0.18); color: #cbd5e1; font-size: 0.68rem; font-weight: 700;"
-                                                    }, if user.email_verified.unwrap_or(false) { "Verified" } else { "Unverified" } }
+                                                    }, if user.email_verified.unwrap_or(false) { { t(language, "vault.status.verified") } } else { { t(language, "vault.status.unverified") } } }
                                                 }
                                             }
                                             div { style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem;",
                                                 div { style: "padding: 0.55rem 0.62rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.03); min-width: 0;" ,
-                                                    div { style: "color: rgba(203,213,225,0.52); font-size: 0.63rem; text-transform: uppercase; letter-spacing: 0.08em;", "ID" }
+                                                    div { style: "color: rgba(203,213,225,0.52); font-size: 0.63rem; text-transform: uppercase; letter-spacing: 0.08em;", { t(language, "vault.usercard.id") } }
                                                     div { style: "color: #f8fafc; font-size: 0.76rem; margin-top: 0.14rem; word-break: break-word;", "{user.user_id}" }
                                                 }
                                                 div { style: "padding: 0.55rem 0.62rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.03);" ,
-                                                    div { style: "color: rgba(203,213,225,0.52); font-size: 0.63rem; text-transform: uppercase; letter-spacing: 0.08em;", "Created" }
+                                                    div { style: "color: rgba(203,213,225,0.52); font-size: 0.63rem; text-transform: uppercase; letter-spacing: 0.08em;", { t(language, "vault.usercard.created") } }
                                                     div { style: "color: #f8fafc; font-size: 0.76rem; margin-top: 0.14rem;", "{format_admin_timestamp_ms(user.created_at)}" }
                                                 }
                                                 div { style: "padding: 0.55rem 0.62rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.03);" ,
-                                                    div { style: "color: rgba(203,213,225,0.52); font-size: 0.63rem; text-transform: uppercase; letter-spacing: 0.08em;", "Billing" }
+                                                    div { style: "color: rgba(203,213,225,0.52); font-size: 0.63rem; text-transform: uppercase; letter-spacing: 0.08em;", { t(language, "vault.usercard.billing") } }
                                                     div { style: "color: #f8fafc; font-size: 0.76rem; margin-top: 0.14rem;", "{user.billing_model.clone().unwrap_or_else(|| \"standard\".to_string())}" }
                                                 }
                                             }
@@ -4245,7 +4675,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                                         action(user.clone(), Some("audit"))
                                                     }
                                                 },
-                                                "Audit Log"
+                                                { t(language, "vault.usercard.audit_log") }
                                             }
                                             button {
                                                 class: "btn btn-sm",
@@ -4258,14 +4688,14 @@ pub fn VaultPage(lang: Language) -> Element {
                                                         action(user.clone(), Some("edit"))
                                                     }
                                                 },
-                                                "Edit User"
+                                                { t(language, "vault.usercard.edit_user") }
                                             }
                                         }
                                     }
                                 }
                             }
                             if filtered_users.is_empty() {
-                                div { style: "color: var(--text-muted); padding: 1rem; border-radius: 16px; border: 1px dashed rgba(255,255,255,0.16); background: rgba(255,255,255,0.02);", "No users match the current search/filter." }
+                                div { style: "color: var(--text-muted); padding: 1rem; border-radius: 16px; border: 1px dashed rgba(255,255,255,0.16); background: rgba(255,255,255,0.02);", { t(language, "vault.workspace.no_match") } }
                             }
                         }
 
@@ -4280,28 +4710,28 @@ pub fn VaultPage(lang: Language) -> Element {
                         div { style: "display: flex; justify-content: space-between; align-items: flex-start; gap: 0.8rem; flex-wrap: wrap;" ,
                             div {
                                 div { style: "display: flex; align-items: center; gap: 0.55rem; flex-wrap: wrap;",
-                                    h4 { style: "color: var(--text-light); margin: 0 0 0.3rem;", "User Account Editor" }
+                                    h4 { style: "color: var(--text-light); margin: 0 0 0.3rem;", { t(language, "vault.editor.title") } }
                                     if *managed_user_dirty.read() {
                                         span { style: "display: inline-flex; align-items: center; gap: 0.35rem; padding: 0.18rem 0.55rem; border-radius: 999px; background: rgba(251,191,36,0.14); border: 1px solid rgba(251,191,36,0.4); color: #fde68a; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase;",
                                             span { style: "width: 6px; height: 6px; border-radius: 50%; background: #fbbf24; animation: vault-pulse 1.4s ease-in-out infinite;" }
-                                            "Unsaved"
+                                            { t(language, "vault.editor.unsaved") }
                                         }
                                     }
                                 }
-                                p { style: "color: var(--text-muted); margin: 0;", "Edit account details here. Bot creation and bot editing are in the separate Bot Workspace below." }
+                                p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.editor.description") } }
                             }
                             if let Some(user) = selected_managed_user.clone() {
                                 div { style: "display: flex; gap: 0.42rem; flex-wrap: wrap; justify-content: flex-end;" ,
                                     span { style: "padding: 0.32rem 0.56rem; border-radius: 999px; background: rgba(45,212,191,0.12); border: 1px solid rgba(45,212,191,0.18); color: #d9fff5; font-size: 0.78rem;", "{user.username.clone().unwrap_or_else(|| user.user_id.clone())}" }
                                     if user_has_admin_role(&user) {
-                                        span { style: "padding: 0.32rem 0.56rem; border-radius: 999px; background: rgba(251,191,36,0.16); border: 1px solid rgba(251,191,36,0.55); color: #fde68a; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;", "Admin" }
+                                        span { style: "padding: 0.32rem 0.56rem; border-radius: 999px; background: rgba(251,191,36,0.16); border: 1px solid rgba(251,191,36,0.55); color: #fde68a; font-size: 0.78rem; font-weight: 800; letter-spacing: 0.04em; text-transform: uppercase;", { t(language, "vault.badge.admin") } }
                                     }
                                     span { style: "padding: 0.32rem 0.56rem; border-radius: 999px; background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.08); color: var(--text-muted); font-size: 0.78rem;", "{tier_label_from_value(user.tier)}" }
                                 }
                             }
                         }
                     }
-                    p { id: "vault-selected-user-label", style: "color: var(--text-muted); margin: 0 0 0.75rem;", "{selected_managed_user.as_ref().and_then(|user| user.email.clone()).unwrap_or_else(|| \"Select a user to edit their account.\".to_string())}" }
+                    p { id: "vault-selected-user-label", style: "color: var(--text-muted); margin: 0 0 0.75rem;", "{selected_managed_user.as_ref().and_then(|user| user.email.clone()).unwrap_or_else(|| t(language, \"vault.editor.select_prompt\").to_string())}" }
                 if let Some(status) = managed_users_status.read().clone() {
                     div { style: if status.starts_with("✓") {
                         "padding: 0.55rem 0.75rem; border-radius: 12px; background: rgba(34,197,94,0.12); border: 1px solid rgba(34,197,94,0.32); color: #bbf7d0; font-size: 0.86rem; margin-bottom: 0.75rem;"
@@ -4315,7 +4745,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     div { class: "alert alert-secondary", style: "margin-bottom: 0.75rem;", "{status}" }
                 }
                 if managed_selected_user_id.read().is_empty() {
-                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Select a user from the table above to load their settings here." }
+                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.editor.load_prompt") } }
                 }
                 // One-click preset for sales-assisted Enterprise upgrades.
                 // Fills tier + billing_model + payment defaults +
@@ -4327,7 +4757,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 if !managed_selected_user_id.read().is_empty() {
                     div { style: "margin-bottom: 0.75rem; padding: 0.55rem 0.75rem; border-radius: 12px; background: rgba(120,198,162,0.08); border: 1px solid rgba(120,198,162,0.28); display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap;",
                         span { style: "color: var(--text-muted); font-size: 0.85rem;",
-                            "Enterprise preset — fills tier, billing model, payment defaults, performance fee, and an enterprise_config skeleton in one click. Review before saving."
+                            { t(language, "vault.editor.enterprise_preset_hint") }
                         }
                         button {
                             r#type: "button",
@@ -4353,13 +4783,13 @@ pub fn VaultPage(lang: Language) -> Element {
                                 }
                                 managed_user_dirty.set(true);
                             },
-                            "Apply Enterprise preset"
+                            { t(language, "vault.editor.apply_enterprise_preset") }
                         }
                     }
                 }
                 div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; align-items: end;",
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Username" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.username") } }
                         input {
                             id: "vault-managed-username",
                             class: "form-control",
@@ -4368,7 +4798,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Email" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.email") } }
                         input {
                             id: "vault-managed-email",
                             class: "form-control",
@@ -4377,7 +4807,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Tier" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.tier") } }
                         select {
                             id: "vault-managed-tier",
                             class: "form-control",
@@ -4393,7 +4823,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Billing model" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.billing_model") } }
                         input {
                             id: "vault-managed-billing-model",
                             class: "form-control",
@@ -4402,7 +4832,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Payment mode" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.payment_mode") } }
                         input {
                             id: "vault-managed-payment-mode",
                             class: "form-control",
@@ -4411,7 +4841,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Default payment method" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.default_payment_method") } }
                         input {
                             id: "vault-managed-default-payment-method",
                             class: "form-control",
@@ -4420,7 +4850,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Performance fee bps" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.performance_fee_bps") } }
                         input {
                             id: "vault-managed-performance-fee-bps",
                             class: "form-control",
@@ -4439,7 +4869,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 managed_user_dirty.set(true);
                             },
                         }
-                        span { style: "color: var(--text-muted);", "Active" }
+                        span { style: "color: var(--text-muted);", { t(language, "vault.status.active") } }
                     }
                     div { style: "display: flex; align-items: center; gap: 0.5rem; padding-top: 1.5rem;",
                         input {
@@ -4452,7 +4882,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 managed_user_dirty.set(true);
                             },
                         }
-                        span { style: "color: var(--text-muted);", "Email verified" }
+                        span { style: "color: var(--text-muted);", { t(language, "vault.snapshot.email_verified") } }
                     }
                     div { style: "display: flex; align-items: center; gap: 0.5rem; padding-top: 1.5rem;",
                         input {
@@ -4465,12 +4895,12 @@ pub fn VaultPage(lang: Language) -> Element {
                                 managed_user_dirty.set(true);
                             },
                         }
-                        span { style: "color: var(--text-muted);", "2FA enabled" }
+                        span { style: "color: var(--text-muted);", { t(language, "vault.field.twofa_enabled") } }
                     }
                 }
                 div { style: "display: grid; gap: 0.75rem; margin-top: 0.75rem;",
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Roles JSON array" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.roles_json") } }
                         textarea {
                             id: "vault-managed-roles",
                             class: "form-control",
@@ -4480,7 +4910,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Allowed payment methods JSON" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.allowed_payment_methods_json") } }
                         textarea {
                             id: "vault-managed-allowed-payment-methods",
                             class: "form-control",
@@ -4490,13 +4920,27 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Enterprise config JSON or null" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.enterprise_config_json") } }
                         textarea {
                             id: "vault-managed-enterprise-config",
                             class: "form-control",
                             rows: "4",
                             value: "{managed_enterprise_config_edit.read()}",
                             oninput: move |evt| { managed_enterprise_config_edit.set(evt.value()); managed_user_dirty.set(true); },
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.tier_expires_at") } }
+                        input {
+                            id: "vault-managed-tier-expires-at",
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "2027-06-26 or 2027-06-26T00:00:00Z (blank = no expiry)",
+                            value: "{managed_tier_expires_at_edit.read()}",
+                            oninput: move |evt| { managed_tier_expires_at_edit.set(evt.value()); managed_user_dirty.set(true); },
+                        }
+                        div { style: "color: var(--text-muted); font-size: 0.78rem; margin-top: 0.25rem;",
+                            { t(language, "vault.field.tier_expires_at_hint") }
                         }
                     }
                     div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem;" ,
@@ -4511,7 +4955,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                     managed_user_dirty.set(true);
                                 },
                             }
-                            span { style: "color: var(--text-muted);", "Terms accepted" }
+                            span { style: "color: var(--text-muted);", { t(language, "vault.field.terms_accepted") } }
                         }
                         div { style: "display: flex; align-items: center; gap: 0.5rem; padding-top: 0.5rem;",
                             input {
@@ -4524,7 +4968,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                     managed_user_dirty.set(true);
                                 },
                             }
-                            span { style: "color: var(--text-muted);", "Privacy accepted" }
+                            span { style: "color: var(--text-muted);", { t(language, "vault.field.privacy_accepted") } }
                         }
                         div { style: "display: flex; align-items: center; gap: 0.5rem; padding-top: 0.5rem;",
                             input {
@@ -4537,29 +4981,29 @@ pub fn VaultPage(lang: Language) -> Element {
                                     managed_user_dirty.set(true);
                                 },
                             }
-                            span { style: "color: var(--text-muted);", "Risk acknowledged" }
+                            span { style: "color: var(--text-muted);", { t(language, "vault.field.risk_acknowledged") } }
                         }
                     }
                     div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem;" ,
                         div {
-                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Terms version (read-only audit record)" }
+                            label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.terms_version") } }
                             input { id: "vault-managed-terms-version", class: "form-control", value: "{managed_terms_version_edit.read()}", readonly: true }
                         }
                         div {
-                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Privacy version (read-only audit record)" }
+                            label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.privacy_version") } }
                             input { id: "vault-managed-privacy-version", class: "form-control", value: "{managed_privacy_version_edit.read()}", readonly: true }
                         }
                         div {
-                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Consent language (read-only audit record)" }
+                            label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.consent_language") } }
                             input { id: "vault-managed-consent-language", class: "form-control", value: "{managed_consent_language_edit.read()}", readonly: true }
                         }
                         div {
-                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Consent IP (read-only audit record)" }
+                            label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.consent_ip") } }
                             input { id: "vault-managed-consent-ip", class: "form-control", value: "{managed_consent_ip_edit.read()}", readonly: true }
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Consent user agent (read-only audit record)" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.consent_user_agent") } }
                         textarea {
                             id: "vault-managed-consent-user-agent",
                             class: "form-control",
@@ -4570,7 +5014,7 @@ pub fn VaultPage(lang: Language) -> Element {
                     }
                 }
                 div { style: "display: flex; gap: 0.5rem; margin-top: 0.75rem; flex-wrap: wrap;",
-                    button { class: "btn btn-outline-custom", onclick: refresh_managed_users_action, "Refresh users" }
+                    button { class: "btn btn-outline-custom", onclick: refresh_managed_users_action, { t(language, "vault.editor.refresh_users") } }
                     button {
                         id: "vault-managed-save-user",
                         class: "btn btn-primary-custom",
@@ -4580,42 +5024,42 @@ pub fn VaultPage(lang: Language) -> Element {
                             "font-weight: 600;"
                         },
                         onclick: save_managed_user_action,
-                        if *managed_user_dirty.read() { "Save changes" } else { "Save user" }
+                        if *managed_user_dirty.read() { { t(language, "vault.editor.save_changes") } } else { { t(language, "vault.editor.save_user") } }
                     }
-                    button { id: "vault-managed-delete-user", class: "btn btn-outline-danger", onclick: delete_managed_user_action, "Delete user" }
+                    button { id: "vault-managed-delete-user", class: "btn btn-outline-danger", onclick: delete_managed_user_action, { t(language, "vault.editor.delete_user") } }
                     button {
                         class: "btn btn-outline-custom",
                         onclick: reset_own_login_device_action,
-                        "Reset my device/IP lock"
+                        { t(language, "vault.editor.reset_device_lock") }
                     }
                 }
 
                 div { style: "margin-top: 1rem; border-top: 1px solid var(--border-color); padding-top: 0.75rem;",
                     div { style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;",
-                        h5 { style: "color: var(--text-light); margin: 0;", "Lead Hotness" }
-                        button { class: "btn btn-outline-custom btn-sm", onclick: refresh_hot_leads_action, "Refresh hot leads" }
+                        h5 { style: "color: var(--text-light); margin: 0;", { t(language, "vault.leads.title") } }
+                        button { class: "btn btn-outline-custom btn-sm", onclick: refresh_hot_leads_action, { t(language, "vault.leads.refresh") } }
                     }
-                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Measured from tracked intent signals: account creation, login recency, pricing-page visits, business requests, product setup actions, trade activity, and 30-day API usage. Paid tiers are treated as customers, while email-only prospects are scored from newsletter, trial, pricing, and business-request events." }
+                    p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.leads.description") } }
                     if let Some(status) = hot_leads_status.read().clone() {
                         div { class: "alert alert-secondary", style: "margin-bottom: 0.75rem;", "{status}" }
                     }
                     if hot_leads.read().users.is_empty() && hot_leads.read().emails.is_empty() {
-                        p { style: "color: var(--text-muted); margin: 0;", "No hot lead data loaded." }
+                        p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.leads.empty") } }
                     } else {
                         div { style: "display: grid; gap: 0.4rem;",
                             div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 0.25rem;",
-                                span { style: "color: #d9fff5; font-size: 0.8rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: rgba(45,212,191,0.14); border: 1px solid rgba(45,212,191,0.22);", "{hot_leads.read().users.len()} registered leads" }
-                                span { style: "color: #d9fff5; font-size: 0.8rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: rgba(59,130,246,0.14); border: 1px solid rgba(59,130,246,0.22);", "{hot_leads.read().emails.len()} email-only prospects" }
-                                span { style: "color: var(--text-muted); font-size: 0.8rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);", "Showing very hot + hot buckets" }
+                                span { style: "color: #d9fff5; font-size: 0.8rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: rgba(45,212,191,0.14); border: 1px solid rgba(45,212,191,0.22);", {format!("{} {}", hot_leads.read().users.len(), t(language, "vault.leads.registered_suffix"))} }
+                                span { style: "color: #d9fff5; font-size: 0.8rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: rgba(59,130,246,0.14); border: 1px solid rgba(59,130,246,0.22);", {format!("{} {}", hot_leads.read().emails.len(), t(language, "vault.leads.email_prospects_suffix"))} }
+                                span { style: "color: var(--text-muted); font-size: 0.8rem; padding: 0.25rem 0.55rem; border-radius: 999px; background: rgba(255,255,255,0.04); border: 1px solid rgba(255,255,255,0.08);", { t(language, "vault.leads.buckets_note") } }
                             }
                             for lead in hot_leads.read().users.iter().take(15) {
                                 div { style: "display: grid; gap: 0.3rem; border: 1px solid var(--border-color); border-radius: 10px; padding: 0.6rem; background: rgba(255,255,255,0.02);",
                                     div { style: "display: flex; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;",
                                         div {
                                             div { style: "color: var(--text-light); font-size: 0.9rem; font-weight: 600;", "{lead.email.clone().unwrap_or_else(|| lead.user_id.clone())}" }
-                                            div { style: "color: var(--text-muted); font-size: 0.82rem;", "{lead_hotness_summary(lead)}" }
+                                            div { style: "color: var(--text-muted); font-size: 0.82rem;", "{lead_hotness_summary(language, lead)}" }
                                         }
-                                        div { style: "color: var(--text-muted); font-size: 0.85rem; text-align: right;", "{lead.tier} • {lead.lead_bucket} • score {lead.lead_score}/100" }
+                                        div { style: "color: var(--text-muted); font-size: 0.85rem; text-align: right;", {format!("{} • {} • {} {}/100", lead.tier, lead.lead_bucket, t(language, "vault.leads.score"), lead.lead_score)} }
                                     }
                                 }
                             }
@@ -4624,9 +5068,9 @@ pub fn VaultPage(lang: Language) -> Element {
                                     div { style: "display: flex; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;",
                                         div {
                                             div { style: "color: var(--text-light); font-size: 0.9rem; font-weight: 600;", "{lead.email}" }
-                                            div { style: "color: var(--text-muted); font-size: 0.82rem;", "{email_lead_hotness_summary(lead)}" }
+                                            div { style: "color: var(--text-muted); font-size: 0.82rem;", "{email_lead_hotness_summary(language, lead)}" }
                                         }
-                                        div { style: "color: var(--text-muted); font-size: 0.85rem; text-align: right;", "{lead.lead_bucket} • score {lead.lead_score}/100" }
+                                        div { style: "color: var(--text-muted); font-size: 0.85rem; text-align: right;", {format!("{} • {} {}/100", lead.lead_bucket, t(language, "vault.leads.score"), lead.lead_score)} }
                                     }
                                 }
                             }
@@ -4640,12 +5084,12 @@ pub fn VaultPage(lang: Language) -> Element {
             div { class: "card vault-section-card", style: "background: linear-gradient(160deg, rgba(9,14,22,0.98), rgba(18,25,36,0.95)); padding: 1rem; border: 1px solid rgba(59,130,246,0.14); margin-top: 1rem; box-shadow: 0 18px 40px rgba(0,0,0,0.16);",
                 div { style: "display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.75rem;",
                     div {
-                        h4 { style: "color: var(--text-light); margin: 0;", "Bot Workspace" }
-                        p { style: "color: var(--text-muted); margin: 0.25rem 0 0;", "This area is only for bots. Create, filter, and edit bots for the currently selected user here." }
+                        h4 { style: "color: var(--text-light); margin: 0;", { t(language, "vault.botworkspace.title") } }
+                        p { style: "color: var(--text-muted); margin: 0.25rem 0 0;", { t(language, "vault.botworkspace.description") } }
                     }
                     span { id: "vault-user-bot-count", style: "color: var(--text-muted); font-size: 0.9rem;", match selected_managed_user.clone() {
-                        Some(user) => format!("{} of {} bots for {}", filtered_bots.len(), total_bots, user.username.clone().unwrap_or_else(|| user.user_id.clone())),
-                        None => "Select a user to inspect bots".to_string(),
+                        Some(user) => format!("{} {} {} {} {}", filtered_bots.len(), t(language, "vault.botworkspace.count_of"), total_bots, t(language, "vault.botworkspace.count_bots_for"), user.username.clone().unwrap_or_else(|| user.user_id.clone())),
+                        None => t(language, "vault.botworkspace.select_inspect").to_string(),
                     } }
                 }
                 if let Some(status) = managed_user_bots_status.read().clone() {
@@ -4654,14 +5098,14 @@ pub fn VaultPage(lang: Language) -> Element {
                 div { style: "padding: 0.9rem; border-radius: 18px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08); margin-bottom: 0.85rem;" ,
                     div { style: "display: flex; justify-content: space-between; align-items: flex-start; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.7rem;" ,
                         div {
-                            h5 { style: "color: var(--text-light); margin: 0;", "Create Bot" }
-                            p { style: "color: var(--text-muted); margin: 0.22rem 0 0;", "Create a new bot for the currently selected user." }
+                            h5 { style: "color: var(--text-light); margin: 0;", { t(language, "vault.createbot.title") } }
+                            p { style: "color: var(--text-muted); margin: 0.22rem 0 0;", { t(language, "vault.createbot.description") } }
                         }
-                        button { id: "vault-managed-load-bots", class: "btn btn-outline-custom btn-sm", onclick: load_managed_user_bots_action, "Reload bots" }
+                        button { id: "vault-managed-load-bots", class: "btn btn-outline-custom btn-sm", onclick: load_managed_user_bots_action, { t(language, "vault.createbot.reload") } }
                     }
                     div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; align-items: end;",
                         div {
-                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Bot name" }
+                            label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.bot_name") } }
                             input {
                                 id: "vault-managed-new-bot-name",
                                 class: "form-control",
@@ -4670,7 +5114,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             }
                         }
                         div {
-                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Broker" }
+                            label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.broker") } }
                             input {
                                 id: "vault-managed-new-bot-broker",
                                 class: "form-control",
@@ -4679,7 +5123,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             }
                         }
                         div {
-                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Symbol" }
+                            label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.symbol") } }
                             input {
                                 id: "vault-managed-new-bot-symbol",
                                 class: "form-control",
@@ -4688,7 +5132,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             }
                         }
                         div {
-                            label { style: "color: var(--text-muted); font-size: 0.85rem;", "Quantity" }
+                            label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.quantity") } }
                             input {
                                 id: "vault-managed-new-bot-quantity",
                                 class: "form-control",
@@ -4697,7 +5141,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             }
                         }
                         div {
-                            button { id: "vault-managed-create-bot", class: "btn btn-outline-success", onclick: create_managed_user_bot_action, "Create bot" }
+                            button { id: "vault-managed-create-bot", class: "btn btn-outline-success", onclick: create_managed_user_bot_action, { t(language, "vault.createbot.create") } }
                         }
                     }
                 }
@@ -4706,7 +5150,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         id: "vault-bot-search",
                         class: "form-control",
                         r#type: "text",
-                        placeholder: "Search bots by name, symbol, broker, or ID",
+                        placeholder: t(language, "vault.botworkspace.search_placeholder").to_string(),
                         value: "{bot_search_query.read()}",
                         oninput: move |evt| bot_search_query.set(evt.value()),
                     }
@@ -4715,16 +5159,16 @@ pub fn VaultPage(lang: Language) -> Element {
                         class: "form-control",
                         value: "{bot_filter_mode.read()}",
                         onchange: move |evt| bot_filter_mode.set(evt.value()),
-                        option { value: "all", "All bots for selected user" }
-                        option { value: "active", "Active only" }
-                        option { value: "inactive", "Inactive only" }
+                        option { value: "all", { t(language, "vault.botworkspace.filter_all") } }
+                        option { value: "active", { t(language, "vault.workspace.filter_active") } }
+                        option { value: "inactive", { t(language, "vault.botworkspace.filter_inactive") } }
                     }
                 }
                 div { id: "vault-user-bot-list", style: "display: flex; flex-direction: column; gap: 0.6rem;" ,
                     match selected_managed_user.clone() {
                         Some(user) => rsx! {
                             if filtered_bots.is_empty() {
-                                div { style: "color: var(--text-muted); padding: 0.85rem; border: 1px dashed var(--border-color); border-radius: 12px;", "No bots match the current search/filter for {user.username.clone().unwrap_or_else(|| user.user_id.clone())}." }
+                                div { style: "color: var(--text-muted); padding: 0.85rem; border: 1px dashed var(--border-color); border-radius: 12px;", {format!("{} {}.", t(language, "vault.botworkspace.no_match_for"), user.username.clone().unwrap_or_else(|| user.user_id.clone()))} }
                             } else {
                                 for bot in filtered_bots.iter() {
                                     div { style: "display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; background: rgba(255,255,255,0.03); border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
@@ -4734,9 +5178,9 @@ pub fn VaultPage(lang: Language) -> Element {
                                             div { style: "display: flex; gap: 0.45rem; flex-wrap: wrap; margin-top: 0.45rem;",
                                                 span { class: "badge badge-secondary", "{bot.broker}" }
                                                 if bot.is_active {
-                                                    span { class: "badge badge-success", "Active" }
+                                                    span { class: "badge badge-success", { t(language, "vault.status.active") } }
                                                 } else {
-                                                    span { class: "badge badge-secondary", "Inactive" }
+                                                    span { class: "badge badge-secondary", { t(language, "vault.status.inactive") } }
                                                 }
                                             }
                                         }
@@ -4748,7 +5192,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                                     let bot = bot.clone();
                                                     move |_| action(bot.clone())
                                                 },
-                                                "Edit"
+                                                { t(language, "vault.common.edit") }
                                             }
                                             button {
                                                 class: "btn btn-outline-danger btn-sm",
@@ -4757,7 +5201,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                                     to_owned![delete_managed_user_bot_action];
                                                     move |_| delete_managed_user_bot_action(bot_id.clone())
                                                 },
-                                                "Delete"
+                                                { t(language, "vault.common.delete") }
                                             }
                                         }
                                     }
@@ -4765,13 +5209,13 @@ pub fn VaultPage(lang: Language) -> Element {
                             }
                         },
                         None => rsx! {
-                            div { style: "color: var(--text-muted); padding: 0.85rem; border: 1px dashed var(--border-color); border-radius: 12px;", "Select a user to inspect real bots." }
+                            div { style: "color: var(--text-muted); padding: 0.85rem; border: 1px dashed var(--border-color); border-radius: 12px;", { t(language, "vault.botworkspace.select_user_inspect") } }
                         },
                     }
                 }
                 div { style: "margin-top: 0.95rem; padding: 0.95rem; border-radius: 18px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.08);" ,
                     div { style: "display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem; gap: 0.75rem; flex-wrap: wrap;",
-                        h5 { style: "color: var(--text-light); margin: 0;", "Selected Bot Editor" }
+                        h5 { style: "color: var(--text-light); margin: 0;", { t(language, "vault.boteditor.title") } }
                         if let Some(bot) = managed_selected_bot.read().clone() {
                             span { id: "vault-selected-bot-label", style: "color: var(--text-muted); font-size: 0.85rem;", "{bot.name} • {bot.symbol} • {bot.broker}" }
                         }
@@ -4780,48 +5224,48 @@ pub fn VaultPage(lang: Language) -> Element {
                         div { class: "alert alert-secondary", style: "margin-bottom: 0.75rem;", "{status}" }
                     }
                     if managed_selected_bot.read().is_none() {
-                        p { style: "color: var(--text-muted); margin: 0;", "Select a bot from the list above to edit its core settings." }
+                        p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.boteditor.select_prompt") } }
                     } else {
                         div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem;" ,
                             div {
-                                label { style: "color: var(--text-muted); font-size: 0.85rem;", "Bot name" }
+                                label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.bot_name") } }
                                 input { id: "vault-managed-bot-name", class: "form-control", value: "{managed_bot_name_edit.read()}", oninput: move |evt| managed_bot_name_edit.set(evt.value()) }
                             }
                             div {
-                                label { style: "color: var(--text-muted); font-size: 0.85rem;", "Quantity" }
+                                label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.quantity") } }
                                 input { id: "vault-managed-bot-quantity", class: "form-control", value: "{managed_bot_quantity_edit.read()}", oninput: move |evt| managed_bot_quantity_edit.set(evt.value()) }
                             }
                             div {
-                                label { style: "color: var(--text-muted); font-size: 0.85rem;", "Timeframe" }
+                                label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.timeframe") } }
                                 input { id: "vault-managed-bot-timeframe", class: "form-control", value: "{managed_bot_timeframe_edit.read()}", oninput: move |evt| managed_bot_timeframe_edit.set(evt.value()) }
                             }
                             div {
-                                label { style: "color: var(--text-muted); font-size: 0.85rem;", "Margin type" }
+                                label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.margin_type") } }
                                 input { id: "vault-managed-bot-margin-type", class: "form-control", value: "{managed_bot_margin_type_edit.read()}", oninput: move |evt| managed_bot_margin_type_edit.set(evt.value()) }
                             }
                             div {
-                                label { style: "color: var(--text-muted); font-size: 0.85rem;", "Leverage" }
+                                label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.leverage") } }
                                 input { id: "vault-managed-bot-leverage", class: "form-control", value: "{managed_bot_leverage_edit.read()}", oninput: move |evt| managed_bot_leverage_edit.set(evt.value()) }
                             }
                             div {
-                                label { style: "color: var(--text-muted); font-size: 0.85rem;", "Watchlist" }
+                                label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.field.watchlist") } }
                                 input { id: "vault-managed-bot-watchlist", class: "form-control", value: "{managed_bot_watchlist_edit.read()}", oninput: move |evt| managed_bot_watchlist_edit.set(evt.value()) }
                             }
                             div { style: "display: flex; align-items: center; gap: 0.5rem; padding-top: 1.5rem;",
                                 input { id: "vault-managed-bot-active", r#type: "checkbox", checked: *managed_bot_is_active_edit.read(), onclick: move |_| { let next_value = !*managed_bot_is_active_edit.read(); managed_bot_is_active_edit.set(next_value); } }
-                                span { style: "color: var(--text-muted);", "Active" }
+                                span { style: "color: var(--text-muted);", { t(language, "vault.status.active") } }
                             }
                             div { style: "display: flex; align-items: center; gap: 0.5rem; padding-top: 1.5rem;",
                                 input { id: "vault-managed-bot-simulation-mode", r#type: "checkbox", checked: *managed_bot_simulation_mode_edit.read(), onclick: move |_| { let next_value = !*managed_bot_simulation_mode_edit.read(); managed_bot_simulation_mode_edit.set(next_value); } }
-                                span { style: "color: var(--text-muted);", "Simulation mode" }
+                                span { style: "color: var(--text-muted);", { t(language, "vault.field.simulation_mode") } }
                             }
                             div { style: "display: flex; align-items: center; gap: 0.5rem; padding-top: 1.5rem;",
                                 input { id: "vault-managed-bot-only-best-signal", r#type: "checkbox", checked: *managed_bot_only_best_signal_edit.read(), onclick: move |_| { let next_value = !*managed_bot_only_best_signal_edit.read(); managed_bot_only_best_signal_edit.set(next_value); } }
-                                span { style: "color: var(--text-muted);", "Only best signal" }
+                                span { style: "color: var(--text-muted);", { t(language, "vault.field.only_best_signal") } }
                             }
                         }
                         div { style: "display: flex; gap: 0.5rem; margin-top: 0.75rem;" ,
-                            button { id: "vault-managed-save-bot", class: "btn btn-primary-custom", onclick: save_managed_user_bot_action, "Save bot" }
+                            button { id: "vault-managed-save-bot", class: "btn btn-primary-custom", onclick: save_managed_user_bot_action, { t(language, "vault.boteditor.save") } }
                         }
                     }
                 }
@@ -4829,14 +5273,14 @@ pub fn VaultPage(lang: Language) -> Element {
 
             div { class: "card vault-section-card", id: "coupons", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
                 h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "console.section.coupons") } }
-                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Create, activate, and adjust coupon discounts." }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.coupons.description") } }
                 p { id: "vault-coupon-status", style: "display: none; margin: 0 0 0.75rem;" }
                 if let Some(err) = coupon_error.read().clone() {
                     div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
                 }
                 div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; align-items: end; margin-bottom: 1rem;",
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Code" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.coupons.code") } }
                         input {
                             id: "vault-coupon-new-code",
                             class: "form-control",
@@ -4847,7 +5291,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Discount %" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.coupons.discount_pct") } }
                         input {
                             id: "vault-coupon-new-discount",
                             class: "form-control",
@@ -4863,7 +5307,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Valid until (UTC, optional)" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.coupons.valid_until") } }
                         input {
                             id: "vault-coupon-new-valid-until",
                             class: "form-control",
@@ -4873,19 +5317,19 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Max redemptions (blank = unlimited)" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.coupons.max_redemptions") } }
                         input {
                             id: "vault-coupon-new-max-redemptions",
                             class: "form-control",
                             r#type: "number",
                             min: "1",
-                            placeholder: "unlimited",
+                            placeholder: t(language, "vault.coupons.unlimited").to_string(),
                             value: "{new_coupon_max_redemptions.read()}",
                             oninput: move |evt| new_coupon_max_redemptions.set(evt.value()),
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Allowed tiers (comma-separated, blank = all)" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.coupons.allowed_tiers") } }
                         input {
                             id: "vault-coupon-new-allowed-tiers",
                             class: "form-control",
@@ -4905,22 +5349,22 @@ pub fn VaultPage(lang: Language) -> Element {
                                 new_coupon_active.set(!current);
                             },
                         }
-                        span { style: "color: var(--text-muted);", "Active" }
+                        span { style: "color: var(--text-muted);", { t(language, "vault.status.active") } }
                     }
                     div { style: "display: flex; gap: 0.5rem; padding-top: 1.5rem;",
                         button {
                             id: "vault-coupon-add-btn",
                             class: "btn btn-primary-custom",
                             onclick: create_coupon_action,
-                            "Add coupon"
+                            { t(language, "vault.coupons.add") }
                         }
                     }
                 }
                 div { id: "vault-coupon-list",
                     if *coupon_loading.read() {
-                        p { style: "color: var(--text-muted); margin: 0;", "Loading coupons..." }
+                        p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.coupons.loading") } }
                     } else if coupons.read().is_empty() {
-                        p { style: "color: var(--text-muted); margin: 0;", "No coupons yet." }
+                        p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.coupons.empty") } }
                     } else {
                         div { style: "display: grid; gap: 0.75rem;",
                             {coupons.read().iter().cloned().map(|coupon| {
@@ -4949,7 +5393,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                     div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: end; border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem;",
                                         div { style: "min-width: 160px; font-weight: 700; color: var(--text-light);", "{coupon.code}" }
                                         div { style: "display: flex; align-items: center; gap: 0.5rem;",
-                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Discount %" }
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.coupons.discount_pct") } }
                                             input {
                                                 class: "form-control",
                                                 r#type: "number",
@@ -4965,7 +5409,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                             }
                                         }
                                         div { style: "display: flex; flex-direction: column; gap: 0.25rem;",
-                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Valid until (UTC)" }
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.coupons.valid_until_utc") } }
                                             input {
                                                 class: "form-control",
                                                 r#type: "datetime-local",
@@ -4975,19 +5419,19 @@ pub fn VaultPage(lang: Language) -> Element {
                                             }
                                         }
                                         div { style: "display: flex; flex-direction: column; gap: 0.25rem;",
-                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Max redemptions ({times_redeemed} used)" }
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", {format!("{} ({} {})", t(language, "vault.coupons.max_redemptions_short"), times_redeemed, t(language, "vault.coupons.used"))} }
                                             input {
                                                 class: "form-control",
                                                 r#type: "number",
                                                 min: "1",
-                                                placeholder: "unlimited",
+                                                placeholder: t(language, "vault.coupons.unlimited").to_string(),
                                                 value: "{current_max}",
                                                 oninput: move |evt| set_coupon_max_redemptions(code_for_max.clone(), evt.value()),
                                                 style: "width: 110px;",
                                             }
                                         }
                                         div { style: "display: flex; flex-direction: column; gap: 0.25rem; flex: 1; min-width: 220px;",
-                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Allowed tiers (blank = all)" }
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.coupons.allowed_tiers_short") } }
                                             input {
                                                 class: "form-control",
                                                 r#type: "text",
@@ -5002,18 +5446,18 @@ pub fn VaultPage(lang: Language) -> Element {
                                                 checked: current_active,
                                                 onclick: move |_| set_coupon_active(code_for_active.clone(), !current_active),
                                             }
-                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Active" }
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.status.active") } }
                                         }
                                         div { style: "display: flex; gap: 0.5rem;",
                                             button {
                                                 class: "btn btn-outline-custom",
                                                 onclick: move |_| update_coupon_action(code_for_save.clone()),
-                                                "Save"
+                                                { t(language, "vault.common.save") }
                                             }
                                             button {
                                                 class: "btn btn-outline-danger",
                                                 onclick: move |_| delete_coupon_action(code_for_delete.clone()),
-                                                "Remove"
+                                                { t(language, "vault.common.remove") }
                                             }
                                         }
                                     }
@@ -5025,8 +5469,8 @@ pub fn VaultPage(lang: Language) -> Element {
             }
 
             div { class: "card vault-section-card", id: "reseller-whitelist", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Reseller Whitelist" }
-                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Add or remove reseller whitelist entries by email and optional crypto wallet. Verification flags determine what is trusted." }
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.reseller_wl.title") } }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.reseller_wl.description") } }
                 if let Some(err) = reseller_whitelist_error.read().clone() {
                     div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
                 }
@@ -5035,22 +5479,22 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
                 div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; align-items: end; margin-bottom: 0.75rem;",
                     input { class: "form-control", r#type: "email", placeholder: "reseller@example.com", value: "{reseller_whitelist_email.read()}", oninput: move |evt| reseller_whitelist_email.set(evt.value()) }
-                    input { class: "form-control", r#type: "text", placeholder: "0x... or wallet", value: "{reseller_whitelist_wallet.read()}", oninput: move |evt| reseller_whitelist_wallet.set(evt.value()) }
+                    input { class: "form-control", r#type: "text", placeholder: t(language, "vault.whitelist.wallet_placeholder").to_string(), value: "{reseller_whitelist_wallet.read()}", oninput: move |evt| reseller_whitelist_wallet.set(evt.value()) }
                     div { style: "display: flex; align-items: center; gap: 0.5rem;",
                         input { r#type: "checkbox", checked: *reseller_whitelist_email_verified.read(), onchange: move |evt| reseller_whitelist_email_verified.set(evt.checked()) }
-                        span { style: "color: var(--text-muted);", "Email verified" }
+                        span { style: "color: var(--text-muted);", { t(language, "vault.snapshot.email_verified") } }
                     }
                     div { style: "display: flex; align-items: center; gap: 0.5rem;" ,
                         input { r#type: "checkbox", checked: *reseller_whitelist_wallet_verified.read(), onchange: move |evt| reseller_whitelist_wallet_verified.set(evt.checked()) }
-                        span { style: "color: var(--text-muted);", "Wallet verified" }
+                        span { style: "color: var(--text-muted);", { t(language, "vault.whitelist.wallet_verified") } }
                     }
                     div { style: "display: flex; gap: 0.5rem;" ,
-                        button { class: "btn btn-primary-custom", onclick: save_reseller_whitelist, "Save whitelist" }
-                        button { class: "btn btn-outline-custom", onclick: refresh_reseller_whitelist, "Refresh" }
+                        button { class: "btn btn-primary-custom", onclick: save_reseller_whitelist, { t(language, "vault.whitelist.save") } }
+                        button { class: "btn btn-outline-custom", onclick: refresh_reseller_whitelist, { t(language, "vault.common.refresh") } }
                     }
                 }
                 if reseller_whitelist.read().is_empty() {
-                    p { style: "color: var(--text-muted); margin: 0;", "No reseller whitelist entries." }
+                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.reseller_wl.empty") } }
                 } else {
                     div { style: "display: grid; gap: 0.5rem;",
                         {reseller_whitelist.read().iter().cloned().map(|entry| {
@@ -5059,10 +5503,10 @@ pub fn VaultPage(lang: Language) -> Element {
                                 div { style: "display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem;",
                                     div {
                                         div { style: "color: var(--text-light); font-weight: 600;", "{entry.email}" }
-                                        div { style: "color: var(--text-muted); font-size: 0.9rem;", "{entry.crypto_wallet.clone().unwrap_or_else(|| \"No wallet\".to_string())}" }
+                                        div { style: "color: var(--text-muted); font-size: 0.9rem;", "{entry.crypto_wallet.clone().unwrap_or_else(|| t(language, \"vault.whitelist.no_wallet\").to_string())}" }
                                         div { style: "color: var(--text-muted); font-size: 0.85rem;", "email_verified={entry.email_verified} wallet_verified={entry.wallet_verified}" }
                                     }
-                                    button { class: "btn btn-outline-danger", onclick: move |_| delete_reseller_whitelist(email_for_delete.clone()), "Delete" }
+                                    button { class: "btn btn-outline-danger", onclick: move |_| delete_reseller_whitelist(email_for_delete.clone()), { t(language, "vault.common.delete") } }
                                 }
                             }
                         })}
@@ -5070,9 +5514,42 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
             }
 
+            div { class: "card vault-section-card", id: "affiliate-owed-by-coin", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Affiliate balance owed by coin" }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Total unpaid affiliate earnings grouped by payout coin — the float you need to hold to pay everyone out. Net of chargeback/refund reversals and committed withdrawals." }
+                if let Some(err) = affiliate_owed_by_coin_error.read().clone() {
+                    div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
+                }
+                div { style: "margin-bottom: 0.75rem;",
+                    button { class: "btn btn-outline-custom", onclick: refresh_affiliate_owed_by_coin, { t(language, "vault.common.refresh") } }
+                }
+                if affiliate_owed_by_coin.read().is_empty() {
+                    p { style: "color: var(--text-muted); margin: 0;", "Nothing owed right now." }
+                } else {
+                    table { style: "width: 100%; border-collapse: collapse; color: var(--text-light);",
+                        thead {
+                            tr { style: "text-align: left; color: var(--text-muted); font-size: 0.85rem;",
+                                th { style: "padding: 0.3rem;", "Coin" }
+                                th { style: "padding: 0.3rem;", "Affiliates" }
+                                th { style: "padding: 0.3rem;", "Owed" }
+                            }
+                        }
+                        tbody {
+                            {affiliate_owed_by_coin.read().iter().cloned().map(|row| rsx! {
+                                tr { style: "border-top: 1px solid var(--border-color);",
+                                    td { style: "padding: 0.3rem; font-weight: 600;", "{row.coin}" }
+                                    td { style: "padding: 0.3rem;", "{row.affiliates}" }
+                                    td { style: "padding: 0.3rem;", "{format_money((row.owed_cents as f64) / 100.0)}" }
+                                }
+                            })}
+                        }
+                    }
+                }
+            }
+
             div { class: "card vault-section-card", id: "affiliate-whitelist", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Affiliate Whitelist" }
-                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Add or remove affiliate whitelist entries by email and optional crypto wallet. Approved affiliate sellers are derived from this whitelist." }
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.affiliate_wl.title") } }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.affiliate_wl.description") } }
                 if let Some(err) = affiliate_whitelist_error.read().clone() {
                     div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
                 }
@@ -5081,22 +5558,23 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
                 div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; align-items: end; margin-bottom: 0.75rem;",
                     input { class: "form-control", r#type: "email", placeholder: "affiliate@example.com", value: "{affiliate_whitelist_email.read()}", oninput: move |evt| affiliate_whitelist_email.set(evt.value()) }
-                    input { class: "form-control", r#type: "text", placeholder: "0x... or wallet", value: "{affiliate_whitelist_wallet.read()}", oninput: move |evt| affiliate_whitelist_wallet.set(evt.value()) }
+                    input { class: "form-control", r#type: "text", placeholder: t(language, "vault.whitelist.wallet_placeholder").to_string(), value: "{affiliate_whitelist_wallet.read()}", oninput: move |evt| affiliate_whitelist_wallet.set(evt.value()) }
+                    input { class: "form-control", r#type: "text", placeholder: "Payout coin (e.g. USDT)", value: "{affiliate_whitelist_coin.read()}", oninput: move |evt| affiliate_whitelist_coin.set(evt.value()) }
                     div { style: "display: flex; align-items: center; gap: 0.5rem;" ,
                         input { r#type: "checkbox", checked: *affiliate_whitelist_email_verified.read(), onchange: move |evt| affiliate_whitelist_email_verified.set(evt.checked()) }
-                        span { style: "color: var(--text-muted);", "Email verified" }
+                        span { style: "color: var(--text-muted);", { t(language, "vault.snapshot.email_verified") } }
                     }
                     div { style: "display: flex; align-items: center; gap: 0.5rem;" ,
                         input { r#type: "checkbox", checked: *affiliate_whitelist_wallet_verified.read(), onchange: move |evt| affiliate_whitelist_wallet_verified.set(evt.checked()) }
-                        span { style: "color: var(--text-muted);", "Wallet verified" }
+                        span { style: "color: var(--text-muted);", { t(language, "vault.whitelist.wallet_verified") } }
                     }
                     div { style: "display: flex; gap: 0.5rem;" ,
-                        button { class: "btn btn-primary-custom", onclick: save_affiliate_whitelist, "Save whitelist" }
-                        button { class: "btn btn-outline-custom", onclick: refresh_affiliate_whitelist, "Refresh" }
+                        button { class: "btn btn-primary-custom", onclick: save_affiliate_whitelist, { t(language, "vault.whitelist.save") } }
+                        button { class: "btn btn-outline-custom", onclick: refresh_affiliate_whitelist, { t(language, "vault.common.refresh") } }
                     }
                 }
                 if affiliate_whitelist.read().is_empty() {
-                    p { style: "color: var(--text-muted); margin: 0;", "No affiliate whitelist entries." }
+                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.affiliate_wl.empty") } }
                 } else {
                     div { style: "display: grid; gap: 0.5rem;",
                         {affiliate_whitelist.read().iter().cloned().map(|entry| {
@@ -5105,10 +5583,10 @@ pub fn VaultPage(lang: Language) -> Element {
                                 div { style: "display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem;",
                                     div {
                                         div { style: "color: var(--text-light); font-weight: 600;", "{entry.email}" }
-                                        div { style: "color: var(--text-muted); font-size: 0.9rem;", "{entry.crypto_wallet.clone().unwrap_or_else(|| \"No wallet\".to_string())}" }
-                                        div { style: "color: var(--text-muted); font-size: 0.85rem;", "email_verified={entry.email_verified} wallet_verified={entry.wallet_verified}" }
+                                        div { style: "color: var(--text-muted); font-size: 0.9rem;", "{entry.crypto_wallet.clone().unwrap_or_else(|| t(language, \"vault.whitelist.no_wallet\").to_string())}" }
+                                        div { style: "color: var(--text-muted); font-size: 0.85rem;", "coin={entry.payout_coin.clone().unwrap_or_else(|| \"—\".to_string())} email_verified={entry.email_verified} wallet_verified={entry.wallet_verified}" }
                                     }
-                                    button { class: "btn btn-outline-danger", onclick: move |_| delete_affiliate_whitelist(email_for_delete.clone()), "Delete" }
+                                    button { class: "btn btn-outline-danger", onclick: move |_| delete_affiliate_whitelist(email_for_delete.clone()), { t(language, "vault.common.delete") } }
                                 }
                             }
                         })}
@@ -5117,8 +5595,8 @@ pub fn VaultPage(lang: Language) -> Element {
             }
 
             div { class: "card vault-section-card", id: "resellers", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Reseller Pricing" }
-                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Set base price and bulk discount tiers used for reseller license purchases." }
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.reseller_pricing.title") } }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.reseller_pricing.description") } }
                 if let Some(err) = reseller_pricing_error.read().clone() {
                     div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
                 }
@@ -5127,7 +5605,7 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
                 div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem; align-items: end;",
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Basic price (cents)" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.basic") } }
                         input {
                             class: "form-control",
                             r#type: "number",
@@ -5137,7 +5615,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Pro price (cents)" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.pro") } }
                         input {
                             class: "form-control",
                             r#type: "number",
@@ -5147,7 +5625,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Advanced price (cents)" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.advanced") } }
                         input {
                             class: "form-control",
                             r#type: "number",
@@ -5157,7 +5635,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "VIP price (cents)" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.vip") } }
                         input {
                             class: "form-control",
                             r#type: "number",
@@ -5167,7 +5645,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Fund price (cents)" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.fund") } }
                         input {
                             class: "form-control",
                             r#type: "number",
@@ -5177,7 +5655,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Enterprise price (cents)" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.enterprise") } }
                         input {
                             class: "form-control",
                             r#type: "number",
@@ -5187,7 +5665,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Bulk discount tiers (shared)" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_pricing.bulk_tiers") } }
                         input {
                             class: "form-control",
                             r#type: "text",
@@ -5200,70 +5678,83 @@ pub fn VaultPage(lang: Language) -> Element {
                         button {
                             class: "btn btn-primary-custom",
                             onclick: save_reseller_pricing,
-                            "Save pricing"
+                            { t(language, "vault.reseller_pricing.save") }
                         }
                     }
                 }
                 if let Some(config) = reseller_pricing.read().clone() {
-                    p { style: "color: var(--text-muted); margin: 0.75rem 0 0;", "Last updated: {config.updated_at.clone().unwrap_or_else(|| \"-\".to_string())}" }
+                    p { style: "color: var(--text-muted); margin: 0.75rem 0 0;", {format!("{} {}", t(language, "vault.common.last_updated"), config.updated_at.clone().unwrap_or_else(|| "-".to_string()))} }
                 }
             }
 
             div { class: "card vault-section-card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Reseller Performance" }
-                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Review reseller performance and sort by top performers." }
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.reseller_perf.title") } }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.reseller_perf.description") } }
                 if let Some(err) = reseller_performance_error.read().clone() {
                     div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
                 }
                 div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; align-items: end; margin-bottom: 0.75rem;",
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Sort by" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_perf.sort_by") } }
                         select {
                             class: "form-control",
                             value: "{reseller_sort_by.read()}",
                             onchange: move |evt| reseller_sort_by.set(evt.value()),
-                            option { value: "score", "Performance score" }
-                            option { value: "sold", "Total sold" }
-                            option { value: "conversions", "Conversions" }
-                            option { value: "sales", "Sales count" }
-                            option { value: "licenses", "Licenses purchased" }
+                            option { value: "score", { t(language, "vault.reseller_perf.sort_score") } }
+                            option { value: "sold", { t(language, "vault.reseller_perf.sort_sold") } }
+                            option { value: "conversions", { t(language, "vault.reseller_perf.sort_conversions") } }
+                            option { value: "sales", { t(language, "vault.reseller_perf.sort_sales") } }
+                            option { value: "licenses", { t(language, "vault.reseller_perf.sort_licenses") } }
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Order" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.reseller_perf.order") } }
                         select {
                             class: "form-control",
                             value: "{reseller_sort_order.read()}",
                             onchange: move |evt| reseller_sort_order.set(evt.value()),
-                            option { value: "desc", "Descending" }
-                            option { value: "asc", "Ascending" }
+                            option { value: "desc", { t(language, "vault.reseller_perf.desc") } }
+                            option { value: "asc", { t(language, "vault.reseller_perf.asc") } }
                         }
                     }
                     div { style: "display: flex; gap: 0.5rem; padding-top: 1.5rem;",
                         button {
                             class: "btn btn-outline-custom",
                             onclick: refresh_reseller_performance,
-                            "Refresh"
+                            { t(language, "vault.common.refresh") }
                         }
                     }
                 }
                 if *reseller_performance_loading.read() {
-                    p { style: "color: var(--text-muted); margin: 0;", "Loading reseller performance..." }
+                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.reseller_perf.loading") } }
                 } else if reseller_performance.read().is_empty() {
-                    p { style: "color: var(--text-muted); margin: 0;", "No reseller data yet." }
+                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.reseller_perf.empty") } }
                 } else {
+                    {
+                        let perf_bars: Vec<BarDatum> = reseller_performance
+                            .read()
+                            .iter()
+                            .take(20)
+                            .map(|r| BarDatum { label: r.username.clone(), value: r.total_conversions as f64 })
+                            .collect();
+                        rsx! {
+                            div { style: "margin-bottom: 0.85rem;",
+                                BarChartSvg { bars: perf_bars, title: Some("Conversions by reseller (top 20)".to_string()), height: Some(190) }
+                            }
+                        }
+                    }
                     div { style: "overflow-x: auto;",
                         table { class: "table table-dark table-striped", style: "margin: 0;",
                             thead {
                                 tr {
-                                    th { "Reseller" }
-                                    th { "Email" }
-                                    th { "Approved" }
-                                    th { "Score" }
-                                    th { "Conversions" }
-                                    th { "Sold" }
-                                    th { "Sales" }
-                                    th { "Licenses" }
+                                    th { { t(language, "vault.reseller_perf.col_reseller") } }
+                                    th { { t(language, "vault.field.email") } }
+                                    th { { t(language, "vault.reseller_perf.col_approved") } }
+                                    th { { t(language, "vault.reseller_perf.col_score") } }
+                                    th { { t(language, "vault.reseller_perf.col_conversions") } }
+                                    th { { t(language, "vault.reseller_perf.col_sold") } }
+                                    th { { t(language, "vault.reseller_perf.col_sales") } }
+                                    th { { t(language, "vault.reseller_perf.col_licenses") } }
                                 }
                             }
                             tbody {
@@ -5271,7 +5762,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                     tr {
                                         td { "{row.username}" }
                                         td { "{row.email}" }
-                                        td { if row.approved { "Yes" } else { "No" } }
+                                        td { if row.approved { { t(language, "vault.common.yes") } } else { { t(language, "vault.common.no") } } }
                                         td { "{row.conversion_score}" }
                                         td { "{row.total_conversions}" }
                                         td { "${format_cents(row.total_sold_cents)}" }
@@ -5286,8 +5777,8 @@ pub fn VaultPage(lang: Language) -> Element {
             }
 
             div { class: "card vault-section-card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Reseller Sales Ledger" }
-                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Business-wide reseller sales records (initial and renewal payments)." }
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.reseller_sales.title") } }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.reseller_sales.description") } }
                 if let Some(err) = reseller_sales_error.read().clone() {
                     div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
                 }
@@ -5295,25 +5786,25 @@ pub fn VaultPage(lang: Language) -> Element {
                     button {
                         class: "btn btn-outline-custom",
                         onclick: refresh_reseller_sales,
-                        "Refresh sales ledger"
+                        { t(language, "vault.reseller_sales.refresh") }
                     }
                 }
                 if *reseller_sales_loading.read() {
-                    p { style: "color: var(--text-muted); margin: 0;", "Loading reseller sales..." }
+                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.reseller_sales.loading") } }
                 } else if reseller_sales.read().is_empty() {
-                    p { style: "color: var(--text-muted); margin: 0;", "No reseller sales found." }
+                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.reseller_sales.empty") } }
                 } else {
                     div { style: "overflow-x: auto;",
                         table { class: "table table-dark table-striped", style: "margin: 0;",
                             thead {
                                 tr {
-                                    th { "Created" }
-                                    th { "Reseller" }
-                                    th { "Buyer email" }
-                                    th { "Type" }
-                                    th { "Amount" }
-                                    th { "Payout %" }
-                                    th { "Payout" }
+                                    th { { t(language, "vault.usercard.created") } }
+                                    th { { t(language, "vault.reseller_perf.col_reseller") } }
+                                    th { { t(language, "vault.reseller_sales.col_buyer_email") } }
+                                    th { { t(language, "vault.reseller_sales.col_type") } }
+                                    th { { t(language, "vault.reseller_sales.col_amount") } }
+                                    th { { t(language, "vault.reseller_sales.col_payout_pct") } }
+                                    th { { t(language, "vault.reseller_sales.col_payout") } }
                                 }
                             }
                             tbody {
@@ -5335,8 +5826,8 @@ pub fn VaultPage(lang: Language) -> Element {
             }
 
             div { class: "card vault-section-card", id: "content", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Blog Posts" }
-                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Keep the library compact, search when you need a post, and open one post at a time for editing." }
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.blog.title") } }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.blog.description") } }
                 p { id: "vault-blog-status", style: "display: none; margin: 0 0 0.75rem;" }
                 if let Some(err) = blog_error.read().clone() {
                     div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
@@ -5344,8 +5835,8 @@ pub fn VaultPage(lang: Language) -> Element {
                 div { style: "display: grid; gap: 0.75rem; margin-bottom: 1rem; padding: 0.9rem; border: 1px solid var(--border-color); border-radius: 14px; background: rgba(255,255,255,0.02);",
                     div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: space-between;",
                         div {
-                            h5 { style: "color: var(--text-light); margin: 0;", "New Post" }
-                            p { style: "color: var(--text-muted); margin: 0.2rem 0 0;", "Add a new post to the shared blog library." }
+                            h5 { style: "color: var(--text-light); margin: 0;", { t(language, "vault.blog.new_post") } }
+                            p { style: "color: var(--text-muted); margin: 0.2rem 0 0;", { t(language, "vault.blog.new_post_hint") } }
                         }
                     }
                     div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem;",
@@ -5353,7 +5844,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             id: "vault-blog-new-slug",
                             class: "form-control",
                             r#type: "text",
-                            placeholder: "Slug (e.g. market-volatility)",
+                            placeholder: t(language, "vault.blog.ph_slug").to_string(),
                             value: "{new_post_slug.read()}",
                             oninput: move |evt| new_post_slug.set(evt.value()),
                         }
@@ -5361,7 +5852,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             id: "vault-blog-new-title",
                             class: "form-control",
                             r#type: "text",
-                            placeholder: "Title",
+                            placeholder: t(language, "vault.blog.ph_title").to_string(),
                             value: "{new_post_title.read()}",
                             oninput: move |evt| new_post_title.set(evt.value()),
                         }
@@ -5369,7 +5860,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             id: "vault-blog-new-image",
                             class: "form-control",
                             r#type: "text",
-                            placeholder: "Image URL (optional)",
+                            placeholder: t(language, "vault.blog.ph_image").to_string(),
                             value: "{new_post_image.read()}",
                             oninput: move |evt| new_post_image.set(evt.value()),
                         }
@@ -5378,7 +5869,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         id: "vault-blog-new-excerpt",
                         class: "form-control",
                         rows: "3",
-                        placeholder: "Excerpt",
+                        placeholder: t(language, "vault.blog.ph_excerpt").to_string(),
                         value: "{new_post_excerpt.read()}",
                         oninput: move |evt| new_post_excerpt.set(evt.value()),
                     }
@@ -5386,17 +5877,17 @@ pub fn VaultPage(lang: Language) -> Element {
                         id: "vault-blog-new-content",
                         class: "form-control",
                         rows: "5",
-                        placeholder: "Content",
+                        placeholder: t(language, "vault.blog.ph_content").to_string(),
                         value: "{new_post_content.read()}",
                         oninput: move |evt| new_post_content.set(evt.value()),
                     }
-                    p { style: "color: var(--text-muted); margin: 0; font-size: 0.9rem;", "The browser upgrades this field into a rich text editor with headings, lists, links, and inline images. The image URL field above remains the post cover image." }
+                    p { style: "color: var(--text-muted); margin: 0; font-size: 0.9rem;", { t(language, "vault.blog.rich_text_hint") } }
                     div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; align-items: center;",
                         input {
                             id: "vault-blog-new-tags",
                             class: "form-control",
                             r#type: "text",
-                            placeholder: "Tags (comma separated)",
+                            placeholder: t(language, "vault.blog.ph_tags").to_string(),
                             value: "{new_post_tags.read()}",
                             oninput: move |evt| new_post_tags.set(evt.value()),
                         }
@@ -5410,27 +5901,27 @@ pub fn VaultPage(lang: Language) -> Element {
                                     new_post_published.set(!current);
                                 },
                             }
-                            span { style: "color: var(--text-muted);", "Published" }
+                            span { style: "color: var(--text-muted);", { t(language, "vault.blog.published") } }
                         }
                         button {
                             id: "vault-blog-add-btn",
                             class: "btn btn-primary-custom",
                             onclick: create_blog_post_action,
-                            "Add post"
+                            { t(language, "vault.blog.add_post") }
                         }
                     }
                 }
                 div { style: "display: grid; gap: 0.75rem; margin-bottom: 1rem; padding: 0.9rem; border: 1px solid var(--border-color); border-radius: 14px; background: rgba(255,255,255,0.02);",
                     div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; justify-content: space-between;",
                         div {
-                            h5 { style: "color: var(--text-light); margin: 0;", "Post Library" }
-                            p { id: "vault-blog-count", style: "color: var(--text-muted); margin: 0.2rem 0 0;", "{filtered_blog_posts.len()} of {blog_posts.read().len()} shown, {published_blog_post_count} published" }
+                            h5 { style: "color: var(--text-light); margin: 0;", { t(language, "vault.blog.library") } }
+                            p { id: "vault-blog-count", style: "color: var(--text-muted); margin: 0.2rem 0 0;", {format!("{} {} {} {}, {} {}", filtered_blog_posts.len(), t(language, "vault.botworkspace.count_of"), blog_posts.read().len(), t(language, "vault.workspace.shown_suffix"), published_blog_post_count, t(language, "vault.blog.published_lower"))} }
                         }
                         button {
                             id: "vault-blog-refresh-btn",
                             class: "btn btn-outline-custom",
                             onclick: refresh_blog_posts_action,
-                            "Refresh posts"
+                            { t(language, "vault.blog.refresh") }
                         }
                     }
                     div { style: "display: grid; grid-template-columns: minmax(260px, 2fr) minmax(180px, 1fr); gap: 0.75rem;",
@@ -5438,7 +5929,7 @@ pub fn VaultPage(lang: Language) -> Element {
                             id: "vault-blog-search",
                             class: "form-control",
                             r#type: "text",
-                            placeholder: "Search by title, slug, excerpt, or tag to open the library",
+                            placeholder: t(language, "vault.blog.search_placeholder").to_string(),
                             value: "{blog_search_query.read()}",
                             oninput: move |evt| blog_search_query.set(evt.value()),
                         }
@@ -5447,21 +5938,21 @@ pub fn VaultPage(lang: Language) -> Element {
                             class: "form-select",
                             value: "{blog_filter_mode.read()}",
                             onchange: move |evt| blog_filter_mode.set(evt.value()),
-                            option { value: "all", "All posts" }
-                            option { value: "published", "Published" }
-                            option { value: "drafts", "Drafts" }
+                            option { value: "all", { t(language, "vault.blog.filter_all") } }
+                            option { value: "published", { t(language, "vault.blog.published") } }
+                            option { value: "drafts", { t(language, "vault.blog.filter_drafts") } }
                         }
                     }
                 }
                 div { id: "vault-blog-list",
                     if *blog_loading.read() {
-                        p { style: "color: var(--text-muted); margin: 0;", "Loading posts..." }
+                        p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.blog.loading") } }
                     } else if !blog_library_revealed {
-                        p { style: "color: var(--text-muted); margin: 0;", "Post library is hidden by default to keep the page compact. Search for a post or choose a filter to open it." }
+                        p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.blog.hidden_hint") } }
                     } else if blog_posts.read().is_empty() {
-                        p { style: "color: var(--text-muted); margin: 0;", "No blog posts yet." }
+                        p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.blog.empty") } }
                     } else if filtered_blog_posts.is_empty() {
-                        p { style: "color: var(--text-muted); margin: 0;", "No posts match the current search/filter." }
+                        p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.blog.no_match") } }
                     } else {
                         div { style: "display: grid; grid-template-columns: minmax(240px, 0.9fr) minmax(0, 1.5fr); gap: 1rem; align-items: start;",
                             div { style: "display: grid; gap: 0.55rem;",
@@ -5486,7 +5977,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                             },
                                             div { style: "display: flex; justify-content: space-between; gap: 0.75rem; align-items: center;",
                                                 span { style: "color: var(--text-light); font-weight: 600;", "{post.title}" }
-                                                span { style: "color: var(--text-muted); font-size: 0.8rem;", if post.published { "Published" } else { "Draft" } }
+                                                span { style: "color: var(--text-muted); font-size: 0.8rem;", if post.published { { t(language, "vault.blog.published") } } else { { t(language, "vault.blog.draft") } } }
                                             }
                                             div { style: "color: var(--text-muted); font-size: 0.82rem; margin-top: 0.2rem;", "{post.slug}" }
                                         }
@@ -5512,7 +6003,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                                     h5 { style: "color: var(--text-light); margin: 0;", "{post.title}" }
                                                     p { style: "color: var(--text-muted); margin: 0.2rem 0 0;", "{post.slug}" }
                                                 }
-                                                span { style: "color: var(--text-muted); font-size: 0.85rem;", if post.published { "Published" } else { "Draft" } }
+                                                span { style: "color: var(--text-muted); font-size: 0.85rem;", if post.published { { t(language, "vault.blog.published") } } else { { t(language, "vault.blog.draft") } } }
                                             }
                                             input {
                                                 class: "form-control",
@@ -5535,15 +6026,15 @@ pub fn VaultPage(lang: Language) -> Element {
                                             input {
                                                 class: "form-control",
                                                 r#type: "text",
-                                                placeholder: "Cover image URL (optional)",
+                                                placeholder: t(language, "vault.blog.ph_cover").to_string(),
                                                 value: "{post.image_url.clone().unwrap_or_default()}",
                                                 oninput: move |evt| set_blog_post_field(slug_for_image.clone(), "image_url", evt.value()),
                                             }
-                                            p { style: "color: var(--text-muted); margin: 0; font-size: 0.9rem;", "Cover image URL sets the post card image. The content field is upgraded in-browser to a rich text editor so you can place headings, links, quotes, lists, and inline images directly in the article body." }
+                                            p { style: "color: var(--text-muted); margin: 0; font-size: 0.9rem;", { t(language, "vault.blog.cover_hint") } }
                                             input {
                                                 class: "form-control",
                                                 r#type: "text",
-                                                placeholder: "Tags (comma separated)",
+                                                placeholder: t(language, "vault.blog.ph_tags").to_string(),
                                                 value: "{tags_value}",
                                                 oninput: move |evt| set_blog_post_field(slug_for_tags.clone(), "tags", evt.value()),
                                             }
@@ -5553,18 +6044,18 @@ pub fn VaultPage(lang: Language) -> Element {
                                                     checked: post.published,
                                                     onclick: move |_| set_blog_post_published(slug_for_publish.clone(), !post.published),
                                                 }
-                                                span { style: "color: var(--text-muted);", "Published" }
+                                                span { style: "color: var(--text-muted);", { t(language, "vault.blog.published") } }
                                             }
                                             div { style: "display: flex; gap: 0.5rem;",
                                                 button {
                                                     class: "btn btn-outline-custom",
                                                     onclick: move |_| update_blog_post_action(slug_for_save.clone()),
-                                                    "Save"
+                                                    { t(language, "vault.common.save") }
                                                 }
                                                 button {
                                                     class: "btn btn-outline-danger",
                                                     onclick: move |_| delete_blog_post_action(slug_for_delete.clone()),
-                                                    "Delete"
+                                                    { t(language, "vault.common.delete") }
                                                 }
                                             }
                                         }
@@ -5572,7 +6063,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 }
                                 None => rsx!(
                                     div { style: "border: 1px dashed var(--border-color); border-radius: 14px; padding: 1rem; color: var(--text-muted);",
-                                        "Choose a post from the library to open its editor."
+                                        { t(language, "vault.blog.choose_post") }
                                     }
                                 ),
                             }
@@ -5582,8 +6073,8 @@ pub fn VaultPage(lang: Language) -> Element {
             }
 
             div { class: "card vault-section-card", id: "metrics", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Business Metrics (Monthly)" }
-                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Automatically calculated monthly metrics saved in the database and displayed newest-first." }
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.metrics.title") } }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.metrics.description") } }
                 if let Some(err) = business_metrics_error.read().clone() {
                     div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
                 }
@@ -5591,12 +6082,12 @@ pub fn VaultPage(lang: Language) -> Element {
                     p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "{status}" }
                 }
                 div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem;",
-                    button { class: "btn btn-outline-custom", onclick: refresh_business_metrics_action, "Refresh metrics" }
+                    button { class: "btn btn-outline-custom", onclick: refresh_business_metrics_action, { t(language, "vault.metrics.refresh") } }
                 }
                 if *business_metrics_loading.read() {
-                    p { style: "color: var(--text-muted); margin: 0;", "Loading business metrics..." }
+                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.metrics.loading") } }
                 } else if business_metrics.read().is_empty() {
-                    p { style: "color: var(--text-muted); margin: 0;", "No monthly metrics yet." }
+                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.metrics.empty") } }
                 } else {
                     div { style: "display: grid; gap: 0.75rem;",
                         {business_metrics.read().iter().cloned().map(|metric| {
@@ -5625,53 +6116,53 @@ pub fn VaultPage(lang: Language) -> Element {
                                         div { style: "font-weight: 700; color: var(--text-light);", "{metric.month}" }
                                         div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
                                             if let Some(updated_at) = metric.updated_at.clone() {
-                                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Updated {updated_at}" }
+                                                span { style: "color: var(--text-muted); font-size: 0.85rem;", {format!("{} {}", t(language, "vault.metrics.updated"), updated_at)} }
                                             }
                                         }
                                     }
                                     div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 0.5rem;",
                                         div {
-                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Revenue (gross/net)" }
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.metrics.revenue") } }
                                             div { style: "color: var(--text-light); font-weight: 600;", "{format_money(metric.revenue_gross)} / {format_money(metric.revenue_net)}" }
                                             if let Some(net_collection_rate) = net_collection_rate {
-                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Collection rate: {format_percent(net_collection_rate)}" }
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", {format!("{} {}", t(language, "vault.metrics.collection_rate"), format_percent(net_collection_rate))} }
                                             }
                                         }
                                         div {
-                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "MRR / ARR" }
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.metrics.mrr_arr") } }
                                             div { style: "color: var(--text-light); font-weight: 600;", "{format_money(metric.mrr)} / {format_money(metric.arr)}" }
                                         }
                                         div {
-                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Churn rate" }
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.metrics.churn_rate") } }
                                             div { style: "color: var(--text-light); font-weight: 600;", "{format_percent(metric.churn_rate)}" }
                                         }
                                         div {
-                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Active subs" }
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.metrics.active_subs") } }
                                             div { style: "color: var(--text-light); font-weight: 600;", "{metric.active_subscriptions}" }
                                             if let Some(arpa) = arpa {
-                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Net revenue per active sub: {format_money(arpa)}" }
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", {format!("{} {}", t(language, "vault.metrics.net_rev_per_sub"), format_money(arpa))} }
                                             }
                                         }
                                         div {
-                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "New / Canceled / Net" }
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.metrics.new_canceled_net") } }
                                             div { style: "color: var(--text-light); font-weight: 600;", "{metric.new_subscriptions} / {metric.canceled_subscriptions} / {net_subscriber_change}" }
                                         }
                                         div {
-                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Reactivated" }
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.metrics.reactivated") } }
                                             div { style: "color: var(--text-light); font-weight: 600;", "{metric.reactivated_subscriptions}" }
                                         }
                                         div {
-                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Trials (start/convert)" }
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.metrics.trials_start_convert") } }
                                             div { style: "color: var(--text-light); font-weight: 600;", "{metric.trials_started} / {metric.trials_converted}" }
                                             if let Some(trial_conversion_rate) = trial_conversion_rate {
-                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Trial conversion: {format_percent(trial_conversion_rate)}" }
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", {format!("{} {}", t(language, "vault.metrics.trial_conversion"), format_percent(trial_conversion_rate))} }
                                             }
                                         }
                                         div {
-                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", "Refunds / Chargebacks" }
+                                            span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.metrics.refunds_chargebacks") } }
                                             div { style: "color: var(--text-light); font-weight: 600;", "{format_money(metric.refunds)} / {format_money(metric.chargebacks)}" }
                                             if let Some(refund_rate) = refund_rate {
-                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Revenue lost: {format_percent(refund_rate)}" }
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", {format!("{} {}", t(language, "vault.metrics.revenue_lost"), format_percent(refund_rate))} }
                                             }
                                         }
                                         if let Some(arpu) = metric.arpu {
@@ -5688,13 +6179,13 @@ pub fn VaultPage(lang: Language) -> Element {
                                         }
                                         if let Some(gross_margin) = metric.gross_margin {
                                             div {
-                                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Gross margin" }
+                                                span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.metrics.gross_margin") } }
                                                 div { style: "color: var(--text-light); font-weight: 600;", "{format_percent(gross_margin)}" }
                                             }
                                         }
                                     }
                                     if !tier_summary.is_empty() {
-                                        div { style: "color: var(--text-muted); font-size: 0.85rem;", "Tier purchases ({total_purchases}): {tier_summary}" }
+                                        div { style: "color: var(--text-muted); font-size: 0.85rem;", {format!("{} ({}): {}", t(language, "vault.metrics.tier_purchases"), total_purchases, tier_summary)} }
                                     }
                                     if let Some(notes) = metric.notes.clone() {
                                         div { style: "color: var(--text-light); font-size: 0.9rem;", "{notes}" }
@@ -5707,50 +6198,50 @@ pub fn VaultPage(lang: Language) -> Element {
             }
 
             div { class: "card vault-section-card", id: "analytics", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Customer Analytics (Live)" }
-                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Churn, growth, revenue per customer, lifetime and retention computed directly from users and payments." }
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.analytics.title") } }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.analytics.description") } }
                 if let Some(err) = analytics_error.read().clone() {
                     div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
                 }
                 div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; margin-bottom: 1rem;",
-                    button { class: "btn btn-outline-custom", onclick: load_analytics_action, "Load / refresh analytics" }
+                    button { class: "btn btn-outline-custom", onclick: load_analytics_action, { t(language, "vault.analytics.load") } }
                 }
                 if *analytics_loading.read() {
-                    p { style: "color: var(--text-muted); margin: 0;", "Computing analytics..." }
+                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.analytics.computing") } }
                 } else if let Some(data) = analytics.read().clone() {
                     div { style: "display: grid; gap: 1rem;",
                         // Headline snapshot cards
                         div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.5rem;",
                             div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
-                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Active paying customers" }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.analytics.active_paying") } }
                                 div { style: "color: var(--text-light); font-weight: 700; font-size: 1.2rem;", "{data.snapshot.active_paying}" }
                             }
                             div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
-                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "MRR / ARR" }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.metrics.mrr_arr") } }
                                 div { style: "color: var(--text-light); font-weight: 700;", "{format_money((data.snapshot.mrr_cents as f64) / 100.0)} / {format_money((data.snapshot.arr_cents as f64) / 100.0)}" }
                             }
                             div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
-                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "ARPU (avg / customer)" }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.analytics.arpu") } }
                                 div { style: "color: var(--text-light); font-weight: 700;", "{format_money((data.snapshot.arpu_cents as f64) / 100.0)}" }
                             }
                             div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
-                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "New customers (30d)" }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.analytics.new_customers_30d") } }
                                 div { style: "color: var(--text-light); font-weight: 700; font-size: 1.2rem;", "{data.snapshot.new_customers_30d}" }
                             }
                             div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
-                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Churned (30d)" }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.analytics.churned_30d") } }
                                 div { style: "color: var(--text-light); font-weight: 700; font-size: 1.2rem;", "{data.snapshot.churned_30d}" }
                             }
                             div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
-                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "New signups (30d)" }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.analytics.new_signups_30d") } }
                                 div { style: "color: var(--text-light); font-weight: 700; font-size: 1.2rem;", "{data.snapshot.new_signups_30d}" }
                             }
                             div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
-                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Total / free users" }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.analytics.total_free_users") } }
                                 div { style: "color: var(--text-light); font-weight: 700;", "{data.snapshot.total_users} / {data.snapshot.free_users}" }
                             }
                             div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
-                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Active trials" }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.analytics.active_trials") } }
                                 div { style: "color: var(--text-light); font-weight: 700; font-size: 1.2rem;", "{data.snapshot.active_trials}" }
                             }
                         }
@@ -5758,23 +6249,23 @@ pub fn VaultPage(lang: Language) -> Element {
                         // Lifetime & retention
                         div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.5rem;",
                             div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
-                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Avg lifetime (churned)" }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.analytics.avg_lifetime_churned") } }
                                 {
                                     match data.lifetime.avg_lifetime_days_churned {
                                         Some(days) => {
-                                            let text = format!("{:.0} days ({:.1} mo)", days, days / 30.0);
+                                            let text = format!("{:.0} {} ({:.1} {})", days, t(language, "vault.analytics.days"), days / 30.0, t(language, "vault.analytics.months_abbr"));
                                             rsx! { div { style: "color: var(--text-light); font-weight: 600;", "{text}" } }
                                         }
-                                        None => rsx! { div { style: "color: var(--text-muted);", "No churn yet" } },
+                                        None => rsx! { div { style: "color: var(--text-muted);", { t(language, "vault.analytics.no_churn") } } },
                                     }
                                 }
                             }
                             div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
-                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Avg tenure (active)" }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.analytics.avg_tenure_active") } }
                                 {
                                     match data.lifetime.avg_tenure_days_active {
                                         Some(days) => {
-                                            let text = format!("{:.0} days ({:.1} mo)", days, days / 30.0);
+                                            let text = format!("{:.0} {} ({:.1} {})", days, t(language, "vault.analytics.days"), days / 30.0, t(language, "vault.analytics.months_abbr"));
                                             rsx! { div { style: "color: var(--text-light); font-weight: 600;", "{text}" } }
                                         }
                                         None => rsx! { div { style: "color: var(--text-muted);", "—" } },
@@ -5782,7 +6273,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                 }
                             }
                             div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
-                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Estimated LTV" }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.analytics.estimated_ltv") } }
                                 if let Some(ltv) = data.lifetime.ltv_cents {
                                     div { style: "color: var(--text-light); font-weight: 600;", "{format_money((ltv as f64) / 100.0)}" }
                                 } else {
@@ -5790,10 +6281,10 @@ pub fn VaultPage(lang: Language) -> Element {
                                 }
                             }
                             div { style: "border: 1px solid var(--border-color); border-radius: 12px; padding: 0.8rem;",
-                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Trials (start / convert)" }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.analytics.trials_start_convert") } }
                                 div { style: "color: var(--text-light); font-weight: 600;", "{data.lifetime.trials_started} / {data.lifetime.trials_converted}" }
                                 if let Some(rate) = data.lifetime.trial_conversion_rate {
-                                    div { style: "color: var(--text-muted); font-size: 0.78rem;", "Conversion: {format_percent(rate)}" }
+                                    div { style: "color: var(--text-muted); font-size: 0.78rem;", {format!("{} {}", t(language, "vault.analytics.conversion"), format_percent(rate))} }
                                 }
                             }
                         }
@@ -5801,18 +6292,18 @@ pub fn VaultPage(lang: Language) -> Element {
                         // Monthly time series
                         if !data.monthly.is_empty() {
                             div {
-                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Monthly trend" }
+                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.analytics.monthly_trend") } }
                                 div { style: "overflow-x: auto;",
                                     table { style: "width: 100%; border-collapse: collapse; color: var(--text-light); font-size: 0.85rem;",
                                         thead {
                                             tr { style: "color: var(--text-muted); text-align: right;",
-                                                th { style: "text-align: left; padding: 0.3rem;", "Month" }
-                                                th { style: "padding: 0.3rem;", "New" }
-                                                th { style: "padding: 0.3rem;", "Reactivated" }
-                                                th { style: "padding: 0.3rem;", "Churned" }
-                                                th { style: "padding: 0.3rem;", "Net" }
-                                                th { style: "padding: 0.3rem;", "Active" }
-                                                th { style: "padding: 0.3rem;", "Churn %" }
+                                                th { style: "text-align: left; padding: 0.3rem;", { t(language, "vault.analytics.col_month") } }
+                                                th { style: "padding: 0.3rem;", { t(language, "vault.analytics.col_new") } }
+                                                th { style: "padding: 0.3rem;", { t(language, "vault.analytics.col_reactivated") } }
+                                                th { style: "padding: 0.3rem;", { t(language, "vault.analytics.col_churned") } }
+                                                th { style: "padding: 0.3rem;", { t(language, "vault.analytics.col_net") } }
+                                                th { style: "padding: 0.3rem;", { t(language, "vault.analytics.col_active") } }
+                                                th { style: "padding: 0.3rem;", { t(language, "vault.analytics.col_churn_pct") } }
                                             }
                                         }
                                         tbody {
@@ -5833,32 +6324,176 @@ pub fn VaultPage(lang: Language) -> Element {
                             }
                         }
 
+                        // Visual charts (additive — reuse the existing structs)
+                        {
+                            let active_pts: Vec<(f64, f64)> = data
+                                .monthly
+                                .iter()
+                                .enumerate()
+                                .map(|(i, m)| (i as f64, m.active_end as f64))
+                                .collect();
+                            let net_bars: Vec<BarDatum> = data
+                                .monthly
+                                .iter()
+                                .map(|m| BarDatum { label: m.month.clone(), value: m.net_change as f64 })
+                                .collect();
+                            let churn_pts: Vec<(f64, f64)> = data
+                                .monthly
+                                .iter()
+                                .enumerate()
+                                .map(|(i, m)| (i as f64, m.churn_rate))
+                                .collect();
+                            let tier_slices: Vec<DonutSlice> = data
+                                .tier_breakdown
+                                .iter()
+                                .map(|tr| DonutSlice { label: tr.name.clone(), value: tr.customers as f64, color: None })
+                                .collect();
+                            let total_paying: i64 = data.tier_breakdown.iter().map(|tr| tr.customers).sum();
+                            let source_slices: Vec<DonutSlice> = data
+                                .source_breakdown
+                                .iter()
+                                .map(|s| DonutSlice { label: s.source.clone(), value: s.subscribe_events as f64, color: None })
+                                .collect();
+                            let acquisition_funnel = vec![
+                                FunnelStage { label: "Signups (30d)".to_string(), value: data.snapshot.new_signups_30d as f64 },
+                                FunnelStage { label: "New customers (30d)".to_string(), value: data.snapshot.new_customers_30d as f64 },
+                                FunnelStage { label: "Active paying".to_string(), value: data.snapshot.active_paying as f64 },
+                            ];
+                            let trial_funnel = vec![
+                                FunnelStage { label: "Trials started".to_string(), value: data.lifetime.trials_started as f64 },
+                                FunnelStage { label: "Trials converted".to_string(), value: data.lifetime.trials_converted as f64 },
+                            ];
+                            rsx! {
+                                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0.85rem;",
+                                    LineChartSvg { points: active_pts, title: Some("Active customers".to_string()), color: None, height: Some(200), fill_area: Some(true) }
+                                    BarChartSvg { bars: net_bars, title: Some("Monthly net change".to_string()), height: Some(200) }
+                                    LineChartSvg { points: churn_pts, title: Some("Monthly churn rate (%)".to_string()), color: Some("#ea3943".to_string()), height: Some(200), fill_area: Some(false) }
+                                    DonutChartSvg { slices: tier_slices, title: Some("Tier distribution".to_string()), center_label: Some(format!("{}", total_paying)), height: Some(220) }
+                                    DonutChartSvg { slices: source_slices, title: Some("Revenue by source (subscribes)".to_string()), center_label: None, height: Some(220) }
+                                    FunnelSvg { stages: acquisition_funnel, title: Some("Acquisition funnel (30d)".to_string()), height: Some(180) }
+                                    FunnelSvg { stages: trial_funnel, title: Some("Trial funnel".to_string()), height: Some(140) }
+                                }
+                            }
+                        }
+
+                        // Affiliate program analytics (admin view of the whole affiliate program)
+                        if let Some(aff) = affiliate_analytics.read().clone() {
+                            {
+                                let signup_pts: Vec<(f64, f64)> = aff
+                                    .monthly
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(i, m)| (i as f64, m.signups as f64))
+                                    .collect();
+                                let conv_bars: Vec<BarDatum> = aff
+                                    .monthly
+                                    .iter()
+                                    .map(|m| BarDatum { label: m.month.clone(), value: m.conversions as f64 })
+                                    .collect();
+                                let aff_tier_slices: Vec<DonutSlice> = aff
+                                    .tier_breakdown
+                                    .iter()
+                                    .map(|tr| DonutSlice { label: tr.label.clone(), value: tr.customers as f64, color: None })
+                                    .collect();
+                                let aff_funnel = vec![
+                                    FunnelStage { label: "Signups".to_string(), value: aff.totals.signups as f64 },
+                                    FunnelStage { label: "Conversions".to_string(), value: aff.totals.conversions as f64 },
+                                    FunnelStage { label: "Active subs".to_string(), value: aff.totals.active_subscriptions as f64 },
+                                ];
+                                let total_aff_customers: i64 = aff.tier_breakdown.iter().map(|t| t.customers).sum();
+                                rsx! {
+                                    div { style: "margin-top: 1.5rem; border-top: 1px solid var(--border-color); padding-top: 1rem;",
+                                        h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", "Affiliate program" }
+                                        // KPI tiles
+                                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem; margin-bottom: 0.85rem;",
+                                            div { style: "background: var(--bg-darker); border-radius: 8px; padding: 0.6rem;",
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Affiliates (active)" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{aff.totals.total_affiliates} ({aff.totals.active_affiliates})" }
+                                            }
+                                            div { style: "background: var(--bg-darker); border-radius: 8px; padding: 0.6rem;",
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Referred signups" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{aff.totals.signups}" }
+                                            }
+                                            div { style: "background: var(--bg-darker); border-radius: 8px; padding: 0.6rem;",
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Conversions" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{aff.totals.conversions}" }
+                                            }
+                                            div { style: "background: var(--bg-darker); border-radius: 8px; padding: 0.6rem;",
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Conversion rate" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", {format!("{:.1}%", aff.totals.conversion_rate * 100.0)} }
+                                            }
+                                            div { style: "background: var(--bg-darker); border-radius: 8px; padding: 0.6rem;",
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Est. referred MRR" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{format_money((aff.totals.revenue_cents as f64) / 100.0)}" }
+                                            }
+                                        }
+                                        // Charts
+                                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0.85rem;",
+                                            LineChartSvg { points: signup_pts, title: Some("Affiliate signups / month".to_string()), color: None, height: Some(200), fill_area: Some(true) }
+                                            BarChartSvg { bars: conv_bars, title: Some("Affiliate conversions / month".to_string()), height: Some(200) }
+                                            FunnelSvg { stages: aff_funnel, title: Some("Affiliate funnel".to_string()), height: Some(160) }
+                                            DonutChartSvg { slices: aff_tier_slices, title: Some("Referred customers by tier".to_string()), center_label: Some(format!("{}", total_aff_customers)), height: Some(220) }
+                                        }
+                                        // Leaderboard
+                                        if !aff.leaderboard.is_empty() {
+                                            div { style: "margin-top: 0.85rem; overflow-x: auto;",
+                                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Top affiliates" }
+                                                table { style: "width: 100%; border-collapse: collapse; color: var(--text-light); font-size: 0.85rem;",
+                                                    thead {
+                                                        tr { style: "color: var(--text-muted); text-align: right;",
+                                                            th { style: "text-align: left; padding: 0.3rem;", "Affiliate" }
+                                                            th { style: "padding: 0.3rem;", "Signups" }
+                                                            th { style: "padding: 0.3rem;", "Conversions" }
+                                                            th { style: "padding: 0.3rem;", "Est. MRR" }
+                                                        }
+                                                    }
+                                                    tbody {
+                                                        {aff.leaderboard.iter().cloned().map(|row| {
+                                                            let who = row.label.clone().unwrap_or_else(|| row.affiliate.clone());
+                                                            rsx! {
+                                                                tr { style: "text-align: right; border-top: 1px solid var(--border-color);",
+                                                                    td { style: "text-align: left; padding: 0.3rem;", title: "{row.affiliate}", "{who}" }
+                                                                    td { style: "padding: 0.3rem;", "{row.signups}" }
+                                                                    td { style: "padding: 0.3rem;", "{row.conversions}" }
+                                                                    td { style: "padding: 0.3rem;", "{format_money((row.revenue_cents as f64) / 100.0)}" }
+                                                                }
+                                                            }
+                                                        })}
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // Breakdowns
                         div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem;",
                             div {
-                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "By tier" }
+                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.analytics.by_tier") } }
                                 {data.tier_breakdown.iter().cloned().map(|t| rsx! {
                                     div { style: "display: flex; justify-content: space-between; padding: 0.25rem 0; color: var(--text-light); font-size: 0.85rem;",
                                         span { "{t.name}" }
-                                        span { "{t.customers} · {format_money((t.mrr_cents as f64) / 100.0)}/mo" }
+                                        span { {format!("{} · {}/{}", t.customers, format_money((t.mrr_cents as f64) / 100.0), crate::i18n::t(language, "vault.analytics.per_month_abbr"))} }
                                     }
                                 })}
                             }
                             div {
-                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "By payment source" }
+                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.analytics.by_source") } }
                                 {data.source_breakdown.iter().cloned().map(|s| rsx! {
                                     div { style: "display: flex; justify-content: space-between; padding: 0.25rem 0; color: var(--text-light); font-size: 0.85rem;",
                                         span { "{s.source}" }
-                                        span { "{s.subscribe_events} subs · {s.cancel_events} cancels" }
+                                        span { {format!("{} {} · {} {}", s.subscribe_events, t(language, "vault.analytics.subs"), s.cancel_events, t(language, "vault.analytics.cancels"))} }
                                     }
                                 })}
                             }
                             div {
-                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Resellers" }
+                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.analytics.resellers") } }
                                 div { style: "color: var(--text-light); font-size: 0.85rem;",
-                                    div { "Sales: {data.reseller.total_sales}" }
-                                    div { "Revenue: {format_money((data.reseller.revenue_cents as f64) / 100.0)}" }
-                                    div { "Active subscriptions: {data.reseller.active_subscriptions}" }
+                                    div { {format!("{} {}", t(language, "vault.analytics.sales"), data.reseller.total_sales)} }
+                                    div { {format!("{} {}", t(language, "vault.analytics.revenue"), format_money((data.reseller.revenue_cents as f64) / 100.0))} }
+                                    div { {format!("{} {}", t(language, "vault.analytics.active_subscriptions"), data.reseller.active_subscriptions)} }
                                 }
                             }
                         }
@@ -5866,15 +6501,24 @@ pub fn VaultPage(lang: Language) -> Element {
                         // Retention cohorts
                         if !data.lifetime.cohorts.is_empty() {
                             div {
-                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Retention by signup cohort" }
-                                div { style: "overflow-x: auto;",
+                                h5 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.analytics.retention_cohort") } }
+                                {
+                                    let retention_bars: Vec<BarDatum> = data
+                                        .lifetime
+                                        .cohorts
+                                        .iter()
+                                        .map(|c| BarDatum { label: c.cohort_month.clone(), value: c.retention_rate })
+                                        .collect();
+                                    rsx! { BarChartSvg { bars: retention_bars, title: Some("Retention by cohort (%)".to_string()), height: Some(190) } }
+                                }
+                                div { style: "overflow-x: auto; margin-top: 0.6rem;",
                                     table { style: "width: 100%; border-collapse: collapse; color: var(--text-light); font-size: 0.85rem;",
                                         thead {
                                             tr { style: "color: var(--text-muted); text-align: right;",
-                                                th { style: "text-align: left; padding: 0.3rem;", "Cohort" }
-                                                th { style: "padding: 0.3rem;", "Customers" }
-                                                th { style: "padding: 0.3rem;", "Still active" }
-                                                th { style: "padding: 0.3rem;", "Retention %" }
+                                                th { style: "text-align: left; padding: 0.3rem;", { t(language, "vault.analytics.col_cohort") } }
+                                                th { style: "padding: 0.3rem;", { t(language, "vault.analytics.col_customers") } }
+                                                th { style: "padding: 0.3rem;", { t(language, "vault.analytics.col_still_active") } }
+                                                th { style: "padding: 0.3rem;", { t(language, "vault.analytics.col_retention_pct") } }
                                             }
                                         }
                                         tbody {
@@ -5893,16 +6537,16 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
 
                         p { style: "color: var(--text-muted); font-size: 0.78rem; margin: 0;", "{data.note}" }
-                        p { style: "color: var(--text-muted); font-size: 0.72rem; margin: 0;", "Generated {data.generated_at}" }
+                        p { style: "color: var(--text-muted); font-size: 0.72rem; margin: 0;", {format!("{} {}", t(language, "vault.analytics.generated"), data.generated_at)} }
                     }
                 } else {
-                    p { style: "color: var(--text-muted); margin: 0;", "Click \"Load / refresh analytics\" to compute the latest metrics." }
+                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.analytics.empty_prompt") } }
                 }
             }
 
             div { class: "card vault-section-card", id: "qr_codes", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "QR Codes (Scan + Conversion Tracking)" }
-                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Generate a trackable QR for any route. Scans are counted, and a signup after the scan is attributed as a conversion." }
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "vault.qr.title") } }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.qr.description") } }
                 if let Some(err) = qr_error.read().clone() {
                     div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
                 }
@@ -5911,17 +6555,17 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
                 div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 0.75rem; align-items: end; margin-bottom: 1rem;",
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Campaign name" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.qr.campaign_name") } }
                         input {
                             class: "form-control",
                             r#type: "text",
-                            placeholder: "Conference flyer",
+                            placeholder: t(language, "vault.qr.ph_campaign").to_string(),
                             value: "{qr_new_name.read()}",
                             oninput: move |evt| qr_new_name.set(evt.value()),
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Target route or URL" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.qr.target") } }
                         input {
                             class: "form-control",
                             r#type: "text",
@@ -5931,11 +6575,11 @@ pub fn VaultPage(lang: Language) -> Element {
                         }
                     }
                     div {
-                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Custom code (optional)" }
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "vault.qr.custom_code") } }
                         input {
                             class: "form-control",
                             r#type: "text",
-                            placeholder: "auto-generated",
+                            placeholder: t(language, "vault.qr.ph_auto").to_string(),
                             value: "{qr_new_code.read()}",
                             oninput: move |evt| qr_new_code.set(evt.value()),
                         }
@@ -5944,19 +6588,19 @@ pub fn VaultPage(lang: Language) -> Element {
                         button {
                             class: "btn btn-primary-custom",
                             onclick: create_qr_action,
-                            "Create QR code"
+                            { t(language, "vault.qr.create") }
                         }
                         button {
                             class: "btn btn-outline-custom",
                             onclick: load_qr_action,
-                            "Refresh"
+                            { t(language, "vault.common.refresh") }
                         }
                     }
                 }
                 if *qr_loading.read() {
-                    p { style: "color: var(--text-muted); margin: 0;", "Loading QR codes..." }
+                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.qr.loading") } }
                 } else if qr_codes.read().is_empty() {
-                    p { style: "color: var(--text-muted); margin: 0;", "No QR codes yet. Create one above." }
+                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.qr.empty") } }
                 } else {
                     div { style: "display: grid; gap: 0.75rem;",
                         {qr_codes.read().iter().cloned().map(|qr| {
@@ -5972,22 +6616,22 @@ pub fn VaultPage(lang: Language) -> Element {
                                     div { style: "display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between;",
                                         div { style: "min-width: 200px;",
                                             div { style: "color: var(--text-light); font-weight: 700;", "{qr.name}" }
-                                            div { style: "color: var(--text-muted); font-size: 0.82rem;", "code: {code_for_label} → {qr.target_path}" }
+                                            div { style: "color: var(--text-muted); font-size: 0.82rem;", {format!("{} {} → {}", t(language, "vault.qr.code_label"), code_for_label, qr.target_path)} }
                                             if !qr.is_active {
-                                                span { class: "badge badge-warning", "inactive" }
+                                                span { class: "badge badge-warning", { t(language, "vault.qr.inactive") } }
                                             }
                                         }
                                         div { style: "display: flex; gap: 1.25rem; text-align: center;",
                                             div {
-                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Scans" }
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", { t(language, "vault.qr.scans") } }
                                                 div { style: "color: var(--text-light); font-weight: 700;", "{qr.scan_count}" }
                                             }
                                             div {
-                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Conversions" }
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", { t(language, "vault.qr.conversions") } }
                                                 div { style: "color: var(--text-light); font-weight: 700;", "{qr.conversion_count}" }
                                             }
                                             div {
-                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", "Rate" }
+                                                div { style: "color: var(--text-muted); font-size: 0.78rem;", { t(language, "vault.qr.rate") } }
                                                 div { style: "color: var(--text-light); font-weight: 700;", "{rate_pct}" }
                                             }
                                         }
@@ -6002,14 +6646,14 @@ pub fn VaultPage(lang: Language) -> Element {
                                                         qr_preview.set(Some(code_for_toggle.clone()));
                                                     }
                                                 },
-                                                if is_open { "Hide QR" } else { "Show QR" }
+                                                if is_open { { t(language, "vault.qr.hide") } } else { { t(language, "vault.qr.show") } }
                                             }
                                             a {
                                                 class: "btn btn-outline-custom btn-sm",
                                                 href: "{svg_href}",
                                                 download: "{download_name}",
                                                 target: "_blank",
-                                                "Download SVG"
+                                                { t(language, "vault.qr.download_svg") }
                                             }
                                             button {
                                                 class: "btn btn-outline-danger btn-sm",
@@ -6022,7 +6666,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                                     spawn_local(async move {
                                                         match delete_qr_code(id).await {
                                                             Ok(()) => {
-                                                                qr_status.set(Some("QR code deleted.".to_string()));
+                                                                qr_status.set(Some(t(language, "vault.qr.deleted").to_string()));
                                                                 match fetch_qr_codes().await {
                                                                     Ok(list) => qr_codes.set(list),
                                                                     Err(err) => qr_error.set(Some(err)),
@@ -6032,12 +6676,12 @@ pub fn VaultPage(lang: Language) -> Element {
                                                         }
                                                     });
                                                 },
-                                                "Delete"
+                                                { t(language, "vault.common.delete") }
                                             }
                                         }
                                     }
                                     div { style: "margin-top: 0.6rem; display: flex; align-items: center; gap: 0.5rem;",
-                                        span { style: "color: var(--text-muted); font-size: 0.8rem;", "Link:" }
+                                        span { style: "color: var(--text-muted); font-size: 0.8rem;", { t(language, "vault.qr.link") } }
                                         input {
                                             class: "form-control",
                                             style: "font-size: 0.8rem;",
@@ -6049,7 +6693,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                         div { style: "margin-top: 0.75rem; background: #fff; display: inline-block; padding: 0.5rem; border-radius: 8px;",
                                             img {
                                                 src: "{svg_href}",
-                                                alt: "QR code",
+                                                alt: t(language, "vault.qr.alt").to_string(),
                                                 width: "200",
                                                 height: "200",
                                             }
@@ -6062,9 +6706,310 @@ pub fn VaultPage(lang: Language) -> Element {
                 }
             }
 
+            div { class: "card vault-section-card", id: "marketing_links", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
+                h4 { style: "color: var(--text-light); margin: 0 0 0.5rem;", "Marketing links" }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;",
+                    "Generate trackable campaign links, see who clicks and signs up, and which tier they convert to. Links are grouped by origin (Google Ads, Facebook, Twitter, …) and rolled up alongside the affiliate and reseller programs."
+                }
+                if let Some(err) = ml_error.read().clone() {
+                    div { class: "alert alert-warning", style: "margin-bottom: 0.75rem;", "{err}" }
+                }
+                if let Some(status) = ml_status.read().clone() {
+                    div { class: "alert alert-success", style: "margin-bottom: 0.75rem;", "{status}" }
+                }
+
+                // Create form
+                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; align-items: end; margin-bottom: 1rem;",
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Campaign name" }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "Spring promo",
+                            value: "{ml_new_name.read()}",
+                            oninput: move |evt| ml_new_name.set(evt.value()),
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Target" }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "/register",
+                            value: "{ml_new_target.read()}",
+                            oninput: move |evt| ml_new_target.set(evt.value()),
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Origin / channel" }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            list: "ml_origin_suggestions",
+                            placeholder: "google_ads",
+                            value: "{ml_new_origin.read()}",
+                            oninput: move |evt| ml_new_origin.set(evt.value()),
+                        }
+                        datalist { id: "ml_origin_suggestions",
+                            option { value: "google_ads" }
+                            option { value: "facebook_ads" }
+                            option { value: "instagram" }
+                            option { value: "twitter" }
+                            option { value: "youtube" }
+                            option { value: "tiktok" }
+                            option { value: "linkedin" }
+                            option { value: "reddit" }
+                            option { value: "telegram" }
+                            option { value: "newsletter" }
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Medium (optional)" }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "cpc",
+                            value: "{ml_new_medium.read()}",
+                            oninput: move |evt| ml_new_medium.set(evt.value()),
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Campaign tag (optional)" }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "spring2026",
+                            value: "{ml_new_campaign.read()}",
+                            oninput: move |evt| ml_new_campaign.set(evt.value()),
+                        }
+                    }
+                    div {
+                        label { style: "color: var(--text-muted); font-size: 0.85rem;", "Custom code (optional)" }
+                        input {
+                            class: "form-control",
+                            r#type: "text",
+                            placeholder: "auto-generated",
+                            value: "{ml_new_code.read()}",
+                            oninput: move |evt| ml_new_code.set(evt.value()),
+                        }
+                    }
+                    div { style: "display: flex; gap: 0.5rem;",
+                        button { class: "btn btn-primary-custom", onclick: create_ml_action, "Create" }
+                        button { class: "btn btn-outline-custom", onclick: load_ml_action, { t(language, "vault.common.refresh") } }
+                    }
+                }
+
+                // Channel rollup: marketing links + affiliates + resellers
+                if !ml_overview.read().channels.is_empty() {
+                    div { style: "margin-bottom: 1rem;",
+                        div { style: "color: var(--text-light); font-weight: 700; margin-bottom: 0.5rem;", "Acquisition channels" }
+                        {
+                            let chan_bars: Vec<BarDatum> = ml_overview
+                                .read()
+                                .channels
+                                .iter()
+                                .map(|ch| BarDatum { label: ch.label.clone(), value: ch.subscription_count as f64 })
+                                .collect();
+                            rsx! {
+                                div { style: "margin-bottom: 0.75rem;",
+                                    BarChartSvg { bars: chan_bars, title: Some("Subscribers by channel".to_string()), height: Some(190) }
+                                }
+                            }
+                        }
+                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.75rem;",
+                            {ml_overview.read().channels.iter().cloned().map(|ch| {
+                                let conv = if ch.signup_count > 0 { ch.subscription_count as f64 / ch.signup_count as f64 * 100.0 } else { 0.0 };
+                                rsx! {
+                                    div { style: "border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem;",
+                                        div { style: "color: var(--text-light); font-weight: 700;", "{ch.label}" }
+                                        div { style: "display: flex; gap: 1.25rem; margin: 0.4rem 0;",
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "Signups" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{ch.signup_count}" }
+                                            }
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "Subscribed" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{ch.subscription_count}" }
+                                            }
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "Conv." }
+                                                div { style: "color: var(--text-light); font-weight: 700;", {format!("{conv:.1}%")} }
+                                            }
+                                        }
+                                        if !ch.tier_breakdown.is_empty() {
+                                            div { style: "display: flex; flex-wrap: wrap; gap: 0.3rem; margin-bottom: 0.4rem;",
+                                                {ch.tier_breakdown.iter().filter(|t| t.tier > 0).cloned().map(|t| rsx! {
+                                                    span { class: "badge", style: "background: rgba(255,255,255,0.08); color: var(--text-light);", {format!("{}: {}", t.tier_name, t.count)} }
+                                                })}
+                                            }
+                                        }
+                                        {ch.entries.iter().take(5).cloned().map(|e| rsx! {
+                                            div { style: "color: var(--text-muted); font-size: 0.78rem;", {format!("{} — {} signups, {} subs", e.label, e.signup_count, e.subscription_count)} }
+                                        })}
+                                    }
+                                }
+                            })}
+                        }
+                    }
+                }
+
+                // Per-link list
+                if *ml_loading.read() {
+                    p { style: "color: var(--text-muted); margin: 0;", "Loading…" }
+                } else if ml_overview.read().links.is_empty() {
+                    p { style: "color: var(--text-muted); margin: 0;", "No marketing links yet. Create one above." }
+                } else {
+                    {
+                        let link_bars: Vec<BarDatum> = ml_overview
+                            .read()
+                            .links
+                            .iter()
+                            .map(|link| BarDatum { label: link.name.clone(), value: link.subscription_count as f64 })
+                            .collect();
+                        rsx! {
+                            div { style: "margin-bottom: 0.85rem;",
+                                BarChartSvg { bars: link_bars, title: Some("Subscribers by link".to_string()), height: Some(190) }
+                            }
+                        }
+                    }
+                    div { style: "display: grid; gap: 0.75rem;",
+                        {ml_overview.read().links.iter().cloned().map(|link| {
+                            let signup_pct = format!("{:.1}%", link.signup_rate * 100.0);
+                            let conv_pct = format!("{:.1}%", link.conversion_rate * 100.0);
+                            let code_for_visitors = link.code.clone();
+                            let id_for_delete = link.id.clone();
+                            let is_open = ml_visitors_for.read().as_deref() == Some(link.code.as_str());
+                            let medium_campaign = match (&link.medium, &link.campaign) {
+                                (Some(m), Some(c)) => format!(" · {m}/{c}"),
+                                (Some(m), None) => format!(" · {m}"),
+                                (None, Some(c)) => format!(" · {c}"),
+                                (None, None) => String::new(),
+                            };
+                            rsx! {
+                                div { style: "border: 1px solid var(--border-color); border-radius: 10px; padding: 0.75rem;",
+                                    div { style: "display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; justify-content: space-between;",
+                                        div { style: "min-width: 200px;",
+                                            div { style: "color: var(--text-light); font-weight: 700;",
+                                                "{link.name} "
+                                                span { class: "badge", style: "background: var(--accent-color, #2b6); color: #fff;", "{link.origin}" }
+                                            }
+                                            div { style: "color: var(--text-muted); font-size: 0.82rem;", {format!("code {} → {}{}", link.code, link.target_path, medium_campaign)} }
+                                            if !link.is_active {
+                                                span { class: "badge badge-warning", "inactive" }
+                                            }
+                                        }
+                                        div { style: "display: flex; gap: 1.1rem; text-align: center;",
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "Clicks" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{link.click_count}" }
+                                            }
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "Signups" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{link.signup_count}" }
+                                            }
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "Subscribed" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{link.subscription_count}" }
+                                            }
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "Signup %" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{signup_pct}" }
+                                            }
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "Conv. %" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{conv_pct}" }
+                                            }
+                                        }
+                                        div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
+                                            button {
+                                                class: "btn btn-outline-custom btn-sm",
+                                                onclick: move |_| {
+                                                    let code = code_for_visitors.clone();
+                                                    let mut ml_visitors = ml_visitors;
+                                                    let mut ml_visitors_for = ml_visitors_for;
+                                                    let mut ml_error = ml_error;
+                                                    if ml_visitors_for.read().as_deref() == Some(code.as_str()) {
+                                                        ml_visitors_for.set(None);
+                                                        ml_visitors.set(Vec::new());
+                                                    } else {
+                                                        #[cfg(target_arch = "wasm32")]
+                                                        spawn_local(async move {
+                                                            match fetch_link_visitors(code.clone()).await {
+                                                                Ok(list) => {
+                                                                    ml_visitors.set(list);
+                                                                    ml_visitors_for.set(Some(code));
+                                                                }
+                                                                Err(err) => ml_error.set(Some(err)),
+                                                            }
+                                                        });
+                                                    }
+                                                },
+                                                if is_open { "Hide visitors" } else { "Visitors" }
+                                            }
+                                            button {
+                                                class: "btn btn-outline-danger btn-sm",
+                                                onclick: move |_| {
+                                                    let id = id_for_delete.clone();
+                                                    let mut ml_overview = ml_overview;
+                                                    let mut ml_error = ml_error;
+                                                    let mut ml_status = ml_status;
+                                                    #[cfg(target_arch = "wasm32")]
+                                                    spawn_local(async move {
+                                                        match delete_marketing_link(id).await {
+                                                            Ok(()) => {
+                                                                ml_status.set(Some("Link deleted.".to_string()));
+                                                                match fetch_marketing_links().await {
+                                                                    Ok(overview) => ml_overview.set(overview),
+                                                                    Err(err) => ml_error.set(Some(err)),
+                                                                }
+                                                            }
+                                                            Err(err) => ml_error.set(Some(err)),
+                                                        }
+                                                    });
+                                                },
+                                                { t(language, "vault.common.delete") }
+                                            }
+                                        }
+                                    }
+                                    div { style: "margin-top: 0.6rem; display: flex; align-items: center; gap: 0.5rem;",
+                                        span { style: "color: var(--text-muted); font-size: 0.8rem;", "Link" }
+                                        input {
+                                            class: "form-control",
+                                            style: "font-size: 0.8rem;",
+                                            readonly: true,
+                                            value: "{link.tracking_url}",
+                                        }
+                                    }
+                                    if is_open {
+                                        div { style: "margin-top: 0.75rem;",
+                                            if ml_visitors.read().is_empty() {
+                                                p { style: "color: var(--text-muted); margin: 0; font-size: 0.82rem;", "No attributed signups yet." }
+                                            } else {
+                                                div { style: "display: grid; gap: 0.3rem;",
+                                                    {ml_visitors.read().iter().cloned().map(|v| {
+                                                        let who = v.email.clone().or(v.username.clone()).unwrap_or_else(|| "(unknown)".to_string());
+                                                        let tier_badge = if v.subscribed { v.tier_name.clone() } else { "Free".to_string() };
+                                                        rsx! {
+                                                            div { style: "display: flex; justify-content: space-between; gap: 1rem; font-size: 0.82rem; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 0.2rem;",
+                                                                span { style: "color: var(--text-light);", "{who}" }
+                                                                span { style: if v.subscribed { "color: #4ade80; font-weight: 700;" } else { "color: var(--text-muted);" }, "{tier_badge}" }
+                                                            }
+                                                        }
+                                                    })}
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        })}
+                    }
+                }
+            }
+
             div { class: "card vault-section-card", id: "newsletter", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", "Newsletter Broadcast" }
-                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "Write an email and send it to all newsletter subscribers. Enable A/B mode to send two variants and compare delivery results in the admin panel." }
+                h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", { t(language, "vault.newsletter.title") } }
+                p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", { t(language, "vault.newsletter.description") } }
                 if let Some(status) = newsletter_status.read().clone() {
                     p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "{status}" }
                 }
@@ -6078,16 +7023,16 @@ pub fn VaultPage(lang: Language) -> Element {
                                 newsletter_ab_test_enabled.set(next_value);
                             },
                         }
-                        "Enable A/B test"
+                        { t(language, "vault.newsletter.enable_ab") }
                     }
                     if *newsletter_ab_test_enabled.read() {
                         div { style: "display: grid; gap: 0.75rem; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));",
                             div { style: "display: grid; gap: 0.5rem; padding: 0.85rem; border: 1px solid rgba(255,255,255,0.08); border-radius: 0.75rem;",
-                                h5 { style: "color: var(--text-light); margin: 0;", "Variant A" }
+                                h5 { style: "color: var(--text-light); margin: 0;", { t(language, "vault.newsletter.variant_a") } }
                                 input {
                                     class: "form-control",
                                     r#type: "text",
-                                    placeholder: "Subject A",
+                                    placeholder: t(language, "vault.newsletter.ph_subject_a").to_string(),
                                     value: "{newsletter_variant_a_subject.read()}",
                                     oninput: move |evt| newsletter_variant_a_subject.set(evt.value()),
                                 }
@@ -6096,7 +7041,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                     r#type: "number",
                                     min: "0",
                                     max: "100",
-                                    placeholder: "Allocation %",
+                                    placeholder: t(language, "vault.newsletter.ph_allocation").to_string(),
                                     value: "{newsletter_variant_a_allocation.read()}",
                                     oninput: move |evt| newsletter_variant_a_allocation.set(evt.value()),
                                 }
@@ -6109,11 +7054,11 @@ pub fn VaultPage(lang: Language) -> Element {
                                 }
                             }
                             div { style: "display: grid; gap: 0.5rem; padding: 0.85rem; border: 1px solid rgba(255,255,255,0.08); border-radius: 0.75rem;",
-                                h5 { style: "color: var(--text-light); margin: 0;", "Variant B" }
+                                h5 { style: "color: var(--text-light); margin: 0;", { t(language, "vault.newsletter.variant_b") } }
                                 input {
                                     class: "form-control",
                                     r#type: "text",
-                                    placeholder: "Subject B",
+                                    placeholder: t(language, "vault.newsletter.ph_subject_b").to_string(),
                                     value: "{newsletter_variant_b_subject.read()}",
                                     oninput: move |evt| newsletter_variant_b_subject.set(evt.value()),
                                 }
@@ -6122,7 +7067,7 @@ pub fn VaultPage(lang: Language) -> Element {
                                     r#type: "number",
                                     min: "0",
                                     max: "100",
-                                    placeholder: "Allocation %",
+                                    placeholder: t(language, "vault.newsletter.ph_allocation").to_string(),
                                     value: "{newsletter_variant_b_allocation.read()}",
                                     oninput: move |evt| newsletter_variant_b_allocation.set(evt.value()),
                                 }
@@ -6139,7 +7084,7 @@ pub fn VaultPage(lang: Language) -> Element {
                         input {
                             class: "form-control",
                             r#type: "text",
-                            placeholder: "Subject",
+                            placeholder: t(language, "vault.newsletter.ph_subject").to_string(),
                             value: "{newsletter_subject.read()}",
                             oninput: move |evt| newsletter_subject.set(evt.value()),
                         }
@@ -6156,30 +7101,30 @@ pub fn VaultPage(lang: Language) -> Element {
                             class: "btn btn-primary-custom",
                             onclick: send_newsletter_action,
                             if *newsletter_ab_test_enabled.read() {
-                                "Send A/B newsletter"
+                                { t(language, "vault.newsletter.send_ab") }
                             } else {
-                                "Send newsletter"
+                                { t(language, "vault.newsletter.send") }
                             }
                         }
                         button {
                             class: "btn btn-outline-custom",
                             onclick: refresh_campaign_results_action,
-                            "Refresh campaign results"
+                            { t(language, "vault.newsletter.refresh_results") }
                         }
                     }
                 }
             }
 
             div { class: "card vault-section-card", style: "background: var(--primary-dark); padding: 1rem; border: 1px solid var(--border-color);",
-                h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", "Campaign Results" }
+                h4 { style: "color: var(--text-light); margin: 0 0 0.75rem;", { t(language, "vault.campaign.title") } }
                 p { style: "color: var(--text-muted); margin: 0 0 0.75rem;",
-                    "A/B winners below are based on delivery count only. Open and click tracking is not wired yet."
+                    { t(language, "vault.campaign.description") }
                 }
                 if let Some(status) = campaign_results_status.read().clone() {
                     p { style: "color: var(--text-muted); margin: 0 0 0.75rem;", "{status}" }
                 }
                 if recent_campaigns.is_empty() {
-                    p { style: "color: var(--text-muted); margin: 0;", "No recent campaigns yet." }
+                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "vault.campaign.empty") } }
                 } else {
                     div { style: "display: grid; gap: 0.75rem;",
                         {recent_campaigns.iter().map(|campaign| {
@@ -6192,33 +7137,33 @@ pub fn VaultPage(lang: Language) -> Element {
                                             div { style: "color: var(--text-muted); font-size: 0.9rem;", "{campaign.subject}" }
                                         }
                                         div { style: "color: var(--text-muted); font-size: 0.9rem;",
-                                            "Status: {campaign.status} • Recipients: {campaign.recipient_count}"
+                                            {format!("{} {} • {} {}", t(language, "vault.campaign.status"), campaign.status, t(language, "vault.campaign.recipients"), campaign.recipient_count)}
                                         }
                                     }
                                     if let Some(report) = report {
                                         if let Some(winner) = report.winner_label.clone() {
                                             p { style: "color: #9ee6b4; margin: 0.75rem 0 0.5rem;",
-                                                "Best current performer: Variant {winner} ({report.winner_basis.replace('_', \" \")})"
+                                                {format!("{} {} ({})", t(language, "vault.campaign.best_performer"), winner, report.winner_basis.replace('_', " "))}
                                             }
                                         } else {
                                             p { style: "color: var(--text-muted); margin: 0.75rem 0 0.5rem;",
-                                                "No winning variant yet."
+                                                { t(language, "vault.campaign.no_winner") }
                                             }
                                         }
                                         div { style: "display: grid; gap: 0.5rem; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));",
                                             {report.variants.iter().map(|variant| rsx! {
                                                 div { style: "padding: 0.75rem; border-radius: 0.65rem; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06);",
-                                                    div { style: "color: var(--text-light); font-weight: 600;", "Variant {variant.label}" }
+                                                    div { style: "color: var(--text-light); font-weight: 600;", {format!("{} {}", t(language, "vault.campaign.variant"), variant.label)} }
                                                     div { style: "color: var(--text-muted); font-size: 0.9rem; margin-top: 0.25rem;", "{variant.subject}" }
                                                     div { style: "color: var(--text-muted); font-size: 0.9rem; margin-top: 0.4rem;",
-                                                        "Allocation: {variant.allocation_percent}% • Delivered to: {variant.recipient_count}"
+                                                        {format!("{} {}% • {} {}", t(language, "vault.campaign.allocation"), variant.allocation_percent, t(language, "vault.campaign.delivered_to"), variant.recipient_count)}
                                                     }
-                                                    div { style: "color: var(--text-muted); font-size: 0.9rem;", "Status: {variant.status}" }
+                                                    div { style: "color: var(--text-muted); font-size: 0.9rem;", {format!("{} {}", t(language, "vault.campaign.status"), variant.status)} }
                                                 }
                                             })}
                                         }
                                     } else {
-                                        p { style: "color: var(--text-muted); margin: 0.75rem 0 0;", "Standard campaign. No A/B variant report stored." }
+                                        p { style: "color: var(--text-muted); margin: 0.75rem 0 0;", { t(language, "vault.campaign.standard") } }
                                     }
                                 }
                             }
@@ -6317,9 +7262,9 @@ fn format_percent(value: f64) -> String {
     format!("{:.2}%", value)
 }
 
-fn format_relative_millis(timestamp_ms: Option<i64>) -> String {
+fn format_relative_millis(lang: Language, timestamp_ms: Option<i64>) -> String {
     let Some(timestamp_ms) = timestamp_ms else {
-        return "activity time unavailable".to_string();
+        return t(lang, "vault.time.unavailable").to_string();
     };
 
     #[cfg(target_arch = "wasm32")]
@@ -6333,59 +7278,59 @@ fn format_relative_millis(timestamp_ms: Option<i64>) -> String {
     let delta_ms = (now_ms - timestamp_ms).max(0);
     let minutes = delta_ms / 60_000;
     if minutes < 60 {
-        return format!("{minutes}m ago");
+        return format!("{minutes}{}", t(lang, "vault.time.minutes_ago"));
     }
 
     let hours = minutes / 60;
     if hours < 48 {
-        return format!("{hours}h ago");
+        return format!("{hours}{}", t(lang, "vault.time.hours_ago"));
     }
 
     let days = hours / 24;
-    format!("{days}d ago")
+    format!("{days}{}", t(lang, "vault.time.days_ago"))
 }
 
-fn lead_hotness_summary(lead: &VaultHotLeadUser) -> String {
+fn lead_hotness_summary(lang: Language, lead: &VaultHotLeadUser) -> String {
     let mut drivers: Vec<String> = Vec::new();
     if lead.tier == "free" {
-        drivers.push("free-tier prospect".to_string());
+        drivers.push(t(lang, "vault.leads.driver.free_prospect").to_string());
     } else {
-        drivers.push("existing customer".to_string());
+        drivers.push(t(lang, "vault.leads.driver.existing_customer").to_string());
     }
     if let Some(email) = &lead.email {
         if !email.is_empty() {
-            drivers.push("contactable".to_string());
+            drivers.push(t(lang, "vault.leads.driver.contactable").to_string());
         }
     }
     drivers.push(
-        match lead.lead_bucket.as_str() {
-            "very_hot" => "strong recent buying intent",
-            "hot" => "qualified and recently active",
-            "warm" => "engaged but not sales-ready",
-            "customer" => "already paying",
-            _ => "low intent",
-        }
+        t(lang, match lead.lead_bucket.as_str() {
+            "very_hot" => "vault.leads.bucket.very_hot",
+            "hot" => "vault.leads.bucket.hot",
+            "warm" => "vault.leads.bucket.warm",
+            "customer" => "vault.leads.bucket.customer",
+            _ => "vault.leads.bucket.low",
+        })
         .to_string(),
     );
-    drivers.push(format_relative_millis(lead.last_activity_at));
+    drivers.push(format_relative_millis(lang, lead.last_activity_at));
     drivers.join(" • ")
 }
 
-fn email_lead_hotness_summary(lead: &VaultHotLeadEmail) -> String {
+fn email_lead_hotness_summary(lang: Language, lead: &VaultHotLeadEmail) -> String {
     let mut drivers: Vec<String> = Vec::new();
     if lead.newsletter_subscribed {
-        drivers.push("newsletter".to_string());
+        drivers.push(t(lang, "vault.leads.driver.newsletter").to_string());
     }
     if lead.free_trial_started {
-        drivers.push("trial".to_string());
+        drivers.push(t(lang, "vault.leads.driver.trial").to_string());
     }
     if lead.business_requests > 0 {
-        drivers.push("business request".to_string());
+        drivers.push(t(lang, "vault.leads.driver.business_request").to_string());
     }
     if drivers.is_empty() {
-        drivers.push("pricing interest".to_string());
+        drivers.push(t(lang, "vault.leads.driver.pricing_interest").to_string());
     }
-    drivers.push(format_relative_millis(lead.last_activity_at));
+    drivers.push(format_relative_millis(lang, lead.last_activity_at));
     drivers.join(" • ")
 }
 
@@ -6840,6 +7785,17 @@ async fn fetch_analytics() -> Result<AnalyticsOverview, String> {
 }
 
 #[cfg(target_arch = "wasm32")]
+async fn fetch_affiliate_analytics() -> Result<AdminAffiliateAnalytics, String> {
+    // Program-wide affiliate analytics — plain REST admin endpoint.
+    rest_json("GET", &vault_api("analytics/affiliates"), None).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_affiliate_analytics() -> Result<AdminAffiliateAnalytics, String> {
+    Err("Affiliate analytics fetch only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
 async fn fetch_qr_codes() -> Result<Vec<QrCodeSummary>, String> {
     // Plain REST admin endpoint (no gRPC/GraphQL handler), like analytics.
     rest_json("GET", &vault_api("qr-codes"), None).await
@@ -6893,6 +7849,86 @@ async fn delete_qr_code(id: String) -> Result<(), String> {
 #[cfg(not(target_arch = "wasm32"))]
 async fn delete_qr_code(_id: String) -> Result<(), String> {
     Err("QR code delete only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_marketing_links() -> Result<MlOverview, String> {
+    rest_json("GET", &vault_api("marketing-links"), None).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_marketing_links() -> Result<MlOverview, String> {
+    Err("Marketing links fetch only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_marketing_link(
+    name: String,
+    target_path: String,
+    origin: String,
+    medium: Option<String>,
+    campaign: Option<String>,
+    code: Option<String>,
+) -> Result<MarketingLink, String> {
+    let body = serde_json::to_string(&json!({
+        "name": name,
+        "target_path": target_path,
+        "origin": origin,
+        "medium": medium,
+        "campaign": campaign,
+        "code": code,
+    }))
+    .map_err(|e| format!("{e:?}"))?;
+    let value: serde_json::Value =
+        rest_json("POST", &vault_api("marketing-links"), Some(body)).await?;
+    if value.get("success").and_then(|v| v.as_bool()).unwrap_or(false) {
+        serde_json::from_value(value.get("link").cloned().unwrap_or(serde_json::Value::Null))
+            .map_err(|e| format!("{e}"))
+    } else {
+        Err(value
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Failed to create marketing link.")
+            .to_string())
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn create_marketing_link(
+    _name: String,
+    _target_path: String,
+    _origin: String,
+    _medium: Option<String>,
+    _campaign: Option<String>,
+    _code: Option<String>,
+) -> Result<MarketingLink, String> {
+    Err("Marketing link create only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn delete_marketing_link(id: String) -> Result<(), String> {
+    let _ = rest_text("DELETE", &vault_api(&format!("marketing-links/{id}")), None).await?;
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn delete_marketing_link(_id: String) -> Result<(), String> {
+    Err("Marketing link delete only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_link_visitors(code: String) -> Result<Vec<MlVisitor>, String> {
+    rest_json(
+        "GET",
+        &vault_api(&format!("marketing-links/{code}/visitors")),
+        None,
+    )
+    .await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_link_visitors(_code: String) -> Result<Vec<MlVisitor>, String> {
+    Err("Marketing link visitors fetch only supported in web build.".into())
 }
 
 
@@ -7431,6 +8467,21 @@ async fn fetch_affiliate_whitelist() -> Result<Vec<WhitelistEntry>, String> {
 #[cfg(not(target_arch = "wasm32"))]
 async fn fetch_affiliate_whitelist() -> Result<Vec<WhitelistEntry>, String> {
     Err("Affiliate whitelist only supported in web build.".into())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_affiliate_owed_by_coin() -> Result<Vec<AffiliateOwedByCoin>, String> {
+    let url = vault_api("affiliates/owed-by-coin");
+    match preferred_transport() {
+        ApiTransport::Grpc => grpc_json("GET", &url, None).await,
+        ApiTransport::Rest => rest_json("GET", &url, None).await,
+        ApiTransport::Graphql => Err("Affiliate owed-by-coin not available via GraphQL.".into()),
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_affiliate_owed_by_coin() -> Result<Vec<AffiliateOwedByCoin>, String> {
+    Err("Affiliate owed-by-coin only supported in web build.".into())
 }
 
 #[cfg(target_arch = "wasm32")]

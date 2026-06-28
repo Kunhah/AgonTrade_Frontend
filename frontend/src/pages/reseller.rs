@@ -688,12 +688,13 @@ pub fn ResellerPage(lang: Language) -> Element {
                             }
                             div { class: "form-group",
                                 BillingCycleSelector {
+                                    lang: language,
                                     selected: *billing_input.read(),
                                     on_change: move |value| billing_input.set(value),
                                     title: reseller_text(language, "link.billing"),
                                     monthly_label: reseller_text(language, "link.monthly"),
                                     annual_upfront_label: reseller_text(language, "link.annual"),
-                                    annual_installments_label: "Annual installments",
+                                    annual_installments_label: t(language, "billing_cycle.annual_installments"),
                                 }
                             }
                             div { class: "form-group",

@@ -7,7 +7,7 @@
 use dioxus::prelude::*;
 use serde::Deserialize;
 
-use crate::i18n::Language;
+use crate::i18n::{t, Language};
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
 
@@ -38,7 +38,6 @@ pub struct InboxResponse {
 
 #[component]
 pub fn NotificationBell(lang: Language) -> Element {
-    let _ = lang;
     let mut open = use_signal(|| false);
     let mut inbox = use_signal(|| InboxResponse {
         items: Vec::new(),
@@ -112,10 +111,22 @@ pub fn NotificationBell(lang: Language) -> Element {
             button {
                 r#type: "button",
                 class: "dex-topbar-link is-quiet",
-                style: "position: relative; padding: 0.4rem 0.6rem; background: none; border: none; cursor: pointer; font-size: 1.15rem; line-height: 1;",
-                title: "Notifications",
+                style: "position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 0.4rem 0.55rem; background: none; border: none; cursor: pointer; line-height: 1; color: #cfeee8;",
+                title: t(lang, "notif.title").to_string(),
                 onclick: toggle,
-                "🔔"
+                // Lucide "bell" (ISC-licensed). currentColor inherits the button color.
+                svg {
+                    width: "20",
+                    height: "20",
+                    view_box: "0 0 24 24",
+                    fill: "none",
+                    stroke: "currentColor",
+                    stroke_width: "2",
+                    stroke_linecap: "round",
+                    stroke_linejoin: "round",
+                    path { d: "M10.268 21a2 2 0 0 0 3.464 0" }
+                    path { d: "M3.262 15.326A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.673C19.41 13.956 18 12.499 18 8A6 6 0 0 0 6 8c0 4.499-1.411 5.956-2.738 7.326" }
+                }
                 if unread > 0 {
                     span {
                         style: "position: absolute; top: -2px; right: -2px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 999px; background: #ef4444; color: #fff; font-size: 0.68rem; font-weight: 700; display: flex; align-items: center; justify-content: center;",
@@ -128,20 +139,20 @@ pub fn NotificationBell(lang: Language) -> Element {
                 div {
                     style: "position: absolute; right: 0; top: 2.4rem; width: 340px; max-height: 440px; overflow-y: auto; background: #0b1620; border: 1px solid rgba(45,212,191,0.2); border-radius: 10px; box-shadow: 0 18px 44px rgba(0,0,0,0.45); z-index: 1000;",
                     div { style: "display: flex; align-items: center; justify-content: space-between; padding: 0.7rem 0.9rem; border-bottom: 1px solid rgba(255,255,255,0.08);",
-                        strong { style: "color: #e6fff8; font-size: 0.92rem;", "Notifications" }
+                        strong { style: "color: #e6fff8; font-size: 0.92rem;", { t(lang, "notif.title") } }
                         if unread > 0 {
                             button {
                                 r#type: "button",
                                 style: "background: none; border: none; color: #2dd4bf; cursor: pointer; font-size: 0.8rem;",
                                 onclick: mark_all,
-                                "Mark all read"
+                                { t(lang, "notif.mark_all_read") }
                             }
                         }
                     }
 
                     if snapshot.items.is_empty() {
                         div { style: "padding: 1.2rem 0.9rem; color: #8aa; font-size: 0.88rem; text-align: center;",
-                            "No notifications yet."
+                            { t(lang, "notif.empty") }
                         }
                     } else {
                         for item in snapshot.items.iter() {

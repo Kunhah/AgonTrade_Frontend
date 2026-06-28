@@ -114,11 +114,20 @@ pub fn RiskDisclosureModal(
 }
 
 /// Persistent, non-blocking risk/disclaimer banner for analytics-heavy pages.
+///
+/// `compact` renders a tighter, smaller-type variant for embedding inline next
+/// to a specific control (e.g. directly above the bot creation form) where the
+/// full-size page banner would be too heavy.
 #[component]
-pub fn RiskDisclosureBanner(lang: Language) -> Element {
+pub fn RiskDisclosureBanner(lang: Language, #[props(default = false)] compact: bool) -> Element {
+    let style = if compact {
+        "margin: 0 0 0.6rem; padding: 0.4rem 0.65rem; border-radius: 8px; border: 1px solid rgba(251, 191, 36, 0.3); background: rgba(251, 191, 36, 0.08); color: #fde68a; font-size: 0.72rem; line-height: 1.4;"
+    } else {
+        "margin: 0 0 1rem; padding: 0.7rem 0.95rem; border-radius: 10px; border: 1px solid rgba(251, 191, 36, 0.3); background: rgba(251, 191, 36, 0.08); color: #fde68a; font-size: 0.82rem; line-height: 1.5;"
+    };
     rsx! {
         div {
-            style: "margin: 0 0 1rem; padding: 0.7rem 0.95rem; border-radius: 10px; border: 1px solid rgba(251, 191, 36, 0.3); background: rgba(251, 191, 36, 0.08); color: #fde68a; font-size: 0.82rem; line-height: 1.5;",
+            style: "{style}",
             { t(lang, "risk.banner.text") }
         }
     }

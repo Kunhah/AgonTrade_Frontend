@@ -1,9 +1,9 @@
 //! Provider-agnostic billing abstraction.
 //!
-//! All card billing flows through a [`BillingProvider`]. The concrete provider
-//! (Stripe or Paddle) is chosen once at startup from the `PAYMENT_PROVIDER`
-//! environment variable (see [`build_billing_provider`]) and inserted as an
-//! axum `Extension<Option<Arc<dyn BillingProvider>>>`.
+//! All card billing flows through a [`PaymentGateway`]. The default card
+//! provider (Stripe, Paddle or FastSpring) is chosen once at startup from the
+//! `PAYMENT_PROVIDER` environment variable (see [`build_gateway_registry`]) and
+//! inserted as one axum `Extension<Arc<GatewayRegistry>>`.
 //!
 //! Each provider is responsible for two provider-specific things only:
 //!   1. creating a hosted checkout ([`BillingProvider::create_checkout`]), and
@@ -20,6 +20,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use axum::extract::{Path, Query};
 use axum::http::{HeaderMap, StatusCode};
 use futures::future::BoxFuture;
 
@@ -94,6 +95,9 @@ pub enum CheckoutOutcome {
     /// A fully-discounted (100% off) order: the tier was already provisioned,
     /// just send the customer to the success URL.
     ProvisionedFree { id: String, url: String },
+    /// A crypto payment intent: the customer pays on-chain to the returned
+    /// invoice; a confirmation worker grants the tier once the tx confirms.
+    CryptoInvoice(Box<crate::crypto_payment::CryptoInvoiceResponse>),
 }
 
 /// One normalized, signature-verified webhook event. `id` is the provider's
@@ -203,12 +207,51 @@ pub enum BillingEvent {
     Ignored,
 }
 
-/// The trait every card billing provider implements. Uses `BoxFuture` rather
-/// than `async-trait` to match the existing `PaymentGateway` style in this
-/// crate (keeps the dependency set unchanged).
-pub trait BillingProvider: Send + Sync {
-    /// `"stripe"` | `"paddle"`. Surfaced in `PaymentResponse.gateway`.
+/// How the customer chose to pay — used (with region) to route to a gateway.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaymentMethod {
+    Card,
+    Crypto,
+}
+
+/// Inputs the [`GatewayRegistry`] uses to pick a gateway for a checkout.
+pub struct GatewaySelector {
+    pub region: PricingRegion,
+    pub method: PaymentMethod,
+}
+
+/// One inbound webhook, normalized across providers. Stripe/Paddle/Asaas read
+/// `headers` + `body`; MercadoPago also needs `query` (its `data.id` arrives as
+/// a query param and is part of the signed manifest).
+pub struct WebhookRequest {
+    pub headers: HeaderMap,
+    pub query: HashMap<String, String>,
+    pub body: String,
+}
+
+/// The single trait EVERY payment gateway implements — card merchants-of-record
+/// (Stripe, Paddle), local acquirers (Asaas, MercadoPago) and crypto. Each only
+/// has to express two universal things — how to start a checkout
+/// ([`create_checkout`](PaymentGateway::create_checkout)) and how to turn its
+/// own confirmation into normalized [`BillingEvent`]s
+/// ([`parse_webhook`](PaymentGateway::parse_webhook)) — plus which checkouts it
+/// [`handles`](PaymentGateway::handles). Everything downstream of an event runs
+/// through the shared [`apply_billing_event`] engine, tagged with
+/// [`name`](PaymentGateway::name) as the subscription source. Capabilities not
+/// every gateway has (customer portal, marketplace bulk) default to
+/// `Unsupported`. Uses `BoxFuture` rather than `async-trait` to keep the
+/// dependency set unchanged.
+pub trait PaymentGateway: Send + Sync {
+    /// `"stripe"|"paddle"|"asaas"|"mercadopago"|"crypto"`. This IS the
+    /// subscription `source` threaded into [`apply_billing_event`] (which drives
+    /// expiry-vs-recurring via `auth::is_expiring_source`) and the key used by
+    /// [`GatewayRegistry::by_name`] for webhook routing.
     fn name(&self) -> &'static str;
+
+    /// Whether this gateway should own a checkout for `sel`. The registry tries
+    /// gateways in order and falls back to the default card gateway, so local
+    /// rails return `true` only for their region+method.
+    fn handles(&self, sel: &GatewaySelector) -> bool;
 
     fn create_checkout<'a>(
         &'a self,
@@ -217,30 +260,36 @@ pub trait BillingProvider: Send + Sync {
 
     /// Verify the webhook signature and translate it into normalized events.
     /// Any provider-API lookups required to resolve event data (e.g. resolving
-    /// an account email from a dispute, or stamping subscription metadata)
-    /// happen here so the shared engine stays provider-free.
+    /// an account email from a dispute, fetching a MercadoPago payment, or
+    /// stamping subscription metadata) happen here so the shared engine stays
+    /// provider-free. Crypto has no webhook and returns an empty vec — its
+    /// confirmation worker feeds [`apply_billing_event`] directly.
     fn parse_webhook<'a>(
         &'a self,
-        headers: &'a HeaderMap,
-        body: &'a str,
+        req: &'a WebhookRequest,
     ) -> BoxFuture<'a, Result<Vec<ParsedWebhookEvent>, BillingError>>;
 
-    /// URL of the customer self-service portal (cancel / update card).
+    /// URL of the customer self-service portal (cancel / update card). Defaults
+    /// to `Unsupported` (local rails / crypto have no portal).
     fn billing_portal_url<'a>(
         &'a self,
-        email: &'a str,
-    ) -> BoxFuture<'a, Result<String, BillingError>>;
+        _email: &'a str,
+    ) -> BoxFuture<'a, Result<String, BillingError>> {
+        Box::pin(async { Err(BillingError::Unsupported) })
+    }
 
     /// Create a one-off hosted checkout for a marketplace strategy purchase.
     /// Returns `(provider_ref, checkout_url)`. The `purchase_id` is carried in
     /// provider metadata so the webhook can resolve it back to
-    /// `MarketplaceService::complete_purchase`.
+    /// `MarketplaceService::complete_purchase`. Defaults to `Unsupported`.
     fn create_marketplace_checkout<'a>(
         &'a self,
-        purchase_id: &'a str,
-        title: &'a str,
-        amount_cents: i64,
-    ) -> BoxFuture<'a, Result<(String, String), BillingError>>;
+        _purchase_id: &'a str,
+        _title: &'a str,
+        _amount_cents: i64,
+    ) -> BoxFuture<'a, Result<(String, String), BillingError>> {
+        Box::pin(async { Err(BillingError::Unsupported) })
+    }
 }
 
 /// Borrowed bundle of the downstream services every webhook side effect needs.
@@ -255,12 +304,44 @@ pub struct BillingServices<'a> {
     pub marketplace: Option<&'a crate::marketplace::MarketplaceService>,
 }
 
+/// Owned (`Arc`) version of [`BillingServices`], so a background worker that has
+/// no axum request scope (the crypto confirmation worker) can still drive
+/// [`apply_billing_event`]. Call [`borrow`](BillingServicesOwned::borrow) to get
+/// the borrowed view the engine takes.
+#[derive(Clone)]
+pub struct BillingServicesOwned {
+    pub auth: Arc<AuthService>,
+    pub bot_sync: Option<Arc<BotUserSyncService>>,
+    pub business_metrics: Arc<BusinessMetricsService>,
+    pub email: Arc<EmailService>,
+    pub notification: Arc<NotificationService>,
+    pub affiliate: Arc<AffiliateService>,
+    pub reseller: Arc<ResellerService>,
+    pub marketplace: Arc<crate::marketplace::MarketplaceService>,
+}
+
+impl BillingServicesOwned {
+    pub fn borrow(&self) -> BillingServices<'_> {
+        BillingServices {
+            auth: self.auth.as_ref(),
+            bot_sync: self.bot_sync.as_deref(),
+            business_metrics: self.business_metrics.as_ref(),
+            email: self.email.as_ref(),
+            notification: self.notification.as_ref(),
+            affiliate: self.affiliate.as_ref(),
+            reseller: self.reseller.as_ref(),
+            marketplace: Some(self.marketplace.as_ref()),
+        }
+    }
+}
+
 /// Run the shared, provider-agnostic side effects for one normalized event.
 /// Returns `Err(status)` on a failure that should make the provider retry the
 /// webhook (the caller releases the idempotency claim in that case).
 pub async fn apply_billing_event(
     event: &ParsedWebhookEvent,
     svc: &BillingServices<'_>,
+    source: &str,
 ) -> Result<(), StatusCode> {
     match &event.kind {
         BillingEvent::MarketplaceStrategyPurchase {
@@ -343,7 +424,12 @@ pub async fn apply_billing_event(
             if let Some(email) = data.email.clone() {
                 if let Err(err) = svc
                     .auth
-                    .set_subscription_tier_by_email(&email, data.tier_number, "stripe", None)
+                    .set_subscription_tier_by_email(
+                        &email,
+                        data.tier_number,
+                        source,
+                        Some(&data.billing_period),
+                    )
                     .await
                 {
                     tracing::error!("auth tier provisioning failed for {}: {}", email, err);
@@ -489,7 +575,7 @@ pub async fn apply_billing_event(
                 match svc.auth.mark_subscription_past_due(email, *grace_days).await {
                     Ok(true) => {
                         svc.auth
-                            .record_subscription_event_public(email, "payment_failed", "stripe")
+                            .record_subscription_event_public(email, "payment_failed", source)
                             .await;
                         tracing::warn!(
                             "dunning: {} entered grace window ({} days) after failed payment",
@@ -516,7 +602,7 @@ pub async fn apply_billing_event(
             if let Some(email) = email.as_ref().filter(|v| !v.is_empty()) {
                 if let Err(err) = svc
                     .auth
-                    .set_subscription_tier_by_email(email, 0, "stripe", None)
+                    .set_subscription_tier_by_email(email, 0, source, None)
                     .await
                 {
                     tracing::error!("auth tier rollback failed for {}: {}", email, err);
@@ -631,7 +717,7 @@ pub async fn apply_billing_event(
                     Some(email) => {
                         if let Err(err) = svc
                             .auth
-                            .set_subscription_tier_by_email(email, 0, "stripe", None)
+                            .set_subscription_tier_by_email(email, 0, source, None)
                             .await
                         {
                             tracing::error!("refund: tier downgrade failed for {}: {}", email, err);
@@ -652,6 +738,17 @@ pub async fn apply_billing_event(
                     None => tracing::warn!(
                         "refund: full refund but no email found to downgrade; manual review needed"
                     ),
+                }
+
+                // The affiliate loses their cut of refunded money. Best-effort:
+                // a failure here must not fail the webhook (the refund already
+                // applied), and the reversal is idempotent + cooldown-guarded.
+                if let Err(err) = svc
+                    .affiliate
+                    .reverse_commissions_for_payment(email.as_deref(), None, "refund")
+                    .await
+                {
+                    tracing::error!("refund: affiliate commission reversal failed: {err}");
                 }
             }
         }
@@ -698,6 +795,17 @@ pub async fn apply_billing_event(
                     "dispute: chargeback but no email found to downgrade; manual review needed"
                 ),
             }
+
+            // A chargeback claws back the affiliate's commission on that money.
+            // Best-effort + idempotent + 1-hour cooldown (see the method docs):
+            // a re-delivered dispute webhook won't reverse twice.
+            if let Err(err) = svc
+                .affiliate
+                .reverse_commissions_for_payment(email.as_deref(), None, "chargeback")
+                .await
+            {
+                tracing::error!("dispute: affiliate commission reversal failed: {err}");
+            }
         }
         BillingEvent::DisputeClosed { email, won } => {
             if !*won {
@@ -738,34 +846,136 @@ pub async fn apply_billing_event(
     Ok(())
 }
 
-/// Generic webhook endpoint shared by every provider. Resolves the active
-/// provider, verifies + parses the payload, then for each normalized event:
-/// claims the event id for at-most-once side effects, runs
-/// [`apply_billing_event`], and releases the claim on failure so the provider's
-/// retry can re-process.
-#[allow(clippy::too_many_arguments)]
-pub async fn handle_provider_webhook(
-    axum::Extension(provider): axum::Extension<Option<Arc<dyn BillingProvider>>>,
-    axum::Extension(affiliate_service): axum::Extension<Arc<AffiliateService>>,
-    axum::Extension(reseller_service): axum::Extension<Arc<ResellerService>>,
-    axum::Extension(email_service): axum::Extension<Arc<EmailService>>,
-    axum::Extension(notification_service): axum::Extension<Arc<NotificationService>>,
-    axum::Extension(auth_service): axum::Extension<Arc<AuthService>>,
-    axum::Extension(bot_user_sync): axum::Extension<Option<Arc<BotUserSyncService>>>,
-    axum::Extension(business_metrics): axum::Extension<Arc<BusinessMetricsService>>,
-    axum::Extension(marketplace): axum::Extension<Arc<crate::marketplace::MarketplaceService>>,
-    headers: HeaderMap,
-    body: String,
-) -> Result<StatusCode, StatusCode> {
-    let provider = provider.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+/// Registry of every configured [`PaymentGateway`]. Selects a gateway for a
+/// checkout (by region + method) and resolves one by name for webhook routing.
+/// Replaces the old single-active-provider model: all gateways coexist and are
+/// injected as one `Extension<Arc<GatewayRegistry>>`.
+pub struct GatewayRegistry {
+    gateways: Vec<Arc<dyn PaymentGateway>>,
+    /// `name()` of the global card gateway (Stripe or Paddle) used as the
+    /// fallback for any region without a local rail, and for the legacy
+    /// `/api/payment/webhook` route.
+    default_card: Option<String>,
+}
 
-    let events = provider
-        .parse_webhook(&headers, &body)
+impl GatewayRegistry {
+    pub fn new(gateways: Vec<Arc<dyn PaymentGateway>>, default_card: Option<String>) -> Self {
+        Self {
+            gateways,
+            default_card,
+        }
+    }
+
+    /// Pick the gateway for a checkout: a region/method-specific rail if one
+    /// claims it, else the default card gateway (only when it supports the
+    /// method — so a crypto checkout never falls back to a card MoR).
+    pub fn for_checkout(&self, sel: &GatewaySelector) -> Option<Arc<dyn PaymentGateway>> {
+        let default = self.default_card.as_deref();
+        if let Some(gw) = self
+            .gateways
+            .iter()
+            .filter(|g| Some(g.name()) != default)
+            .find(|g| g.handles(sel))
+        {
+            return Some(gw.clone());
+        }
+        self.default_card().filter(|g| g.handles(sel))
+    }
+
+    pub fn by_name(&self, name: &str) -> Option<Arc<dyn PaymentGateway>> {
+        self.gateways.iter().find(|g| g.name() == name).cloned()
+    }
+
+    pub fn default_card(&self) -> Option<Arc<dyn PaymentGateway>> {
+        self.by_name(self.default_card.as_deref()?)
+    }
+}
+
+/// Assemble the registry. `extra` holds the already-constructed local rails /
+/// crypto gateways (added by callers as they're enabled); the default card
+/// gateway (Stripe or Paddle) is chosen here from `PAYMENT_PROVIDER` and pushed
+/// last. Reuses the passed-in `stripe` service so Stripe env parsing happens
+/// once and the Stripe-only endpoints share the instance.
+pub fn build_gateway_registry(
+    stripe: Option<Arc<StripeService>>,
+    extra: Vec<Arc<dyn PaymentGateway>>,
+) -> GatewayRegistry {
+    let mut gateways: Vec<Arc<dyn PaymentGateway>> = extra;
+
+    let selected = std::env::var("PAYMENT_PROVIDER")
+        .unwrap_or_else(|_| "stripe".to_string())
+        .trim()
+        .to_lowercase();
+
+    let default_card = match selected.as_str() {
+        "paddle" => match crate::paddle_payment::PaddleService::new() {
+            Ok(service) => {
+                println!("✅ Default card gateway: Paddle");
+                gateways.push(Arc::new(crate::paddle_payment::PaddleProvider::new(
+                    Arc::new(service),
+                )));
+                Some("paddle".to_string())
+            }
+            Err(e) => {
+                println!("⚠️  Paddle selected (PAYMENT_PROVIDER=paddle) but not configured: {e}");
+                println!("   Card payment endpoints will 503 until PADDLE_* secrets are set");
+                None
+            }
+        },
+        "fastspring" => match crate::fastspring_payment::FastSpringService::new() {
+            Ok(service) => {
+                println!("✅ Default card gateway: FastSpring");
+                gateways.push(Arc::new(crate::fastspring_payment::FastSpringProvider::new(
+                    Arc::new(service),
+                )));
+                Some("fastspring".to_string())
+            }
+            Err(e) => {
+                println!(
+                    "⚠️  FastSpring selected (PAYMENT_PROVIDER=fastspring) but not configured: {e}"
+                );
+                println!("   Card payment endpoints will 503 until FASTSPRING_* secrets are set");
+                None
+            }
+        },
+        other => {
+            if other != "stripe" {
+                println!("⚠️  Unknown PAYMENT_PROVIDER='{other}', defaulting to Stripe");
+            }
+            match &stripe {
+                Some(s) => {
+                    println!("✅ Default card gateway: Stripe");
+                    gateways.push(Arc::new(StripeProvider::new(s.clone())));
+                    Some("stripe".to_string())
+                }
+                None => {
+                    println!("⚠️  Stripe selected but not configured; card endpoints 503");
+                    None
+                }
+            }
+        }
+    };
+
+    GatewayRegistry::new(gateways, default_card)
+}
+
+/// Verify + parse one gateway's webhook, then for each normalized event claim
+/// the id for at-most-once side effects, run [`apply_billing_event`] tagged with
+/// the gateway name as source, and release the claim on failure so the
+/// provider's retry can re-process. Shared by every webhook route.
+async fn run_webhook(
+    gateway: Arc<dyn PaymentGateway>,
+    req: WebhookRequest,
+    svc: &BillingServices<'_>,
+) -> Result<StatusCode, StatusCode> {
+    let events = gateway
+        .parse_webhook(&req)
         .await
         .map_err(map_billing_error)?;
 
     for event in events {
-        let claimed = business_metrics
+        let claimed = svc
+            .business_metrics
             .try_claim_webhook_event(&event.id)
             .await
             .map_err(|err| {
@@ -777,19 +987,8 @@ pub async fn handle_provider_webhook(
             continue;
         }
 
-        let services = BillingServices {
-            auth: auth_service.as_ref(),
-            bot_sync: bot_user_sync.as_deref(),
-            business_metrics: business_metrics.as_ref(),
-            email: email_service.as_ref(),
-            notification: notification_service.as_ref(),
-            affiliate: affiliate_service.as_ref(),
-            reseller: reseller_service.as_ref(),
-            marketplace: Some(marketplace.as_ref()),
-        };
-
-        if let Err(status) = apply_billing_event(&event, &services).await {
-            if let Err(err) = business_metrics.release_webhook_event(&event.id).await {
+        if let Err(status) = apply_billing_event(&event, svc, gateway.name()).await {
+            if let Err(err) = svc.business_metrics.release_webhook_event(&event.id).await {
                 tracing::error!(
                     "Failed to release webhook event {} after processing error: {}",
                     event.id,
@@ -803,46 +1002,106 @@ pub async fn handle_provider_webhook(
     Ok(StatusCode::OK)
 }
 
-/// Build the active billing provider from `PAYMENT_PROVIDER` (default
-/// `"stripe"`). Returns `None` (→ 503 on payment endpoints) when the selected
-/// provider's secrets are missing, mirroring the previous Stripe-only fallback.
-///
-/// The already-constructed `stripe` service is reused so Stripe env parsing
-/// happens once and the Stripe-only endpoints (annual installments, coupon
-/// sync) share the same instance.
-pub fn build_billing_provider(
-    stripe: Option<Arc<StripeService>>,
-) -> Option<Arc<dyn BillingProvider>> {
-    let selected = std::env::var("PAYMENT_PROVIDER")
-        .unwrap_or_else(|_| "stripe".to_string())
-        .trim()
-        .to_lowercase();
+/// Shared body for both webhook routes: bundle the service Extensions and run
+/// the resolved gateway's webhook.
+#[allow(clippy::too_many_arguments)]
+async fn dispatch_webhook(
+    gateway: Option<Arc<dyn PaymentGateway>>,
+    affiliate_service: Arc<AffiliateService>,
+    reseller_service: Arc<ResellerService>,
+    email_service: Arc<EmailService>,
+    notification_service: Arc<NotificationService>,
+    auth_service: Arc<AuthService>,
+    bot_user_sync: Option<Arc<BotUserSyncService>>,
+    business_metrics: Arc<BusinessMetricsService>,
+    marketplace: Arc<crate::marketplace::MarketplaceService>,
+    req: WebhookRequest,
+) -> Result<StatusCode, StatusCode> {
+    let gateway = gateway.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    let services = BillingServices {
+        auth: auth_service.as_ref(),
+        bot_sync: bot_user_sync.as_deref(),
+        business_metrics: business_metrics.as_ref(),
+        email: email_service.as_ref(),
+        notification: notification_service.as_ref(),
+        affiliate: affiliate_service.as_ref(),
+        reseller: reseller_service.as_ref(),
+        marketplace: Some(marketplace.as_ref()),
+    };
+    run_webhook(gateway, req, &services).await
+}
 
-    match selected.as_str() {
-        "paddle" => match crate::paddle_payment::PaddleService::new() {
-            Ok(service) => {
-                println!("✅ Billing provider: Paddle");
-                Some(Arc::new(crate::paddle_payment::PaddleProvider::new(Arc::new(
-                    service,
-                ))) as Arc<dyn BillingProvider>)
-            }
-            Err(e) => {
-                println!("⚠️  Paddle selected (PAYMENT_PROVIDER=paddle) but not configured: {e}");
-                println!("   Payment endpoints will return 503 until PADDLE_* secrets are set");
-                None
-            }
+/// Legacy `/api/payment/webhook` route → the default card gateway (keeps
+/// existing Stripe/Paddle dashboard configs working).
+#[allow(clippy::too_many_arguments)]
+pub async fn handle_provider_webhook(
+    axum::Extension(registry): axum::Extension<Arc<GatewayRegistry>>,
+    axum::Extension(affiliate_service): axum::Extension<Arc<AffiliateService>>,
+    axum::Extension(reseller_service): axum::Extension<Arc<ResellerService>>,
+    axum::Extension(email_service): axum::Extension<Arc<EmailService>>,
+    axum::Extension(notification_service): axum::Extension<Arc<NotificationService>>,
+    axum::Extension(auth_service): axum::Extension<Arc<AuthService>>,
+    axum::Extension(bot_user_sync): axum::Extension<Option<Arc<BotUserSyncService>>>,
+    axum::Extension(business_metrics): axum::Extension<Arc<BusinessMetricsService>>,
+    axum::Extension(marketplace): axum::Extension<Arc<crate::marketplace::MarketplaceService>>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    body: String,
+) -> Result<StatusCode, StatusCode> {
+    dispatch_webhook(
+        registry.default_card(),
+        affiliate_service,
+        reseller_service,
+        email_service,
+        notification_service,
+        auth_service,
+        bot_user_sync,
+        business_metrics,
+        marketplace,
+        WebhookRequest {
+            headers,
+            query,
+            body,
         },
-        other => {
-            if other != "stripe" {
-                println!("⚠️  Unknown PAYMENT_PROVIDER='{other}', defaulting to Stripe");
-            }
-            match &stripe {
-                Some(_) => println!("✅ Billing provider: Stripe"),
-                None => println!("⚠️  Stripe selected but not configured; payment endpoints 503"),
-            }
-            stripe.map(|s| Arc::new(StripeProvider::new(s)) as Arc<dyn BillingProvider>)
-        }
-    }
+    )
+    .await
+}
+
+/// `/api/payment/webhook/{provider}` route → the gateway with that `name()`
+/// (e.g. `asaas`, `mercadopago`, or an explicit `stripe`/`paddle`).
+#[allow(clippy::too_many_arguments)]
+pub async fn handle_named_webhook(
+    axum::Extension(registry): axum::Extension<Arc<GatewayRegistry>>,
+    axum::Extension(affiliate_service): axum::Extension<Arc<AffiliateService>>,
+    axum::Extension(reseller_service): axum::Extension<Arc<ResellerService>>,
+    axum::Extension(email_service): axum::Extension<Arc<EmailService>>,
+    axum::Extension(notification_service): axum::Extension<Arc<NotificationService>>,
+    axum::Extension(auth_service): axum::Extension<Arc<AuthService>>,
+    axum::Extension(bot_user_sync): axum::Extension<Option<Arc<BotUserSyncService>>>,
+    axum::Extension(business_metrics): axum::Extension<Arc<BusinessMetricsService>>,
+    axum::Extension(marketplace): axum::Extension<Arc<crate::marketplace::MarketplaceService>>,
+    Path(provider): Path<String>,
+    Query(query): Query<HashMap<String, String>>,
+    headers: HeaderMap,
+    body: String,
+) -> Result<StatusCode, StatusCode> {
+    dispatch_webhook(
+        registry.by_name(&provider),
+        affiliate_service,
+        reseller_service,
+        email_service,
+        notification_service,
+        auth_service,
+        bot_user_sync,
+        business_metrics,
+        marketplace,
+        WebhookRequest {
+            headers,
+            query,
+            body,
+        },
+    )
+    .await
 }
 
 /// Helper for providers that need to bucket a unix timestamp into `YYYY-MM`.
@@ -856,3 +1115,120 @@ pub fn month_from_unix(timestamp: i64) -> String {
 /// Re-export so providers can build the metadata-driven monthly amount the same
 /// way the metrics deltas expect.
 pub type MetadataMap = HashMap<String, String>;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Minimal gateway double for routing tests: claims a method, optionally
+    /// restricted to Brazil.
+    struct FakeGateway {
+        name: &'static str,
+        method: PaymentMethod,
+        brazil_only: bool,
+    }
+
+    impl PaymentGateway for FakeGateway {
+        fn name(&self) -> &'static str {
+            self.name
+        }
+        fn handles(&self, sel: &GatewaySelector) -> bool {
+            sel.method == self.method
+                && (!self.brazil_only || matches!(sel.region, PricingRegion::BrazilBrl))
+        }
+        fn create_checkout<'a>(
+            &'a self,
+            _ctx: &'a CheckoutContext<'a>,
+        ) -> BoxFuture<'a, Result<CheckoutOutcome, BillingError>> {
+            Box::pin(async { Err(BillingError::Unsupported) })
+        }
+        fn parse_webhook<'a>(
+            &'a self,
+            _req: &'a WebhookRequest,
+        ) -> BoxFuture<'a, Result<Vec<ParsedWebhookEvent>, BillingError>> {
+            Box::pin(async { Ok(vec![]) })
+        }
+    }
+
+    fn registry() -> GatewayRegistry {
+        GatewayRegistry::new(
+            vec![
+                Arc::new(FakeGateway {
+                    name: "asaas",
+                    method: PaymentMethod::Card,
+                    brazil_only: true,
+                }),
+                Arc::new(FakeGateway {
+                    name: "crypto",
+                    method: PaymentMethod::Crypto,
+                    brazil_only: false,
+                }),
+                Arc::new(FakeGateway {
+                    name: "stripe",
+                    method: PaymentMethod::Card,
+                    brazil_only: false,
+                }),
+            ],
+            Some("stripe".to_string()),
+        )
+    }
+
+    fn name_for(reg: &GatewayRegistry, region: PricingRegion, method: PaymentMethod) -> Option<&'static str> {
+        reg.for_checkout(&GatewaySelector { region, method }).map(|g| g.name())
+    }
+
+    #[test]
+    fn brazil_card_routes_to_local_rail_not_default() {
+        let reg = registry();
+        assert_eq!(
+            name_for(&reg, PricingRegion::BrazilBrl, PaymentMethod::Card),
+            Some("asaas")
+        );
+    }
+
+    #[test]
+    fn other_region_card_falls_back_to_default_card() {
+        let reg = registry();
+        assert_eq!(
+            name_for(&reg, PricingRegion::GlobalUsd, PaymentMethod::Card),
+            Some("stripe")
+        );
+        assert_eq!(
+            name_for(&reg, PricingRegion::MexicoMxn, PaymentMethod::Card),
+            Some("stripe")
+        );
+    }
+
+    #[test]
+    fn crypto_method_routes_to_crypto_never_a_card_fallback() {
+        let reg = registry();
+        assert_eq!(
+            name_for(&reg, PricingRegion::GlobalUsd, PaymentMethod::Crypto),
+            Some("crypto")
+        );
+    }
+
+    #[test]
+    fn crypto_method_without_crypto_gateway_does_not_fall_back_to_card() {
+        // Registry with only a default card gateway: a crypto checkout must NOT
+        // be silently routed to the card MoR.
+        let reg = GatewayRegistry::new(
+            vec![Arc::new(FakeGateway {
+                name: "stripe",
+                method: PaymentMethod::Card,
+                brazil_only: false,
+            })],
+            Some("stripe".to_string()),
+        );
+        assert_eq!(name_for(&reg, PricingRegion::GlobalUsd, PaymentMethod::Crypto), None);
+    }
+
+    #[test]
+    fn by_name_resolves_for_webhook_routing() {
+        let reg = registry();
+        assert!(reg.by_name("asaas").is_some());
+        assert!(reg.by_name("crypto").is_some());
+        assert!(reg.by_name("nonexistent").is_none());
+        assert_eq!(reg.default_card().map(|g| g.name()), Some("stripe"));
+    }
+}

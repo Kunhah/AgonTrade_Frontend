@@ -1356,7 +1356,7 @@ pub struct BotResearchRequest {
     pub set_form_result: EventHandler<Value>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BotFormState {
     pub name: String,
     pub broker: String,
@@ -1366,6 +1366,21 @@ pub struct BotFormState {
     pub position_sizing_mode: String,
     pub balance_allocation_pct: String,
     pub risk_per_trade_pct: String,
+    /// Fixed quote-currency (USD) amount per order, used when
+    /// `position_sizing_mode == "fixed_notional"`. Server-side it rides on the
+    /// `indicator_config.order_notional_usd` JSON key (merged at submit).
+    pub order_notional_usd: String,
+    /// Automatic risk distributor (multi-pair bots). When enabled, the bot
+    /// spreads its allocation across the watchlist pairs and may hold several
+    /// concurrently. These ride on `indicator_config.risk_distribution.*` and are
+    /// merged at submit / split back out on load.
+    pub risk_distribution_enabled: bool,
+    /// "equal" | "inverse_vol" | "inverse_vol_corr".
+    pub risk_distribution_scheme: String,
+    pub risk_distribution_max_pairs: String,
+    pub risk_distribution_per_pair_cap_pct: String,
+    pub risk_distribution_min_weight_pct: String,
+    pub risk_distribution_vol_lookback: String,
     pub leverage: String,
     pub margin_type: String,
     pub position_side: String,
@@ -1497,6 +1512,9 @@ pub struct BotFormState {
     pub fd_hold_hours: String,
     #[serde(default)]
     pub fd_z_window: String,
+    /// Order-flow divergence filter: only fade when live flow opposes the crowd.
+    #[serde(default)]
+    pub fd_ofi_divergence_filter: bool,
     pub only_best_signal: bool,
     pub is_minimal: bool,
     pub simulation_mode: bool,
@@ -1520,6 +1538,13 @@ impl Default for BotFormState {
             position_sizing_mode: "fixed_quantity".to_string(),
             balance_allocation_pct: String::new(),
             risk_per_trade_pct: String::new(),
+            order_notional_usd: String::new(),
+            risk_distribution_enabled: false,
+            risk_distribution_scheme: "inverse_vol".to_string(),
+            risk_distribution_max_pairs: String::new(),
+            risk_distribution_per_pair_cap_pct: String::new(),
+            risk_distribution_min_weight_pct: String::new(),
+            risk_distribution_vol_lookback: String::new(),
             leverage: "1".to_string(),
             margin_type: String::new(),
             position_side: String::new(),
@@ -1594,6 +1619,7 @@ impl Default for BotFormState {
             fd_gate_quantile: "0.50".to_string(),
             fd_hold_hours: "24".to_string(),
             fd_z_window: "30".to_string(),
+            fd_ofi_divergence_filter: false,
             only_best_signal: false,
             is_minimal: false,
             simulation_mode: true,
@@ -1648,6 +1674,12 @@ pub fn BotForm(
     let mut form = use_signal(BotFormState::default);
     let mut quick_risk = use_signal(|| QuickLaunchRisk::Balanced);
     let mut quick_style = use_signal(|| QuickLaunchStyle::Swing);
+    // Which "starting point" currently governs the strategy profile: a validated
+    // template (`applied_template` non-empty) OR the quick style/risk presets.
+    // They are mutually exclusive — applying one clears the other — so the
+    // highlighted control always matches the live config the form will submit,
+    // and there is no ambiguity about which selection won.
+    let mut quick_active = use_signal(|| false);
     // Curated, validated, regime-tagged strategy library (single source of
     // truth = backend /api/strategy-library). None while loading.
     let strategy_library = use_resource(|| async move { fetch_strategy_library().await });
@@ -1702,13 +1734,50 @@ pub fn BotForm(
             }
         });
     }
-    let mut advanced_payload = use_signal(|| {
-        // Seed the textarea with the lenient default so users see a real
-        // example instead of "{}". The research buttons treat "{}" as
-        // "advanced not provided", so the previous seed silently disabled
-        // the form-merge fallback.
-        serde_json::to_string_pretty(&bot_payload_from_form_or_default(&BotFormState::default()))
-            .unwrap_or_else(|_| "{}".to_string())
+    // The Raw JSON box starts EMPTY. An empty box means "just use the form" —
+    // the create/merge path already falls back to the form fields — so users
+    // aren't shown a pre-filled JSON blob they never wrote. It's populated only
+    // when the user (or a "Load …"/"Build from form" button) explicitly fills
+    // it. The sync effect below leaves an empty box untouched.
+    let mut advanced_payload = use_signal(String::new);
+    // ── Two-way sync: basic form ⇄ raw-JSON editor ─────────────────────────
+    // The form is the canonical state. This effect regenerates the JSON box
+    // whenever the form's *effective bot config* diverges from what the box
+    // already encodes. The box→form direction is driven directly by the
+    // textarea/preset handlers below (they parse the JSON through
+    // `apply_payload_to_form`), so the two never drift.
+    //
+    // The guard compares both sides through `apply_payload_to_form` ("does this
+    // JSON mean the same bot?") rather than by raw string. That preserves a rich
+    // payload — preset envelopes, hand formatting, research blocks, indicator
+    // keys with no form field — whenever it already agrees with the form, and
+    // only rewrites the box to the canonical mirror when a *basic-form* edit
+    // actually changed the config. Because the rewrite sets the box exactly
+    // equal to the mirror, the next pass always compares equal: it cannot loop.
+    use_effect(move || {
+        // Read `form` first so this effect always re-subscribes to it.
+        let snapshot = form.read().clone();
+        // An empty box is intentional ("use the form"). Don't auto-fill it — the
+        // user asked for a clean box until they choose to populate it.
+        if advanced_payload.peek().trim().is_empty() {
+            return;
+        }
+        let mirror = serde_json::to_string_pretty(&bot_payload_from_form_or_default(&snapshot))
+            .unwrap_or_else(|_| "{}".to_string());
+        let effective = |raw: &str| -> Option<BotFormState> {
+            serde_json::from_str::<Value>(raw).ok().map(|v| {
+                let mut probe = BotFormState::default();
+                apply_payload_to_form(&mut probe, &v);
+                probe
+            })
+        };
+        let mirror_effective = effective(&mirror);
+        // `peek` (not `read`) so the effect subscribes only to `form` — editing
+        // the box never re-triggers this effect on its own.
+        if mirror_effective.is_some() && effective(&advanced_payload.peek()) == mirror_effective {
+            return; // box already encodes this exact config — leave it untouched
+        }
+        advanced_payload.set(mirror);
     });
     let status = use_signal(|| Option::<(String, StatusKind)>::None);
     // Most-recent backtest / monte carlo result returned by the parent's research
@@ -1786,6 +1855,8 @@ pub fn BotForm(
         position_sizing_mode == "percent_of_equity" && !adv_has("balance_allocation_pct");
     let risk_pct_required =
         position_sizing_mode == "risk_per_trade" && !adv_has("risk_per_trade_pct");
+    let notional_required =
+        position_sizing_mode == "fixed_notional" && !adv_has("order_notional_usd");
 
     if name_required && name.is_empty() {
         let msg = t(language, "bot_form.error.name_required").to_string();
@@ -1814,11 +1885,16 @@ pub fn BotForm(
     }
     if !matches!(
         position_sizing_mode.as_str(),
-        "fixed_quantity" | "percent_of_equity" | "risk_per_trade"
+        "fixed_quantity" | "percent_of_equity" | "risk_per_trade" | "vol_targeted" | "fixed_notional"
     ) {
         let msg = t(language, "bot_form.error.sizing_mode_invalid").to_string();
         validation_errors.push(msg.clone());
         field_errors.insert("sizing_mode", msg);
+    }
+    if notional_required && form_state.order_notional_usd.trim().is_empty() {
+        let msg = t(language, "bot_form.error.notional_required").to_string();
+        validation_errors.push(msg.clone());
+        field_errors.insert("order_notional_usd", msg);
     }
     if !indicator_valid {
         let msg = t(language, "bot_form.error.indicator_invalid").to_string();
@@ -1859,6 +1935,8 @@ pub fn BotForm(
     validate_non_negative("threshold", label_th, &form_state.threshold, &mut validation_errors);
     validate_non_negative("balance_pct", label_alloc, &form_state.balance_allocation_pct, &mut validation_errors);
     validate_non_negative("risk_pct", label_risk, &form_state.risk_per_trade_pct, &mut validation_errors);
+    let label_notional = t(language, "bot_form.field.notional_usd");
+    validate_non_negative("order_notional_usd", label_notional, &form_state.order_notional_usd, &mut validation_errors);
 
     let mut validate_min = |key: &'static str,
                             human_label: &str,
@@ -1979,6 +2057,14 @@ pub fn BotForm(
             };
             format!("{} {}", pct, t(language, "bot_form.summary.risk_short"))
         }
+        "fixed_notional" => {
+            let amt = if form_state.order_notional_usd.trim().is_empty() {
+                "--".to_string()
+            } else {
+                form_state.order_notional_usd.trim().to_string()
+            };
+            format!("${} {}", amt, t(language, "bot_form.summary.notional_short"))
+        }
         _ => format!(
             "{} {}",
             t(language, "bot_form.summary.fixed_short"),
@@ -2023,9 +2109,16 @@ pub fn BotForm(
         {
             let payload = form.read().clone();
             let advanced = advanced_payload.read().clone();
-            // The raw JSON editor is authoritative whenever it holds a
-            // meaningful payload; otherwise the structured form is used.
-            let use_advanced = should_use_advanced_payload(&advanced);
+            // `/api/bots` only accepts the FLAT shape (name/broker/symbol at the
+            // root). A preset loads the richer "envelope" shape (bot fields under
+            // `bot`, plus research blocks) into the box — but the form has already
+            // absorbed it via two-way sync, so for an envelope we create from the
+            // (flat) form. A flat power-user JSON is still sent verbatim.
+            let advanced_is_envelope = serde_json::from_str::<Value>(&advanced)
+                .ok()
+                .map(|v| v.get("bot").is_some() || v.get("backtest").is_some())
+                .unwrap_or(false);
+            let use_advanced = !advanced_is_envelope && should_use_advanced_payload(&advanced);
             let mut form = form;
             let mut status = status;
             let mut is_submitting = is_submitting;
@@ -2033,6 +2126,8 @@ pub fn BotForm(
             let mut submitted = submitted;
             let mut quick_risk = quick_risk;
             let mut quick_style = quick_style;
+            let mut quick_active = quick_active;
+            let mut applied_template = applied_template;
             let mut risk_acked = risk_acked;
             let mut show_risk_modal = show_risk_modal;
             let on_created = on_created;
@@ -2042,20 +2137,23 @@ pub fn BotForm(
                 let result = if use_advanced {
                     create_bot_from_json(&advanced).await
                 } else {
-                    create_bot(&payload, &advanced).await
+                    // For an envelope payload the form is the source of truth;
+                    // skip the merge so nested `bot`/`backtest` keys don't leak
+                    // into the flat create request.
+                    let merge_src = if advanced_is_envelope { String::new() } else { advanced };
+                    create_bot(&payload, &merge_src).await
                 };
                 match result {
                     Ok(message) => {
                         status.set(Some((message.clone(), StatusKind::Success)));
                         form.set(BotFormState::default());
-                        advanced_payload.set(
-                            serde_json::to_string_pretty(&bot_payload_from_form_or_default(
-                                &BotFormState::default(),
-                            ))
-                            .unwrap_or_else(|_| "{}".to_string()),
-                        );
+                        // Fully clean the form for the next bot — including
+                        // emptying the Raw JSON box rather than re-seeding it.
+                        advanced_payload.set(String::new());
                         quick_risk.set(QuickLaunchRisk::Balanced);
                         quick_style.set(QuickLaunchStyle::Swing);
+                        quick_active.set(false);
+                        applied_template.set(String::new());
                         submitted.set(false);
                         on_created.call(message);
                     }
@@ -2644,6 +2742,22 @@ pub fn BotForm(
                                 }
                             }
                         }
+                        label { class: "form-group", style: "display: flex; align-items: flex-start; gap: 0.5rem; margin-top: 0.75rem; cursor: pointer;",
+                            input {
+                                r#type: "checkbox",
+                                style: "margin-top: 0.2rem;",
+                                checked: form_state.fd_ofi_divergence_filter,
+                                onchange: move |evt| form.with_mut(|f| f.fd_ofi_divergence_filter = evt.value() == "true"),
+                            }
+                            span {
+                                strong { "Order-flow divergence filter" }
+                                br {}
+                                span { style: "opacity: 0.75; font-size: 0.8rem;",
+                                    "Only fade when live order flow is turning AGAINST the crowd (sign(ofi_z) ≠ sign(funding_z)). \
+                                     Skips the 'fade into a trend' entries that caused the strategy's 2025 loss year — in testing this cut \
+                                     that year from ~−74% to ~−9% while keeping the good years. Recommended. Requires live order-flow data per symbol." }
+                            }
+                        }
                         small { style: "display: block; opacity: 0.7; margin-top: 0.5rem; font-size: 0.8rem;",
                             "Defaults are the validated config (BTC+ETH, top-50% gate, 24h hold, 30-settlement z-window). Indicator weights below are ignored." }
                     }
@@ -2659,107 +2773,174 @@ pub fn BotForm(
                         p { class: "bot-form-section__desc", {t(language, "bot_form.section.strategy.desc")} }
                     }
                 }
+                // How the three config sources layer, so the user knows what
+                // wins while they fill the form. Each later layer overrides the
+                // matching values from the layer above it.
+                div { class: "bot-form-hint-panel", style: "margin-bottom: 1rem;",
+                    strong { "How your settings combine — each layer overrides the one above" }
+                    ol { style: "margin: 0.5rem 0 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; line-height: 1.5;",
+                        li {
+                            strong { "Strategy preset" }
+                            " — picking one fills the whole form for you (an optional starting point). Leave it unselected to start blank."
+                        }
+                        li {
+                            strong { "Form fields" }
+                            " — anything you type or change here overrides the preset's value for that field."
+                        }
+                        li {
+                            strong { "Raw JSON (advanced, below)" }
+                            " — leave it empty to just use the form. If you fill it with a full config, it is sent exactly as written and overrides the form."
+                        }
+                    }
+                }
                 div { style: "display: grid; gap: 1rem;",
                     // ── Validated strategy library (regime-tagged) ──────────
                     div {
                         label { class: "bot-form-field-label",
-                            "Start from a validated strategy "
+                            {t(language, "bot_form.strategy.start_from_label")}
                             span { style: "font-weight: 400; color: var(--text-muted);",
-                                "— pick by the market you're trading. Fills the form below; tweak anything afterwards." }
+                                {t(language, "bot_form.strategy.start_from_hint")} }
                         }
                         match strategy_library.read().as_ref() {
                             None => rsx! {
-                                p { style: "color: var(--text-muted); font-size: 0.85rem; margin: 0;", "Loading strategies…" }
+                                p { style: "color: var(--text-muted); font-size: 0.85rem; margin: 0;", {t(language, "bot_form.strategy.loading")} }
                             },
                             Some(list) if list.is_empty() => rsx! {
                                 p { style: "color: var(--text-muted); font-size: 0.85rem; margin: 0;",
-                                    "Strategy library unavailable — configure the form manually below." }
+                                    {t(language, "bot_form.strategy.unavailable")} }
                             },
                             Some(list) => {
+                                // Selectable picker: one dropdown chooses the strategy and a
+                                // single detail card describes the current pick — instead of a
+                                // wall of chips that all render their full description at once.
+                                // Localize the backend (English) copy for display; id/config
+                                // are preserved so apply behaviour is language-independent.
                                 let active = applied_template.read().clone();
+                                let display_list: Vec<StrategyTemplateDto> = list
+                                    .iter()
+                                    .map(|t| crate::components::strategy_i18n::localize_strategy(language, t))
+                                    .collect();
+                                let selected = display_list.iter().find(|t| t.id == active).cloned();
                                 rsx! {
-                                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem;",
-                                        for tpl in list.iter().cloned() {
-                                            {
-                                                let is_active = active == tpl.id;
-                                                let tpl_apply = tpl.clone();
-                                                rsx! {
-                                                    button {
-                                                        key: "{tpl.id}",
-                                                        r#type: "button",
-                                                        class: if is_active { "bot-form-chip is-active" } else { "bot-form-chip" },
-                                                        style: "display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; text-align: left; height: 100%;",
-                                                        onclick: move |_| {
-                                                            form.with_mut(|f| apply_strategy_template(f, &tpl_apply));
-                                                            applied_template.set(tpl_apply.id.clone());
-                                                        },
-                                                        span { style: "font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent, #6aa0ff); font-weight: 600;",
-                                                            "{tpl.category}" }
-                                                        span { class: "bot-form-chip__title", "{tpl.name}" }
-                                                        span { class: "bot-form-chip__sub", "{tpl.summary}" }
-                                                        span { style: "font-size: 0.72rem; color: var(--text-muted); font-style: italic;",
-                                                            "Heads-up: {tpl.honest_caveat}" }
-                                                        if !tpl.metrics.is_empty() {
-                                                            span { style: "display: flex; flex-direction: column; gap: 0.15rem; margin-top: 0.2rem; border-top: 1px solid rgba(148,163,184,0.15); padding-top: 0.25rem;",
-                                                                for stat in tpl.metrics.iter() {
-                                                                    span { style: "display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.7rem;",
-                                                                        span { style: "color: var(--text-muted);", "{stat.label}" }
-                                                                        span { style: "color: var(--text-secondary); font-weight: 600; text-align: right;", "{stat.value}" }
-                                                                    }
-                                                                }
-                                                            }
-                                                        }
-                                                        span { style: "display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.15rem;",
-                                                            span { style: "font-size: 0.66rem; padding: 0.1rem 0.4rem; border-radius: 0.4rem; background: rgba(120,180,120,0.15); color: #6cc06c;",
-                                                                "{tpl.validation}" }
-                                                            if tpl.fund_deployable {
-                                                                span { style: "font-size: 0.66rem; padding: 0.1rem 0.4rem; border-radius: 0.4rem; background: rgba(120,150,220,0.15); color: #8aa6e6;",
-                                                                    "Fund-deployable" }
-                                                            }
+                                    select {
+                                        class: "bot-form-field",
+                                        value: "{active}",
+                                        onchange: move |evt| {
+                                            let id = evt.value();
+                                            if let Some(list) = strategy_library.read().as_ref() {
+                                                if let Some(tpl) = list.iter().find(|t| t.id == id).cloned() {
+                                                    form.with_mut(|f| apply_strategy_template(f, &tpl));
+                                                    applied_template.set(tpl.id.clone());
+                                                    // A validated template now governs — drop any quick-preset highlight.
+                                                    quick_active.set(false);
+                                                }
+                                            }
+                                        },
+                                        option { value: "", disabled: true, {t(language, "bot_form.strategy.choose_placeholder")} }
+                                        for tpl in display_list.iter() {
+                                            option { key: "{tpl.id}", value: "{tpl.id}", "{tpl.category} · {tpl.name}" }
+                                        }
+                                    }
+                                    // Detail card for the currently selected strategy only.
+                                    if let Some(tpl) = selected {
+                                        div { class: "bot-form-chip is-active",
+                                            style: "display: flex; flex-direction: column; align-items: flex-start; gap: 0.35rem; text-align: left; margin-top: 0.6rem;",
+                                            span { style: "font-size: 0.68rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--accent, #6aa0ff); font-weight: 600;",
+                                                "{tpl.category}" }
+                                            span { class: "bot-form-chip__title", "{tpl.name}" }
+                                            span { class: "bot-form-chip__sub", "{tpl.summary}" }
+                                            span { style: "font-size: 0.72rem; color: var(--text-muted); font-style: italic;",
+                                                {format!("{} {}", t(language, "bot_form.strategy.headsup_prefix"), tpl.honest_caveat)} }
+                                            if !tpl.metrics.is_empty() {
+                                                span { style: "display: flex; flex-direction: column; gap: 0.15rem; margin-top: 0.2rem; border-top: 1px solid rgba(148,163,184,0.15); padding-top: 0.25rem; align-self: stretch;",
+                                                    for stat in tpl.metrics.iter() {
+                                                        span { style: "display: flex; justify-content: space-between; gap: 0.5rem; font-size: 0.7rem;",
+                                                            span { style: "color: var(--text-muted);", "{stat.label}" }
+                                                            span { style: "color: var(--text-secondary); font-weight: 600; text-align: right;", "{stat.value}" }
                                                         }
                                                     }
+                                                }
+                                            }
+                                            span { style: "display: flex; gap: 0.4rem; flex-wrap: wrap; margin-top: 0.15rem;",
+                                                span { style: "font-size: 0.66rem; padding: 0.1rem 0.4rem; border-radius: 0.4rem; background: rgba(120,180,120,0.15); color: #6cc06c;",
+                                                    "{tpl.validation}" }
+                                                if tpl.fund_deployable {
+                                                    span { style: "font-size: 0.66rem; padding: 0.1rem 0.4rem; border-radius: 0.4rem; background: rgba(120,150,220,0.15); color: #8aa6e6;",
+                                                        {t(language, "bot_form.strategy.fund_deployable")} }
                                                 }
                                             }
                                         }
                                     }
                                     p { style: "color: var(--text-muted); font-size: 0.78rem; margin: 0.5rem 0 0;",
-                                        "We don't promise returns. These are risk-managed profiles validated on 1h data — "
-                                        "none beats simply holding in a sustained bull market. Or skip this and use the quick presets / manual settings below." }
+                                        {t(language, "bot_form.strategy.no_promise")} }
                                 }
                             }
                         }
                     }
-                    div {
-                        label { class: "bot-form-field-label", {t(language, "bot_form.style.label")} }
-                        div { class: "bot-form-preset-row",
-                            for style in [QuickLaunchStyle::Trend, QuickLaunchStyle::Swing, QuickLaunchStyle::Scalping] {
-                                button {
-                                    r#type: "button",
-                                    class: if *quick_style.read() == style { "bot-form-chip is-active" } else { "bot-form-chip" },
-                                    onclick: move |_| {
-                                        quick_style.set(style);
-                                        form.with_mut(|f| apply_quick_launch_preset(f, *quick_risk.read(), style));
-                                    },
-                                    span { class: "bot-form-chip__title", {t(language, style.label_key())} }
-                                    span { class: "bot-form-chip__sub", {t(language, style.summary_key())} }
+                    // The quick style/risk presets are an ALTERNATIVE starting point
+                    // to the validated library above — picking one clears the template
+                    // (and vice-versa). While a validated strategy governs, these
+                    // selectors describe a different, conflicting config, so we hide
+                    // them and offer a single explicit "switch" instead of showing two
+                    // contradictory sets of controls.
+                    if applied_template.read().is_empty() {
+                        div {
+                            label { class: "bot-form-field-label", {t(language, "bot_form.style.label")} }
+                            div { class: "bot-form-preset-row",
+                                for style in [QuickLaunchStyle::Trend, QuickLaunchStyle::Swing, QuickLaunchStyle::Scalping] {
+                                    button {
+                                        r#type: "button",
+                                        class: if *quick_active.read() && *quick_style.read() == style { "bot-form-chip is-active" } else { "bot-form-chip" },
+                                        onclick: move |_| {
+                                            quick_style.set(style);
+                                            quick_active.set(true);
+                                            // Quick presets now govern — clear any validated-template selection.
+                                            applied_template.set(String::new());
+                                            form.with_mut(|f| apply_quick_launch_preset(f, *quick_risk.read(), style));
+                                        },
+                                        span { class: "bot-form-chip__title", {t(language, style.label_key())} }
+                                        span { class: "bot-form-chip__sub", {t(language, style.summary_key())} }
+                                    }
                                 }
                             }
                         }
-                    }
-                    div {
-                        label { class: "bot-form-field-label", {t(language, "bot_form.risk.label")} }
-                        div { class: "bot-form-preset-row",
-                            for risk in [QuickLaunchRisk::Conservative, QuickLaunchRisk::Balanced, QuickLaunchRisk::Aggressive] {
-                                button {
-                                    r#type: "button",
-                                    class: if *quick_risk.read() == risk { "bot-form-chip is-active" } else { "bot-form-chip" },
-                                    onclick: move |_| {
-                                        quick_risk.set(risk);
-                                        form.with_mut(|f| apply_quick_launch_preset(f, risk, *quick_style.read()));
-                                    },
-                                    span { class: "bot-form-chip__title", {t(language, risk.label_key())} }
-                                    span { class: "bot-form-chip__sub", {t(language, risk.summary_key())} }
+                        div {
+                            label { class: "bot-form-field-label", {t(language, "bot_form.risk.label")} }
+                            div { class: "bot-form-preset-row",
+                                for risk in [QuickLaunchRisk::Conservative, QuickLaunchRisk::Balanced, QuickLaunchRisk::Aggressive] {
+                                    button {
+                                        r#type: "button",
+                                        class: if *quick_active.read() && *quick_risk.read() == risk { "bot-form-chip is-active" } else { "bot-form-chip" },
+                                        onclick: move |_| {
+                                            quick_risk.set(risk);
+                                            quick_active.set(true);
+                                            // Quick presets now govern — clear any validated-template selection.
+                                            applied_template.set(String::new());
+                                            form.with_mut(|f| apply_quick_launch_preset(f, risk, *quick_style.read()));
+                                        },
+                                        span { class: "bot-form-chip__title", {t(language, risk.label_key())} }
+                                        span { class: "bot-form-chip__sub", {t(language, risk.summary_key())} }
+                                    }
                                 }
+                            }
+                        }
+                    } else {
+                        div { style: "display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.6rem 0.75rem; border-radius: 8px; border: 1px dashed rgba(148,163,184,0.25); background: rgba(148,163,184,0.05);",
+                            span { style: "color: var(--text-muted); font-size: 0.8rem; flex: 1 1 16rem;",
+                                "The validated strategy above sets this bot's style and risk profile. Switch if you'd rather pick those manually." }
+                            button {
+                                r#type: "button",
+                                class: "bot-form-chip",
+                                style: "flex: 0 0 auto;",
+                                onclick: move |_| {
+                                    // Drop the template and hand control back to the quick
+                                    // style/risk presets, applying the current defaults so the
+                                    // form config matches the selectors that just appeared.
+                                    applied_template.set(String::new());
+                                    quick_active.set(true);
+                                    form.with_mut(|f| apply_quick_launch_preset(f, *quick_risk.read(), *quick_style.read()));
+                                },
+                                span { class: "bot-form-chip__title", "Use quick style / risk presets instead" }
                             }
                         }
                     }
@@ -2836,10 +3017,33 @@ pub fn BotForm(
                                 value: "{position_sizing_mode}",
                                 onchange: move |evt| form.with_mut(|f| f.position_sizing_mode = evt.value()),
                                 option { value: "fixed_quantity", {t(language, "bot_form.option.fixed_quantity")} }
+                                option { value: "fixed_notional", {t(language, "bot_form.option.fixed_notional")} }
                                 option { value: "percent_of_equity", {t(language, "bot_form.option.percent_of_equity")} }
                                 option { value: "risk_per_trade", {t(language, "bot_form.option.risk_per_trade")} }
                             }
                             {help_disclosure(language, "bot_form.help.position_sizing_mode")}
+                        }
+                        if position_sizing_mode == "fixed_notional" {
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label",
+                                    {t(language, "bot_form.field.notional_usd")}
+                                    if notional_required { {required_mark(language)} }
+                                }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    inputmode: "decimal",
+                                    placeholder: "{t(language, \"bot_form.field.notional_usd.placeholder\")}",
+                                    min: "0",
+                                    step: "any",
+                                    value: "{form_state.order_notional_usd}",
+                                    oninput: move |evt| form.with_mut(|f| f.order_notional_usd = evt.value()),
+                                }
+                                {help_disclosure(language, "bot_form.help.order_notional_usd")}
+                                if let Some(msg) = field_errors.get("order_notional_usd").cloned() {
+                                    small { class: "bot-form-field-error", "{msg}" }
+                                }
+                            }
                         }
                         if position_sizing_mode == "percent_of_equity" {
                             div { class: "form-group",
@@ -3059,6 +3263,8 @@ pub fn BotForm(
                 p { class: "bot-form-section__desc", style: "margin-top: 0.4rem;",
                     {t(language, "bot_form.section.indicators.desc")}
                 }
+                p { class: "bot-form-section__desc", style: "margin-top: 0.25rem; font-style: italic; opacity: 0.8;",
+                    "These are the live values the bot will use. A strategy or quick preset above just fills them in — whatever shows here is final, so any manual change overrides the preset." }
                 {indicator_group(
                     language,
                     "bot_form.group.ema",
@@ -3180,7 +3386,7 @@ pub fn BotForm(
                                         "Adaptive Regime Filter"
                                     }
                                     div { style: "color: var(--text-muted); font-size: 0.8rem; margin-top: 0.2rem; line-height: 1.45;",
-                                        "Classify the market each day (bull / bear / chop) and trade only during selected regimes. Backtest +130% on ETH bull-only configuration over 4 years."
+                                        "Classify the market each day (bull / bear / chop) and trade only during selected regimes, holding cash otherwise. A risk filter that historically cut losses in unfavourable regimes — not a way to beat holding in a clean bull."
                                     }
                                 }
                                 label { class: "bot-form-switch",
@@ -3338,6 +3544,81 @@ pub fn BotForm(
                         label { class: "bot-form-checkbox-row",
                             input {
                                 r#type: "checkbox",
+                                checked: form_state.risk_distribution_enabled,
+                                onchange: move |_| {
+                                    let cur = form.read().risk_distribution_enabled;
+                                    form.with_mut(|f| f.risk_distribution_enabled = !cur);
+                                }
+                            }
+                            span { style: "font-weight: 600;", "Automatic risk distributor (multi-pair)" }
+                        }
+                        p { class: "bot-form-section__desc", style: "margin-top: 0.3rem;",
+                            "Spread this bot's allocated capital across its watchlist pairs and trade several at once. Each order is sized to its pair's risk-weighted share of the allocation."
+                        }
+                        if form_state.risk_distribution_enabled {
+                            div { class: "form-grid", style: "margin-top: 0.55rem;",
+                                div { class: "form-group",
+                                    label { class: "bot-form-field-label", "Weighting scheme" }
+                                    select {
+                                        class: "bot-form-field",
+                                        value: "{form_state.risk_distribution_scheme}",
+                                        onchange: move |evt| form.with_mut(|f| f.risk_distribution_scheme = evt.value()),
+                                        option { value: "inverse_vol", "Inverse volatility (risk parity)" }
+                                        option { value: "inverse_vol_corr", "Correlation-adjusted risk parity" }
+                                        option { value: "equal", "Equal weight" }
+                                    }
+                                }
+                                div { class: "form-group",
+                                    label { class: "bot-form-field-label", "Max concurrent pairs" }
+                                    input {
+                                        class: "bot-form-field",
+                                        r#type: "number",
+                                        inputmode: "numeric",
+                                        placeholder: "no limit",
+                                        value: "{form_state.risk_distribution_max_pairs}",
+                                        oninput: move |evt| form.with_mut(|f| f.risk_distribution_max_pairs = evt.value()),
+                                    }
+                                }
+                                div { class: "form-group",
+                                    label { class: "bot-form-field-label", "Per-pair cap (0–1)" }
+                                    input {
+                                        class: "bot-form-field",
+                                        r#type: "number",
+                                        inputmode: "decimal",
+                                        placeholder: "e.g. 0.5 = max 50%",
+                                        value: "{form_state.risk_distribution_per_pair_cap_pct}",
+                                        oninput: move |evt| form.with_mut(|f| f.risk_distribution_per_pair_cap_pct = evt.value()),
+                                    }
+                                }
+                                div { class: "form-group",
+                                    label { class: "bot-form-field-label", "Min weight (0–1)" }
+                                    input {
+                                        class: "bot-form-field",
+                                        r#type: "number",
+                                        inputmode: "decimal",
+                                        placeholder: "e.g. 0.1 = min 10%",
+                                        value: "{form_state.risk_distribution_min_weight_pct}",
+                                        oninput: move |evt| form.with_mut(|f| f.risk_distribution_min_weight_pct = evt.value()),
+                                    }
+                                }
+                                div { class: "form-group",
+                                    label { class: "bot-form-field-label", "Vol lookback (bars)" }
+                                    input {
+                                        class: "bot-form-field",
+                                        r#type: "number",
+                                        inputmode: "numeric",
+                                        placeholder: "default 30",
+                                        value: "{form_state.risk_distribution_vol_lookback}",
+                                        oninput: move |evt| form.with_mut(|f| f.risk_distribution_vol_lookback = evt.value()),
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    div { class: "form-group",
+                        label { class: "bot-form-checkbox-row",
+                            input {
+                                r#type: "checkbox",
                                 checked: form_state.is_minimal,
                                 onchange: move |_| {
                                     let cur = form.read().is_minimal;
@@ -3384,35 +3665,65 @@ pub fn BotForm(
                         r#type: "button",
                         class: "bot-form-secondary-btn",
                         style: "min-width: 9rem; padding: 0.55rem 0.85rem; font-size: 0.85rem;",
-                        onclick: move |_| advanced_payload.set(advanced_trend_payload()),
+                        onclick: move |_| {
+                            let raw = advanced_trend_payload();
+                            if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+                                form.with_mut(|f| apply_payload_to_form(f, &v));
+                            }
+                            advanced_payload.set(raw);
+                        },
                         {t(language, "bot_form.json.load_trend")}
                     }
                     button {
                         r#type: "button",
                         class: "bot-form-secondary-btn",
                         style: "min-width: 9rem; padding: 0.55rem 0.85rem; font-size: 0.85rem;",
-                        onclick: move |_| advanced_payload.set(advanced_swing_payload()),
+                        onclick: move |_| {
+                            let raw = advanced_swing_payload();
+                            if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+                                form.with_mut(|f| apply_payload_to_form(f, &v));
+                            }
+                            advanced_payload.set(raw);
+                        },
                         {t(language, "bot_form.json.load_swing")}
                     }
                     button {
                         r#type: "button",
                         class: "bot-form-secondary-btn",
                         style: "min-width: 9rem; padding: 0.55rem 0.85rem; font-size: 0.85rem;",
-                        onclick: move |_| advanced_payload.set(advanced_scalping_payload()),
+                        onclick: move |_| {
+                            let raw = advanced_scalping_payload();
+                            if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+                                form.with_mut(|f| apply_payload_to_form(f, &v));
+                            }
+                            advanced_payload.set(raw);
+                        },
                         {t(language, "bot_form.json.load_scalping")}
                     }
                     button {
                         r#type: "button",
                         class: "bot-form-secondary-btn",
                         style: "min-width: 9rem; padding: 0.55rem 0.85rem; font-size: 0.85rem;",
-                        onclick: move |_| advanced_payload.set(advanced_example_payload()),
+                        onclick: move |_| {
+                            let raw = advanced_example_payload();
+                            if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+                                form.with_mut(|f| apply_payload_to_form(f, &v));
+                            }
+                            advanced_payload.set(raw);
+                        },
                         {t(language, "bot_form.json.load_example")}
                     }
                     button {
                         r#type: "button",
                         class: "bot-form-secondary-btn",
                         style: "min-width: 9rem; padding: 0.55rem 0.85rem; font-size: 0.85rem;",
-                        onclick: move |_| advanced_payload.set(advanced_empty_payload()),
+                        onclick: move |_| {
+                            let raw = advanced_empty_payload();
+                            if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+                                form.with_mut(|f| apply_payload_to_form(f, &v));
+                            }
+                            advanced_payload.set(raw);
+                        },
                         {t(language, "bot_form.json.load_empty")}
                     }
                     button {
@@ -3420,6 +3731,9 @@ pub fn BotForm(
                         class: "bot-form-secondary-btn",
                         style: "min-width: 9rem; padding: 0.55rem 0.85rem; font-size: 0.85rem;",
                         onclick: move |_| {
+                            // Force a clean re-serialisation from the form (drops
+                            // any envelope/research blocks from the box). The sync
+                            // effect would keep them otherwise.
                             let next = bot_payload_from_form(&form.read())
                                 .and_then(|value| serde_json::to_string_pretty(&value).map_err(|err| err.to_string()))
                                 .unwrap_or_else(|_| "{}".to_string());
@@ -3432,7 +3746,16 @@ pub fn BotForm(
                     class: "bot-form-field bot-form-field--mono",
                     value: "{advanced_payload.read()}",
                     rows: "20",
-                    oninput: move |evt| advanced_payload.set(evt.value())
+                    oninput: move |evt| {
+                        let raw = evt.value();
+                        // Push the edit into the basic form so the two stay in
+                        // sync. While the JSON is mid-edit / invalid we just hold
+                        // the raw text; the form updates once it parses.
+                        if let Ok(v) = serde_json::from_str::<Value>(&raw) {
+                            form.with_mut(|f| apply_payload_to_form(f, &v));
+                        }
+                        advanced_payload.set(raw);
+                    }
                 }
                 small { style: "display: block; color: var(--text-muted); margin-top: 0.4rem; font-size: 0.85rem; line-height: 1.55;",
                     {t(language, "bot_form.json.submit_note")}
@@ -3774,7 +4097,7 @@ pub fn BotForm(
             }
             if on_research.is_some() {
                 small { style: "display: block; color: var(--text-muted); margin-top: 0.5rem; font-size: 0.82rem; line-height: 1.55;",
-                    strong { "Validate first. " }
+                    strong { { t(language, "botform_extra.validate_first") } }
                     "A single backtest can look great by pure luck. "
                     "Walk-forward re-tests your strategy across multiple separate time periods — including data the optimizer never saw — so you find out if the edge is real "
                     em { "before" }
@@ -4067,6 +4390,294 @@ pub fn apply_strategy_template(form: &mut BotFormState, tpl: &StrategyTemplateDt
     } else {
         serde_json::to_string(&Value::Object(blob)).unwrap_or_default()
     };
+
+    // Dedicated bot types (e.g. the funding-fade non-price edge) carry their own
+    // config rather than IndicatorConfig fields — switch the form to that bot
+    // type and pre-fill its inputs so the preset is one-click usable. Decimal
+    // fields may serialise as a number OR a string, so parse both.
+    let f64_of = |v: &Value| -> Option<f64> {
+        v.as_f64().or_else(|| v.as_str().and_then(|s| s.trim().parse::<f64>().ok()))
+    };
+    if let Some(bt) = c.get("bot_type").and_then(|v| v.as_str()) {
+        form.bot_type = bt.to_string();
+        if bt == "funding_fade" {
+            if let Some(ff) = c.get("funding_fade_config").and_then(|v| v.as_object()) {
+                if let Some(syms) = ff.get("symbols").and_then(|v| v.as_array()) {
+                    let joined =
+                        syms.iter().filter_map(|s| s.as_str()).collect::<Vec<_>>().join(", ");
+                    if !joined.is_empty() {
+                        form.fd_symbols = joined;
+                    }
+                }
+                if let Some(tq) = ff.get("total_quote").and_then(f64_of) {
+                    form.fd_total_quote = fmt_num(tq);
+                }
+                if let Some(q) = ff.get("gate_quantile").and_then(f64_of) {
+                    form.fd_gate_quantile = fmt_num(q);
+                }
+                if let Some(h) = ff.get("hold_hours").and_then(|v| v.as_u64()) {
+                    form.fd_hold_hours = h.to_string();
+                }
+                if let Some(z) = ff.get("z_window").and_then(|v| v.as_u64()) {
+                    form.fd_z_window = z.to_string();
+                }
+                form.fd_ofi_divergence_filter =
+                    ff.get("ofi_divergence_filter").and_then(|v| v.as_bool()).unwrap_or(false);
+            }
+        }
+    }
+}
+
+/// Inverse of [`bot_payload_from_form`]: parse a create-bot payload back INTO the
+/// structured form so the raw-JSON editor and the basic form stay in lock-step.
+///
+/// Accepts both shapes we produce/consume:
+/// - the flat shape the form serialises (every bot field at the root), and
+/// - the "envelope" shape the JSON presets use (`symbol`/`timeframe` at the root,
+///   the bot fields nested under `bot`, plus optional `backtest`/`monte_carlo`
+///   research blocks).
+///
+/// Only fields the form can represent are pulled in. Anything else is preserved
+/// rather than dropped: research blocks stay untouched in the JSON box, and
+/// indicator keys without a dedicated input (e.g. `macd_signal`, `adx_period`,
+/// `bollinger_stddev`) are stashed back into the `indicator_config` blob so a
+/// round-trip is loss-free.
+pub fn apply_payload_to_form(form: &mut BotFormState, payload: &Value) {
+    let Some(root) = payload.as_object() else {
+        return;
+    };
+    // Envelope nests the bot fields under "bot"; the flat shape keeps them at the
+    // root. symbol/timeframe live at the top level in both.
+    let bot = root.get("bot").and_then(|v| v.as_object()).unwrap_or(root);
+
+    let str_from = |obj: &serde_json::Map<String, Value>, key: &str| -> Option<String> {
+        obj.get(key).and_then(|v| v.as_str()).map(|s| s.to_string())
+    };
+    // Numbers may arrive as JSON numbers or numeric strings; normalise both
+    // through fmt_num so the value matches what the form would re-serialise.
+    let num_from = |obj: &serde_json::Map<String, Value>, key: &str| -> String {
+        match obj.get(key) {
+            Some(Value::Number(n)) => n.as_f64().map(fmt_num).unwrap_or_default(),
+            Some(Value::String(s)) if !s.trim().is_empty() => {
+                s.trim().parse::<f64>().ok().map(fmt_num).unwrap_or_default()
+            }
+            _ => String::new(),
+        }
+    };
+    let bool_from =
+        |obj: &serde_json::Map<String, Value>, key: &str, dflt: bool| -> bool {
+            obj.get(key).and_then(|v| v.as_bool()).unwrap_or(dflt)
+        };
+
+    // ── identity / market ─────────────────────────────────────────────────
+    form.name = str_from(bot, "name").unwrap_or_default();
+    form.broker = str_from(bot, "broker").unwrap_or_default();
+    form.symbol = str_from(root, "symbol")
+        .or_else(|| str_from(bot, "symbol"))
+        .unwrap_or_default();
+    form.timeframe = str_from(root, "timeframe")
+        .or_else(|| str_from(bot, "timeframe"))
+        .unwrap_or_default();
+    if let Some(arr) = bot.get("watchlist").and_then(|v| v.as_array()) {
+        form.watchlist = arr
+            .iter()
+            .filter_map(|v| v.as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
+    } else {
+        form.watchlist = String::new();
+    }
+
+    // ── sizing / execution ────────────────────────────────────────────────
+    form.quantity = num_from(bot, "quantity");
+    if let Some(v) = str_from(bot, "position_sizing_mode") {
+        form.position_sizing_mode = v;
+    }
+    form.balance_allocation_pct = num_from(bot, "balance_allocation_pct");
+    form.risk_per_trade_pct = num_from(bot, "risk_per_trade_pct");
+    form.leverage = num_from(bot, "leverage");
+    form.margin_type = str_from(bot, "margin_type").unwrap_or_default();
+    form.position_side = str_from(bot, "position_side").unwrap_or_default();
+    form.only_best_signal = bool_from(bot, "only_best_signal", false);
+    form.is_minimal = bool_from(bot, "is_minimal", false);
+    form.simulation_mode = bool_from(bot, "simulation_mode", true);
+
+    // ── signal / exits / indicator periods (all live at the bot root) ──────
+    const BOT_NUM_FIELDS: &[&str] = &[
+        "sensitivity_buy",
+        "sensitivity_sell",
+        "threshold",
+        "stop_loss_partial",
+        "stop_loss_lower_half_average",
+        "stop_loss_last",
+        "stop_loss_trailing_start",
+        "stop_loss_trailing_end",
+        "take_profit_partial",
+        "take_profit_lower_half_average",
+        "take_profit_last",
+        "take_profit_trailing_start",
+        "take_profit_trailing_end",
+        "ema_short_period",
+        "ema_long_period",
+        "bollinger_period",
+        "signal_period",
+        "tenkan_period",
+        "kijun_period",
+        "senkou_span_b_period",
+        "chikou_span_period",
+        "ema_exponent",
+        "bollinger_exponent",
+        "macd_exponent",
+        "rsi_exponent",
+        "vwap_exponent",
+        "ichimoku_exponent",
+        "selling_exponent",
+    ];
+    for key in BOT_NUM_FIELDS {
+        set_field(form, key, num_from(bot, key));
+    }
+
+    // ── indicator_config: split the dedicated keys back into form fields and
+    // keep the rest in the blob so power-user extras survive the round-trip ──
+    let mut blob = bot
+        .get("indicator_config")
+        .and_then(|v| v.as_object())
+        .cloned()
+        .unwrap_or_default();
+
+    // bot_type marker + its typed sub-config (only present for grid/cash-carry/
+    // funding-fade). Pull them into the dedicated fields.
+    form.bot_type = blob
+        .remove("bot_type")
+        .and_then(|v| v.as_str().map(|s| s.to_string()))
+        .unwrap_or_else(default_bot_type);
+
+    if let Some(grid) = blob.remove("grid_config").and_then(|v| match v {
+        Value::Object(m) => Some(m),
+        _ => None,
+    }) {
+        form.grid_lower_price = num_from(&grid, "lower_price");
+        form.grid_upper_price = num_from(&grid, "upper_price");
+        form.grid_count = num_from(&grid, "grid_count");
+        form.grid_total_quote = num_from(&grid, "total_quote");
+        form.grid_spacing =
+            str_from(&grid, "spacing").unwrap_or_else(default_grid_spacing);
+        form.grid_stop_lower = num_from(&grid, "stop_lower");
+        form.grid_stop_upper = num_from(&grid, "stop_upper");
+    }
+    if let Some(cc) = blob.remove("cash_carry_config").and_then(|v| match v {
+        Value::Object(m) => Some(m),
+        _ => None,
+    }) {
+        if let Some(arr) = cc.get("symbols").and_then(|v| v.as_array()) {
+            form.cc_symbols = arr
+                .iter()
+                .filter_map(|v| v.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+        }
+        form.cc_total_quote = num_from(&cc, "total_quote");
+        form.cc_min_funding = num_from(&cc, "min_funding_rate");
+        form.cc_max_symbols = num_from(&cc, "max_symbols");
+        form.cc_perp_leverage = num_from(&cc, "perp_leverage");
+    }
+    if let Some(fd) = blob.remove("funding_fade_config").and_then(|v| match v {
+        Value::Object(m) => Some(m),
+        _ => None,
+    }) {
+        if let Some(arr) = fd.get("symbols").and_then(|v| v.as_array()) {
+            form.fd_symbols = arr
+                .iter()
+                .filter_map(|v| v.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+        }
+        form.fd_total_quote = num_from(&fd, "total_quote");
+        form.fd_gate_quantile = num_from(&fd, "gate_quantile");
+        form.fd_hold_hours = num_from(&fd, "hold_hours");
+        form.fd_z_window = num_from(&fd, "z_window");
+        form.fd_ofi_divergence_filter =
+            fd.get("ofi_divergence_filter").and_then(|v| v.as_bool()).unwrap_or(false);
+    }
+    // Automatic risk distributor: lift `risk_distribution` into its dedicated
+    // form fields so editing a multi-pair bot shows the saved settings.
+    if let Some(rd) = blob.remove("risk_distribution").and_then(|v| match v {
+        Value::Object(m) => Some(m),
+        _ => None,
+    }) {
+        form.risk_distribution_enabled =
+            rd.get("enabled").and_then(|v| v.as_bool()).unwrap_or(false);
+        form.risk_distribution_scheme =
+            str_from(&rd, "scheme").unwrap_or_else(|| "inverse_vol".to_string());
+        form.risk_distribution_max_pairs = num_from(&rd, "max_concurrent_pairs");
+        form.risk_distribution_per_pair_cap_pct = num_from(&rd, "per_pair_cap_pct");
+        form.risk_distribution_min_weight_pct = num_from(&rd, "min_weight_pct");
+        form.risk_distribution_vol_lookback = num_from(&rd, "vol_lookback_bars");
+    }
+
+    // strategy_mode is a string; the rest are numeric and handled by set_field.
+    form.strategy_mode = blob
+        .remove("strategy_mode")
+        .and_then(|v| v.as_str().map(|s| s.to_string()))
+        .unwrap_or_default();
+    // Fixed-notional amount rides on the indicator_config blob; lift it into its
+    // dedicated form field so editing a fixed_notional bot shows the value.
+    form.order_notional_usd = num_from(&blob, "order_notional_usd");
+    blob.remove("order_notional_usd");
+    const IND_NUM_FIELDS: &[&str] = &[
+        "buying_exponent",
+        "adx_filter_min",
+        "adx_filter_max",
+        "regime_adx_threshold",
+        "rsi_period",
+        "macd_fast",
+        "macd_slow",
+    ];
+    for key in IND_NUM_FIELDS {
+        let v = num_from(&blob, key);
+        blob.remove(*key);
+        set_field(form, key, v);
+    }
+    // Whatever indicator keys remain have no dedicated input — preserve them.
+    form.indicator_config = if blob.is_empty() {
+        String::new()
+    } else {
+        serde_json::to_string(&Value::Object(blob)).unwrap_or_default()
+    };
+
+    // ── adaptive regime filter (bot-root block) ───────────────────────────
+    match bot.get("regime_filter").filter(|v| !v.is_null()) {
+        Some(rf) => {
+            form.regime_enabled =
+                rf.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+            if let Some(v) = rf.get("hysteresis_days").and_then(|v| v.as_u64()) {
+                form.regime_hysteresis_days = v.to_string();
+            }
+            if let Some(v) = rf.get("adx_trending_threshold").and_then(|v| v.as_f64()) {
+                form.regime_adx_trending_threshold = fmt_num(v);
+            }
+            if let Some(v) = rf.get("vol_high_threshold").and_then(|v| v.as_f64()) {
+                form.regime_vol_high_threshold = fmt_num(v);
+            }
+            let b = |k: &str| rf.get(k).and_then(|v| v.as_bool()).unwrap_or(false);
+            form.regime_trade_bull_trending = b("trade_bull_trending");
+            form.regime_trade_bear_trending = b("trade_bear_trending");
+            form.regime_trade_choppy_low_vol = b("trade_choppy_low_vol");
+            form.regime_trade_choppy_high_vol = b("trade_choppy_high_vol");
+        }
+        None => {
+            form.regime_enabled = false;
+        }
+    }
+
+    // ── credentials / linkage ─────────────────────────────────────────────
+    form.strategy_id = str_from(bot, "strategy_id").unwrap_or_default();
+    form.org_id = str_from(bot, "org_id").unwrap_or_default();
+    form.credential_id = str_from(bot, "credential_id").unwrap_or_default();
+    form.api_key = str_from(bot, "api_key").unwrap_or_default();
+    form.secret_key = str_from(bot, "secret_key").unwrap_or_default();
+    form.passphrase = str_from(bot, "passphrase").unwrap_or_default();
+    form.chain = str_from(bot, "chain").unwrap_or_default();
 }
 
 fn indicator_group(
@@ -4481,7 +5092,7 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
     let quantity = if form.quantity.trim().is_empty()
         && matches!(
             position_sizing_mode.as_str(),
-            "percent_of_equity" | "risk_per_trade"
+            "percent_of_equity" | "risk_per_trade" | "vol_targeted" | "fixed_notional"
         )
     {
         0.0
@@ -4491,6 +5102,7 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
     let balance_allocation_pct =
         optional_f64("Balance Allocation %", &form.balance_allocation_pct)?;
     let risk_per_trade_pct = optional_f64("Risk Per Trade %", &form.risk_per_trade_pct)?;
+    let order_notional_usd = optional_f64("Order Notional (USD)", &form.order_notional_usd)?;
     let leverage = optional_i32("Leverage", &form.leverage)?;
     let sensitivity_buy = optional_f64("Sensitivity Buy", &form.sensitivity_buy)?;
     let sensitivity_sell = optional_f64("Sensitivity Sell", &form.sensitivity_sell)?;
@@ -4599,6 +5211,31 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
         }
         if !map.is_empty() {
             indicator_config = Some(Value::Object(map));
+        }
+    }
+
+    // Fixed-notional sizing: the dollar amount per order rides on the
+    // indicator_config blob (the backend reads `indicator_config.order_notional_usd`).
+    // Insert it unconditionally for that mode — even when a validated-template JSON
+    // blob already populated indicator_config — so the user's chosen amount is sent.
+    if position_sizing_mode == "fixed_notional" {
+        if let Some(n) = order_notional_usd {
+            let mut cfg_map = match indicator_config.take() {
+                Some(Value::Object(m)) => m,
+                Some(other) => {
+                    // Non-object override (rare) — restore and skip; can't merge.
+                    indicator_config = Some(other);
+                    serde_json::Map::new()
+                }
+                None => serde_json::Map::new(),
+            };
+            if indicator_config.is_none() {
+                cfg_map.insert(
+                    "order_notional_usd".to_string(),
+                    serde_json::to_value(n).unwrap(),
+                );
+                indicator_config = Some(Value::Object(cfg_map));
+            }
         }
     }
 
@@ -4718,6 +5355,9 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
         if let Some(v) = z_window {
             fd.insert("z_window".to_string(), serde_json::to_value(v).unwrap());
         }
+        if form.fd_ofi_divergence_filter {
+            fd.insert("ofi_divergence_filter".to_string(), Value::Bool(true));
+        }
 
         let mut cfg_map = match indicator_config.take() {
             Some(Value::Object(m)) => m,
@@ -4731,6 +5371,56 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
         };
         cfg_map.insert("bot_type".to_string(), Value::String("funding_fade".to_string()));
         cfg_map.insert("funding_fade_config".to_string(), Value::Object(fd));
+        indicator_config = Some(Value::Object(cfg_map));
+    }
+
+    // Automatic risk distributor: when enabled, the bot spreads its allocation
+    // across the watchlist pairs (capital-weighted) and may hold several at once.
+    // Rides on `indicator_config.risk_distribution`; backend validation owns the
+    // semantics, the frontend only enforces "parses".
+    if form.risk_distribution_enabled {
+        let scheme = match form.risk_distribution_scheme.trim() {
+            "" | "inverse_vol" => "inverse_vol",
+            "equal" => "equal",
+            "inverse_vol_corr" => "inverse_vol_corr",
+            other => return Err(format!("Unknown risk distribution scheme '{}'.", other)),
+        };
+        let max_pairs =
+            optional_i32("Risk distributor max concurrent pairs", &form.risk_distribution_max_pairs)?;
+        let per_pair_cap =
+            optional_f64("Risk distributor per-pair cap", &form.risk_distribution_per_pair_cap_pct)?;
+        let min_weight =
+            optional_f64("Risk distributor min weight", &form.risk_distribution_min_weight_pct)?;
+        let vol_lookback =
+            optional_i32("Risk distributor vol lookback bars", &form.risk_distribution_vol_lookback)?;
+
+        let mut rd = serde_json::Map::new();
+        rd.insert("enabled".to_string(), Value::Bool(true));
+        rd.insert("scheme".to_string(), Value::String(scheme.to_string()));
+        if let Some(v) = max_pairs {
+            rd.insert("max_concurrent_pairs".to_string(), serde_json::to_value(v.max(1)).unwrap());
+        }
+        if let Some(v) = per_pair_cap {
+            rd.insert("per_pair_cap_pct".to_string(), serde_json::to_value(v).unwrap());
+        }
+        if let Some(v) = min_weight {
+            rd.insert("min_weight_pct".to_string(), serde_json::to_value(v).unwrap());
+        }
+        if let Some(v) = vol_lookback {
+            rd.insert("vol_lookback_bars".to_string(), serde_json::to_value(v.max(3)).unwrap());
+        }
+
+        let mut cfg_map = match indicator_config.take() {
+            Some(Value::Object(m)) => m,
+            Some(_) => {
+                return Err(
+                    "Indicator config JSON must be an object to enable the risk distributor."
+                        .to_string(),
+                )
+            }
+            None => serde_json::Map::new(),
+        };
+        cfg_map.insert("risk_distribution".to_string(), Value::Object(rd));
         indicator_config = Some(Value::Object(cfg_map));
     }
 
@@ -6077,7 +6767,7 @@ fn advanced_trend_payload() -> String {
   "data_timeframe": "5m",
   "max_candles": 17520,
   "bot": {
-    "name": "Trend bot — preset",
+    "name": "DOGEUSDT trend-follow",
     "broker": "binance_spot",
     "watchlist": ["DOGEUSDT"],
     "only_best_signal": false,
@@ -6153,7 +6843,7 @@ fn advanced_swing_payload() -> String {
   "data_timeframe": "5m",
   "max_candles": 17520,
   "bot": {
-    "name": "Swing bot — preset",
+    "name": "SOLUSDT adaptive",
     "broker": "binance_spot",
     "watchlist": ["SOLUSDT"],
     "only_best_signal": false,
@@ -6228,7 +6918,7 @@ fn advanced_scalping_payload() -> String {
   "data_timeframe": "5m",
   "max_candles": 17520,
   "bot": {
-    "name": "Scalping bot — preset",
+    "name": "LINKUSDT trend-follow",
     "broker": "binance_spot",
     "watchlist": ["LINKUSDT"],
     "only_best_signal": false,
@@ -6303,7 +6993,7 @@ fn advanced_example_payload() -> String {
   "data_timeframe": "5m",
   "max_candles": 17520,
   "bot": {
-    "name": "Example bot — preset",
+    "name": "AVAXUSDT mean-reversion",
     "broker": "binance_spot",
     "watchlist": ["AVAXUSDT"],
     "only_best_signal": false,
@@ -6476,7 +7166,7 @@ fn parse_csv_list(input: &str) -> Option<Vec<String>> {
 
 #[cfg(test)]
 mod tests {
-    use super::should_use_advanced_payload;
+    use super::*;
 
     #[test]
     fn advanced_payload_is_used_when_non_empty() {
@@ -6489,5 +7179,89 @@ mod tests {
         assert!(!should_use_advanced_payload("   "));
         assert!(!should_use_advanced_payload("{}"));
         assert!(!should_use_advanced_payload("  {}  "));
+    }
+
+    fn form_of(raw: &str) -> BotFormState {
+        let v: Value = serde_json::from_str(raw).expect("preset is valid JSON");
+        let mut f = BotFormState::default();
+        apply_payload_to_form(&mut f, &v);
+        f
+    }
+
+    /// The sync effect compares the box and the form-mirror through
+    /// `apply_payload_to_form`. For a preset to be preserved (not flattened) and
+    /// for the effect to terminate, `apply(build(apply(preset))) == apply(preset)`
+    /// must hold. This proves that round-trip identity for every shipped preset.
+    #[test]
+    fn presets_round_trip_through_form_without_drift() {
+        for raw in [
+            advanced_trend_payload(),
+            advanced_swing_payload(),
+            advanced_scalping_payload(),
+            advanced_example_payload(),
+        ] {
+            let from_preset = form_of(&raw);
+            let rebuilt = bot_payload_from_form_or_default(&from_preset);
+            let mut from_rebuilt = BotFormState::default();
+            apply_payload_to_form(&mut from_rebuilt, &rebuilt);
+            assert_eq!(
+                from_preset, from_rebuilt,
+                "preset did not round-trip: {raw}"
+            );
+        }
+    }
+
+    /// The preset's pair must actually reach the form (the original bug: a preset
+    /// loaded a symbol the form never saw).
+    #[test]
+    fn presets_carry_their_symbol_into_the_form() {
+        assert_eq!(form_of(&advanced_trend_payload()).symbol, "DOGEUSDT");
+        assert_eq!(form_of(&advanced_swing_payload()).symbol, "SOLUSDT");
+        assert_eq!(form_of(&advanced_scalping_payload()).symbol, "LINKUSDT");
+        assert_eq!(form_of(&advanced_example_payload()).symbol, "AVAXUSDT");
+    }
+
+    /// Indicator keys with no dedicated form field must survive in the blob, and
+    /// the dedicated ones must land in their fields.
+    #[test]
+    fn preset_indicator_config_splits_correctly() {
+        let f = form_of(&advanced_trend_payload());
+        assert_eq!(f.strategy_mode, "trend_follow");
+        assert_eq!(f.timeframe, "1h");
+        // macd_signal / adx_period / bollinger_stddev have no form field → blob.
+        let blob: Value = serde_json::from_str(&f.indicator_config)
+            .expect("blob is valid JSON");
+        assert!(blob.get("macd_signal").is_some());
+        assert!(blob.get("bollinger_stddev").is_some());
+        // dedicated keys must NOT remain in the blob (they own form fields).
+        assert!(blob.get("strategy_mode").is_none());
+        assert!(blob.get("rsi_period").is_none());
+    }
+
+    /// The invariant the sync effect actually relies on: normalising a form
+    /// through JSON and back is *idempotent*. The effect compares both the box
+    /// and the form-mirror through `apply_payload_to_form`, so it only needs the
+    /// SECOND pass to be a fixed point (the first pass may canonicalise number
+    /// formatting, e.g. "1.0" → "1"). Idempotency here guarantees the effect
+    /// converges and never rewrites the box in a loop.
+    #[test]
+    fn form_normalisation_is_idempotent() {
+        let normalise = |f: &BotFormState| -> BotFormState {
+            let mut out = BotFormState::default();
+            apply_payload_to_form(&mut out, &bot_payload_from_form_or_default(f));
+            out
+        };
+        let mut f = BotFormState::default();
+        f.name = "My ETH bot".to_string();
+        f.broker = "binance_spot".to_string();
+        f.symbol = "ETHUSDT".to_string();
+        f.quantity = "100".to_string();
+        f.timeframe = "1h".to_string();
+        f.strategy_mode = "adaptive".to_string();
+        f.rsi_period = "14".to_string();
+
+        let once = normalise(&f);
+        let twice = normalise(&once);
+        assert_eq!(once, twice, "normalisation must reach a fixed point");
     }
 }

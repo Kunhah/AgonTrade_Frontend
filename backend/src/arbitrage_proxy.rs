@@ -26,6 +26,23 @@ use reqwest::Client;
 
 use crate::extract_auth_token;
 
+/// Whether the arbitrage module is locked off for all clients.
+///
+/// For contractual reasons we cannot expose the arbitrage module to clients
+/// yet, so this defaults to **locked**. Every `/api/arbitrage/*` call is
+/// rejected with `403` before the container is ever dialed. To re-enable the
+/// module (e.g. once the contract clears), set `ARBITRAGE_MODULE_LOCKED=false`
+/// (or `0`) in the environment.
+fn arbitrage_module_locked() -> bool {
+    std::env::var("ARBITRAGE_MODULE_LOCKED")
+        .map(|v| {
+            let v = v.trim();
+            // Anything explicitly falsy unlocks; otherwise stay locked (fail-safe).
+            !(v == "0" || v.eq_ignore_ascii_case("false") || v.eq_ignore_ascii_case("no"))
+        })
+        .unwrap_or(true)
+}
+
 /// Base URL of the arbitrage container. Defaults to the in-network service name
 /// used by `docker-compose.dokploy.yml`.
 fn arbitrage_base_url() -> String {
@@ -60,6 +77,20 @@ pub async fn proxy(
     headers: HeaderMap,
     body: Bytes,
 ) -> Response {
+    // Arbitrage is gated off for clients (contractual). When locked, reject
+    // every call here — this is the single chokepoint all browser arbitrage
+    // traffic flows through, so the container is never reachable from clients.
+    if arbitrage_module_locked() {
+        return (
+            StatusCode::FORBIDDEN,
+            axum::Json(serde_json::json!({
+                "error": "arbitrage_locked",
+                "message": "The arbitrage module is not available."
+            })),
+        )
+            .into_response();
+    }
+
     // Every arbitrage endpoint requires the EpochalQuant session; surface a 401
     // before we ever dial the container.
     let token = match extract_auth_token(&headers) {

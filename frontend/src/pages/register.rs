@@ -44,6 +44,7 @@ pub fn RegisterPage(lang: Language) -> Element {
     let mut selected_billing = use_signal(initial_selected_billing);
     let mut selected_payment_method = use_signal(initial_selected_payment_method);
     let mut accept_legal = use_signal(|| false);
+    let mut accept_disclaimer = use_signal(|| false);
     let mut captcha_token = use_signal(|| Option::<String>::None);
     let affiliate = use_signal(affiliate_from_query);
     let status_message = use_signal(|| Option::<String>::None);
@@ -173,6 +174,7 @@ pub fn RegisterPage(lang: Language) -> Element {
             debug_trace,
             loading,
             accept_legal,
+            accept_disclaimer,
             captcha_token,
             language
         ];
@@ -235,6 +237,21 @@ pub fn RegisterPage(lang: Language) -> Element {
                         .await;
                     });
                     error_message.set(Some(t(language, "register.legal.error").to_string()));
+                    return;
+                }
+                if !*accept_disclaimer.read() {
+                    log_register("register:validation_error disclaimer_not_accepted");
+                    debug_trace.set("validation_error: disclaimer_not_accepted".to_string());
+                    spawn_local(async move {
+                        send_frontend_log(
+                            "register",
+                            "warn",
+                            "validation_error",
+                            Some("disclaimer_not_accepted".to_string()),
+                        )
+                        .await;
+                    });
+                    error_message.set(Some(t(language, "register.disclaimer.error").to_string()));
                     return;
                 }
                 let captcha_value = captcha_token.read().clone();
@@ -596,7 +613,6 @@ pub fn RegisterPage(lang: Language) -> Element {
                                                 onchange: move |evt| selected_payment_method.set(evt.value()),
                                                 option { value: "stripe", { t(language, "register.payment.stripe") } }
                                                 option { value: "crypto", { t(language, "register.payment.crypto") } }
-                                                option { value: "performance", { t(language, "register.payment.performance") } }
                                             }
                                         }
                                     }
@@ -627,6 +643,21 @@ pub fn RegisterPage(lang: Language) -> Element {
                                                     { t(language, "register.legal.privacy") }
                                                 }
                                                 { t(language, "register.legal.suffix") }
+                                            }
+                                        }
+                                    }
+                                    div { class: "form-group", style: "margin-top: 0.25rem;",
+                                        label { class: "form-label", style: "display: flex; align-items: center; gap: 0.6rem;" ,
+                                            input {
+                                                r#type: "checkbox",
+                                                checked: *accept_disclaimer.read(),
+                                                oninput: move |_| {
+                                                    let current = *accept_disclaimer.read();
+                                                    accept_disclaimer.set(!current);
+                                                },
+                                            }
+                                            span { style: "color: var(--text-muted); font-size: 0.95rem;",
+                                                { t(language, "register.disclaimer") }
                                             }
                                         }
                                     }
@@ -773,7 +804,13 @@ fn register_success_redirect(
 }
 
 fn register_tier_options() -> Vec<RegisterTierOption> {
+    // Contact-sales tiers (Enterprise) have no self-serve checkout — they are
+    // shown on the public pricing page with a "Contact sales" CTA, but must not
+    // appear as a selectable plan in the signup flow.
     pricing_tiers()
+        .into_iter()
+        .filter(|tier| !tier.contact_sales)
+        .collect()
 }
 
 fn selected_plan_name(language: Language, selected_tier: &str, options: &[RegisterTierOption]) -> &'static str {
@@ -839,7 +876,9 @@ fn initial_selected_payment_method() -> String {
             "card" | "link" | "paypal" | "wallet" => "stripe".to_string(),
             other => other.to_string(),
         })
-        .filter(|value| matches!(value.as_str(), "stripe" | "crypto" | "performance"))
+        // "performance" (profit-share billing) intentionally omitted — the SaaS-only
+        // billing positioning means signup no longer offers profit-tied payment.
+        .filter(|value| matches!(value.as_str(), "stripe" | "crypto"))
         .unwrap_or_else(|| "stripe".to_string())
 }
 

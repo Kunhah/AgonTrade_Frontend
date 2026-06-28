@@ -1,14 +1,21 @@
 use dioxus::prelude::*;
 
+use crate::i18n::{t, Language};
+
 #[component]
 pub fn BeginnerExplain(
+    lang: Language,
     label: String,
     body: String,
     #[props(default = false)] start_open: bool,
 ) -> Element {
     let mut open = use_signal(|| start_open);
     let is_open = *open.read();
-    let toggle_label = if is_open { "Hide explanation" } else { "What does this mean?" };
+    let toggle_label = if is_open {
+        t(lang, "beginner_explain.toggle_close")
+    } else {
+        t(lang, "beginner_explain.toggle_open")
+    };
     let icon = if is_open { "−" } else { "?" };
     rsx! {
         div { class: "eq-explain",

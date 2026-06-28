@@ -40,6 +40,14 @@ impl AffiliateCommissionConfig {
     }
 }
 
+/// Split a payment across the affiliate chain and record each tier's payout.
+///
+/// `amount_cents` MUST be the net amount the customer actually paid — i.e.
+/// post-discount/coupon and pre-tax — never the list price. Callers derive it
+/// from the provider invoice (`amount_paid - tax`), so any coupon the customer
+/// redeemed already reduces the affiliate's cut proportionally. The commission
+/// is `amount_cents * tier_percent / 100`, so a discounted charge yields a
+/// correspondingly smaller payout.
 pub async fn record_affiliate_commissions(
     affiliate_service: &AffiliateService,
     primary_affiliate: Option<String>,

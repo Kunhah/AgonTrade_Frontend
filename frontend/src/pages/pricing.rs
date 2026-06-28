@@ -89,11 +89,20 @@ pub fn PricingPage(lang: Language) -> Element {
                                     }
                                 }
                             }
-                            Link {
-                                class: if tier.featured { "btn btn-primary-custom" } else { "btn btn-outline-custom" },
-                                style: "margin-top: auto;",
-                                to: Route::RegisterRoute { lang: language },
-                                { t(language, "pricing.cta.start") }
+                            if tier.contact_sales {
+                                Link {
+                                    class: "btn btn-primary-custom",
+                                    style: "margin-top: auto;",
+                                    to: Route::BusinessRequestRoute { lang: language },
+                                    { t(language, "pricing.cta.contact_sales") }
+                                }
+                            } else {
+                                Link {
+                                    class: if tier.featured { "btn btn-primary-custom" } else { "btn btn-outline-custom" },
+                                    style: "margin-top: auto;",
+                                    to: Route::RegisterRoute { lang: language },
+                                    { t(language, "pricing.cta.start") }
+                                }
                             }
                         }
                     }

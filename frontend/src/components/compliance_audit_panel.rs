@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::app::VAULT_API_PREFIX;
-use crate::i18n::Language;
+use crate::i18n::{t, Language};
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
 
@@ -134,8 +134,6 @@ fn severity_style(severity: &str) -> &'static str {
 
 #[component]
 pub fn ComplianceAuditPanel(lang: Language) -> Element {
-    let _ = lang; // English-only admin surface; kept for signature parity.
-
     let mut f_category = use_signal(|| "all".to_string());
     let mut f_event_type = use_signal(String::new);
     let mut f_source = use_signal(|| "all".to_string());
@@ -190,24 +188,35 @@ pub fn ComplianceAuditPanel(lang: Language) -> Element {
             use wasm_bindgen_futures::spawn_local;
             let mut verify_status = verify_status;
             spawn_local(async move {
-                verify_status.set(Some("Verifying hash chain...".to_string()));
+                verify_status.set(Some(t(lang, "compliance_audit.verifying").to_string()));
                 let url = format!("{}/compliance/audit/verify", VAULT_API_PREFIX);
                 match grpc_json::<ChainVerification>("GET", &url, None).await {
                     Ok(v) => {
                         let msg = if !v.enabled {
-                            "Hash chain is disabled (set AUDIT_HASH_CHAIN to enable tamper-evidence).".to_string()
+                            t(lang, "compliance_audit.chain_disabled").to_string()
                         } else if v.ok {
-                            format!("Chain intact — {} rows verified.", v.checked)
+                            format!(
+                                "{} {} {}",
+                                t(lang, "compliance_audit.chain_intact_prefix"),
+                                v.checked,
+                                t(lang, "compliance_audit.chain_intact_suffix")
+                            )
                         } else {
                             format!(
-                                "CHAIN BROKEN at row id {} after {} good rows — possible tampering.",
+                                "{} {} {} {} {}",
+                                t(lang, "compliance_audit.chain_broken_prefix"),
                                 v.first_bad_id.unwrap_or(-1),
-                                v.checked
+                                t(lang, "compliance_audit.chain_broken_mid"),
+                                v.checked,
+                                t(lang, "compliance_audit.chain_broken_suffix")
                             )
                         };
                         verify_status.set(Some(msg));
                     }
-                    Err(e) => verify_status.set(Some(format!("Verify failed: {e}"))),
+                    Err(e) => verify_status.set(Some(format!(
+                        "{} {e}",
+                        t(lang, "compliance_audit.verify_failed")
+                    ))),
                 }
             });
         }
@@ -237,42 +246,42 @@ pub fn ComplianceAuditPanel(lang: Language) -> Element {
             id: "compliance-audit",
             style: "background: linear-gradient(160deg, rgba(7,16,24,0.98), rgba(16,24,34,0.95)); padding: 1.1rem; border: 1px solid rgba(45,212,191,0.14); margin-top: 1rem; box-shadow: 0 18px 40px rgba(0,0,0,0.18);",
 
-            h3 { style: "color: var(--accent-green); margin: 0 0 0.35rem;", "Compliance audit log" }
+            h3 { style: "color: var(--accent-green); margin: 0 0 0.35rem;", { t(lang, "compliance_audit.heading") } }
             p { style: "color: var(--text-muted); margin: 0 0 1rem; font-size: 0.9rem;",
-                "Cross-service compliance trail (auth, admin, payments, credentials, GDPR, plus Bot money-movement events). Filter, export to CSV for auditors, and verify the tamper-evidence hash chain."
+                { t(lang, "compliance_audit.intro") }
             }
 
             // Filters
             div { style: "display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.75rem; margin-bottom: 0.85rem;",
                 label { style: "font-size: 0.85rem; color: var(--text-muted);",
-                    "Category"
+                    { t(lang, "compliance_audit.category") }
                     select {
                         class: "form-control", style: "margin-top: 0.3rem;",
                         value: "{f_category}",
                         onchange: move |e| f_category.set(e.value()),
-                        option { value: "all", "All" }
-                        option { value: "auth", "Auth" }
-                        option { value: "admin", "Admin" }
-                        option { value: "payment", "Payment" }
-                        option { value: "subscription", "Subscription" }
-                        option { value: "credential", "Credential" }
-                        option { value: "gdpr", "GDPR" }
-                        option { value: "financial", "Financial (Bot)" }
+                        option { value: "all", { t(lang, "compliance_audit.opt_all") } }
+                        option { value: "auth", { t(lang, "compliance_audit.cat_auth") } }
+                        option { value: "admin", { t(lang, "compliance_audit.cat_admin") } }
+                        option { value: "payment", { t(lang, "compliance_audit.cat_payment") } }
+                        option { value: "subscription", { t(lang, "compliance_audit.cat_subscription") } }
+                        option { value: "credential", { t(lang, "compliance_audit.cat_credential") } }
+                        option { value: "gdpr", { t(lang, "compliance_audit.cat_gdpr") } }
+                        option { value: "financial", { t(lang, "compliance_audit.cat_financial") } }
                     }
                 }
                 label { style: "font-size: 0.85rem; color: var(--text-muted);",
-                    "Source"
+                    { t(lang, "compliance_audit.source") }
                     select {
                         class: "form-control", style: "margin-top: 0.3rem;",
                         value: "{f_source}",
                         onchange: move |e| f_source.set(e.value()),
-                        option { value: "all", "All" }
-                        option { value: "frontend", "Frontend" }
-                        option { value: "bot", "Bot" }
+                        option { value: "all", { t(lang, "compliance_audit.opt_all") } }
+                        option { value: "frontend", { t(lang, "compliance_audit.src_frontend") } }
+                        option { value: "bot", { t(lang, "compliance_audit.src_bot") } }
                     }
                 }
                 label { style: "font-size: 0.85rem; color: var(--text-muted);",
-                    "Event type"
+                    { t(lang, "compliance_audit.event_type") }
                     input {
                         r#type: "text", class: "form-control", style: "margin-top: 0.3rem;",
                         placeholder: "credential_revealed",
@@ -281,7 +290,7 @@ pub fn ComplianceAuditPanel(lang: Language) -> Element {
                     }
                 }
                 label { style: "font-size: 0.85rem; color: var(--text-muted);",
-                    "Limit"
+                    { t(lang, "compliance_audit.limit") }
                     input {
                         r#type: "number", min: "1", max: "10000",
                         class: "form-control", style: "margin-top: 0.3rem;",
@@ -297,22 +306,24 @@ pub fn ComplianceAuditPanel(lang: Language) -> Element {
                     style: "padding: 0.5rem 1.2rem;",
                     disabled: *loading.read(),
                     onclick: load,
-                    if *loading.read() { "Loading..." } else { "Load events" }
+                    if *loading.read() { { t(lang, "compliance_audit.loading") } } else { { t(lang, "compliance_audit.load_events") } }
                 }
                 a {
                     class: "btn btn-outline-custom",
                     style: "padding: 0.5rem 1.2rem;",
                     href: "{export_href}",
-                    "Export CSV"
+                    { t(lang, "compliance_audit.export_csv") }
                 }
                 button {
                     class: "btn btn-outline-custom",
                     style: "padding: 0.5rem 1.2rem;",
                     onclick: verify,
-                    "Verify hash chain"
+                    { t(lang, "compliance_audit.verify_btn") }
                 }
                 if count_val > 0 {
-                    span { style: "color: var(--text-muted); font-size: 0.85rem;", "{count_val} event(s)" }
+                    span { style: "color: var(--text-muted); font-size: 0.85rem;",
+                        { format!("{} {}", count_val, t(lang, "compliance_audit.events_suffix")) }
+                    }
                 }
             }
 
@@ -324,20 +335,20 @@ pub fn ComplianceAuditPanel(lang: Language) -> Element {
             }
 
             if view_rows.is_empty() {
-                p { style: "color: var(--text-muted); margin: 0;", "No events loaded yet — set filters and choose “Load events”." }
+                p { style: "color: var(--text-muted); margin: 0;", { t(lang, "compliance_audit.empty") } }
             } else {
                 div { style: "overflow-x: auto;",
                     table { class: "table table-dark table-striped", style: "margin: 0; font-size: 0.82rem;",
                         thead {
                             tr {
-                                th { "Time (UTC)" }
-                                th { "Source" }
-                                th { "Severity" }
-                                th { "Category" }
-                                th { "Event" }
-                                th { "Actor" }
-                                th { "Target" }
-                                th { "Detail" }
+                                th { { t(lang, "compliance_audit.th_time") } }
+                                th { { t(lang, "compliance_audit.th_source") } }
+                                th { { t(lang, "compliance_audit.th_severity") } }
+                                th { { t(lang, "compliance_audit.th_category") } }
+                                th { { t(lang, "compliance_audit.th_event") } }
+                                th { { t(lang, "compliance_audit.th_actor") } }
+                                th { { t(lang, "compliance_audit.th_target") } }
+                                th { { t(lang, "compliance_audit.th_detail") } }
                             }
                         }
                         tbody {

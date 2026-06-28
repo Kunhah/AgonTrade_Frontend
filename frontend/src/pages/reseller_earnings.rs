@@ -3,6 +3,9 @@ use dioxus::prelude::*;
 use dioxus_router::Link;
 
 use crate::app::Route;
+use crate::components::charts::{
+    DonutChartSvg, DonutSlice, FunnelSvg, FunnelStage, LineChartSvg,
+};
 use crate::i18n::Language;
 
 #[cfg(target_arch = "wasm32")]
@@ -80,8 +83,139 @@ struct PayoutRecord {
     tx_ref: Option<String>,
 }
 
+// ---------------------------------------------------------------------------
+// Analytics (/api/reseller/me/analytics) — sales funnel + monthly trend.
+// ---------------------------------------------------------------------------
+
+#[cfg(target_arch = "wasm32")]
+#[derive(Clone, Debug, Default, Deserialize)]
+struct PartnerAnalytics {
+    #[serde(default)]
+    totals: PartnerTotals,
+    #[serde(default)]
+    monthly: Vec<PartnerMonthly>,
+    #[serde(default)]
+    tier_breakdown: Vec<PartnerTier>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+#[derive(Clone, Debug, Default)]
+struct PartnerAnalytics {
+    totals: PartnerTotals,
+    monthly: Vec<PartnerMonthly>,
+    tier_breakdown: Vec<PartnerTier>,
+}
+
+#[cfg_attr(target_arch = "wasm32", derive(Deserialize))]
+#[derive(Clone, Debug, Default)]
+struct PartnerTotals {
+    #[cfg_attr(target_arch = "wasm32", serde(default))]
+    signups: i64,
+    #[cfg_attr(target_arch = "wasm32", serde(default))]
+    conversions: i64,
+    #[cfg_attr(target_arch = "wasm32", serde(default))]
+    active_subscriptions: i64,
+    #[cfg_attr(target_arch = "wasm32", serde(default))]
+    conversion_rate: f64,
+    #[cfg_attr(target_arch = "wasm32", serde(default))]
+    revenue_cents: i64,
+}
+
+#[cfg_attr(target_arch = "wasm32", derive(Deserialize))]
+#[derive(Clone, Debug, Default)]
+struct PartnerMonthly {
+    #[cfg_attr(target_arch = "wasm32", serde(default))]
+    month: String,
+    #[cfg_attr(target_arch = "wasm32", serde(default))]
+    signups: i64,
+    #[cfg_attr(target_arch = "wasm32", serde(default))]
+    conversions: i64,
+}
+
+#[cfg_attr(target_arch = "wasm32", derive(Deserialize))]
+#[derive(Clone, Debug, Default)]
+struct PartnerTier {
+    #[cfg_attr(target_arch = "wasm32", serde(default))]
+    tier: i32,
+    #[cfg_attr(target_arch = "wasm32", serde(default))]
+    label: String,
+    #[cfg_attr(target_arch = "wasm32", serde(default))]
+    customers: i64,
+}
+
 fn t(lang: Language, key: &'static str) -> &'static str {
-    let _ = lang;
+    match lang {
+        Language::PtBr => match key {
+            "page.title" => "Ganhos de revendedor",
+            "page.subtitle" => "Seus repasses de revendedor, saldo e histórico de saques.",
+            "balance.lifetime" => "Total acumulado",
+            "balance.available" => "Disponível para saque",
+            "balance.pending" => "Saque pendente",
+            "balance.paid" => "Pago",
+            "balance.min_note" => "Saque mínimo:",
+            "balance.empty" => "Nenhum repasse de revendedor registrado ainda — feche sua primeira venda para começar a ganhar.",
+            "withdraw.title" => "Solicitar um saque",
+            "withdraw.amount" => "Valor (USD)",
+            "withdraw.method" => "Método",
+            "withdraw.method.crypto" => "Carteira de cripto",
+            "withdraw.method.stripe" => "Stripe Connect",
+            "withdraw.wallet" => "Endereço da carteira",
+            "withdraw.network" => "Rede (opcional, ex.: ethereum, polygon)",
+            "withdraw.stripe" => "ID da conta Stripe (acct_…)",
+            "withdraw.notes" => "Observações (opcional)",
+            "withdraw.submit" => "Solicitar saque",
+            "withdraw.submitting" => "Enviando...",
+            "withdraw.success" => "Saque solicitado. Vamos analisar e processar em breve.",
+            "withdraw.locked" => "Entre como revendedor aprovado para solicitar um saque.",
+            "history.title" => "Histórico de saques",
+            "history.amount" => "Valor",
+            "history.method" => "Método",
+            "history.destination" => "Destino",
+            "history.status" => "Status",
+            "history.requested" => "Solicitado",
+            "history.processed" => "Processado",
+            "history.empty" => "Nenhuma solicitação de saque ainda.",
+            "back" => "Voltar para a página de revendedor",
+            _ => en(key),
+        },
+        Language::Es => match key {
+            "page.title" => "Ganancias de revendedor",
+            "page.subtitle" => "Tus pagos de revendedor, saldo e historial de retiros.",
+            "balance.lifetime" => "Total acumulado",
+            "balance.available" => "Disponible para retirar",
+            "balance.pending" => "Retiro pendiente",
+            "balance.paid" => "Pagado",
+            "balance.min_note" => "Retiro mínimo:",
+            "balance.empty" => "Aún no hay pagos de revendedor registrados — cierra tu primera venta para empezar a ganar.",
+            "withdraw.title" => "Solicitar un retiro",
+            "withdraw.amount" => "Importe (USD)",
+            "withdraw.method" => "Método",
+            "withdraw.method.crypto" => "Billetera cripto",
+            "withdraw.method.stripe" => "Stripe Connect",
+            "withdraw.wallet" => "Dirección de la billetera",
+            "withdraw.network" => "Red (opcional, p. ej. ethereum, polygon)",
+            "withdraw.stripe" => "ID de cuenta de Stripe (acct_…)",
+            "withdraw.notes" => "Notas (opcional)",
+            "withdraw.submit" => "Solicitar retiro",
+            "withdraw.submitting" => "Enviando...",
+            "withdraw.success" => "Retiro solicitado. Lo revisaremos y procesaremos en breve.",
+            "withdraw.locked" => "Inicia sesión como revendedor aprobado para solicitar un retiro.",
+            "history.title" => "Historial de retiros",
+            "history.amount" => "Importe",
+            "history.method" => "Método",
+            "history.destination" => "Destino",
+            "history.status" => "Estado",
+            "history.requested" => "Solicitado",
+            "history.processed" => "Procesado",
+            "history.empty" => "Aún no hay solicitudes de retiro.",
+            "back" => "Volver a la página de revendedor",
+            _ => en(key),
+        },
+        Language::EnUs => en(key),
+    }
+}
+
+fn en(key: &'static str) -> &'static str {
     match key {
         "page.title" => "Reseller earnings",
         "page.subtitle" => "Your reseller payouts, balance, and withdrawal history.",
@@ -122,6 +256,7 @@ pub fn ResellerEarningsPage(lang: Language) -> Element {
     let language = lang;
     let balance = use_signal(BalanceSummary::default);
     let history = use_signal(Vec::<PayoutRecord>::new);
+    let analytics = use_signal(|| Option::<PartnerAnalytics>::None);
     let amount_input = use_signal(String::new);
     let method = use_signal(|| "crypto".to_string());
     let wallet_input = use_signal(String::new);
@@ -136,7 +271,7 @@ pub fn ResellerEarningsPage(lang: Language) -> Element {
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![balance, history, signed_in];
+            to_owned![balance, history, signed_in, analytics];
             move || {
                 spawn_local(async move {
                     if let Ok(b) = fetch_balance().await {
@@ -145,6 +280,9 @@ pub fn ResellerEarningsPage(lang: Language) -> Element {
                     }
                     if let Ok(h) = fetch_history().await {
                         history.set(h);
+                    }
+                    if let Ok(a) = fetch_analytics().await {
+                        analytics.set(Some(a));
                     }
                 });
             }
@@ -230,6 +368,7 @@ pub fn ResellerEarningsPage(lang: Language) -> Element {
     let history_rows = history.read().clone();
     let method_value = method.read().clone();
     let signed = *signed_in.read();
+    let analytics_data = analytics.read().clone();
 
     rsx! {
         div { class: "reseller-page gradient-bg",
@@ -261,6 +400,10 @@ pub fn ResellerEarningsPage(lang: Language) -> Element {
                         }
                     }
                 }
+            }
+
+            if let Some(a) = analytics_data.clone() {
+                { partner_analytics_section(&a) }
             }
 
             section { class: "affiliate-section reveal-on-scroll",
@@ -401,6 +544,68 @@ pub fn ResellerEarningsPage(lang: Language) -> Element {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// Renders the reseller analytics block: monthly signups + conversions line
+/// charts, a signup -> conversion -> active-subs funnel, a tier donut, and
+/// conversion-rate / revenue tiles.
+fn partner_analytics_section(a: &PartnerAnalytics) -> Element {
+    let signup_pts: Vec<(f64, f64)> = a
+        .monthly
+        .iter()
+        .enumerate()
+        .map(|(i, m)| (i as f64, m.signups as f64))
+        .collect();
+    let conv_pts: Vec<(f64, f64)> = a
+        .monthly
+        .iter()
+        .enumerate()
+        .map(|(i, m)| (i as f64, m.conversions as f64))
+        .collect();
+    let funnel = vec![
+        FunnelStage { label: "Signups".to_string(), value: a.totals.signups as f64 },
+        FunnelStage { label: "Conversions".to_string(), value: a.totals.conversions as f64 },
+        FunnelStage { label: "Active subs".to_string(), value: a.totals.active_subscriptions as f64 },
+    ];
+    let slices: Vec<DonutSlice> = a
+        .tier_breakdown
+        .iter()
+        .map(|t| DonutSlice {
+            label: if t.label.is_empty() { format!("Tier {}", t.tier) } else { t.label.clone() },
+            value: t.customers as f64,
+            color: None,
+        })
+        .collect();
+    let total_customers: i64 = a.tier_breakdown.iter().map(|t| t.customers).sum();
+    let conv_pct = format!("{:.1}%", a.totals.conversion_rate * 100.0);
+    let revenue = format_cents(a.totals.revenue_cents);
+
+    rsx! {
+        section { class: "affiliate-section reveal-on-scroll",
+            div { class: "container",
+                div { class: "affiliate-section-title",
+                    h2 { "Analytics" }
+                    p { "Signups, conversions, and revenue from your reseller link." }
+                }
+                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; margin-bottom: 1rem;",
+                    div { class: "glass-card", style: "padding: 1rem 1.2rem; border-radius: 14px; border-left: 4px solid #10b981;",
+                        div { style: "color: var(--text-muted); font-size: 0.85rem;", "Conversion rate" }
+                        div { style: "color: var(--text-light); font-weight: 700; font-size: 1.6rem; margin-top: 0.3rem;", "{conv_pct}" }
+                    }
+                    div { class: "glass-card", style: "padding: 1rem 1.2rem; border-radius: 14px; border-left: 4px solid #3b82f6;",
+                        div { style: "color: var(--text-muted); font-size: 0.85rem;", "Attributed revenue" }
+                        div { style: "color: var(--text-light); font-weight: 700; font-size: 1.6rem; margin-top: 0.3rem;", "{revenue}" }
+                    }
+                }
+                div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0.85rem;",
+                    LineChartSvg { points: signup_pts, title: Some("Monthly signups".to_string()), color: Some("#3b82f6".to_string()), height: Some(200), fill_area: Some(true) }
+                    LineChartSvg { points: conv_pts, title: Some("Monthly conversions".to_string()), color: None, height: Some(200), fill_area: Some(true) }
+                    FunnelSvg { stages: funnel, title: Some("Sales funnel".to_string()), height: Some(180) }
+                    DonutChartSvg { slices: slices, title: Some("Customers by tier".to_string()), center_label: Some(format!("{}", total_customers)), height: Some(220) }
                 }
             }
         }
@@ -558,6 +763,13 @@ async fn fetch_balance() -> Result<BalanceSummary, String> {
 #[cfg(target_arch = "wasm32")]
 async fn fetch_history() -> Result<Vec<PayoutRecord>, String> {
     grpc_json("GET", "/api/reseller/payouts/history", None)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_analytics() -> Result<PartnerAnalytics, String> {
+    grpc_json("GET", "/api/reseller/me/analytics", None)
         .await
         .map_err(|e| e.to_string())
 }

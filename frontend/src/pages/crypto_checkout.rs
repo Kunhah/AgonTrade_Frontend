@@ -120,20 +120,20 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
             div { class: "row justify-content-center",
                 div { class: "col-lg-8",
 
-                    h1 { class: "mb-3", "Crypto payment" }
-                    p { class: "text-muted", "Invoice: {invoice_id}" }
+                    h1 { class: "mb-3", { t(language, "checkout.title") } }
+                    p { class: "text-muted", { format!("{} {}", t(language, "checkout.invoice_label"), invoice_id) } }
 
                     if let Some(inv) = invoice() {
                         div { class: "glass-card", style: "padding: 24px;",
 
-                            p { "Network: {inv.chain}" }
-                            p { "Token: {inv.token_symbol}" }
-                            p { "Amount: {inv.amount_display}" }
-                            p { "Recipient: {inv.recipient}" }
+                            p { { format!("{} {}", t(language, "checkout.network_label"), inv.chain) } }
+                            p { { format!("{} {}", t(language, "checkout.token_label"), inv.token_symbol) } }
+                            p { { format!("{} {}", t(language, "checkout.amount_label"), inv.amount_display) } }
+                            p { { format!("{} {}", t(language, "checkout.recipient_label"), inv.recipient) } }
 
                             if time_left() > 0 {
                                 p { class: "text-warning",
-                                    "Expires in: {time_left()} seconds"
+                                    { format!("{} {} {}", t(language, "checkout.expires_in"), time_left(), t(language, "checkout.seconds_suffix")) }
                                 }
                             }
 
@@ -147,7 +147,7 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
                                             a {
                                                 class: "btn btn-primary-custom",
                                                 href: "{payment_uri}",
-                                                "Open in wallet"
+                                                { t(language, "checkout.open_in_wallet") }
                                             }
 
                                             button {
@@ -155,7 +155,7 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
                                                 onclick: move |_| {
                                                     let _ = copy_to_clipboard(&payment_uri_for_copy);
                                                 },
-                                                "Copy payment link"
+                                                { t(language, "checkout.copy_payment_link") }
                                             }
                                         }
 
@@ -181,7 +181,7 @@ pub fn CryptoCheckoutPage(lang: Language, invoice_id: String) -> Element {
 
                     div { class: "mt-4",
 
-                        h3 { "Status" }
+                        h3 { { t(language, "checkout.status_heading") } }
 
                         if status() == "awaiting_payment" {
                             div { class: "alert alert-info",

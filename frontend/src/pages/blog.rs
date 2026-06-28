@@ -525,12 +525,12 @@ pub fn BlogPage(lang: Language) -> Element {
         .len();
     let featured_snapshot = featured_post.clone().map(|post| {
         let featured_date = if post.date.is_empty() {
-            "Recent".to_string()
+            t(language, "blog.date_recent").to_string()
         } else {
             post.date.clone()
         };
         let featured_read = if post.read_time > 0 {
-            format!("• {} min read", post.read_time)
+            format!("• {} {}", post.read_time, t(language, "blog.min_read"))
         } else {
             "".to_string()
         };
@@ -547,38 +547,38 @@ pub fn BlogPage(lang: Language) -> Element {
                         div { class: "eq-blog-panel hero-main",
                             span { class: "eq-blog-kicker",
                                 i { class: "fa fa-line-chart" }
-                                "EpochalQuant Insights"
+                                { t(language, "blog.insights_kicker") }
                             }
                             h1 { class: "eq-blog-title", { t(language, "blog.title") } }
                             p { class: "eq-blog-copy", { t(language, "blog.subtitle") } }
                             div { class: "eq-blog-pill-row",
                                 span { class: "eq-blog-pill",
                                     i { class: "fa fa-rocket", style: "color: var(--accent-green);" }
-                                    "Automation-first strategies"
+                                    { t(language, "blog.pill.automation") }
                                 }
                                 span { class: "eq-blog-pill",
                                     i { class: "fa fa-shield", style: "color: var(--accent-green);" }
-                                    "Risk-aware research"
+                                    { t(language, "blog.pill.risk") }
                                 }
                                 span { class: "eq-blog-pill",
                                     i { class: "fa fa-area-chart", style: "color: var(--accent-green);" }
-                                    "Field notes from live systems"
+                                    { t(language, "blog.pill.field_notes") }
                                 }
                             }
                         }
                         div { class: "eq-blog-panel hero-side",
                             div {
-                                div { class: "eq-blog-side-label", "Editorial Desk" }
-                                div { class: "eq-blog-side-title", "A tighter stream of build notes, strategy breakdowns, and operating lessons" }
+                                div { class: "eq-blog-side-label", { t(language, "blog.side.editorial_label") } }
+                                div { class: "eq-blog-side-title", { t(language, "blog.side.editorial_title") } }
                                 p { class: "eq-blog-side-copy",
-                                    "Instead of generic market content, the blog now reads more like a working notebook for traders building with EpochalQuant."
+                                    { t(language, "blog.side.editorial_copy") }
                                 }
                             }
                             div {
-                                div { class: "eq-blog-side-label", "Next Up" }
-                                div { class: "eq-blog-side-title", "Composite momentum maps" }
+                                div { class: "eq-blog-side-label", { t(language, "blog.side.next_label") } }
+                                div { class: "eq-blog-side-title", { t(language, "blog.side.next_title") } }
                                 p { class: "eq-blog-side-copy",
-                                    "Infrastructure upgrades, signal quality notes, and selective postmortems from the trading desk."
+                                    { t(language, "blog.side.next_copy") }
                                 }
                             }
                             a {
@@ -593,15 +593,15 @@ pub fn BlogPage(lang: Language) -> Element {
                     div { class: "eq-blog-metrics",
                         div { class: "eq-blog-metric",
                             div { class: "eq-blog-metric-value", "{total_posts}" }
-                            div { class: "eq-blog-metric-label", "Published Reads" }
+                            div { class: "eq-blog-metric-label", { t(language, "blog.metric.published") } }
                         }
                         div { class: "eq-blog-metric",
                             div { class: "eq-blog-metric-value", "{unique_tags}" }
-                            div { class: "eq-blog-metric-label", "Research Tracks" }
+                            div { class: "eq-blog-metric-label", { t(language, "blog.metric.tracks") } }
                         }
                         div { class: "eq-blog-metric",
-                            div { class: "eq-blog-metric-value", "Weekly" }
-                            div { class: "eq-blog-metric-label", "Operator Cadence" }
+                            div { class: "eq-blog-metric-value", { t(language, "blog.metric.cadence_value") } }
+                            div { class: "eq-blog-metric-label", { t(language, "blog.metric.cadence_label") } }
                         }
                     }
 
@@ -609,22 +609,22 @@ pub fn BlogPage(lang: Language) -> Element {
                         if let Some((post, featured_date, featured_read)) = featured_snapshot.clone() {
                             div { class: "eq-blog-feature-rail",
                                 div { class: "eq-blog-feature-rail-item",
-                                    div { class: "eq-blog-feature-rail-label", "Lead Story" }
-                                    div { class: "eq-blog-feature-rail-value", "A deeper operator note pulled to the front of the desk." }
+                                    div { class: "eq-blog-feature-rail-label", { t(language, "blog.feature.lead_label") } }
+                                    div { class: "eq-blog-feature-rail-value", { t(language, "blog.feature.lead_value") } }
                                 }
                                 div { class: "eq-blog-feature-rail-item",
-                                    div { class: "eq-blog-feature-rail-label", "Date" }
+                                    div { class: "eq-blog-feature-rail-label", { t(language, "blog.feature.date_label") } }
                                     div { class: "eq-blog-feature-rail-value", "{featured_date}" }
                                 }
                                 div { class: "eq-blog-feature-rail-item",
-                                    div { class: "eq-blog-feature-rail-label", "Read Time" }
+                                    div { class: "eq-blog-feature-rail-label", { t(language, "blog.feature.read_label") } }
                                     div { class: "eq-blog-feature-rail-value",
-                                        if post.read_time > 0 { "{post.read_time} min" } else { "Fresh drop" }
+                                        if post.read_time > 0 { {format!("{} {}", post.read_time, t(language, "blog.min"))} } else { {t(language, "blog.feature.fresh")} }
                                     }
                                 }
                                 if !post.tags.is_empty() {
                                     div { class: "eq-blog-feature-rail-item",
-                                        div { class: "eq-blog-feature-rail-label", "Themes" }
+                                        div { class: "eq-blog-feature-rail-label", { t(language, "blog.feature.themes_label") } }
                                         div { class: "eq-blog-tag-row",
                                             for tag in post.tags.iter().take(3) {
                                                 span { class: "eq-blog-tag", "{tag}" }
@@ -656,7 +656,7 @@ pub fn BlogPage(lang: Language) -> Element {
                                     a {
                                         href: format!("/{}/blog/{}", language.as_path(), post.slug),
                                         class: "eq-blog-link",
-                                        "See strategy notes"
+                                        { t(language, "blog.feature.see_notes") }
                                         i { class: "fa fa-arrow-right" }
                                     }
                                 }
@@ -669,8 +669,8 @@ pub fn BlogPage(lang: Language) -> Element {
                         } else {
                             div { class: "eq-blog-feature-rail",
                                 div { class: "eq-blog-feature-rail-item",
-                                    div { class: "eq-blog-feature-rail-label", "Lead Story" }
-                                    div { class: "eq-blog-feature-rail-value", "EpochalQuant research updates" }
+                                    div { class: "eq-blog-feature-rail-label", { t(language, "blog.feature.lead_label") } }
+                                    div { class: "eq-blog-feature-rail-value", { t(language, "blog.feature.fallback_title") } }
                                 }
                             }
                             div { class: "eq-blog-feature-body",
@@ -678,9 +678,9 @@ pub fn BlogPage(lang: Language) -> Element {
                                     i { class: "fa fa-star" }
                                     { t(language, "blog.featured.badge") }
                                 }
-                                h2 { class: "eq-blog-feature-title", "EpochalQuant research updates" }
+                                h2 { class: "eq-blog-feature-title", { t(language, "blog.feature.fallback_title") } }
                                 p { class: "eq-blog-feature-copy",
-                                    "Insights, strategy notes, and infrastructure updates from the EpochalQuant team."
+                                    { t(language, "blog.feature.fallback_copy") }
                                 }
                             }
                             div { class: "eq-blog-feature-visual" }
@@ -689,25 +689,25 @@ pub fn BlogPage(lang: Language) -> Element {
 
                     div { class: "eq-blog-section-head",
                         div {
-                            div { class: "eq-blog-section-kicker", "Recent Dispatches" }
-                            div { class: "eq-blog-section-title", "From the research floor" }
+                            div { class: "eq-blog-section-kicker", { t(language, "blog.section.kicker") } }
+                            div { class: "eq-blog-section-title", { t(language, "blog.section.title") } }
                         }
                         p { class: "eq-blog-section-copy",
-                            "Sharper cards, tighter metadata, and a more deliberate reading rhythm make the archive feel less like a template and more like an internal publication."
+                            { t(language, "blog.section.copy") }
                         }
                     }
 
                     div { class: "eq-blog-post-grid",
                         {blog_posts.read().iter().map(|post| {
                             let date_label = if post.date.is_empty() {
-                                "Recent".to_string()
+                                t(language, "blog.date_recent").to_string()
                             } else {
                                 post.date.clone()
                             };
                             let read_label = if post.read_time > 0 {
-                                format!("{} min read", post.read_time)
+                                format!("{} {}", post.read_time, t(language, "blog.min_read"))
                             } else {
-                                "Fresh drop".to_string()
+                                t(language, "blog.feature.fresh").to_string()
                             };
                             rsx!(
                                 article { class: "eq-blog-post-card",
@@ -743,7 +743,7 @@ pub fn BlogPage(lang: Language) -> Element {
                     div { class: "eq-blog-panel eq-blog-newsletter",
                         div { class: "eq-blog-newsletter-grid",
                             div {
-                                div { class: "eq-blog-section-kicker", "Signal Letter" }
+                                div { class: "eq-blog-section-kicker", { t(language, "blog.newsletter.kicker") } }
                                 h2 { class: "eq-blog-section-title", { t(language, "blog.newsletter.title") } }
                                 p { class: "eq-blog-newsletter-copy", { t(language, "blog.newsletter.copy") } }
                             }
@@ -810,7 +810,7 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
                                     span { "{post.date}" }
                                 }
                                 if post.read_time > 0 {
-                                    span { "• {post.read_time} min read" }
+                                    span { {format!("• {} {}", post.read_time, t(language, "blog.min_read"))} }
                                 }
                             }
                             if let Some(image_url) = post.image_url.clone() {
@@ -835,17 +835,17 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
                             }
                             div { style: "margin-top: 2.5rem;",
                                 a { class: "btn btn-outline-light", href: format!("/{}/blog", language.as_path()),
-                                    "Back to Blog"
+                                    { t(language, "blog.back") }
                                 }
                             }
                         }
                     },
                     None => rsx! {
                         div { class: "eq-blog-panel eq-blog-article", style: "text-align: center;",
-                            h2 { style: "color: var(--text-light); margin-bottom: 0.75rem;", "Post not found" }
-                            p { style: "color: var(--text-muted);", "We couldn't find that article." }
+                            h2 { style: "color: var(--text-light); margin-bottom: 0.75rem;", { t(language, "blog.not_found.title") } }
+                            p { style: "color: var(--text-muted);", { t(language, "blog.not_found.copy") } }
                             a { class: "btn btn-outline-light", href: format!("/{}/blog", language.as_path()),
-                                "Back to Blog"
+                                { t(language, "blog.back") }
                             }
                         }
                     }

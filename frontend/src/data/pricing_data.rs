@@ -15,6 +15,10 @@ pub struct PricingTier {
     pub featured: bool,
     pub accent: &'static str,
     pub bullet_keys: [&'static str; 3],
+    /// When true the card's CTA routes to the business-request (contact sales)
+    /// page instead of self-serve registration. Used by the Enterprise tier,
+    /// which has no self-serve checkout (custom contract + onboarding).
+    pub contact_sales: bool,
 }
 
 /// The canonical, ordered list of subscription tiers.
@@ -32,6 +36,7 @@ pub fn pricing_tiers() -> Vec<PricingTier> {
                 "register.tier.free.bullet2",
                 "register.tier.free.bullet3",
             ],
+            contact_sales: false,
         },
         PricingTier {
             id: "basic",
@@ -45,6 +50,7 @@ pub fn pricing_tiers() -> Vec<PricingTier> {
                 "register.tier.basic.bullet2",
                 "register.tier.basic.bullet3",
             ],
+            contact_sales: false,
         },
         PricingTier {
             id: "pro",
@@ -58,6 +64,7 @@ pub fn pricing_tiers() -> Vec<PricingTier> {
                 "register.tier.pro.bullet2",
                 "register.tier.pro.bullet3",
             ],
+            contact_sales: false,
         },
         PricingTier {
             id: "advanced",
@@ -71,6 +78,7 @@ pub fn pricing_tiers() -> Vec<PricingTier> {
                 "register.tier.advanced.bullet2",
                 "register.tier.advanced.bullet3",
             ],
+            contact_sales: false,
         },
         PricingTier {
             id: "vip",
@@ -84,6 +92,21 @@ pub fn pricing_tiers() -> Vec<PricingTier> {
                 "register.tier.vip.bullet2",
                 "register.tier.vip.bullet3",
             ],
+            contact_sales: false,
+        },
+        PricingTier {
+            id: "enterprise",
+            name_key: "register.tier.enterprise.name",
+            price_key: "register.tier.enterprise.price",
+            summary_key: "register.tier.enterprise.summary",
+            featured: false,
+            accent: "rgba(244, 114, 182, 0.48)",
+            bullet_keys: [
+                "register.tier.enterprise.bullet1",
+                "register.tier.enterprise.bullet2",
+                "register.tier.enterprise.bullet3",
+            ],
+            contact_sales: true,
         },
     ]
 }

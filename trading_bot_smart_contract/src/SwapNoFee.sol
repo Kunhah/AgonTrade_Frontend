@@ -3,6 +3,7 @@ pragma solidity ^0.8.28;
 
 import { IERC20 } from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import { SafeERC20 } from "@openzeppelin/contracts/token/ERC20/utils/SafeERC20.sol";
+import { Ownable } from "@openzeppelin/contracts/access/Ownable.sol";
 import { IERC20Permit } from "@openzeppelin/contracts/token/ERC20/extensions/IERC20Permit.sol";
 import { EIP712 } from "@openzeppelin/contracts/utils/cryptography/EIP712.sol";
 import { MessageHashUtils } from "@openzeppelin/contracts/utils/cryptography/MessageHashUtils.sol";
@@ -10,17 +11,46 @@ import { ECDSA } from "@openzeppelin/contracts/utils/cryptography/ECDSA.sol";
 import { SwapTokens } from "./libs/SwapTokens.sol";
 import { PayTypes } from "./libs/PayTypes.sol";
 import { AggregatorV3Interface } from "./interfaces/AggregatorV3Interface.sol";
-import { ReferralSystem } from "./Referral.sol";
 
-contract SwapNoFee is ReferralSystem {
+contract SwapNoFee is Ownable {
     using SafeERC20 for IERC20;
 
-    address public constant ProtocolAddress = address(0x0000000000000000000000000000000000000000);
-    
+    address public constant ProtocolAddress = address(0x9034249726000ac1DF25636bE95c6FfFB8228712);
+
+    /// @notice Per-chain DEX routers, set once at deploy. The same bytecode runs
+    ///         on any EVM chain — only these addresses differ per deployment.
+    ///         A router left as `address(0)` means that DEX isn't available on
+    ///         this chain and any swap routed to it reverts (RouterNotConfigured).
+    ///         Curve (pool in calldata) and Aggregator (router in calldata) need
+    ///         no preconfigured router, so they work on every chain regardless.
+    address public immutable uniswapV3Router;
+    address public immutable uniswapV2Router;
+    address public immutable sushiswapRouter;
+    address public immutable quickswapRouter;
+    address public immutable pancakeswapRouter;
+
     /**
-    * @dev Constructor
+    * @dev Constructor. Pass the chain's router addresses (use address(0) for any
+    *      DEX not deployed on the target chain).
+    * @param _uniswapV3Router   Uniswap V3 SwapRouter
+    * @param _uniswapV2Router   Uniswap V2 router
+    * @param _sushiswapRouter   SushiSwap (V2-style) router
+    * @param _quickswapRouter   QuickSwap (V2-style) router
+    * @param _pancakeswapRouter PancakeSwap (V2-style) router
     */
-    constructor() {}
+    constructor(
+        address _uniswapV3Router,
+        address _uniswapV2Router,
+        address _sushiswapRouter,
+        address _quickswapRouter,
+        address _pancakeswapRouter
+    ) Ownable(msg.sender) {
+        uniswapV3Router = _uniswapV3Router;
+        uniswapV2Router = _uniswapV2Router;
+        sushiswapRouter = _sushiswapRouter;
+        quickswapRouter = _quickswapRouter;
+        pancakeswapRouter = _pancakeswapRouter;
+    }
 
     /**
     * @dev Makes swaps in batch
@@ -31,7 +61,7 @@ contract SwapNoFee is ReferralSystem {
     * @notice dex The descentralized exchange that will be used for the swap
     * @notice amounts The amount that will be paid
     */
-    function BatchSwap(PayTypes.Swap[] calldata swaps) public {
+    function BatchSwap(PayTypes.Swap[] calldata swaps) public onlyOwner {
         bool[] memory success = new bool[](swaps.length);
         for (uint256 i = 0; i < swaps.length; i++) {
 
@@ -134,19 +164,19 @@ contract SwapNoFee is ReferralSystem {
         }
 
         if (dex == PayTypes.DEX.UniswapV3) {
-            return SwapTokens.UniswapV3(tokenIn, tokenOut, amountIn, receiver, minAmountOut);
+            return SwapTokens.UniswapV3(uniswapV3Router, tokenIn, tokenOut, amountIn, receiver, minAmountOut);
         }
         else if (dex == PayTypes.DEX.UniswapV2) {
-            return SwapTokens.UniswapV2(tokenIn, tokenOut, amountIn, receiver, minAmountOut);
+            return SwapTokens.UniswapV2(uniswapV2Router, tokenIn, tokenOut, amountIn, receiver, minAmountOut);
         }
         else if (dex == PayTypes.DEX.Sushiswap) {
-            return SwapTokens.Sushiswap(tokenIn, tokenOut, amountIn, receiver, minAmountOut);
+            return SwapTokens.UniswapV2(sushiswapRouter, tokenIn, tokenOut, amountIn, receiver, minAmountOut);
         }
         else if (dex == PayTypes.DEX.QuickSwap) {
-            return SwapTokens.Quickswap(tokenIn, tokenOut, amountIn, receiver, minAmountOut);
+            return SwapTokens.UniswapV2(quickswapRouter, tokenIn, tokenOut, amountIn, receiver, minAmountOut);
         }
         else if (dex == PayTypes.DEX.Pancakeswap) {
-            return SwapTokens.Pancakeswap(tokenIn, tokenOut, amountIn, receiver, minAmountOut);
+            return SwapTokens.UniswapV2(pancakeswapRouter, tokenIn, tokenOut, amountIn, receiver, minAmountOut);
         }
         else if (dex == PayTypes.DEX.Curve) {
             int128 i;
@@ -162,5 +192,23 @@ contract SwapNoFee is ReferralSystem {
         else {
             revert PayTypes.UnsupportedDEX(dex);
         }
+    }
+
+    /// @notice Sweep any stray balance to `ProtocolAddress`. A correct swap
+    ///         leaves this contract holding nothing, so this only ever recovers
+    ///         accidental dust. `token == address(0)` sweeps the native coin.
+    event TokensRescued(address indexed token, address indexed to, uint256 amount);
+
+    function rescueTokens(address token) external onlyOwner {
+        uint256 amount;
+        if (token == address(0)) {
+            amount = address(this).balance;
+            (bool ok, ) = ProtocolAddress.call{value: amount}("");
+            require(ok, "native rescue failed");
+        } else {
+            amount = IERC20(token).balanceOf(address(this));
+            IERC20(token).safeTransfer(ProtocolAddress, amount);
+        }
+        emit TokensRescued(token, ProtocolAddress, amount);
     }
 }

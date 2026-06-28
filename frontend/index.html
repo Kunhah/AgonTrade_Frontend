@@ -124,6 +124,54 @@
           transform: translate3d(0, 0, 0);
         }
       }
+
+      /* Critical navbar layout — guarantees the fixed-top horizontal bar paints
+         correctly even before bootstrap.css applies, preventing the unstyled
+         vertical-list flash on heavy routes (e.g. /arbitrage). Mirrors
+         bootstrap's .navbar / .navbar-expand-lg so there is zero visual change
+         once the external stylesheets load. */
+      #mainNav {
+        position: fixed;
+        top: 0;
+        right: 0;
+        left: 0;
+        z-index: 1030;
+        display: flex;
+        align-items: center;
+        padding: 0.5rem 1rem;
+      }
+      #mainNav .container {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        width: 100%;
+        margin: 0 auto;
+      }
+      #mainNav .navbar-nav {
+        margin: 0;
+        padding-left: 0;
+        list-style: none;
+      }
+      #mainNav .nav-item { list-style: none; }
+      @media (min-width: 992px) {
+        #mainNav,
+        #mainNav .container { flex-wrap: nowrap; }
+        #mainNav .navbar-collapse {
+          display: flex !important;
+          flex-basis: auto;
+          flex-grow: 1;
+          align-items: center;
+        }
+        #mainNav .navbar-nav {
+          display: flex;
+          flex-direction: row;
+          align-items: center;
+        }
+        #mainNav .navbar-toggler { display: none; }
+      }
+      @media (max-width: 991px) {
+        #mainNav .navbar-collapse:not(.show) { display: none; }
+      }
     </style>
     <base href="/">
 </head>

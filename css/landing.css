@@ -4783,3 +4783,289 @@ h1, h2, h3, h4, h5 {
 @media (prefers-reduced-motion: reduce) {
   .eq-live::before { animation: none; }
 }
+
+/* ============================================
+   DASHBOARD FORMS + PROFILE UI POLISH
+   Scoped to .dashboard-page so the marketing
+   landing is untouched. Overrides Bootstrap's
+   light .form-control / .alert defaults that
+   otherwise render white inputs on the dark
+   theme, and adds a cohesive profile layout.
+   ============================================ */
+.dashboard-page .form-control,
+.dashboard-page input[type="text"],
+.dashboard-page input[type="email"],
+.dashboard-page input[type="password"],
+.dashboard-page input[type="number"],
+.dashboard-page input[type="tel"],
+.dashboard-page input[type="url"],
+.dashboard-page input[type="search"],
+.dashboard-page select,
+.dashboard-page textarea {
+  width: 100%;
+  background: rgba(6, 11, 19, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 12px;
+  color: var(--text-light);
+  padding: 0.7rem 0.9rem;
+  font-size: 0.92rem;
+  line-height: 1.4;
+  height: auto;
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background var(--transition-fast);
+  -webkit-appearance: none;
+  appearance: none;
+}
+
+.dashboard-page textarea {
+  min-height: 96px;
+  resize: vertical;
+}
+
+.dashboard-page select {
+  background-image:
+    linear-gradient(45deg, transparent 50%, var(--text-muted) 50%),
+    linear-gradient(135deg, var(--text-muted) 50%, transparent 50%);
+  background-position:
+    calc(100% - 18px) calc(50% - 2px),
+    calc(100% - 13px) calc(50% - 2px);
+  background-size: 5px 5px, 5px 5px;
+  background-repeat: no-repeat;
+  padding-right: 2.2rem;
+  cursor: pointer;
+}
+
+.dashboard-page select option {
+  background: #0b1118;
+  color: var(--text-light);
+}
+
+.dashboard-page .form-control::placeholder,
+.dashboard-page input::placeholder,
+.dashboard-page textarea::placeholder {
+  color: rgba(138, 152, 168, 0.65);
+}
+
+.dashboard-page .form-control:hover,
+.dashboard-page input:hover,
+.dashboard-page select:hover,
+.dashboard-page textarea:hover {
+  border-color: rgba(63, 207, 155, 0.35);
+}
+
+.dashboard-page .form-control:focus,
+.dashboard-page input:focus,
+.dashboard-page select:focus,
+.dashboard-page textarea:focus {
+  outline: none;
+  border-color: var(--accent-green);
+  background: rgba(8, 14, 24, 0.95);
+  box-shadow: 0 0 0 3px rgba(63, 207, 155, 0.16);
+}
+
+.dashboard-page .form-control:disabled,
+.dashboard-page input:disabled,
+.dashboard-page select:disabled,
+.dashboard-page textarea:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.dashboard-page input[type="checkbox"],
+.dashboard-page input[type="radio"] {
+  width: auto;
+  accent-color: var(--accent-green);
+  width: 1.05rem;
+  height: 1.05rem;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.dashboard-page label {
+  cursor: default;
+}
+
+/* Dark alert variants Bootstrap doesn't theme */
+.dashboard-page .alert-info {
+  background: rgba(63, 207, 155, 0.1);
+  border: 1px solid rgba(63, 207, 155, 0.28);
+  color: var(--accent-green-light);
+}
+
+.dashboard-page .alert-warning {
+  background: rgba(241, 178, 80, 0.1);
+  border: 1px solid rgba(241, 178, 80, 0.32);
+  color: #f1c277;
+}
+
+/* ----- Profile segmented tab nav ----- */
+.profile-tabs {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: 0.3rem;
+  margin-bottom: 1.25rem;
+  padding: 0.35rem;
+  background: rgba(7, 12, 20, 0.7);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-radius: 999px;
+  width: fit-content;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.profile-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.profile-tab {
+  appearance: none;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  padding: 0.6rem 1.4rem;
+  border-radius: 999px;
+  font-weight: 700;
+  font-size: 0.9rem;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color var(--transition-fast), background var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.profile-tab:hover {
+  color: var(--text-light);
+}
+
+.profile-tab.active {
+  color: #06110c;
+  background: linear-gradient(135deg, #3fcf9b 0%, #5fd5ba 100%);
+  box-shadow: 0 8px 20px rgba(63, 207, 155, 0.22);
+}
+
+.profile-tab:focus-visible {
+  outline: 2px solid var(--accent-green);
+  outline-offset: 2px;
+}
+
+/* ----- Profile section cards ----- */
+.dashboard-page .profile-section {
+  padding: 1.35rem 1.4rem;
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  background: linear-gradient(180deg, rgba(13, 20, 37, 0.6), rgba(8, 14, 28, 0.72));
+  border-radius: 18px;
+}
+
+.dashboard-page .profile-section:hover {
+  border-color: rgba(63, 207, 155, 0.22);
+}
+
+.profile-section-title {
+  margin: 0 0 0.3rem;
+  color: var(--text-light);
+  font-size: 1.05rem;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.profile-section-title::before {
+  content: '';
+  width: 3px;
+  height: 1.05em;
+  border-radius: 999px;
+  background: linear-gradient(180deg, var(--accent-green), rgba(63, 207, 155, 0.25));
+  flex-shrink: 0;
+}
+
+.profile-section-body {
+  margin: 0 0 1rem;
+  color: var(--text-muted);
+  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+/* Notification / toggle rows pick up a subtle hover */
+.dashboard-page .profile-toggle-row {
+  display: flex;
+  gap: 0.6rem;
+  align-items: center;
+  color: var(--text-light);
+  padding: 0.55rem 0.7rem;
+  border-radius: 12px;
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  background: rgba(255, 255, 255, 0.015);
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+  cursor: pointer;
+}
+
+.dashboard-page .profile-toggle-row:hover {
+  border-color: rgba(63, 207, 155, 0.3);
+  background: rgba(63, 207, 155, 0.05);
+}
+
+@media (max-width: 560px) {
+  .profile-tab {
+    padding: 0.55rem 1rem;
+    font-size: 0.85rem;
+  }
+  .dashboard-page .profile-section {
+    padding: 1.1rem;
+  }
+}
+
+/* ----- One-time-code (2FA / OTP) inputs -----
+   Shared treatment for every verification-code field: login email OTP,
+   login TOTP, and the profile TOTP setup confirm step. Large, centered,
+   monospaced with tabular figures so 6–8 digits read cleanly. */
+.dashboard-page .otp-code-input {
+  width: 100%;
+  text-align: center;
+  font-family: 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 1.35rem;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  /* nudge text right so trailing letter-spacing doesn't visually off-center it */
+  text-indent: 0.3em;
+  padding: 0.85rem 1rem;
+  border-radius: 14px;
+  background: rgba(6, 11, 19, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  color: var(--text-light);
+  caret-color: var(--accent-green);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast), background var(--transition-fast);
+}
+
+.dashboard-page .otp-code-input::placeholder {
+  color: rgba(138, 152, 168, 0.4);
+  font-weight: 600;
+}
+
+.dashboard-page .otp-code-input:hover {
+  border-color: rgba(63, 207, 155, 0.4);
+}
+
+.dashboard-page .otp-code-input:focus {
+  outline: none;
+  border-color: var(--accent-green);
+  background: rgba(8, 14, 24, 0.95);
+  box-shadow: 0 0 0 3px rgba(63, 207, 155, 0.18);
+}
+
+/* Numbered step badge for the TOTP setup flow */
+.dashboard-page .mfa-step-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: rgba(63, 207, 155, 0.18);
+  border: 1px solid rgba(63, 207, 155, 0.4);
+  color: var(--accent-green);
+  font-weight: 800;
+  font-size: 0.8rem;
+}

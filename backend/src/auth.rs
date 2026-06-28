@@ -1967,16 +1967,15 @@ impl AuthService {
         }
         let from_tier = user.tier.as_i32();
         let now = Utc::now();
-        // Only one-time crypto grants get a local expiry. Recurring providers
-        // (Stripe/Paddle) keep the subscription alive via webhooks and would be
-        // wrongly downgraded if we stamped a hard expiry on them; downgrades to
-        // free clear any prior expiry/source.
-        let expires_at: Option<DateTime<Utc>> =
-            if tier > 0 && source.eq_ignore_ascii_case("crypto") {
-                Some(now + crypto_tier_duration(billing_period))
-            } else {
-                None
-            };
+        // Only manual-renewal grants (crypto on-chain, Asaas PIX/boleto) get a
+        // local expiry. Recurring card MoRs (Stripe/Paddle) keep the subscription
+        // alive via webhooks and would be wrongly downgraded if we stamped a hard
+        // expiry on them; downgrades to free clear any prior expiry/source.
+        let expires_at: Option<DateTime<Utc>> = if tier > 0 && is_expiring_source(source) {
+            Some(now + crypto_tier_duration(billing_period))
+        } else {
+            None
+        };
         let stored_source: Option<&str> = if tier > 0 { Some(source) } else { None };
         sqlx::query(
             "UPDATE users SET tier = $1, is_active = TRUE, subscription_source = $2, subscription_expires_at = $3, updated_at = $4 WHERE id = $5",
@@ -2005,7 +2004,9 @@ impl AuthService {
         Ok(true)
     }
 
-    /// Downgrade to free any users whose one-time crypto-paid tier has lapsed.
+    /// Downgrade to free any users whose manual-renewal tier (crypto on-chain,
+    /// Asaas PIX/boleto, or MercadoPago — none auto-charge) has lapsed past its
+    /// expiry.
     /// Returns the affected `(email, previous_tier)` pairs so the caller can
     /// mirror the downgrade to the bot service. Idempotent and safe to run on a
     /// schedule: each row's source/expiry is cleared as it's downgraded, so it
@@ -2015,14 +2016,14 @@ impl AuthService {
     pub async fn expire_stale_crypto_tiers(&self) -> Result<Vec<(String, i32)>, AuthError> {
         let now = Utc::now();
         let admin_code = admin_role_code();
-        // CTE snapshots the prior tier so RETURNING can expose it (plain
-        // UPDATE...RETURNING would only see the post-update tier of 0).
-        let rows = sqlx::query_as::<_, (Uuid, Option<String>, i32)>(
+        // CTE snapshots the prior tier + source so RETURNING can expose them
+        // (plain UPDATE...RETURNING would only see the post-update tier of 0).
+        let rows = sqlx::query_as::<_, (Uuid, Option<String>, i32, Option<String>)>(
             r#"
             WITH lapsed AS (
-                SELECT id, email, tier AS prev_tier
+                SELECT id, email, tier AS prev_tier, subscription_source AS prev_source
                 FROM users
-                WHERE subscription_source = 'crypto'
+                WHERE subscription_source IN ('crypto', 'asaas', 'mercadopago')
                   AND subscription_expires_at IS NOT NULL
                   AND subscription_expires_at < $1
                   AND tier > 0
@@ -2035,7 +2036,7 @@ impl AuthService {
                 updated_at = $1
             FROM lapsed
             WHERE u.id = lapsed.id
-            RETURNING u.id, lapsed.email, lapsed.prev_tier
+            RETURNING u.id, lapsed.email, lapsed.prev_tier, lapsed.prev_source
             "#,
         )
         .bind(now)
@@ -2045,15 +2046,19 @@ impl AuthService {
         .map_err(|e| AuthError::Database(e.to_string()))?;
 
         let mut downgraded = Vec::with_capacity(rows.len());
-        for (user_id, email, prev_tier) in rows {
+        for (user_id, email, prev_tier, prev_source) in rows {
             if let Some(email) = email.as_deref() {
+                // Preserve provenance in the event source: "crypto_expiry" or
+                // "asaas_expiry".
+                let expiry_source =
+                    format!("{}_expiry", prev_source.as_deref().unwrap_or("crypto"));
                 self.record_subscription_event(
                     user_id,
                     email,
                     prev_tier,
                     0,
                     "cancel",
-                    "crypto_expiry",
+                    &expiry_source,
                     None,
                 )
                 .await;
@@ -2063,7 +2068,7 @@ impl AuthService {
         if !downgraded.is_empty() {
             tracing::info!(
                 count = downgraded.len(),
-                "crypto tier expiry: downgraded {} lapsed crypto subscription(s) to free",
+                "manual-renewal tier expiry: downgraded {} lapsed subscription(s) to free",
                 downgraded.len()
             );
         }
@@ -3557,6 +3562,19 @@ fn crypto_tier_duration(billing_period: Option<&str>) -> Duration {
         }
         _ => Duration::days(30),
     }
+}
+
+/// Whether a billing source grants a tier with a hard local expiry that lapses
+/// on non-payment. True for manual-renewal rails (`crypto`, `asaas`,
+/// `mercadopago`) which do NOT auto-charge; false for recurring card MoRs
+/// (`stripe`, `paddle`) kept alive by webhooks. Drives both the expiry stamp in
+/// [`AuthService::set_subscription_tier_by_email`] and the sweep in
+/// [`AuthService::expire_stale_crypto_tiers`].
+fn is_expiring_source(source: &str) -> bool {
+    matches!(
+        source.to_ascii_lowercase().as_str(),
+        "crypto" | "asaas" | "mercadopago" | "dlocal" | "nowpayments"
+    )
 }
 
 fn classify_tier_transition(from: i32, to: i32) -> &'static str {

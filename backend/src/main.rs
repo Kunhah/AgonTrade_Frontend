@@ -78,6 +78,7 @@ mod email_service;
 mod event_bus;
 mod grpc;
 mod lang_redirect;
+mod marketing_links;
 mod marketplace;
 mod notification_service;
 mod oauth;
@@ -86,6 +87,12 @@ mod payouts;
 mod reseller;
 mod billing_provider;
 mod paddle_payment;
+mod fastspring_payment;
+mod asaas_payment;
+mod mercadopago_payment;
+mod dlocal_payment;
+mod nowpayments_payment;
+mod local_gateway;
 mod shared;
 mod statistics;
 mod stripe_payment;
@@ -117,7 +124,6 @@ use crypto_payment::CryptoPaymentService;
 use email_service::EmailService;
 use marketplace::MarketplaceService;
 use notification_service::NotificationService;
-use billing_provider::BillingProvider;
 use payouts::{PayoutStatus, PayoutsService, PrincipalType, WithdrawRequestPayload};
 use reseller::ResellerService;
 use stripe_payment::StripeService;
@@ -596,10 +602,20 @@ async fn main() {
             None
         }
     };
-    // Card billing provider selected by PAYMENT_PROVIDER (stripe|paddle). Reuses
-    // the Stripe service above so the Stripe-only endpoints (annual installments,
-    // coupon sync) share the same instance.
-    let billing_provider = billing_provider::build_billing_provider(stripe_service.clone());
+    // Unified payment-gateway registry. The default card gateway is selected by
+    // PAYMENT_PROVIDER (stripe|paddle); local rails (Asaas/MercadoPago) and
+    // crypto are added to the `extra` list below as they're configured. Reuses
+    // the Stripe service above so its Stripe-only endpoints share the instance.
+    // NOTE: the registry is assembled further down (after crypto), folding these
+    // local rails + crypto into its `extra` list. They route by region/method.
+    // Local rails (optional — absent secrets → that region uses the global card
+    // gateway). Both implement PaymentGateway and go straight into the registry.
+    let asaas_service = asaas_payment::try_build();
+    let mercadopago_service = mercadopago_payment::try_build();
+    // dLocal is a LatAm-wide merchant-of-record (handles local tax + invoicing);
+    // when configured it claims every LatAm region, so it's registered ahead of
+    // the single-country Asaas/MercadoPago rails below.
+    let dlocal_service = dlocal_payment::try_build();
     let crypto_base_url = std::env::var("APP_BASE_URL")
         .or_else(|_| std::env::var("REPLIT_DEV_DOMAIN"))
         .map(|domain| {
@@ -653,12 +669,12 @@ async fn main() {
             .await
             .expect("Failed to init auth service"),
     );
-    // Wire tier provisioning BEFORE starting the confirmation worker, so a
-    // crypto payment that confirms immediately still upgrades the customer.
+    // Wire the auth/bot granters used by the expiry + dunning sweeps. The
+    // confirmation worker (which grants tiers through the shared billing engine)
+    // is spawned later, once the full services bundle exists.
     crypto_service
         .set_tier_granters(auth_service.clone(), bot_user_sync.clone())
         .await;
-    tokio::spawn(crypto_service.clone().run_confirmation_worker());
     // One-time backfill (set CRYPTO_EXPIRY_BACKFILL=1 for a single deploy):
     // stamp source+expiry on crypto subscriptions created before expiry
     // existed, derived from their last confirmed crypto payment.
@@ -671,12 +687,41 @@ async fn main() {
             Err(err) => tracing::error!("crypto expiry backfill failed: {err}"),
         }
     }
-    // One-time crypto payments don't auto-renew; this sweep downgrades lapsed
-    // crypto tiers to free so a single payment can't grant access forever.
-    tokio::spawn(crypto_service.clone().run_tier_expiry_worker());
-    // Dunning: downgrade Stripe subscriptions whose grace window lapsed after a
-    // failed renewal (set by the invoice.payment_failed webhook).
-    tokio::spawn(crypto_service.clone().run_dunning_worker());
+
+    // Unified payment-gateway registry: local rails + crypto (the `extra` list)
+    // plus the default card gateway (Stripe/Paddle by PAYMENT_PROVIDER).
+    let mut gateway_extra: Vec<Arc<dyn billing_provider::PaymentGateway>> = Vec::new();
+    // NOWPayments is the primary FIAT-card rail: pushed first so it wins for every
+    // currency its on-ramp covers (NOWPAYMENTS_FIAT_CURRENCIES). Customers pay in
+    // fiat by card; we settle in crypto. Currencies it doesn't cover fall through
+    // to a local rail or the Stripe default below.
+    if let Some(nowpayments) = nowpayments_payment::try_build() {
+        gateway_extra.push(nowpayments);
+    }
+    // dLocal next: as the LatAm MoR it should win every LatAm region over the
+    // raw Asaas/MercadoPago rails when configured (the registry picks the first
+    // gateway whose `handles` matches).
+    if let Some(dlocal) = dlocal_service.clone() {
+        gateway_extra.push(dlocal);
+    }
+    if let Some(asaas) = asaas_service.clone() {
+        gateway_extra.push(asaas);
+    }
+    if let Some(mercadopago) = mercadopago_service.clone() {
+        gateway_extra.push(mercadopago);
+    }
+    // Crypto is always served by our own on-chain gateway (method = Crypto).
+    // NOWPayments — when it's the primary card provider — handles only fiat card,
+    // so the two never contend.
+    gateway_extra.push(Arc::new(stripe_payment::CryptoGatewayService::new(
+        crypto_service.clone(),
+        crypto_base_url.clone(),
+    )));
+    let gateway_registry = Arc::new(billing_provider::build_gateway_registry(
+        stripe_service.clone(),
+        gateway_extra,
+    ));
+
     let affiliate_service = Arc::new(
         AffiliateService::new_from_env()
             .await
@@ -701,11 +746,42 @@ async fn main() {
             .expect("Failed to init marketplace service"),
     );
     println!("📦 MarketplaceService initialized with Postgres database");
+    let marketing_link_service = Arc::new(
+        marketing_links::MarketingLinkService::new_from_env()
+            .await
+            .expect("Failed to init marketing link service"),
+    );
+    println!("📦 MarketingLinkService initialized with Postgres database");
     let notification_service = Arc::new(
         NotificationService::new_from_env()
             .await
             .expect("Failed to init notification service"),
     );
+
+    // Now that every downstream service exists, wire the full billing-services
+    // bundle into the crypto service so confirmed payments grant tiers through
+    // the SAME shared `apply_billing_event` engine as the webhook gateways, then
+    // start the crypto background workers.
+    crypto_service
+        .set_billing_services(Arc::new(billing_provider::BillingServicesOwned {
+            auth: auth_service.clone(),
+            bot_sync: bot_user_sync.clone(),
+            business_metrics: business_metrics_service.clone(),
+            email: email_service.clone(),
+            notification: notification_service.clone(),
+            affiliate: affiliate_service.clone(),
+            reseller: reseller_service.clone(),
+            marketplace: marketplace_service.clone(),
+        }))
+        .await;
+    tokio::spawn(crypto_service.clone().run_confirmation_worker());
+    // One-time crypto payments don't auto-renew; this sweep downgrades lapsed
+    // crypto tiers to free so a single payment can't grant access forever.
+    tokio::spawn(crypto_service.clone().run_tier_expiry_worker());
+    // Dunning: downgrade Stripe subscriptions whose grace window lapsed after a
+    // failed renewal (set by the invoice.payment_failed webhook).
+    tokio::spawn(crypto_service.clone().run_dunning_worker());
+
     let wallet_service = Arc::new(WalletService::new_from_env().await);
     let featured_leaders_service = Arc::new(FeaturedLeadersService::new_from_env().await);
     tokio::spawn(
@@ -1018,6 +1094,7 @@ async fn main() {
         )
         .route("/leaderboard", get(affiliate_leaderboard_handler))
         .route("/me/tree", get(affiliate_me_tree_handler))
+        .route("/me/analytics", get(affiliate_me_analytics_handler))
         .route("/payouts/balance", get(affiliate_payouts_balance_handler))
         .route("/payouts/history", get(affiliate_payouts_history_handler))
         .route("/payouts/withdraw", post(affiliate_payouts_withdraw_handler))
@@ -1025,6 +1102,7 @@ async fn main() {
 
     // Reseller payout routes (auth-gated, merged with reseller public routes)
     let reseller_payouts_routes = Router::new()
+        .route("/me/analytics", get(reseller_me_analytics_handler))
         .route("/payouts/balance", get(reseller_payouts_balance_handler))
         .route("/payouts/history", get(reseller_payouts_history_handler))
         .route("/payouts/withdraw", post(reseller_payouts_withdraw_handler));
@@ -1088,6 +1166,10 @@ async fn main() {
         )
         .route("/analytics", get(analytics::analytics_overview))
         .route(
+            "/analytics/affiliates",
+            get(admin_affiliate_analytics_handler),
+        )
+        .route(
             "/business-leads",
             get(business_leads::list_business_leads_admin),
         )
@@ -1147,6 +1229,18 @@ async fn main() {
             get(admin_valkey_diagnostics_handler),
         )
         .route("/leads/hot", get(admin_hot_leads_handler))
+        .route(
+            "/marketing-links",
+            get(marketing_links::admin_list_links).post(marketing_links::admin_create_link),
+        )
+        .route(
+            "/marketing-links/{id}",
+            delete(marketing_links::admin_delete_link),
+        )
+        .route(
+            "/marketing-links/{code}/visitors",
+            get(marketing_links::admin_link_visitors),
+        )
         .route("/affiliate/link", post(affiliate_link_handler))
         .route(
             "/marketplace/strategies",
@@ -1181,6 +1275,10 @@ async fn main() {
             "/affiliates/whitelist/delete",
             post(admin_delete_affiliate_whitelist_handler),
         )
+        .route(
+            "/affiliates/owed-by-coin",
+            get(admin_affiliate_owed_by_coin_handler),
+        )
         .route("/payouts", get(admin_list_payouts_handler))
         .route("/payouts/{id}/approve", post(admin_approve_payout_handler))
         .route(
@@ -1199,6 +1297,10 @@ async fn main() {
         // UptimeRobot, and k6 load tests. Intentionally cheap: no DB,
         // no Valkey hit, just "the process is up and serving HTTP".
         .route("/health", get(|| async { "ok" }))
+        // Public trackable marketing-link redirect: records a click (with the
+        // browser-sent params) and 302s to the campaign target. Not language-
+        // prefixed (the `l` segment is outside lang_redirect's app routes).
+        .route("/l/{code}", get(marketing_links::redirect_and_track))
         // Rate-limited auth routes
         .nest("/api/auth", auth_routes)
         .route(
@@ -1262,6 +1364,7 @@ async fn main() {
             "/api/bots/{id}/technical-indicators",
             get(proxy_bot_technical_indicators),
         )
+        .route("/api/bots/{id}/decisions", get(proxy_bot_decisions))
         .route("/api/bots/indicators", get(list_indicators))
         // Arbitrage service (EpochalQuant_Arbitrage container). Same-origin
         // reverse proxy: the dashboard's Arbitrage panel calls
@@ -1364,6 +1467,95 @@ async fn main() {
             "/api/orgs/{org_id}/members/{member_id}",
             delete(proxy_remove_org_member),
         )
+        // Enterprise / org: branding (white-label)
+        .route(
+            "/api/orgs/{org_id}/branding",
+            get(proxy_get_org_branding).put(proxy_update_org_branding),
+        )
+        // Enterprise / org: SAML IdP config (authenticated CRUD) + in-app metadata view.
+        // The public SAML browser flow (login/acs/sls/metadata for the IdP) is
+        // routed straight to the bot by Traefik, not here.
+        .route(
+            "/api/orgs/{org_id}/sso/saml",
+            get(proxy_get_org_saml)
+                .put(proxy_upsert_org_saml)
+                .patch(proxy_patch_org_saml)
+                .delete(proxy_delete_org_saml),
+        )
+        .route(
+            "/api/orgs/{org_id}/sso/saml/metadata.xml",
+            get(proxy_get_org_saml_metadata),
+        )
+        // Enterprise / org: trading desks
+        .route(
+            "/api/orgs/{org_id}/desks",
+            post(proxy_create_desk).get(proxy_list_desks),
+        )
+        .route(
+            "/api/orgs/{org_id}/desks/{desk_id}",
+            get(proxy_get_desk)
+                .patch(proxy_update_desk)
+                .delete(proxy_delete_desk),
+        )
+        .route(
+            "/api/orgs/{org_id}/desks/{desk_id}/bots",
+            get(proxy_list_desk_bots).post(proxy_assign_bot_to_desk),
+        )
+        .route(
+            "/api/orgs/{org_id}/desks/{desk_id}/bots/{bot_id}",
+            delete(proxy_unassign_bot_from_desk),
+        )
+        // Enterprise / org: webhook subscriptions
+        .route(
+            "/api/orgs/{org_id}/webhooks",
+            post(proxy_create_webhook).get(proxy_list_webhooks),
+        )
+        .route(
+            "/api/orgs/{org_id}/webhooks/{webhook_id}",
+            get(proxy_get_webhook)
+                .patch(proxy_update_webhook)
+                .delete(proxy_delete_webhook),
+        )
+        .route(
+            "/api/orgs/{org_id}/webhooks/{webhook_id}/rotate-secret",
+            post(proxy_rotate_webhook_secret),
+        )
+        .route(
+            "/api/orgs/{org_id}/webhooks/{webhook_id}/test",
+            post(proxy_test_webhook),
+        )
+        .route(
+            "/api/orgs/{org_id}/webhooks/{webhook_id}/deliveries",
+            get(proxy_list_webhook_deliveries),
+        )
+        .route(
+            "/api/orgs/{org_id}/webhooks/deliveries/{delivery_id}/retry",
+            post(proxy_retry_webhook_delivery),
+        )
+        // Enterprise / org: API keys (SDK auth)
+        .route(
+            "/api/orgs/{org_id}/api-keys",
+            post(proxy_create_api_key).get(proxy_list_api_keys),
+        )
+        .route(
+            "/api/orgs/{org_id}/api-keys/{key_id}",
+            delete(proxy_revoke_api_key),
+        )
+        // Enterprise / org: per-org limits (read-only here; writes are internal-admin)
+        .route(
+            "/api/orgs/{org_id}/limits/exchanges",
+            get(proxy_get_org_exchange_cap),
+        )
+        .route(
+            "/api/orgs/{org_id}/limits/retention",
+            get(proxy_get_org_audit_retention),
+        )
+        .route(
+            "/api/orgs/{org_id}/limits/users",
+            get(proxy_get_org_user_cap),
+        )
+        // Live engine SLA
+        .route("/api/sla", get(proxy_get_sla))
         // Copy trading
         .route("/api/copy-trading", post(proxy_copy_trading_create))
         .route("/api/copy-trading", get(proxy_copy_trading_list))
@@ -1543,6 +1735,7 @@ async fn main() {
         )
         .route("/api/config/referral", get(referral_config_handler))
         .route("/api/wallet/link", post(wallet_link_handler))
+        .route("/api/wallet/authorize", post(wallet_authorize_handler))
         .route("/api/wallet/me", get(wallet_get_handler))
         .route("/api/marketplace/featured-leaders", get(featured_leaders_handler))
         // WebSocket proxy
@@ -1565,7 +1758,7 @@ async fn main() {
         .layer(Extension(agent_url))
         .layer(Extension(bot_user_sync))
         .layer(Extension(stripe_service))
-        .layer(Extension(billing_provider))
+        .layer(Extension(gateway_registry))
         .layer(Extension(crypto_service))
         .layer(Extension(crypto_base_url))
         .layer(Extension(blog_service))
@@ -1575,6 +1768,7 @@ async fn main() {
         .layer(Extension(reseller_service))
         .layer(Extension(payouts_service))
         .layer(Extension(marketplace_service))
+        .layer(Extension(marketing_link_service))
         .layer(Extension(notification_service))
         .layer(Extension(wallet_service))
         .layer(Extension(featured_leaders_service))
@@ -2496,6 +2690,56 @@ async fn reseller_payouts_withdraw_handler(
         .map_err(|e| (map_withdraw_error_status(&e), e))
 }
 
+// --------------------------------
+// Self-service analytics handlers
+// --------------------------------
+
+async fn affiliate_me_analytics_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+    headers: HeaderMap,
+) -> Result<Json<affiliate::AffiliateAnalytics>, (StatusCode, String)> {
+    let identity = authed_user(&auth_service, &headers).await?;
+    let attribution = affiliate_service
+        .find_affiliate_for_email(&identity.email)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Affiliate not found".to_string()))?;
+    Ok(Json(
+        affiliate_service
+            .get_analytics(&attribution.affiliate_address)
+            .await,
+    ))
+}
+
+/// Admin-only program-wide affiliate analytics (gated by `admin_auth_middleware`
+/// on the `/api/vault-9f3c7b` admin router, so no per-handler auth is needed).
+async fn admin_affiliate_analytics_handler(
+    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+) -> Result<Json<affiliate::AdminAffiliateAnalytics>, (StatusCode, String)> {
+    Ok(Json(affiliate_service.get_admin_analytics().await))
+}
+
+/// Treasury view: how much we still owe affiliates, grouped by payout coin, so
+/// we know what balance of each coin to keep on hand.
+async fn admin_affiliate_owed_by_coin_handler(
+    Extension(affiliate_service): Extension<Arc<AffiliateService>>,
+) -> Json<Vec<affiliate::AffiliateOwedByCoin>> {
+    Json(affiliate_service.owed_by_coin().await)
+}
+
+async fn reseller_me_analytics_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(reseller_service): Extension<Arc<ResellerService>>,
+    headers: HeaderMap,
+) -> Result<Json<reseller::ResellerAnalytics>, (StatusCode, String)> {
+    let identity = authed_user(&auth_service, &headers).await?;
+    let account = reseller_service
+        .get_reseller_by_email(&identity.email)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Reseller not found".to_string()))?;
+    Ok(Json(reseller_service.get_analytics(&account.reseller_id).await))
+}
+
 #[derive(Deserialize)]
 struct AdminPayoutsQuery {
     principal_type: Option<String>,
@@ -2723,6 +2967,58 @@ async fn wallet_link_handler(
         "wallet_address": linked.wallet_address,
         "linked_at": linked.linked_at,
     })))
+}
+
+#[derive(Deserialize)]
+struct WalletAuthorizeRequest {
+    chain: String,
+    executor_address: String,
+    token_address: String,
+    wallet_address: String,
+    /// Per-trade cap in token base units, as an opaque decimal string ("0" = no
+    /// cap). Text to preserve full uint256 precision.
+    #[serde(default)]
+    max_amount_per_trade: Option<String>,
+    #[serde(default = "default_true")]
+    enabled: bool,
+    #[serde(default)]
+    tx_hash: Option<String>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+/// Mirror a non-custodial ArbitrageExecutor opt-in (the `approve` +
+/// `setAuthorization` the user signed from their own wallet) into our DB. The
+/// chain is the source of truth; this is bookkeeping so the bot can discover the
+/// authorized wallets without re-scanning the chain.
+async fn wallet_authorize_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(wallet_service): Extension<Arc<WalletService>>,
+    headers: HeaderMap,
+    Json(req): Json<WalletAuthorizeRequest>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let token = extract_auth_token(&headers).map_err(|c| (c, "Unauthorized".to_string()))?;
+    let identity = auth_service
+        .get_user_identity(&token)
+        .await
+        .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
+    let max_amount = req.max_amount_per_trade.as_deref().unwrap_or("0");
+    wallet_service
+        .authorize_executor(
+            identity.user_id,
+            &req.chain,
+            &req.executor_address,
+            &req.token_address,
+            &req.wallet_address,
+            max_amount,
+            req.enabled,
+            req.tx_hash.as_deref(),
+        )
+        .await
+        .map_err(map_wallet_error)?;
+    Ok(Json(serde_json::json!({ "authorized": true })))
 }
 
 #[derive(Deserialize)]
@@ -3373,7 +3669,7 @@ async fn marketplace_my_copies_handler(
 async fn marketplace_purchase_handler(
     Extension(marketplace): Extension<Arc<MarketplaceService>>,
     Extension(auth_service): Extension<Arc<AuthService>>,
-    Extension(billing): Extension<Option<Arc<dyn BillingProvider>>>,
+    Extension(registry): Extension<Arc<billing_provider::GatewayRegistry>>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>, (StatusCode, String)> {
@@ -3382,7 +3678,8 @@ async fn marketplace_purchase_handler(
         .get_user_identity(&token)
         .await
         .map_err(|_| (StatusCode::UNAUTHORIZED, "Unauthorized".to_string()))?;
-    let provider = billing.ok_or((
+    // Marketplace one-off purchase is a card-MoR capability → default card gateway.
+    let provider = registry.default_card().ok_or((
         StatusCode::SERVICE_UNAVAILABLE,
         "Card payments are not configured".to_string(),
     ))?;
@@ -3841,6 +4138,7 @@ fn sanitize_admin_user_update_payload(payload: Value) -> Result<Value, StatusCod
         "allowed_payment_methods",
         "performance_fee_bps",
         "enterprise_config",
+        "tier_expires_at",
         "is_active",
         "email_verified",
         "two_factor_enabled",
@@ -4783,6 +5081,22 @@ async fn proxy_broker_symbols(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
 }
 
+/// Proxy the per-bot decision journal (activity feed). Same shape as the
+/// technical-indicators proxy: forward to the bot service with the caller's
+/// token. Powers the "Activity Log" panel on the bot detail view.
+async fn proxy_bot_decisions(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/bots/{id}/decisions"))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
 async fn proxy_broker_market_data(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
@@ -5348,6 +5662,490 @@ async fn proxy_remove_org_member(
             &token,
             &format!("/api/orgs/{}/members/{}", org_id, member_id),
         )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// ---------------------------------------------------------------------------
+// Enterprise / organization features (branding, SAML config, desks, webhooks,
+// API keys, limits). These are all authenticated JSON endpoints, so they ride
+// the existing gRPC bridge with the caller's JWT. The *public* SAML browser
+// flow (metadata/login/acs/sls) does NOT go through here — it is routed
+// directly to the bot's HTTP listener by Traefik (see docker-compose), because
+// the bridge cannot carry the unauthenticated, cookie-setting, redirecting
+// callback.
+// ---------------------------------------------------------------------------
+
+// Branding (white-label theming)
+async fn proxy_get_org_branding(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/orgs/{}/branding", org_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_update_org_branding(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .put_json(&token, &format!("/api/orgs/{}/branding", org_id), &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// SAML IdP config (Phase 1 plumbing — authenticated org-admin CRUD)
+async fn proxy_get_org_saml(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/orgs/{}/sso/saml", org_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_upsert_org_saml(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .put_json(&token, &format!("/api/orgs/{}/sso/saml", org_id), &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_patch_org_saml(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .patch_json(&token, &format!("/api/orgs/{}/sso/saml", org_id), &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_delete_org_saml(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .delete_json(&token, &format!("/api/orgs/{}/sso/saml", org_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// Authenticated SP metadata convenience (also publicly reachable via Traefik;
+// proxied here so the in-app SAML panel can render it for the logged-in admin).
+async fn proxy_get_org_saml_metadata(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Response, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let (status, bytes, content_type) = api_client
+        .get_raw_proxy(
+            &token,
+            &format!("/api/orgs/{}/sso/saml/metadata.xml", org_id),
+        )
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let mut builder = Response::builder().status(status);
+    if !content_type.is_empty() {
+        builder = builder.header(header::CONTENT_TYPE, content_type);
+    }
+    builder
+        .body(Body::from(bytes))
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// Trading desks
+async fn proxy_create_desk(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(&token, &format!("/api/orgs/{}/desks", org_id), &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_list_desks(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/orgs/{}/desks", org_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_get_desk(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, desk_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/orgs/{}/desks/{}", org_id, desk_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_update_desk(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, desk_id)): Path<(Uuid, Uuid)>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .patch_json(
+            &token,
+            &format!("/api/orgs/{}/desks/{}", org_id, desk_id),
+            &payload,
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_delete_desk(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, desk_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .delete_json(&token, &format!("/api/orgs/{}/desks/{}", org_id, desk_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_list_desk_bots(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, desk_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(
+            &token,
+            &format!("/api/orgs/{}/desks/{}/bots", org_id, desk_id),
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_assign_bot_to_desk(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, desk_id)): Path<(Uuid, Uuid)>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(
+            &token,
+            &format!("/api/orgs/{}/desks/{}/bots", org_id, desk_id),
+            &payload,
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_unassign_bot_from_desk(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, desk_id, bot_id)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .delete_json(
+            &token,
+            &format!("/api/orgs/{}/desks/{}/bots/{}", org_id, desk_id, bot_id),
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// Webhook subscriptions
+async fn proxy_create_webhook(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(&token, &format!("/api/orgs/{}/webhooks", org_id), &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_list_webhooks(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/orgs/{}/webhooks", org_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_get_webhook(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, webhook_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(
+            &token,
+            &format!("/api/orgs/{}/webhooks/{}", org_id, webhook_id),
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_update_webhook(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, webhook_id)): Path<(Uuid, Uuid)>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .patch_json(
+            &token,
+            &format!("/api/orgs/{}/webhooks/{}", org_id, webhook_id),
+            &payload,
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_delete_webhook(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, webhook_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .delete_json(
+            &token,
+            &format!("/api/orgs/{}/webhooks/{}", org_id, webhook_id),
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_rotate_webhook_secret(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, webhook_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(
+            &token,
+            &format!("/api/orgs/{}/webhooks/{}/rotate-secret", org_id, webhook_id),
+            &Value::Null,
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_test_webhook(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, webhook_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(
+            &token,
+            &format!("/api/orgs/{}/webhooks/{}/test", org_id, webhook_id),
+            &Value::Null,
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_list_webhook_deliveries(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, webhook_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(
+            &token,
+            &format!("/api/orgs/{}/webhooks/{}/deliveries", org_id, webhook_id),
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_retry_webhook_delivery(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, delivery_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(
+            &token,
+            &format!(
+                "/api/orgs/{}/webhooks/deliveries/{}/retry",
+                org_id, delivery_id
+            ),
+            &Value::Null,
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// Per-org API keys (SDK auth)
+async fn proxy_create_api_key(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .post_json(&token, &format!("/api/orgs/{}/api-keys", org_id), &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_list_api_keys(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/orgs/{}/api-keys", org_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_revoke_api_key(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, key_id)): Path<(Uuid, Uuid)>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .delete_json(
+            &token,
+            &format!("/api/orgs/{}/api-keys/{}", org_id, key_id),
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// Per-org limits (read-only for org admins; writes are internal-admin only)
+async fn proxy_get_org_exchange_cap(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/orgs/{}/limits/exchanges", org_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_get_org_audit_retention(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/orgs/{}/limits/retention", org_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_get_org_user_cap(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/orgs/{}/limits/users", org_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+// Live engine SLA (any authenticated caller)
+async fn proxy_get_sla(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, "/api/sla")
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -6132,6 +6930,15 @@ async fn csrf_middleware(request: Request<Body>, next: Next) -> Result<Response,
             | "/api/auth/x"
             | "/api/auth/password-reset/request"
             | "/api/auth/password-reset/confirm"
+            // /refresh and /logout must be exempt or they deadlock: once the
+            // 15-min csrf_token cookie lapses (while the 30-day refresh_token
+            // lives on), a session is still "present", so every mutating
+            // request — including the very refresh that would re-mint a fresh
+            // csrf_token — would 403 on the missing CSRF header. They are safe
+            // to exempt: the refresh_token cookie is SameSite=Lax, so a forged
+            // cross-site POST can't carry it, and logout only clears cookies.
+            | "/api/auth/refresh"
+            | "/api/auth/logout"
     ) || path.starts_with("/api/auth/confirm/")
         || path.starts_with("/api/auth/google/")
         || path.starts_with("/api/auth/x/");

@@ -395,15 +395,13 @@ pub fn OptionsDashboardPage(lang: Language) -> Element {
     rsx! {
         style { dangerous_inner_html: "{PAGE_CSS}" }
         div { class: "opt-shell",
-            h1 { class: "opt-h", "Options Trading" }
+            h1 { class: "opt-h", { t(lang, "options.page_title") } }
             p { class: "opt-sub",
-                "Crypto-options strategy driven by the IV–RV spread (variance risk premium). \
-                 Live Deribit market data; orders route to Deribit when credentials are set, \
-                 otherwise fill on paper at the live mark."
+                { t(lang, "options.page_sub") }
             }
 
             VenuePanel { lang, venue, credential, creds_refresh }
-            UnderlyingToggle { underlying }
+            UnderlyingToggle { lang, underlying }
             VrpSignalPanel { lang, underlying, venue }
             IntentPanel {
                 lang,
@@ -473,20 +471,20 @@ fn VenuePanel(
     let (cls, tag, blurb) = if credential().is_none() {
         (
             "opt-mode paper",
-            "Paper",
-            "No keys selected — orders fill on paper at the live mark. Connect Deribit testnet keys below and select them to route for real.",
+            t(lang, "options.mode_paper_tag"),
+            t(lang, "options.mode_paper_blurb"),
         )
     } else if venue() == "deribit_testnet" {
         (
             "opt-mode testnet",
-            "Testnet",
-            "Routing to Deribit TESTNET with your keys — safe to place real test orders. Orders, straddles, hedge, close and roll all execute on testnet.",
+            t(lang, "options.mode_testnet_tag"),
+            t(lang, "options.mode_testnet_blurb"),
         )
     } else {
         (
             "opt-mode prod",
-            "Live — Production",
-            "Routing to Deribit PRODUCTION with your keys — orders use REAL funds.",
+            t(lang, "options.mode_prod_tag"),
+            t(lang, "options.mode_prod_blurb"),
         )
     };
 
@@ -526,7 +524,7 @@ fn VenuePanel(
             spawn(async move {
                 match create_option_credential(body).await {
                     Ok(()) => {
-                        connect_status.set(Some(Ok("Keys connected — select them above.".to_string())));
+                        connect_status.set(Some(Ok(t(lang, "options.keys_connected").to_string())));
                         form_key.set(String::new());
                         form_secret.set(String::new());
                         creds_refresh.set(creds_refresh() + 1);
@@ -547,13 +545,13 @@ fn VenuePanel(
 
     rsx! {
         section { class: "opt-section",
-            h2 { class: "opt-section-h", "Venue & API keys" }
+            h2 { class: "opt-section-h", { t(lang, "options.venue_h") } }
             p { class: "opt-section-sub",
-                "Pick the account orders route to. Connect your own Deribit keys (live or testnet) — stored encrypted in your vault, exactly like the exchange keys you connect for spot/futures trading."
+                { t(lang, "options.venue_sub") }
             }
 
             div { class: "opt-field", style: "max-width: 480px;",
-                label { "Account / venue" }
+                label { { t(lang, "options.account_venue") } }
                 {
                     #[cfg(target_arch = "wasm32")]
                     {
@@ -581,7 +579,7 @@ fn VenuePanel(
                                         venue.set(broker);
                                     }
                                 },
-                                option { value: "paper", "Paper — live data, simulated fills" }
+                                option { value: "paper", { t(lang, "options.opt_paper") } }
                                 for c in cred_list.iter() {
                                     option { value: "{c.credential_id}",
                                         "{c.label} — {label_for(&c.broker)}"
@@ -591,7 +589,7 @@ fn VenuePanel(
                         }
                     }
                     #[cfg(not(target_arch = "wasm32"))]
-                    rsx! { select { option { "Paper" } } }
+                    rsx! { select { option { { t(lang, "options.opt_paper_short") } } } }
                 }
             }
 
@@ -601,14 +599,14 @@ fn VenuePanel(
             }
 
             button { class: "opt-mini-btn", style: "margin-top: 0.5rem;", onclick: toggle_connect,
-                if show { "− Hide connect form" } else { "+ Connect Deribit keys" }
+                if show { { t(lang, "options.hide_connect") } } else { { t(lang, "options.show_connect") } }
             }
 
             if show {
                 div { style: "margin-top: 0.85rem;",
                     div { class: "opt-ticket-grid",
                         div { class: "opt-field",
-                            label { "Venue" }
+                            label { { t(lang, "options.venue_label") } }
                             select {
                                 value: "{form_venue}",
                                 onchange: move |e| form_venue.set(e.value()),
@@ -631,15 +629,15 @@ fn VenuePanel(
                             }
                         }
                         div { class: "opt-field",
-                            label { "Label" }
+                            label { { t(lang, "options.label_label") } }
                             input {
                                 value: "{form_label}",
-                                placeholder: "e.g. My Deribit testnet",
+                                placeholder: t(lang, "options.label_placeholder"),
                                 oninput: move |e| form_label.set(e.value()),
                             }
                         }
                         div { class: "opt-field",
-                            label { "Client ID (API key)" }
+                            label { { t(lang, "options.client_id_label") } }
                             input {
                                 r#type: "password",
                                 value: "{form_key}",
@@ -647,7 +645,7 @@ fn VenuePanel(
                             }
                         }
                         div { class: "opt-field",
-                            label { "Client secret" }
+                            label { { t(lang, "options.client_secret_label") } }
                             input {
                                 r#type: "password",
                                 value: "{form_secret}",
@@ -656,9 +654,9 @@ fn VenuePanel(
                         }
                     }
                     button { class: "opt-submit", disabled: is_connecting, onclick: submit_keys,
-                        if is_connecting { "Connecting…" } else { "Connect keys" }
+                        if is_connecting { { t(lang, "options.connecting") } } else { { t(lang, "options.connect_keys") } }
                     }
-                    p { class: "opt-note", "Use a trade-only key (withdrawals disabled). Get testnet keys at test.deribit.com." }
+                    p { class: "opt-note", { t(lang, "options.connect_note") } }
                     {
                         match connect_status.read().as_ref() {
                             Some(Ok(m)) => rsx! { div { class: "opt-status ok", "{m}" } },
@@ -673,11 +671,11 @@ fn VenuePanel(
 }
 
 #[component]
-fn UnderlyingToggle(underlying: Signal<String>) -> Element {
+fn UnderlyingToggle(lang: Language, underlying: Signal<String>) -> Element {
     let current = underlying();
     rsx! {
         div { class: "opt-toolbar",
-            span { class: "opt-card-h", style: "margin:0;", "Underlying" }
+            span { class: "opt-card-h", style: "margin:0;", { t(lang, "options.underlying") } }
             for sym in ["BTC", "ETH"] {
                 button {
                     class: if current == sym { "opt-toggle active" } else { "opt-toggle" },
@@ -693,7 +691,6 @@ fn UnderlyingToggle(underlying: Signal<String>) -> Element {
 
 #[component]
 fn VrpSignalPanel(lang: Language, underlying: Signal<String>, venue: Signal<String>) -> Element {
-    let _ = lang;
     #[cfg(target_arch = "wasm32")]
     let vrp = use_resource(move || {
         let u = underlying();
@@ -703,9 +700,9 @@ fn VrpSignalPanel(lang: Language, underlying: Signal<String>, venue: Signal<Stri
 
     rsx! {
         section { class: "opt-section",
-            h2 { class: "opt-section-h", "Current VRP signal" }
+            h2 { class: "opt-section-h", { t(lang, "options.vrp_h") } }
             p { class: "opt-section-sub",
-                "ATM 30-day implied vol (Deribit DVOL) vs. 30-day realized vol, z-scored against ~2 months of history."
+                { t(lang, "options.vrp_sub") }
             }
             {
                 #[cfg(target_arch = "wasm32")]
@@ -716,44 +713,44 @@ fn VrpSignalPanel(lang: Language, underlying: Signal<String>, venue: Signal<Stri
                         let spread_pct = v.spread * 100.0;
                         let z = v.zscore;
                         let (verdict_label, verdict_class) = match v.verdict.as_str() {
-                            "rich" => ("Rich — sell-vol regime", "opt-pill opt-pill-rich"),
-                            "cheap" => ("Cheap — buy-vol regime", "opt-pill opt-pill-cheap"),
-                            _ => ("Neutral — no signal", "opt-pill opt-pill-neutral"),
+                            "rich" => (t(lang, "options.verdict_rich"), "opt-pill opt-pill-rich"),
+                            "cheap" => (t(lang, "options.verdict_cheap"), "opt-pill opt-pill-cheap"),
+                            _ => (t(lang, "options.verdict_neutral"), "opt-pill opt-pill-neutral"),
                         };
-                        let z_str = match z { Some(z) => format!("{z:+.2}σ"), None => "warming up".to_string() };
+                        let z_str = match z { Some(z) => format!("{z:+.2}σ"), None => t(lang, "options.warming_up").to_string() };
                         rsx! {
                             div { class: "opt-grid",
                                 div { class: "opt-card",
-                                    p { class: "opt-card-h", "Implied vol (IV)" }
+                                    p { class: "opt-card-h", { t(lang, "options.card_iv") } }
                                     p { class: "opt-card-v", "{iv_pct:.1}%" }
-                                    p { class: "opt-card-foot", "Deribit DVOL" }
+                                    p { class: "opt-card-foot", { t(lang, "options.card_iv_foot") } }
                                 }
                                 div { class: "opt-card",
-                                    p { class: "opt-card-h", "Realized vol (RV)" }
+                                    p { class: "opt-card-h", { t(lang, "options.card_rv") } }
                                     p { class: "opt-card-v", "{rv_pct:.1}%" }
-                                    p { class: "opt-card-foot", "30d close-to-close" }
+                                    p { class: "opt-card-foot", { t(lang, "options.card_rv_foot") } }
                                 }
                                 div { class: "opt-card",
-                                    p { class: "opt-card-h", "Spread (IV − RV)" }
-                                    p { class: "opt-card-v", "{spread_pct:+.1} vol pts" }
-                                    p { class: "opt-card-foot", "Variance risk premium" }
+                                    p { class: "opt-card-h", { t(lang, "options.card_spread") } }
+                                    p { class: "opt-card-v", "{spread_pct:+.1} {t(lang, \"options.vol_pts\")}" }
+                                    p { class: "opt-card-foot", { t(lang, "options.card_spread_foot") } }
                                 }
                                 div { class: "opt-card",
-                                    p { class: "opt-card-h", "Z-score" }
+                                    p { class: "opt-card-h", { t(lang, "options.card_zscore") } }
                                     p { class: "opt-card-v", "{z_str}" }
                                     p { class: "opt-card-foot",
                                         span { class: "{verdict_class}", "{verdict_label}" }
                                     }
                                 }
                             }
-                            p { class: "opt-note", "Built from {v.samples} daily (IV, RV) samples." }
+                            p { class: "opt-note", { format!("{} {} {}", t(lang, "options.built_from"), v.samples, t(lang, "options.daily_samples")) } }
                         }
                     }
                     Some(Err(e)) => rsx! { p { class: "opt-err", {t(lang, "errors.options.load_vrp")} " {e}" } },
-                    None => rsx! { p { class: "opt-note", "Loading signal…" } },
+                    None => rsx! { p { class: "opt-note", { t(lang, "options.loading_signal") } } },
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                rsx! { p { class: "opt-note", "Signal loads in the browser." } }
+                rsx! { p { class: "opt-note", { t(lang, "options.signal_browser") } } }
             }
         }
     }
@@ -775,7 +772,6 @@ fn IntentPanel(
     positions_refresh: Signal<u32>,
 ) -> Element {
     let _ = ticket_straddle;
-    let _ = lang;
     #[cfg(target_arch = "wasm32")]
     let intent = use_resource(move || {
         let u = underlying();
@@ -785,9 +781,9 @@ fn IntentPanel(
 
     rsx! {
         section { class: "opt-section",
-            h2 { class: "opt-section-h", "Strategy trade intent" }
+            h2 { class: "opt-section-h", { t(lang, "options.intent_h") } }
             p { class: "opt-section-sub",
-                "The validated edge: a defined-risk, PUT-SKEWED iron condor (sell 30Δ put / 20Δ call, buy 10Δ wings) entered when implied vol is rich vs realized (VRP z-score). Wings cap the tail; the position auto-exits at 50% profit or a 200% stop. Legs route as LIMIT orders at mid (price improvement vs crossing the spread). Submit all four legs in one click, or load a single leg into the ticket."
+                { t(lang, "options.intent_sub") }
             }
             {
                 #[cfg(target_arch = "wasm32")]
@@ -796,8 +792,8 @@ fn IntentPanel(
                         if it.has_signal {
                             let dir = it.direction.clone().unwrap_or_default();
                             let dir_label = match dir.as_str() {
-                                "short_condor" => "Short iron condor (defined-risk short vol)",
-                                "long_condor" => "Long iron condor (defined-risk long vol)",
+                                "short_condor" => t(lang, "options.dir_short_condor"),
+                                "long_condor" => t(lang, "options.dir_long_condor"),
                                 other => other,
                             };
                             let legs = it.legs.clone();
@@ -806,14 +802,14 @@ fn IntentPanel(
                             let can_submit = legs.len() >= 2 && legs.len() <= 4;
                             rsx! {
                                 div { class: "opt-card", style: "margin-bottom:1rem;",
-                                    p { class: "opt-card-h", "Direction" }
+                                    p { class: "opt-card-h", { t(lang, "options.direction") } }
                                     p { class: "opt-card-v", "{dir_label}" }
                                 }
                                 table { class: "opt-legs-table",
                                     thead { tr {
-                                        th { "Instrument" }
-                                        th { "Action" }
-                                        th { "Contracts" }
+                                        th { { t(lang, "options.th_instrument") } }
+                                        th { { t(lang, "options.th_action") } }
+                                        th { { t(lang, "options.th_contracts") } }
                                         th { "" }
                                     }}
                                     tbody {
@@ -828,9 +824,9 @@ fn IntentPanel(
                                                         td { "{inst}" }
                                                         td {
                                                             if action == "sell" {
-                                                                span { class: "opt-action-sell", "Sell" }
+                                                                span { class: "opt-action-sell", { t(lang, "options.sell") } }
                                                             } else {
-                                                                span { class: "opt-action-buy", "Buy" }
+                                                                span { class: "opt-action-buy", { t(lang, "options.buy") } }
                                                             }
                                                         }
                                                         td { "{leg.quantity:.2}" }
@@ -841,7 +837,7 @@ fn IntentPanel(
                                                                     ticket_instrument.set(inst_for_btn.clone());
                                                                     ticket_side.set(action_for_btn.clone());
                                                                 },
-                                                                "Load"
+                                                                { t(lang, "options.load") }
                                                             }
                                                         }
                                                     }
@@ -898,26 +894,26 @@ fn IntentPanel(
                                                 });
                                             }
                                         },
-                                        if submitting() { "Submitting…" } else { "Submit iron condor (all legs, atomic) ↓" }
+                                        if submitting() { { t(lang, "options.submitting") } } else { { format!("{} ↓", t(lang, "options.submit_condor")) } }
                                     }
                                 }
                                 p { class: "opt-reason", "{reason}" }
                             }
                         } else {
                             let z = it.zscore;
-                            let z_str = match z { Some(z) => format!("{z:+.2}σ"), None => "warming up".to_string() };
+                            let z_str = match z { Some(z) => format!("{z:+.2}σ"), None => t(lang, "options.warming_up").to_string() };
                             rsx! {
                                 p { class: "opt-note",
-                                    "No signal right now — z-score {z_str} sits between the entry thresholds (≥ +1.50σ short, ≤ −1.00σ long). The chain below is open for manual trades."
+                                    { format!("{} {} {}", t(lang, "options.no_signal_pre"), z_str, t(lang, "options.no_signal_post")) }
                                 }
                             }
                         }
                     }
                     Some(Err(e)) => rsx! { p { class: "opt-err", {t(lang, "errors.options.load_intent")} " {e}" } },
-                    None => rsx! { p { class: "opt-note", "Evaluating strategy…" } },
+                    None => rsx! { p { class: "opt-note", { t(lang, "options.evaluating") } } },
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                rsx! { p { class: "opt-note", "Intent loads in the browser." } }
+                rsx! { p { class: "opt-note", { t(lang, "options.intent_browser") } } }
             }
         }
     }
@@ -1085,22 +1081,22 @@ fn OrderTicketPanel(
     };
 
     let submit_label = if busy {
-        "Placing…"
+        t(lang, "options.placing")
     } else if is_straddle {
-        "Place straddle (both legs, atomic)"
+        t(lang, "options.place_straddle")
     } else {
-        "Place order"
+        t(lang, "options.place_order")
     };
 
     rsx! {
         section { class: "opt-section",
-            h2 { class: "opt-section-h", "Order ticket" }
+            h2 { class: "opt-section-h", { t(lang, "options.ticket_h") } }
             p { class: "opt-section-sub",
-                "Route an option order to Deribit. Enable straddle to submit the matching call+put as one atomic order — if either leg fails, the other is unwound automatically."
+                { t(lang, "options.ticket_sub") }
             }
             div { class: "opt-ticket-grid",
                 div { class: "opt-field",
-                    label { "Instrument" }
+                    label { { t(lang, "options.th_instrument") } }
                     input {
                         value: "{ticket_instrument}",
                         placeholder: "BTC-26JUN26-100000-C",
@@ -1108,16 +1104,16 @@ fn OrderTicketPanel(
                     }
                 }
                 div { class: "opt-field",
-                    label { "Side" }
+                    label { { t(lang, "options.side") } }
                     select {
                         value: "{ticket_side}",
                         onchange: move |e| ticket_side.set(e.value()),
-                        option { value: "buy", "Buy" }
-                        option { value: "sell", "Sell" }
+                        option { value: "buy", { t(lang, "options.buy") } }
+                        option { value: "sell", { t(lang, "options.sell") } }
                     }
                 }
                 div { class: "opt-field",
-                    label { "Contracts (per leg)" }
+                    label { { t(lang, "options.contracts_per_leg") } }
                     input {
                         r#type: "number",
                         min: "0",
@@ -1127,17 +1123,17 @@ fn OrderTicketPanel(
                     }
                 }
                 div { class: "opt-field",
-                    label { "Type" }
+                    label { { t(lang, "options.type") } }
                     select {
                         value: "{ticket_type}",
                         onchange: move |e| ticket_type.set(e.value()),
-                        option { value: "market", "Market" }
-                        option { value: "limit", "Limit" }
+                        option { value: "market", { t(lang, "options.market") } }
+                        option { value: "limit", { t(lang, "options.limit") } }
                     }
                 }
                 if is_limit {
                     div { class: "opt-field",
-                        label { "Limit price" }
+                        label { { t(lang, "options.limit_price") } }
                         input {
                             r#type: "number",
                             min: "0",
@@ -1154,12 +1150,12 @@ fn OrderTicketPanel(
                     checked: is_straddle,
                     onchange: move |e| ticket_straddle.set(e.checked()),
                 }
-                "Straddle — also trade the matching call/put leg as one atomic order"
+                { t(lang, "options.straddle_checkbox") }
             }
             if is_straddle {
                 {
                     let sib = straddle_sibling(&ticket_instrument()).unwrap_or_else(|| "—".to_string());
-                    rsx! { p { class: "opt-note", "Paired leg: {sib}" } }
+                    rsx! { p { class: "opt-note", { format!("{} {}", t(lang, "options.paired_leg"), sib) } } }
                 }
             }
             button {
@@ -1194,7 +1190,6 @@ fn OrderTicketPanel(
 
 #[component]
 fn PositionsPanel(lang: Language, venue: Signal<String>, positions_refresh: Signal<u32>) -> Element {
-    let _ = lang;
     #[cfg(target_arch = "wasm32")]
     let positions = use_resource(move || {
         let _ = positions_refresh(); // refetch when an order completes
@@ -1204,16 +1199,16 @@ fn PositionsPanel(lang: Language, venue: Signal<String>, positions_refresh: Sign
 
     rsx! {
         section { class: "opt-section",
-            h2 { class: "opt-section-h", "Your positions" }
+            h2 { class: "opt-section-h", { t(lang, "options.positions_h") } }
             p { class: "opt-section-sub",
-                "Open option positions marked to the live Deribit price. Realized PnL is locked in; unrealized moves with the mark. Values are in premium units (BTC for BTC options)."
+                { t(lang, "options.positions_sub") }
             }
             {
                 #[cfg(target_arch = "wasm32")]
                 match positions.read().as_ref() {
                     Some(Ok(p)) => {
                         if p.positions.is_empty() {
-                            rsx! { p { class: "opt-note", "No open positions yet — placed orders show up here." } }
+                            rsx! { p { class: "opt-note", { t(lang, "options.no_positions") } } }
                         } else {
                             let rows = p.positions.clone();
                             let total_realized: f64 = rows.iter().map(|r| r.realized_pnl).sum();
@@ -1221,12 +1216,12 @@ fn PositionsPanel(lang: Language, venue: Signal<String>, positions_refresh: Sign
                             rsx! {
                                 table { class: "opt-legs-table",
                                     thead { tr {
-                                        th { "Instrument" }
-                                        th { "Net" }
-                                        th { "Avg entry" }
-                                        th { "Mark" }
-                                        th { "Realized" }
-                                        th { "Unrealized" }
+                                        th { { t(lang, "options.th_instrument") } }
+                                        th { { t(lang, "options.th_net") } }
+                                        th { { t(lang, "options.th_avg_entry") } }
+                                        th { { t(lang, "options.th_mark") } }
+                                        th { { t(lang, "options.th_realized") } }
+                                        th { { t(lang, "options.th_unrealized") } }
                                     }}
                                     tbody {
                                         for r in rows {
@@ -1248,15 +1243,15 @@ fn PositionsPanel(lang: Language, venue: Signal<String>, positions_refresh: Sign
                                         }
                                     }
                                 }
-                                p { class: "opt-note", "Totals — realized {total_realized:+.6} · unrealized {total_unreal:+.6}." }
+                                p { class: "opt-note", { format!("{} {} {:+.6} · {} {:+.6}", t(lang, "options.totals"), t(lang, "options.realized_lc"), total_realized, t(lang, "options.unrealized_lc"), total_unreal) } }
                             }
                         }
                     }
                     Some(Err(e)) => rsx! { p { class: "opt-err", {t(lang, "errors.options.load_positions")} " {e}" } },
-                    None => rsx! { p { class: "opt-note", "Loading positions…" } },
+                    None => rsx! { p { class: "opt-note", { t(lang, "options.loading_positions") } } },
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                rsx! { p { class: "opt-note", "Positions load in the browser." } }
+                rsx! { p { class: "opt-note", { t(lang, "options.positions_browser") } } }
             }
         }
     }
@@ -1272,7 +1267,6 @@ fn RiskPanel(
     credential: Signal<Option<String>>,
     positions_refresh: Signal<u32>,
 ) -> Element {
-    let _ = lang;
     let action_status = use_signal(|| Option::<Result<String, String>>::None);
     let acting = use_signal(|| false);
 
@@ -1320,9 +1314,9 @@ fn RiskPanel(
 
     rsx! {
         section { class: "opt-section",
-            h2 { class: "opt-section-h", "Risk & exit management" }
+            h2 { class: "opt-section-h", { t(lang, "options.risk_h") } }
             p { class: "opt-section-sub",
-                "Net Greeks across your open positions, marked live. Hedge flattens directional delta with a perpetual; exit/roll badges compare each position to the live signal and time-to-expiry."
+                { t(lang, "options.risk_sub") }
             }
             {
                 #[cfg(target_arch = "wasm32")]
@@ -1338,55 +1332,59 @@ fn RiskPanel(
                         rsx! {
                             div { class: "opt-grid",
                                 div { class: "opt-card",
-                                    p { class: "opt-card-h", "Net delta" }
+                                    p { class: "opt-card-h", { t(lang, "options.net_delta") } }
                                     p { class: "opt-card-v", "{net_delta:+.4}" }
-                                    p { class: "opt-card-foot", "coin Δ · z {z_str}" }
+                                    p { class: "opt-card-foot", { format!("{} · z {}", t(lang, "options.coin_delta"), z_str) } }
                                 }
                                 div { class: "opt-card",
-                                    p { class: "opt-card-h", "Net gamma" }
+                                    p { class: "opt-card-h", { t(lang, "options.net_gamma") } }
                                     p { class: "opt-card-v", "{net_gamma:+.5}" }
                                 }
                                 div { class: "opt-card",
-                                    p { class: "opt-card-h", "Net vega" }
+                                    p { class: "opt-card-h", { t(lang, "options.net_vega") } }
                                     p { class: "opt-card-v", "{net_vega:+.3}" }
                                 }
                                 div { class: "opt-card",
-                                    p { class: "opt-card-h", "Net theta" }
+                                    p { class: "opt-card-h", { t(lang, "options.net_theta") } }
                                     p { class: "opt-card-v", "{net_theta:+.3}" }
                                 }
                             }
                             {
                                 match hedge {
                                     Some(h) => {
-                                        let verb = if h.side == "sell" { "Sell" } else { "Buy" };
+                                        let verb = if h.side == "sell" { t(lang, "options.sell") } else { t(lang, "options.buy") };
+                                        let hedge_text = format!(
+                                            "{} {} {:.4} {} (~${:.0} {})",
+                                            t(lang, "options.suggested_hedge"), verb, h.coin, r.underlying, h.usd_rounded, t(lang, "options.on_the_perp")
+                                        );
                                         rsx! {
                                             div { style: "display:flex; align-items:center; gap:1rem; flex-wrap:wrap; margin-bottom:0.5rem;",
                                                 span { class: "opt-row-v",
-                                                    "Suggested hedge: {verb} {h.coin:.4} {r.underlying} (~${h.usd_rounded:.0} on the perp)"
+                                                    "{hedge_text}"
                                                 }
                                                 button {
                                                     class: "opt-submit",
                                                     style: "margin-top:0;",
                                                     disabled: busy,
                                                     onclick: do_hedge,
-                                                    if busy { "Hedging…" } else { "Hedge delta" }
+                                                    if busy { { t(lang, "options.hedging") } } else { { t(lang, "options.hedge_delta") } }
                                                 }
                                             }
                                         }
                                     }
-                                    None => rsx! { p { class: "opt-note", "Delta is within the hedge dead-band — flat enough, no hedge needed." } },
+                                    None => rsx! { p { class: "opt-note", { t(lang, "options.no_hedge_needed") } } },
                                 }
                             }
                             if positions.is_empty() {
-                                p { class: "opt-note", "No open positions for {r.underlying}." }
+                                p { class: "opt-note", { format!("{} {}.", t(lang, "options.no_positions_for"), r.underlying) } }
                             } else {
                                 table { class: "opt-legs-table",
                                     thead { tr {
-                                        th { "Instrument" }
-                                        th { "Net" }
+                                        th { { t(lang, "options.th_instrument") } }
+                                        th { { t(lang, "options.th_net") } }
                                         th { "Δ" }
-                                        th { "Days" }
-                                        th { "Action" }
+                                        th { { t(lang, "options.th_days") } }
+                                        th { { t(lang, "options.th_action") } }
                                         th { "" }
                                     }}
                                     tbody {
@@ -1437,7 +1435,7 @@ fn RiskPanel(
                                                                         });
                                                                     }
                                                                 },
-                                                                "Close"
+                                                                { t(lang, "options.close") }
                                                             }
                                                             if is_opt {
                                                                 button {
@@ -1462,7 +1460,7 @@ fn RiskPanel(
                                                                             });
                                                                         }
                                                                     },
-                                                                    "Roll"
+                                                                    { t(lang, "options.roll") }
                                                                 }
                                                             }
                                                         }
@@ -1476,10 +1474,10 @@ fn RiskPanel(
                         }
                     }
                     Some(Err(e)) => rsx! { p { class: "opt-err", {t(lang, "errors.options.load_risk")} " {e}" } },
-                    None => rsx! { p { class: "opt-note", "Loading risk…" } },
+                    None => rsx! { p { class: "opt-note", { t(lang, "options.loading_risk") } } },
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                rsx! { p { class: "opt-note", "Risk view loads in the browser." } }
+                rsx! { p { class: "opt-note", { t(lang, "options.risk_browser") } } }
             }
             {
                 match action_status.read().as_ref() {
@@ -1503,7 +1501,6 @@ fn ChainPanel(
     ticket_side: Signal<String>,
     positions_refresh: Signal<u32>,
 ) -> Element {
-    let _ = lang;
     #[cfg(target_arch = "wasm32")]
     let chain = use_resource(move || {
         let u = underlying();
@@ -1514,9 +1511,9 @@ fn ChainPanel(
 
     rsx! {
         section { class: "opt-section",
-            h2 { class: "opt-section-h", "Option chain" }
+            h2 { class: "opt-section-h", { t(lang, "options.chain_h") } }
             p { class: "opt-section-sub",
-                "Nearest expiry to the 30-day target. The ATM strike is highlighted; click Buy/Sell to load a leg into the ticket."
+                { t(lang, "options.chain_sub") }
             }
             {
                 #[cfg(target_arch = "wasm32")]
@@ -1529,17 +1526,21 @@ fn ChainPanel(
                         let leg_count = legs.len();
                         rsx! {
                             p { class: "opt-note", style: "margin-bottom:0.75rem;",
-                                "Spot ${spot:.0} · Expiry {expiry} · ATM strike ${atm:.0} · {leg_count} contracts"
+                                { format!("{} ${:.0} · {} {} · {} ${:.0} · {} {}",
+                                    t(lang, "options.spot"), spot,
+                                    t(lang, "options.expiry"), expiry,
+                                    t(lang, "options.atm_strike"), atm,
+                                    leg_count, t(lang, "options.contracts_lc")) }
                             }
                             table { class: "opt-legs-table",
                                 thead { tr {
-                                    th { "Instrument" }
-                                    th { "Type" }
-                                    th { "Strike" }
-                                    th { "Bid" }
-                                    th { "Ask" }
-                                    th { "Mark" }
-                                    th { "Mark IV" }
+                                    th { { t(lang, "options.th_instrument") } }
+                                    th { { t(lang, "options.th_type") } }
+                                    th { { t(lang, "options.th_strike") } }
+                                    th { { t(lang, "options.th_bid") } }
+                                    th { { t(lang, "options.th_ask") } }
+                                    th { { t(lang, "options.th_mark") } }
+                                    th { { t(lang, "options.th_mark_iv") } }
                                     th { "" }
                                 }}
                                 tbody {
@@ -1566,7 +1567,7 @@ fn ChainPanel(
                                                                 ticket_instrument.set(inst_buy.clone());
                                                                 ticket_side.set("buy".to_string());
                                                             },
-                                                            "Buy"
+                                                            { t(lang, "options.buy") }
                                                         }
                                                         button {
                                                             class: "opt-mini-btn",
@@ -1574,7 +1575,7 @@ fn ChainPanel(
                                                                 ticket_instrument.set(inst_sell.clone());
                                                                 ticket_side.set("sell".to_string());
                                                             },
-                                                            "Sell"
+                                                            { t(lang, "options.sell") }
                                                         }
                                                     }
                                                 }
@@ -1586,10 +1587,10 @@ fn ChainPanel(
                         }
                     }
                     Some(Err(e)) => rsx! { p { class: "opt-err", {t(lang, "errors.options.load_chain")} " {e}" } },
-                    None => rsx! { p { class: "opt-note", "Loading chain…" } },
+                    None => rsx! { p { class: "opt-note", { t(lang, "options.loading_chain") } } },
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                rsx! { p { class: "opt-note", "Chain loads in the browser." } }
+                rsx! { p { class: "opt-note", { t(lang, "options.chain_browser") } } }
             }
         }
     }

@@ -113,3 +113,131 @@ where tax is calculated.)
 4. Confirm the resulting Invoice shows a tax line and `invoice.total` =
    price + tax.
 5. Verify tier provisioning still fires (webhook `checkout.session.completed`).
+
+---
+
+# Full compliance checklist (Stripe as Merchant of Record = YOU)
+
+We chose to stay on Stripe rather than a Merchant-of-Record (Paddle). That means
+**we are the seller of record** and carry the registration, filing, remittance,
+invoicing, and record-keeping obligations ourselves. Stripe Tax *calculates and
+collects*; it does **not** register or file for us. This section is the
+authoritative "will compliance be a problem?" checklist. Items are tagged:
+
+- ✅ **code** — handled in this repo
+- ⚙️ **ops** — you must do it in the Stripe Dashboard or with your accountant;
+  no code can do it for you
+- ⚠️ **decision** — a business/legal choice that affects code or markets
+
+## A. Registration, filing & remittance — ⚙️ ops (the big one)
+
+Stripe Tax does not file or remit. You must:
+
+1. Register for VAT/GST/sales-tax in every jurisdiction where you cross a
+   threshold (EU OSS, UK, each US state with economic nexus, AU, CA, etc.).
+2. Add each registration in **Settings → Tax → Registrations** so Stripe starts
+   collecting there. Stripe only collects where you've registered; everywhere
+   else it charges **$0 and stays silent** — so missing a registration looks
+   fine at checkout but accrues a liability.
+3. File and remit on each jurisdiction's schedule — yourself, or via a Stripe
+   filing partner (e.g. Taxually/Marosa in the Dashboard) or TaxJar/Avalara.
+4. Turn on **Stripe Tax threshold monitoring** (Settings → Tax → Monitoring) so
+   Stripe alerts you as you approach a registration obligation in a new
+   jurisdiction. Without this you won't know when you've created a new duty.
+
+## B. Latin-America coverage gap — ⚠️ decision + ⚙️ ops (CRITICAL)
+
+Our pricing tables localize into **BRL, MXN, COP, CLP, PEN, and Argentina**.
+Stripe Tax's supported-country list does **not** match that footprint:
+
+| Region we price | Stripe Tax calculation? | Note |
+|---|---|---|
+| Mexico (MXN) | ✅ supported | Full support requires a MX presence; otherwise remote-seller rules apply |
+| Colombia (COP) | ✅ supported | Remote seller, no physical presence |
+| Chile (CLP) | ✅ supported | Remote seller, no physical presence |
+| Peru (PEN) | ✅ supported | Remote seller, no physical presence |
+| **Brazil (BRL)** | ❌ **not supported** | Stripe Tax cannot calculate; Brazil also requires **nota fiscal** e-invoicing |
+| **Argentina** | ❌ **not supported** | Stripe Tax cannot calculate |
+
+Consequences if unaddressed:
+
+- For **Brazil & Argentina**, `automatic_tax` will charge **$0 tax** while we
+  may still owe local tax and (Brazil) issue **nota fiscal**. We are selling
+  into those markets with no tax handling.
+- Even where Stripe Tax calculates (MX/CO/CL/PE), it does **not** produce the
+  local **CFDI (Mexico)** / e-invoices those countries legally require, and does
+  not file.
+
+**Decision required.** Options, roughly in order of safety:
+  1. Disable BRL/ARS local pricing and bill those customers in USD with a clear
+     foreign-seller stance (simplest; reduces local exposure).
+  2. Keep local pricing only for MX/CO/CL/PE, register there, and add a local
+     e-invoicing provider for CFDI / nota fiscal.
+  3. Route LatAm through a Merchant-of-Record (Paddle/local rails — see
+     `project_asaas_brazil_gateway` work) and keep Stripe for the rest.
+  Until one is chosen, treat LatAm local-currency sales as **non-compliant**.
+
+## C. Consumer price display (EU/UK B2C) — ⚠️ decision
+
+We chose **tax-exclusive everywhere**. EU and UK consumer-protection law
+requires prices shown to **consumers** to be **VAT-inclusive** (the all-in price
+must be displayed before checkout). Tax-exclusive display to EU/UK B2C buyers is
+a display-compliance risk.
+
+- ✅ code — interim mitigation shipped: the pricing page legal note now states
+  prices exclude tax and tax is added at checkout (`pricing.billing_note`,
+  localized en/pt/es). This is the minimum honest disclosure and is generally
+  acceptable for **B2B**.
+- ⚠️ decision — for strict EU/UK **B2C** compliance, switch those regions to
+  **tax-inclusive** display + `tax_behavior = inclusive` on EU/UK Prices (the
+  "mixed" model: inclusive in VAT regions, exclusive in the US). Say the word and
+  I'll wire region-aware tax behavior + inclusive price display.
+
+## D. Refunds & credit notes — ⚙️ ops + ✅ code
+
+- ✅ code — `charge.refunded` is handled for our internal accounting
+  (`EventType::ChargeRefunded` → `BillingEvent::Refunded`).
+- ⚙️ ops — for **tax** to reverse correctly, refunds must be issued as a
+  **Credit Note** (Invoicing → Credit notes) or a reversal tax transaction, not
+  only a raw charge refund. A raw refund leaves the collected tax on the Stripe
+  Tax report, overstating your liability. Stripe also recommends **fully**
+  reversing and re-creating rather than refunding a partial tax amount, so total
+  tax stays proportional to the subtotal.
+
+## E. Invoices & receipts — ⚙️ ops
+
+- Stripe auto-creates an Invoice per subscription charge with the tax breakdown.
+  Enable **hosted invoice page + PDF + email receipts** (Settings → Invoicing /
+  Customer emails) so customers receive a compliant tax invoice.
+- Confirm invoices include your legal entity name, address, and tax IDs
+  (Settings → Invoice template) — required fields vary by jurisdiction.
+
+## F. B2B reverse charge — ✅ code + ⚙️ ops
+
+- ✅ code — `tax_id_collection` is enabled, so business buyers can enter a
+  VAT/GST ID and qualify for reverse charge.
+- ⚙️ ops — reverse charge only applies once Stripe validates the ID; encourage
+  business customers to enter it. Nothing else to build.
+
+## G. Record retention — ⚙️ ops
+
+Most jurisdictions require retaining tax records/invoices for 5–10 years. Stripe
+stores them, but export periodic backups (Tax → Reports) to satisfy retention
+independent of the Stripe account.
+
+## H. Out of Stripe Tax scope — ⚙️ ops
+
+- **Crypto payments** and **zero-amount / fully-discounted checkouts** bypass
+  Stripe entirely → no tax is computed or recorded. If crypto sales create a tax
+  obligation, accrue it manually or via a separate engine.
+
+## Bottom line
+
+Code is ready for compliant Stripe Tax operation in **supported** markets. The
+remaining blockers are operational/decision, not code:
+- ⚙️ Register + enable monitoring + file (Section A) — required before going
+  live anywhere you have nexus.
+- ⚠️ Resolve the **Brazil/Argentina** (and broader LatAm e-invoicing) gap
+  (Section B) — the highest compliance risk given current pricing.
+- ⚠️ Decide EU/UK B2C inclusive display (Section C).
+- ⚙️ Issue refunds as credit notes; enable invoice emails (Sections D, E).

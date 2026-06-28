@@ -91,6 +91,58 @@ impl WalletService {
         })
     }
 
+    /// Mirror a user's on-chain `ArbitrageExecutor` opt-in (the `approve` +
+    /// `setAuthorization` the dApp ran from their own wallet) into our DB. This
+    /// is bookkeeping only — the chain is the source of truth — so the bot can
+    /// discover which authorized wallets to operate without re-reading the chain.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn authorize_executor(
+        &self,
+        user_id: Uuid,
+        chain: &str,
+        executor_address: &str,
+        token_address: &str,
+        wallet_address: &str,
+        max_amount_per_trade: &str,
+        enabled: bool,
+        tx_hash: Option<&str>,
+    ) -> Result<(), WalletError> {
+        let chain = normalize_chain(chain)?;
+        let executor = normalize_wallet_address(executor_address)?;
+        let token = normalize_wallet_address(token_address)?;
+        let wallet = normalize_wallet_address(wallet_address)?;
+        // `max_amount_per_trade` is an opaque decimal/integer string (token
+        // base units); store as text so we never lose precision on big uints.
+        let max_amount = max_amount_per_trade.trim().to_string();
+        let tx_hash = tx_hash.map(|h| h.trim().to_string());
+        let authorized_at = Utc::now();
+
+        let mut stmt = Statement::new(
+            "INSERT INTO wallet_authorizations (user_id, chain, executor_address, token_address, wallet_address, max_amount_per_trade, enabled, tx_hash, authorized_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                .to_string(),
+        );
+        stmt.set_consistency(WALLET_CONSISTENCY);
+
+        self.session_ref()?
+            .query_unpaged(
+                stmt,
+                (
+                    user_id,
+                    &chain,
+                    &executor,
+                    &token,
+                    &wallet,
+                    &max_amount,
+                    enabled,
+                    &tx_hash,
+                    authorized_at,
+                ),
+            )
+            .await
+            .map_err(|e| WalletError::Database(e.to_string()))?;
+        Ok(())
+    }
+
     pub async fn get_wallet(
         &self,
         user_id: Uuid,
@@ -180,6 +232,14 @@ async fn build_session(
     let _ = session
         .query_unpaged(
             "CREATE TABLE IF NOT EXISTS user_wallets (user_id uuid, chain text, wallet_address text, linked_at timestamp, PRIMARY KEY (user_id, chain))",
+            &[],
+        )
+        .await;
+    // Non-custodial ArbitrageExecutor opt-ins mirrored from the dApp. Keyed so a
+    // user can authorize several tokens/executors; the chain remains canonical.
+    let _ = session
+        .query_unpaged(
+            "CREATE TABLE IF NOT EXISTS wallet_authorizations (user_id uuid, chain text, executor_address text, token_address text, wallet_address text, max_amount_per_trade text, enabled boolean, tx_hash text, authorized_at timestamp, PRIMARY KEY (user_id, chain, executor_address, token_address))",
             &[],
         )
         .await;

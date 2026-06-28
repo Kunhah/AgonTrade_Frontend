@@ -25,6 +25,7 @@ enum DisplayPricingRegion {
     MexicoMxn,
     ColombiaCop,
     ChileClp,
+    PeruPen,
     ArgentinaUsd,
     CanadaCad,
     EurozoneEur,
@@ -86,6 +87,10 @@ fn format_region_amount(amount: f64, region: DisplayPricingRegion) -> String {
         DisplayPricingRegion::ChileClp => {
             let pesos = amount.round() as i64;
             format!("CLP$ {}", format_minor_units(pesos, '.', ',', 0))
+        }
+        DisplayPricingRegion::PeruPen => {
+            let cents = (amount * 100.0).round() as i64;
+            format!("S/ {}", format_minor_units(cents, ',', '.', 2))
         }
         DisplayPricingRegion::ArgentinaUsd => {
             let cents = (amount * 100.0).round() as i64;
@@ -222,6 +227,12 @@ fn detect_display_pricing_region() -> DisplayPricingRegion {
         || matches!(timezone.as_str(), "America/Santiago" | "Pacific/Easter")
     {
         DisplayPricingRegion::ChileClp
+    } else if locale.contains("es-pe")
+        || locale.ends_with("-pe")
+        || locale.ends_with("_pe")
+        || timezone == "America/Lima"
+    {
+        DisplayPricingRegion::PeruPen
     } else if locale.contains("es-py")
         || locale.ends_with("-py")
         || locale.ends_with("_py")
@@ -517,80 +528,90 @@ pub fn ProfilePage(lang: Language) -> Element {
     if matches!(current_pricing_region, DisplayPricingRegion::BrazilBrl) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "R$ 49,70/mês",
-                "pro" => plan.monthly_price = "R$ 109,70/mês",
-                "advanced" => plan.monthly_price = "R$ 229,70/mês",
-                "vip" => plan.monthly_price = "R$ 299,70/mês",
+                "basic" => plan.monthly_price = "R$ 39,70/mês",
+                "pro" => plan.monthly_price = "R$ 94,70/mês",
+                "advanced" => plan.monthly_price = "R$ 189,70/mês",
+                "vip" => plan.monthly_price = "R$ 269,70/mês",
                 _ => {}
             }
         }
     } else if matches!(current_pricing_region, DisplayPricingRegion::MexicoMxn) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "MX$ 199.00/mo",
-                "pro" => plan.monthly_price = "MX$ 449.00/mo",
-                "advanced" => plan.monthly_price = "MX$ 949.00/mo",
-                "vip" => plan.monthly_price = "MX$ 1,249.00/mo",
+                "basic" => plan.monthly_price = "MX$ 169/mo",
+                "pro" => plan.monthly_price = "MX$ 389/mo",
+                "advanced" => plan.monthly_price = "MX$ 779/mo",
+                "vip" => plan.monthly_price = "MX$ 1,109/mo",
                 _ => {}
             }
         }
     } else if matches!(current_pricing_region, DisplayPricingRegion::ColombiaCop) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "COP$ 49.700/mo",
-                "pro" => plan.monthly_price = "COP$ 109.700/mo",
-                "advanced" => plan.monthly_price = "COP$ 229.700/mo",
-                "vip" => plan.monthly_price = "COP$ 299.700/mo",
+                "basic" => plan.monthly_price = "COP$ 27.900/mo",
+                "pro" => plan.monthly_price = "COP$ 63.900/mo",
+                "advanced" => plan.monthly_price = "COP$ 128.900/mo",
+                "vip" => plan.monthly_price = "COP$ 183.900/mo",
                 _ => {}
             }
         }
     } else if matches!(current_pricing_region, DisplayPricingRegion::ChileClp) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "CLP$ 9.997/mo",
-                "pro" => plan.monthly_price = "CLP$ 21.997/mo",
-                "advanced" => plan.monthly_price = "CLP$ 45.997/mo",
-                "vip" => plan.monthly_price = "CLP$ 58.997/mo",
+                "basic" => plan.monthly_price = "CLP$ 8.990/mo",
+                "pro" => plan.monthly_price = "CLP$ 21.490/mo",
+                "advanced" => plan.monthly_price = "CLP$ 42.990/mo",
+                "vip" => plan.monthly_price = "CLP$ 61.490/mo",
+                _ => {}
+            }
+        }
+    } else if matches!(current_pricing_region, DisplayPricingRegion::PeruPen) {
+        for plan in plans.iter_mut() {
+            match plan.id {
+                "basic" => plan.monthly_price = "S/ 27.70/mo",
+                "pro" => plan.monthly_price = "S/ 64.70/mo",
+                "advanced" => plan.monthly_price = "S/ 129.70/mo",
+                "vip" => plan.monthly_price = "S/ 189.70/mo",
                 _ => {}
             }
         }
     } else if matches!(current_pricing_region, DisplayPricingRegion::ArgentinaUsd) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "US$ 9.70/mo",
-                "pro" => plan.monthly_price = "US$ 21.70/mo",
-                "advanced" => plan.monthly_price = "US$ 45.70/mo",
-                "vip" => plan.monthly_price = "US$ 59.70/mo",
+                "basic" => plan.monthly_price = "US$ 6.70/mo",
+                "pro" => plan.monthly_price = "US$ 15.70/mo",
+                "advanced" => plan.monthly_price = "US$ 31.70/mo",
+                "vip" => plan.monthly_price = "US$ 44.70/mo",
                 _ => {}
             }
         }
     } else if matches!(current_pricing_region, DisplayPricingRegion::CanadaCad) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "CA$ 14.70/mo",
-                "pro" => plan.monthly_price = "CA$ 34.70/mo",
-                "advanced" => plan.monthly_price = "CA$ 69.70/mo",
-                "vip" => plan.monthly_price = "CA$ 99.70/mo",
+                "basic" => plan.monthly_price = "CA$ 19.70/mo",
+                "pro" => plan.monthly_price = "CA$ 47.70/mo",
+                "advanced" => plan.monthly_price = "CA$ 94.70/mo",
+                "vip" => plan.monthly_price = "CA$ 136.70/mo",
                 _ => {}
             }
         }
     } else if matches!(current_pricing_region, DisplayPricingRegion::EurozoneEur) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "€14,70/mo",
-                "pro" => plan.monthly_price = "€34,70/mo",
-                "advanced" => plan.monthly_price = "€69,70/mo",
-                "vip" => plan.monthly_price = "€99,70/mo",
+                "basic" => plan.monthly_price = "€13,70/mo",
+                "pro" => plan.monthly_price = "€31,70/mo",
+                "advanced" => plan.monthly_price = "€63,70/mo",
+                "vip" => plan.monthly_price = "€91,70/mo",
                 _ => {}
             }
         }
     } else if matches!(current_pricing_region, DisplayPricingRegion::AustraliaAud) {
         for plan in plans.iter_mut() {
             match plan.id {
-                "basic" => plan.monthly_price = "A$ 14.70/mo",
-                "pro" => plan.monthly_price = "A$ 34.70/mo",
-                "advanced" => plan.monthly_price = "A$ 69.70/mo",
-                "vip" => plan.monthly_price = "A$ 99.70/mo",
+                "basic" => plan.monthly_price = "A$ 21.70/mo",
+                "pro" => plan.monthly_price = "A$ 49.70/mo",
+                "advanced" => plan.monthly_price = "A$ 99.70/mo",
+                "vip" => plan.monthly_price = "A$ 143.70/mo",
                 _ => {}
             }
         }
@@ -781,34 +802,25 @@ pub fn ProfilePage(lang: Language) -> Element {
                         }
                     }
                     if *is_authed.read() && !*loading.read() && error.read().is_none() {
-                            div { style: "display: flex; flex-wrap: wrap; gap: 0.55rem; margin-bottom: 1.15rem; padding: 0.4rem; background: rgba(13,16,22,0.55); border: 1px solid rgba(255,255,255,0.06); border-radius: 999px; width: fit-content; max-width: 100%; overflow-x: auto;",
+                            div { class: "profile-tabs", role: "tablist",
                                 button {
-                                    class: "btn",
-                                    style: format!(
-                                        "padding: 0.55rem 1.1rem; border-radius: 999px; border: 1px solid transparent; background: {}; color: {}; font-weight: 700; font-size: 0.9rem; transition: all 0.15s ease;",
-                                        if *active_tab.read() == "account" { "linear-gradient(135deg, rgba(0,182,133,0.25), rgba(0,124,90,0.18))" } else { "transparent" },
-                                        if *active_tab.read() == "account" { "var(--accent-green)" } else { "var(--text-muted)" },
-                                    ),
+                                    class: if *active_tab.read() == "account" { "profile-tab active" } else { "profile-tab" },
+                                    role: "tab",
+                                    "aria-selected": (*active_tab.read() == "account").to_string(),
                                     onclick: move |_| active_tab.set("account".to_string()),
                                     { t(language, "profile.tab.account") }
                                 }
                                 button {
-                                    class: "btn",
-                                    style: format!(
-                                        "padding: 0.55rem 1.1rem; border-radius: 999px; border: 1px solid transparent; background: {}; color: {}; font-weight: 700; font-size: 0.9rem; transition: all 0.15s ease;",
-                                        if *active_tab.read() == "brokers" { "linear-gradient(135deg, rgba(0,182,133,0.25), rgba(0,124,90,0.18))" } else { "transparent" },
-                                        if *active_tab.read() == "brokers" { "var(--accent-green)" } else { "var(--text-muted)" },
-                                    ),
+                                    class: if *active_tab.read() == "brokers" { "profile-tab active" } else { "profile-tab" },
+                                    role: "tab",
+                                    "aria-selected": (*active_tab.read() == "brokers").to_string(),
                                     onclick: move |_| active_tab.set("brokers".to_string()),
                                     { t(language, "profile.tab.brokers") }
                                 }
                                 button {
-                                    class: "btn",
-                                    style: format!(
-                                        "padding: 0.55rem 1.1rem; border-radius: 999px; border: 1px solid transparent; background: {}; color: {}; font-weight: 700; font-size: 0.9rem; transition: all 0.15s ease;",
-                                        if *active_tab.read() == "upgrade" { "linear-gradient(135deg, rgba(0,182,133,0.25), rgba(0,124,90,0.18))" } else { "transparent" },
-                                        if *active_tab.read() == "upgrade" { "var(--accent-green)" } else { "var(--text-muted)" },
-                                    ),
+                                    class: if *active_tab.read() == "upgrade" { "profile-tab active" } else { "profile-tab" },
+                                    role: "tab",
+                                    "aria-selected": (*active_tab.read() == "upgrade").to_string(),
                                     onclick: move |_| active_tab.set("upgrade".to_string()),
                                     { t(language, "profile.tab.upgrade") }
                                 }
@@ -847,10 +859,9 @@ pub fn ProfilePage(lang: Language) -> Element {
                                         }
                                     }
                                     div {
-                                        class: "card",
-                                        style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
-                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", { profile_text(language, "security.title") } }
-                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", { profile_text(language, "security.body") } }
+                                        class: "card profile-section",
+                                        h4 { class: "profile-section-title", { profile_text(language, "security.title") } }
+                                        p { class: "profile-section-body", { profile_text(language, "security.body") } }
                                         div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.8rem; margin-bottom: 0.9rem;" ,
                                             div {
                                                 div { style: "font-size: 0.8rem; color: var(--text-muted);", { profile_text(language, "security.email_verification") } }
@@ -922,7 +933,10 @@ pub fn ProfilePage(lang: Language) -> Element {
                                             div { style: "margin-top: 1rem; padding: 1rem; border-radius: 14px; border: 1px solid rgba(0,182,133,0.18); background: rgba(8,34,28,0.55);" ,
                                                 h5 { style: "margin: 0 0 0.75rem; color: var(--text-light);", { t(language, "security.totp.setup.title") } }
                                                 div { style: "margin-bottom: 0.85rem;",
-                                                    div { style: "color: var(--accent-green); font-weight: 700; font-size: 0.85rem; margin-bottom: 0.25rem;", { t(language, "security.totp.setup.step1") } }
+                                                    div { style: "display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem;",
+                                                        span { class: "mfa-step-badge", "1" }
+                                                        div { style: "color: var(--accent-green); font-weight: 700; font-size: 0.85rem;", { t(language, "security.totp.setup.step1") } }
+                                                    }
                                                     p { style: "margin: 0 0 0.55rem; color: var(--text-muted); line-height: 1.5;", { t(language, "security.totp.setup.step1.body") } }
                                                     div { style: "display: flex; gap: 0.65rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.55rem;" ,
                                                         button {
@@ -985,13 +999,16 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                     }
                                                 }
                                                 div {
-                                                    div { style: "color: var(--accent-green); font-weight: 700; font-size: 0.85rem; margin-bottom: 0.25rem;", { t(language, "security.totp.setup.step2") } }
+                                                    div { style: "display: flex; align-items: center; gap: 0.5rem; margin-bottom: 0.25rem;",
+                                                        span { class: "mfa-step-badge", "2" }
+                                                        div { style: "color: var(--accent-green); font-weight: 700; font-size: 0.85rem;", { t(language, "security.totp.setup.step2") } }
+                                                    }
                                                     p { style: "margin: 0 0 0.55rem; color: var(--text-muted); line-height: 1.5;", { t(language, "security.totp.setup.step2.body") } }
                                                     div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap; align-items: end;" ,
                                                         div { style: "flex: 1 1 220px;",
                                                             label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", { t(language, "security.totp.code_label") } }
                                                             input {
-                                                                class: "form-control",
+                                                                class: "form-control otp-code-input",
                                                                 r#type: "text",
                                                                 inputmode: "numeric",
                                                                 maxlength: "6",
@@ -1026,43 +1043,42 @@ pub fn ProfilePage(lang: Language) -> Element {
                                         }
                                     }
                                     div {
-                                        class: "card",
-                                        style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
-                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", { t(language, "profile.section.notifications.title") } }
-                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", { t(language, "profile.section.notifications.body") } }
+                                        class: "card profile-section",
+                                        h4 { class: "profile-section-title", { t(language, "profile.section.notifications.title") } }
+                                        p { class: "profile-section-body", { t(language, "profile.section.notifications.body") } }
                                         if let Some(msg) = notification_status.read().clone() {
                                             div { class: "alert alert-info", style: "margin: 0 0 0.9rem;", "{msg}" }
                                         }
                                         div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.8rem; margin-bottom: 0.9rem;" ,
-                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                            label { class: "profile-toggle-row",
                                                 input { r#type: "checkbox", checked: notification_settings.read().email_enabled, onchange: move |evt| notification_settings.with_mut(|s| s.email_enabled = event_checked(&evt)) }
                                                 { t(language, "profile.section.notifications.email") }
                                             }
-                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                            label { class: "profile-toggle-row",
                                                 input { r#type: "checkbox", checked: notification_settings.read().telegram_enabled, onchange: move |evt| notification_settings.with_mut(|s| s.telegram_enabled = event_checked(&evt)) }
                                                 { t(language, "profile.section.notifications.telegram") }
                                             }
-                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                            label { class: "profile-toggle-row",
                                                 input { r#type: "checkbox", checked: notification_settings.read().discord_enabled, onchange: move |evt| notification_settings.with_mut(|s| s.discord_enabled = event_checked(&evt)) }
                                                 { t(language, "profile.section.notifications.discord") }
                                             }
-                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                            label { class: "profile-toggle-row",
                                                 input { r#type: "checkbox", checked: notification_settings.read().trial_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.trial_notifications = event_checked(&evt)) }
                                                 { t(language, "profile.section.notifications.trial") }
                                             }
-                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                            label { class: "profile-toggle-row",
                                                 input { r#type: "checkbox", checked: notification_settings.read().upgrade_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.upgrade_notifications = event_checked(&evt)) }
                                                 { t(language, "profile.section.notifications.upgrade") }
                                             }
-                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                            label { class: "profile-toggle-row",
                                                 input { r#type: "checkbox", checked: notification_settings.read().incident_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.incident_notifications = event_checked(&evt)) }
                                                 { t(language, "profile.section.notifications.incident") }
                                             }
-                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                            label { class: "profile-toggle-row",
                                                 input { r#type: "checkbox", checked: notification_settings.read().support_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.support_notifications = event_checked(&evt)) }
                                                 { t(language, "profile.section.notifications.support") }
                                             }
-                                            label { style: "display: flex; gap: 0.55rem; align-items: center; color: var(--text-light);",
+                                            label { class: "profile-toggle-row",
                                                 input { r#type: "checkbox", checked: notification_settings.read().bot_alert_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.bot_alert_notifications = event_checked(&evt)) }
                                                 { t(language, "profile.section.notifications.bot_alerts") }
                                             }
@@ -1144,10 +1160,9 @@ pub fn ProfilePage(lang: Language) -> Element {
                                         }
                                     }
                                     div {
-                                        class: "card",
-                                        style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
-                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", { t(language, "profile.section.usage.title") } }
-                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", { t(language, "profile.section.usage.body") } }
+                                        class: "card profile-section",
+                                        h4 { class: "profile-section-title", { t(language, "profile.section.usage.title") } }
+                                        p { class: "profile-section-body", { t(language, "profile.section.usage.body") } }
                                         if *usage_loading.read() {
                                             p { style: "margin: 0; color: var(--text-muted);", { t(language, "profile.section.usage.loading") } }
                                         } else {
@@ -1170,10 +1185,9 @@ pub fn ProfilePage(lang: Language) -> Element {
                                     }
                                     if profile.read().tier > 0 {
                                         div {
-                                            class: "card",
-                                            style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
-                                            h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", { t(language, "profile.section.subscription.title") } }
-                                            p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", { t(language, "profile.section.subscription.body") } }
+                                            class: "card profile-section",
+                                            h4 { class: "profile-section-title", { t(language, "profile.section.subscription.title") } }
+                                            p { class: "profile-section-body", { t(language, "profile.section.subscription.body") } }
                                             button {
                                                 class: "btn btn-outline-custom",
                                                 disabled: *billing_portal_loading.read(),
@@ -1251,10 +1265,9 @@ pub fn ProfilePage(lang: Language) -> Element {
                                         }
                                     }
                                     div {
-                                        class: "card",
-                                        style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
-                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", { t(language, "profile.section.billing.title") } }
-                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", { t(language, "profile.section.billing.body") } }
+                                        class: "card profile-section",
+                                        h4 { class: "profile-section-title", { t(language, "profile.section.billing.title") } }
+                                        p { class: "profile-section-body", { t(language, "profile.section.billing.body") } }
                                         div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 1rem;" ,
                                             button {
                                                 class: "btn btn-outline-custom",
@@ -1301,10 +1314,9 @@ pub fn ProfilePage(lang: Language) -> Element {
                                         }
                                     }
                                     div {
-                                        class: "card",
-                                        style: "padding: 1rem; border: 1px solid rgba(255,255,255,0.08); background: rgba(13,16,22,0.78);",
-                                        h4 { style: "margin: 0 0 0.3rem; color: var(--text-light);", { t(language, "profile.section.privacy.title") } }
-                                        p { style: "margin: 0 0 0.9rem; color: var(--text-muted);", { t(language, "profile.section.privacy.body") } }
+                                        class: "card profile-section",
+                                        h4 { class: "profile-section-title", { t(language, "profile.section.privacy.title") } }
+                                        p { class: "profile-section-body", { t(language, "profile.section.privacy.body") } }
                                         div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap;",
                                             button {
                                                 class: "btn btn-outline-custom",
@@ -1430,6 +1442,15 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                             value: "{broker_form.read().passphrase}",
                                                             oninput: move |evt| broker_form.with_mut(|s| s.passphrase = evt.value()),
                                                         }
+                                                    }
+                                                    label {
+                                                        style: "display: flex; gap: 0.5rem; align-items: flex-start; cursor: pointer; font-size: 0.78rem; color: var(--text-muted); margin-top: 0.2rem;",
+                                                        input {
+                                                            r#type: "checkbox",
+                                                            checked: broker_form.read().is_testnet,
+                                                            onchange: move |_| broker_form.with_mut(|s| s.is_testnet = !s.is_testnet),
+                                                        }
+                                                        span { "Testnet / sandbox keys — route this bot's orders to the exchange testnet (e.g. Binance testnet). Leave off for real (mainnet) trading." }
                                                     }
                                                 }
                                                 div { style: "display: flex; gap: 0.65rem; flex-wrap: wrap; margin-top: 1rem; align-items: center;",
@@ -1631,7 +1652,8 @@ pub fn ProfilePage(lang: Language) -> Element {
                                     let active_inst = cycle_str == "annual_installments";
                                     let active_stripe = payment_str == "stripe";
                                     let active_crypto = payment_str == "crypto";
-                                    let active_perf = payment_str == "performance";
+                                    // Performance-based payment method temporarily hidden in the UI.
+                                    let _active_perf = payment_str == "performance";
                                     let cycle_label = match cycle_str.as_str() {
                                         "annual" => "Yearly upfront",
                                         "annual_installments" => "Yearly · monthly installments",
@@ -1747,6 +1769,10 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                         }
                                                         p { style: "margin: 0.45rem 0 0; color: var(--text-muted); font-size: 0.85rem; line-height: 1.4;", "Pay from your wallet on multiple chains. Invoice-based." }
                                                     }
+                                                    // Performance-based payment method temporarily removed from the
+                                                    // frontend. Re-enable this button to restore "pay only when your
+                                                    // bots make money" billing (backend "performance" path unchanged).
+                                                    /*
                                                     button {
                                                         r#type: "button",
                                                         onclick: move |_| payment_method.set("performance".to_string()),
@@ -1761,6 +1787,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                         }
                                                         p { style: "margin: 0.45rem 0 0; color: var(--text-muted); font-size: 0.85rem; line-height: 1.4;", "Pay only when your bots make money. Capped at the plan price." }
                                                     }
+                                                    */
                                                 }
                                             }
 
@@ -2739,6 +2766,7 @@ struct CredentialCreatePayload {
     api_key: String,
     secret_key: String,
     passphrase: Option<String>,
+    is_testnet: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -2755,6 +2783,7 @@ struct BrokerFormState {
     api_key: String,
     secret_key: String,
     passphrase: String,
+    is_testnet: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -2871,6 +2900,7 @@ fn launch_create_broker_credential(
         api_key: snapshot.api_key.trim().to_string(),
         secret_key: snapshot.secret_key.trim().to_string(),
         passphrase: optional_passphrase(&snapshot.passphrase),
+        is_testnet: snapshot.is_testnet,
     };
     loading.set(true);
     status.set(Some(t(language, "profile.brokers.saving").to_string()));
@@ -3273,199 +3303,215 @@ fn display_upgrade_price(
     pricing_region: DisplayPricingRegion,
 ) -> String {
     match (plan.id, billing_period, pricing_region) {
-        ("basic", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 506,94/ano".to_string(),
+        ("basic", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 399,70/ano".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::BrazilBrl) => {
             format!(
                 "{}/mês",
-                format_region_amount(506.94 / 12.0, pricing_region)
+                format_region_amount(399.70 / 12.0, pricing_region)
             )
         }
-        ("pro", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 1.118,94/ano".to_string(),
+        ("pro", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 969,70/ano".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::BrazilBrl) => {
             format!(
                 "{}/mês",
-                format_region_amount(1118.94 / 12.0, pricing_region)
+                format_region_amount(969.70 / 12.0, pricing_region)
             )
         }
-        ("advanced", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 2.342,94/ano".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 1.929,70/ano".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::BrazilBrl) => {
             format!(
                 "{}/mês",
-                format_region_amount(2342.94 / 12.0, pricing_region)
+                format_region_amount(1929.70 / 12.0, pricing_region)
             )
         }
-        ("vip", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 3.056,94/ano".to_string(),
+        ("vip", "annual", DisplayPricingRegion::BrazilBrl) => "R$ 2.749,70/ano".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::BrazilBrl) => {
             format!(
                 "{}/mês",
-                format_region_amount(3056.94 / 12.0, pricing_region)
+                format_region_amount(2749.70 / 12.0, pricing_region)
             )
         }
-        ("basic", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 2,029.80/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 1,699/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::MexicoMxn) => {
             format!(
                 "{}/mo",
-                format_region_amount(2029.80 / 12.0, pricing_region)
+                format_region_amount(1699.0 / 12.0, pricing_region)
             )
         }
-        ("pro", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 4,579.80/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 3,899/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::MexicoMxn) => {
             format!(
                 "{}/mo",
-                format_region_amount(4579.80 / 12.0, pricing_region)
+                format_region_amount(3899.0 / 12.0, pricing_region)
             )
         }
-        ("advanced", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 9,679.80/yr".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 7,899/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::MexicoMxn) => {
             format!(
                 "{}/mo",
-                format_region_amount(9679.80 / 12.0, pricing_region)
+                format_region_amount(7899.0 / 12.0, pricing_region)
             )
         }
-        ("vip", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 12,739.80/yr".to_string(),
+        ("vip", "annual", DisplayPricingRegion::MexicoMxn) => "MX$ 11,299/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::MexicoMxn) => {
             format!(
                 "{}/mo",
-                format_region_amount(12739.80 / 12.0, pricing_region)
+                format_region_amount(11299.0 / 12.0, pricing_region)
             )
         }
-        ("basic", "annual", DisplayPricingRegion::ColombiaCop) => "COP$ 506.940/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::ColombiaCop) => "COP$ 283.900/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::ColombiaCop) => {
             format!(
                 "{}/mo",
-                format_region_amount(506940.0 / 12.0, pricing_region)
+                format_region_amount(283900.0 / 12.0, pricing_region)
             )
         }
-        ("pro", "annual", DisplayPricingRegion::ColombiaCop) => "COP$ 1.118.940/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::ColombiaCop) => "COP$ 649.900/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::ColombiaCop) => {
             format!(
                 "{}/mo",
-                format_region_amount(1118940.0 / 12.0, pricing_region)
+                format_region_amount(649900.0 / 12.0, pricing_region)
             )
         }
         ("advanced", "annual", DisplayPricingRegion::ColombiaCop) => {
-            "COP$ 2.342.940/yr".to_string()
+            "COP$ 1.313.900/yr".to_string()
         }
         ("advanced", "annual_installments", DisplayPricingRegion::ColombiaCop) => {
             format!(
                 "{}/mo",
-                format_region_amount(2342940.0 / 12.0, pricing_region)
+                format_region_amount(1313900.0 / 12.0, pricing_region)
             )
         }
-        ("vip", "annual", DisplayPricingRegion::ColombiaCop) => "COP$ 3.056.940/yr".to_string(),
+        ("vip", "annual", DisplayPricingRegion::ColombiaCop) => "COP$ 1.875.900/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::ColombiaCop) => {
             format!(
                 "{}/mo",
-                format_region_amount(3056940.0 / 12.0, pricing_region)
+                format_region_amount(1875900.0 / 12.0, pricing_region)
             )
         }
-        ("basic", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 101.969/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 90.990/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::ChileClp) => {
             format!(
                 "{}/mo",
-                format_region_amount(101969.0 / 12.0, pricing_region)
+                format_region_amount(90990.0 / 12.0, pricing_region)
             )
         }
-        ("pro", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 224.369/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 218.990/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::ChileClp) => {
             format!(
                 "{}/mo",
-                format_region_amount(224369.0 / 12.0, pricing_region)
+                format_region_amount(218990.0 / 12.0, pricing_region)
             )
         }
-        ("advanced", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 469.169/yr".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 437.990/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::ChileClp) => {
             format!(
                 "{}/mo",
-                format_region_amount(469169.0 / 12.0, pricing_region)
+                format_region_amount(437990.0 / 12.0, pricing_region)
             )
         }
-        ("vip", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 601.769/yr".to_string(),
+        ("vip", "annual", DisplayPricingRegion::ChileClp) => "CLP$ 626.990/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::ChileClp) => {
             format!(
                 "{}/mo",
-                format_region_amount(601769.0 / 12.0, pricing_region)
+                format_region_amount(626990.0 / 12.0, pricing_region)
             )
         }
-        ("basic", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 98.94/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::PeruPen) => "S/ 279.70/yr".to_string(),
+        ("basic", "annual_installments", DisplayPricingRegion::PeruPen) => {
+            format!("{}/mo", format_region_amount(279.70 / 12.0, pricing_region))
+        }
+        ("pro", "annual", DisplayPricingRegion::PeruPen) => "S/ 659.70/yr".to_string(),
+        ("pro", "annual_installments", DisplayPricingRegion::PeruPen) => {
+            format!("{}/mo", format_region_amount(659.70 / 12.0, pricing_region))
+        }
+        ("advanced", "annual", DisplayPricingRegion::PeruPen) => "S/ 1,319.70/yr".to_string(),
+        ("advanced", "annual_installments", DisplayPricingRegion::PeruPen) => {
+            format!("{}/mo", format_region_amount(1319.70 / 12.0, pricing_region))
+        }
+        ("vip", "annual", DisplayPricingRegion::PeruPen) => "S/ 1,929.70/yr".to_string(),
+        ("vip", "annual_installments", DisplayPricingRegion::PeruPen) => {
+            format!("{}/mo", format_region_amount(1929.70 / 12.0, pricing_region))
+        }
+        ("basic", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 69.70/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::ArgentinaUsd) => {
-            format!("{}/mo", format_region_amount(98.94 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(69.70 / 12.0, pricing_region))
         }
-        ("pro", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 221.34/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 159.70/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::ArgentinaUsd) => {
-            format!("{}/mo", format_region_amount(221.34 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(159.70 / 12.0, pricing_region))
         }
-        ("advanced", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 466.14/yr".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 319.70/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::ArgentinaUsd) => {
-            format!("{}/mo", format_region_amount(466.14 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(319.70 / 12.0, pricing_region))
         }
-        ("vip", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 608.94/yr".to_string(),
+        ("vip", "annual", DisplayPricingRegion::ArgentinaUsd) => "US$ 459.70/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::ArgentinaUsd) => {
             format!(
                 "{}/mo",
-                format_region_amount(608.94 / 12.0, pricing_region)
+                format_region_amount(459.70 / 12.0, pricing_region)
             )
         }
-        ("basic", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 149.94/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 199.70/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::CanadaCad) => {
-            format!("{}/mo", format_region_amount(149.94 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(199.70 / 12.0, pricing_region))
         }
-        ("pro", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 353.94/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 489.70/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::CanadaCad) => {
-            format!("{}/mo", format_region_amount(353.94 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(489.70 / 12.0, pricing_region))
         }
-        ("advanced", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 710.94/yr".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 969.70/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::CanadaCad) => {
-            format!("{}/mo", format_region_amount(710.94 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(969.70 / 12.0, pricing_region))
         }
-        ("vip", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 1,016.94/yr".to_string(),
+        ("vip", "annual", DisplayPricingRegion::CanadaCad) => "CA$ 1,389.70/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::CanadaCad) => {
-            format!("{}/mo", format_region_amount(1016.94 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(1389.70 / 12.0, pricing_region))
         }
-        ("basic", "annual", DisplayPricingRegion::EurozoneEur) => "€149,94/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::EurozoneEur) => "€139,70/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::EurozoneEur) => {
-            format!("{}/mo", format_region_amount(149.94 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(139.70 / 12.0, pricing_region))
         }
-        ("pro", "annual", DisplayPricingRegion::EurozoneEur) => "€353,94/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::EurozoneEur) => "€319,70/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::EurozoneEur) => {
-            format!("{}/mo", format_region_amount(353.94 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(319.70 / 12.0, pricing_region))
         }
-        ("advanced", "annual", DisplayPricingRegion::EurozoneEur) => "€710,94/yr".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::EurozoneEur) => "€649,70/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::EurozoneEur) => {
-            format!("{}/mo", format_region_amount(710.94 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(649.70 / 12.0, pricing_region))
         }
-        ("vip", "annual", DisplayPricingRegion::EurozoneEur) => "€1.016,94/yr".to_string(),
+        ("vip", "annual", DisplayPricingRegion::EurozoneEur) => "€939,70/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::EurozoneEur) => {
-            format!("{}/mo", format_region_amount(1016.94 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(939.70 / 12.0, pricing_region))
         }
-        ("basic", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 149.94/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 219.70/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
-            format!("{}/mo", format_region_amount(149.94 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(219.70 / 12.0, pricing_region))
         }
-        ("pro", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 353.94/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 499.70/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
-            format!("{}/mo", format_region_amount(353.94 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(499.70 / 12.0, pricing_region))
         }
-        ("advanced", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 710.94/yr".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 999.70/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
-            format!("{}/mo", format_region_amount(710.94 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(999.70 / 12.0, pricing_region))
         }
-        ("vip", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 1,016.94/yr".to_string(),
+        ("vip", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 1,469.70/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
-            format!("{}/mo", format_region_amount(1016.94 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(1469.70 / 12.0, pricing_region))
         }
-        ("basic", "annual", DisplayPricingRegion::GlobalUsd) => "$149.94/yr".to_string(),
+        ("basic", "annual", DisplayPricingRegion::GlobalUsd) => "$149.70/yr".to_string(),
         ("basic", "annual_installments", DisplayPricingRegion::GlobalUsd) => {
-            "$12.50/mo".to_string()
+            "$12.48/mo".to_string()
         }
-        ("pro", "annual", DisplayPricingRegion::GlobalUsd) => "$353.94/yr".to_string(),
-        ("pro", "annual_installments", DisplayPricingRegion::GlobalUsd) => "$29.50/mo".to_string(),
-        ("advanced", "annual", DisplayPricingRegion::GlobalUsd) => "$710.94/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::GlobalUsd) => "$349.70/yr".to_string(),
+        ("pro", "annual_installments", DisplayPricingRegion::GlobalUsd) => "$29.14/mo".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::GlobalUsd) => "$699.70/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::GlobalUsd) => {
-            "$59.25/mo".to_string()
+            "$58.31/mo".to_string()
         }
-        ("vip", "annual", DisplayPricingRegion::GlobalUsd) => "$1,016.94/yr".to_string(),
-        ("vip", "annual_installments", DisplayPricingRegion::GlobalUsd) => "$84.75/mo".to_string(),
+        ("vip", "annual", DisplayPricingRegion::GlobalUsd) => "$999.70/yr".to_string(),
+        ("vip", "annual_installments", DisplayPricingRegion::GlobalUsd) => "$83.31/mo".to_string(),
         _ => plan.monthly_price.to_string(),
     }
 }

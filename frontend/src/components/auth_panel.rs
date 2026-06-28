@@ -502,7 +502,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                             input {
                                 r#type: "text",
                                 id: "otp-email",
-                                class: "form-input",
+                                class: "form-input otp-code-input",
                                 autocomplete: "one-time-code",
                                 inputmode: "numeric",
                                 maxlength: "8",
@@ -516,7 +516,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                             input {
                                 r#type: "text",
                                 id: "otp-totp",
-                                class: "form-input",
+                                class: "form-input otp-code-input",
                                 autocomplete: "one-time-code",
                                 inputmode: "numeric",
                                 maxlength: "6",
@@ -531,8 +531,7 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                             input {
                                 r#type: "text",
                                 id: "verification-code",
-                                class: "form-input",
-                                style: "font-size: 1.15rem; letter-spacing: 0.18em; text-align: center; font-family: 'Roboto Mono', ui-monospace, monospace;",
+                                class: "form-input otp-code-input",
                                 autocomplete: "one-time-code",
                                 inputmode: "numeric",
                                 maxlength: "8",

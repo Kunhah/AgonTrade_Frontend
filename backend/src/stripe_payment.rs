@@ -1,7 +1,8 @@
 use crate::auth::{AuthService, UserIdentity};
 use crate::billing_provider::{
-    month_from_unix, ActivationData, BillingError, BillingEvent, BillingProvider, CheckoutContext,
-    CheckoutOutcome, ParsedWebhookEvent, RecurringData,
+    month_from_unix, ActivationData, BillingError, BillingEvent, CheckoutContext, CheckoutOutcome,
+    GatewayRegistry, GatewaySelector, ParsedWebhookEvent, PaymentGateway, PaymentMethod,
+    RecurringData, WebhookRequest,
 };
 use crate::bot_user_sync::BotUserSyncService;
 use crate::coupons::{Coupon, CouponService, CouponUpdateRequest, CouponUpsertRequest};
@@ -143,13 +144,47 @@ pub struct BillingPortalResponse {
 /// below. The origin address, per-jurisdiction tax registrations, and the
 /// default product tax code are configured once in the Stripe Dashboard
 /// (Settings → Tax). See STRIPE_TAX_COMPLIANCE.md.
-fn apply_stripe_tax(params: &mut CreateCheckoutSession<'_>) {
-    params.automatic_tax = Some(CreateCheckoutSessionAutomaticTax {
-        enabled: true,
-        ..Default::default()
-    });
+///
+/// `automatic`: when false (a region Stripe Tax cannot calculate, e.g. Brazil /
+/// Argentina — see [`manual_tax_rate_ids`]), automatic tax is left OFF and a
+/// manual `TaxRate` is applied to the line items instead. Stripe rejects
+/// combining `automatic_tax` with line-item `tax_rates`, so the two are
+/// mutually exclusive. `tax_id_collection` only applies in automatic mode (it
+/// drives reverse-charge, which a flat manual rate does not use); billing
+/// address is always collected for the invoice.
+fn apply_stripe_tax(params: &mut CreateCheckoutSession<'_>, automatic: bool) {
+    if automatic {
+        params.automatic_tax = Some(CreateCheckoutSessionAutomaticTax {
+            enabled: true,
+            ..Default::default()
+        });
+        params.tax_id_collection = Some(CreateCheckoutSessionTaxIdCollection { enabled: true });
+    }
     params.billing_address_collection = Some(CheckoutSessionBillingAddressCollection::Required);
-    params.tax_id_collection = Some(CreateCheckoutSessionTaxIdCollection { enabled: true });
+}
+
+/// Manual Stripe `TaxRate` IDs for regions Stripe Tax cannot calculate
+/// (Brazil, Argentina — they are absent from Stripe Tax's supported-country
+/// list). When configured, we apply this flat rate at checkout so VAT is at
+/// least collected; registration, filing, and local e-invoicing (nota fiscal /
+/// CFDI) remain separate obligations — see STRIPE_DIRECT_LATAM_PLAN.md.
+///
+/// The referenced `TaxRate` must be created in Stripe as **exclusive**
+/// (`inclusive = false`) to match our tax-exclusive pricing. Returns None when
+/// no rate is configured for the region, in which case the caller falls back to
+/// automatic Stripe Tax.
+fn manual_tax_rate_ids(region: PricingRegion) -> Option<Vec<String>> {
+    let env_key = match region {
+        PricingRegion::BrazilBrl => "STRIPE_TAX_RATE_BR",
+        PricingRegion::ArgentinaUsd => "STRIPE_TAX_RATE_AR",
+        _ => return None,
+    };
+    let value = std::env::var(env_key).ok()?;
+    let trimmed = value.trim();
+    if trimmed.is_empty() || !trimmed.starts_with("txr_") {
+        return None;
+    }
+    Some(vec![trimmed.to_string()])
 }
 
 pub async fn create_reseller_bulk_checkout_session(
@@ -185,7 +220,7 @@ pub async fn create_reseller_bulk_checkout_session(
         ..Default::default()
     }]);
 
-    apply_stripe_tax(&mut params);
+    apply_stripe_tax(&mut params, true);
 
     let metadata = HashMap::from([
         (
@@ -261,7 +296,7 @@ pub async fn create_marketplace_strategy_checkout_session(
         ..Default::default()
     }]);
 
-    apply_stripe_tax(&mut params);
+    apply_stripe_tax(&mut params, true);
 
     let metadata = HashMap::from([
         (
@@ -329,6 +364,25 @@ pub enum PricingRegion {
     CanadaCad,
     EurozoneEur,
     AustraliaAud,
+}
+
+/// ISO-4217 code of a region's national fiat currency. Used to decide which
+/// gateways can serve a region (e.g. whether NOWPayments' fiat on-ramp covers
+/// it). Argentina is priced in USD but its on-ramp currency is ARS, so it maps
+/// to ARS here — keeping it on a local rail / Stripe rather than the USD set.
+pub fn region_currency_code(region: PricingRegion) -> &'static str {
+    match region {
+        PricingRegion::GlobalUsd => "USD",
+        PricingRegion::BrazilBrl => "BRL",
+        PricingRegion::MexicoMxn => "MXN",
+        PricingRegion::ColombiaCop => "COP",
+        PricingRegion::ChileClp => "CLP",
+        PricingRegion::PeruPen => "PEN",
+        PricingRegion::ArgentinaUsd => "ARS",
+        PricingRegion::CanadaCad => "CAD",
+        PricingRegion::EurozoneEur => "EUR",
+        PricingRegion::AustraliaAud => "AUD",
+    }
 }
 
 fn normalize_country_code(value: &str) -> Option<&str> {
@@ -531,121 +585,99 @@ fn detect_pricing_region(
     PricingRegion::GlobalUsd
 }
 
-fn regional_price_cents(
+/// Authoritative per-region charge amount (in the currency's MINOR units, i.e.
+/// `major * 100` uniformly — even for COP/CLP whose displayed prices are whole,
+/// so a consumer divides by 100 to get the decimal `price_amount`). Returns
+/// `(amount, tier_name, tier_number)`; the name/number come from
+/// [`get_tier_price`]. The amount is the localized price from the pricing matrix
+/// mirrored from the frontend pricing table (profile.rs `display_upgrade_price`
+/// for the annual column; monthly + Fund per the canonical pricing sheet). Keep
+/// this in sync with that table.
+///
+/// Used by (1) NOWPayments as the real charge (scaled by `region_currency_code`)
+/// and (2) the Stripe path as a non-zero guard + tier metadata only — the actual
+/// Stripe charge comes from the localized Stripe Price object. Unknown tiers
+/// (free/enterprise) fall back to [`get_tier_price`] (0 → rejected by the guard).
+pub(crate) fn regional_price_cents(
     region: PricingRegion,
     tier: &str,
     billing_period: &str,
 ) -> (i64, &'static str, i32) {
-    match region {
-        PricingRegion::BrazilBrl => match (tier, billing_period) {
-            ("free", _) | ("starter", _) => (0, "Starter", 0),
-            ("basic", "monthly") => (9770, "Basic", 1),
-            ("basic", "annual") => (99654, "Basic Annual", 1),
-            ("basic", "annual_installments") => (99654, "Basic Annual Installments", 1),
-            ("pro", "monthly") => (24770, "Pro", 2),
-            ("pro", "annual") => (252654, "Pro Annual", 2),
-            ("pro", "annual_installments") => (252654, "Pro Annual Installments", 2),
-            ("advanced", "monthly") => (49770, "Advanced", 3),
-            ("advanced", "annual") => (507654, "Advanced Annual", 3),
-            ("advanced", "annual_installments") => (507654, "Advanced Annual Installments", 3),
-            ("vip", "monthly") => (84770, "VIP", 4),
-            ("vip", "annual") => (864654, "VIP Annual", 4),
-            ("vip", "annual_installments") => (864654, "VIP Annual Installments", 4),
-            ("fund", "monthly") => (149770, "Fund", 5),
-            ("fund", "annual") => (1527654, "Fund Annual", 5),
-            ("fund", "annual_installments") => (1527654, "Fund Annual Installments", 5),
-            ("enterprise", _) => (0, "Enterprise", 6),
-            _ => (0, "Starter", 0),
-        },
-        PricingRegion::MexicoMxn => match (tier, billing_period) {
-            ("free", _) | ("starter", _) => (0, "Starter", 0),
-            ("basic", "monthly") => (39700, "Basic", 1),
-            ("basic", "annual") => (404940, "Basic Annual", 1),
-            ("basic", "annual_installments") => (404940, "Basic Annual Installments", 1),
-            ("pro", "monthly") => (99700, "Pro", 2),
-            ("pro", "annual") => (1016940, "Pro Annual", 2),
-            ("pro", "annual_installments") => (1016940, "Pro Annual Installments", 2),
-            ("advanced", "monthly") => (199700, "Advanced", 3),
-            ("advanced", "annual") => (2036940, "Advanced Annual", 3),
-            ("advanced", "annual_installments") => (2036940, "Advanced Annual Installments", 3),
-            ("vip", "monthly") => (349700, "VIP", 4),
-            ("vip", "annual") => (3566940, "VIP Annual", 4),
-            ("vip", "annual_installments") => (3566940, "VIP Annual Installments", 4),
-            ("fund", "monthly") => (599700, "Fund", 5),
-            ("fund", "annual") => (6116940, "Fund Annual", 5),
-            ("fund", "annual_installments") => (6116940, "Fund Annual Installments", 5),
-            ("enterprise", _) => (0, "Enterprise", 6),
-            _ => (0, "Starter", 0),
-        },
-        PricingRegion::ColombiaCop => match (tier, billing_period) {
-            ("free", _) | ("starter", _) => (0, "Starter", 0),
-            ("basic", "monthly") => (97700, "Basic", 1),
-            ("basic", "annual") => (996540, "Basic Annual", 1),
-            ("basic", "annual_installments") => (996540, "Basic Annual Installments", 1),
-            ("pro", "monthly") => (247700, "Pro", 2),
-            ("pro", "annual") => (2526540, "Pro Annual", 2),
-            ("pro", "annual_installments") => (2526540, "Pro Annual Installments", 2),
-            ("advanced", "monthly") => (497700, "Advanced", 3),
-            ("advanced", "annual") => (5076540, "Advanced Annual", 3),
-            ("advanced", "annual_installments") => (5076540, "Advanced Annual Installments", 3),
-            ("vip", "monthly") => (847700, "VIP", 4),
-            ("vip", "annual") => (8646540, "VIP Annual", 4),
-            ("vip", "annual_installments") => (8646540, "VIP Annual Installments", 4),
-            ("fund", "monthly") => (1497700, "Fund", 5),
-            ("fund", "annual") => (15276540, "Fund Annual", 5),
-            ("fund", "annual_installments") => (15276540, "Fund Annual Installments", 5),
-            ("enterprise", _) => (0, "Enterprise", 6),
-            _ => (0, "Starter", 0),
-        },
-        PricingRegion::ChileClp => match (tier, billing_period) {
-            ("free", _) | ("starter", _) => (0, "Starter", 0),
-            ("basic", "monthly") => (18997, "Basic", 1),
-            ("basic", "annual") => (193769, "Basic Annual", 1),
-            ("basic", "annual_installments") => (193769, "Basic Annual Installments", 1),
-            ("pro", "monthly") => (47997, "Pro", 2),
-            ("pro", "annual") => (489569, "Pro Annual", 2),
-            ("pro", "annual_installments") => (489569, "Pro Annual Installments", 2),
-            ("advanced", "monthly") => (96997, "Advanced", 3),
-            ("advanced", "annual") => (989369, "Advanced Annual", 3),
-            ("advanced", "annual_installments") => (989369, "Advanced Annual Installments", 3),
-            ("vip", "monthly") => (164997, "VIP", 4),
-            ("vip", "annual") => (1682969, "VIP Annual", 4),
-            ("vip", "annual_installments") => (1682969, "VIP Annual Installments", 4),
-            ("fund", "monthly") => (289997, "Fund", 5),
-            ("fund", "annual") => (2957969, "Fund Annual", 5),
-            ("fund", "annual_installments") => (2957969, "Fund Annual Installments", 5),
-            ("enterprise", _) => (0, "Enterprise", 6),
-            _ => (0, "Starter", 0),
-        },
-        PricingRegion::PeruPen => get_tier_price(tier, billing_period),
-        // CAD / EUR / AUD: display gate falls back to USD amounts; the
-        // authoritative charge amount comes from the Stripe Price object
-        // resolved via the localized env keys (see stripe_price_env_keys).
-        PricingRegion::CanadaCad => get_tier_price(tier, billing_period),
-        PricingRegion::EurozoneEur => get_tier_price(tier, billing_period),
-        PricingRegion::AustraliaAud => get_tier_price(tier, billing_period),
-        PricingRegion::ArgentinaUsd => match (tier, billing_period) {
-            ("free", _) | ("starter", _) => (0, "Starter", 0),
-            ("basic", "monthly") => (1770, "Basic", 1),
-            ("basic", "annual") => (18054, "Basic Annual", 1),
-            ("basic", "annual_installments") => (18054, "Basic Annual Installments", 1),
-            ("pro", "monthly") => (4770, "Pro", 2),
-            ("pro", "annual") => (48654, "Pro Annual", 2),
-            ("pro", "annual_installments") => (48654, "Pro Annual Installments", 2),
-            ("advanced", "monthly") => (9770, "Advanced", 3),
-            ("advanced", "annual") => (99654, "Advanced Annual", 3),
-            ("advanced", "annual_installments") => (99654, "Advanced Annual Installments", 3),
-            ("vip", "monthly") => (16770, "VIP", 4),
-            ("vip", "annual") => (171054, "VIP Annual", 4),
-            ("vip", "annual_installments") => (171054, "VIP Annual Installments", 4),
-            ("fund", "monthly") => (28770, "Fund", 5),
-            ("fund", "annual") => (293454, "Fund Annual", 5),
-            ("fund", "annual_installments") => (293454, "Fund Annual Installments", 5),
-            ("enterprise", _) => (0, "Enterprise", 6),
-            _ => (0, "Starter", 0),
-        },
-        PricingRegion::GlobalUsd => get_tier_price(tier, billing_period),
-    }
+    let (usd_cents, name, tier_number) = get_tier_price(tier, billing_period);
+    let annual = matches!(billing_period, "annual" | "annual_installments");
+    let amount = local_price_cents(region, tier, annual).unwrap_or(usd_cents);
+    (amount, name, tier_number)
+}
+
+/// (monthly, annual) price in minor units (major*100) per region+tier, or `None`
+/// for tiers without a self-serve price (free/enterprise). Mirrors the pricing
+/// matrix; annual column cross-checked against profile.rs `display_upgrade_price`.
+fn local_price_cents(region: PricingRegion, tier: &str, annual: bool) -> Option<i64> {
+    use PricingRegion::*;
+    let (m, a): (i64, i64) = match (region, tier.trim().to_ascii_lowercase().as_str()) {
+        // USD (global) — 14.70 / 34.70 / 69.70 / 99.70 / 169.70 monthly
+        (GlobalUsd, "basic") => (1_470, 14_970),
+        (GlobalUsd, "pro") => (3_470, 34_970),
+        (GlobalUsd, "advanced") => (6_970, 69_970),
+        (GlobalUsd, "vip") => (9_970, 99_970),
+        (GlobalUsd, "fund") => (16_970, 172_970),
+        // Brazil (BRL)
+        (BrazilBrl, "basic") => (3_970, 39_970),
+        (BrazilBrl, "pro") => (9_470, 96_970),
+        (BrazilBrl, "advanced") => (18_970, 192_970),
+        (BrazilBrl, "vip") => (26_970, 274_970),
+        (BrazilBrl, "fund") => (45_970, 468_970),
+        // Mexico (MXN, whole pesos)
+        (MexicoMxn, "basic") => (16_900, 169_900),
+        (MexicoMxn, "pro") => (38_900, 389_900),
+        (MexicoMxn, "advanced") => (77_900, 789_900),
+        (MexicoMxn, "vip") => (110_900, 1_129_900),
+        (MexicoMxn, "fund") => (188_900, 1_899_900),
+        // Colombia (COP, whole pesos)
+        (ColombiaCop, "basic") => (2_790_000, 28_390_000),
+        (ColombiaCop, "pro") => (6_390_000, 64_990_000),
+        (ColombiaCop, "advanced") => (12_890_000, 131_390_000),
+        (ColombiaCop, "vip") => (18_390_000, 187_590_000),
+        (ColombiaCop, "fund") => (31_390_000, 319_990_000),
+        // Chile (CLP, whole pesos)
+        (ChileClp, "basic") => (899_000, 9_099_000),
+        (ChileClp, "pro") => (2_149_000, 21_899_000),
+        (ChileClp, "advanced") => (4_299_000, 43_799_000),
+        (ChileClp, "vip") => (6_149_000, 62_699_000),
+        (ChileClp, "fund") => (10_499_000, 106_999_000),
+        // Peru (PEN)
+        (PeruPen, "basic") => (2_770, 27_970),
+        (PeruPen, "pro") => (6_470, 65_970),
+        (PeruPen, "advanced") => (12_970, 131_970),
+        (PeruPen, "vip") => (18_970, 192_970),
+        (PeruPen, "fund") => (31_970, 325_970),
+        // Argentina (priced in USD)
+        (ArgentinaUsd, "basic") => (670, 6_970),
+        (ArgentinaUsd, "pro") => (1_570, 15_970),
+        (ArgentinaUsd, "advanced") => (3_170, 31_970),
+        (ArgentinaUsd, "vip") => (4_470, 45_970),
+        (ArgentinaUsd, "fund") => (7_670, 77_970),
+        // Canada (CAD)
+        (CanadaCad, "basic") => (1_970, 19_970),
+        (CanadaCad, "pro") => (4_770, 48_970),
+        (CanadaCad, "advanced") => (9_470, 96_970),
+        (CanadaCad, "vip") => (13_670, 138_970),
+        (CanadaCad, "fund") => (23_270, 236_970),
+        // Eurozone (EUR)
+        (EurozoneEur, "basic") => (1_370, 13_970),
+        (EurozoneEur, "pro") => (3_170, 31_970),
+        (EurozoneEur, "advanced") => (6_370, 64_970),
+        (EurozoneEur, "vip") => (9_170, 93_970),
+        (EurozoneEur, "fund") => (15_570, 158_970),
+        // Australia (AUD)
+        (AustraliaAud, "basic") => (2_170, 21_970),
+        (AustraliaAud, "pro") => (4_970, 49_970),
+        (AustraliaAud, "advanced") => (9_970, 99_970),
+        (AustraliaAud, "vip") => (14_370, 146_970),
+        (AustraliaAud, "fund") => (24_470, 249_970),
+        _ => return None,
+    };
+    Some(if annual { a } else { m })
 }
 
 async fn complete_zero_amount_checkout(
@@ -1111,9 +1143,15 @@ fn map_status_to_billing(status: StatusCode) -> BillingError {
     }
 }
 
-impl BillingProvider for StripeProvider {
+impl PaymentGateway for StripeProvider {
     fn name(&self) -> &'static str {
         "stripe"
+    }
+
+    /// Stripe is a global card MoR — the default-card fallback that claims any
+    /// card checkout not routed to a local rail first.
+    fn handles(&self, sel: &GatewaySelector) -> bool {
+        sel.method == PaymentMethod::Card
     }
 
     fn create_checkout<'a>(
@@ -1164,10 +1202,9 @@ impl BillingProvider for StripeProvider {
 
     fn parse_webhook<'a>(
         &'a self,
-        headers: &'a HeaderMap,
-        body: &'a str,
+        req: &'a WebhookRequest,
     ) -> BoxFuture<'a, Result<Vec<ParsedWebhookEvent>, BillingError>> {
-        Box::pin(async move { self.parse_stripe_webhook(headers, body).await })
+        Box::pin(async move { self.parse_stripe_webhook(&req.headers, &req.body).await })
     }
 
     fn billing_portal_url<'a>(
@@ -1549,34 +1586,55 @@ impl StripeProvider {
     }
 }
 
-struct CryptoGatewayService {
+pub struct CryptoGatewayService {
     crypto_service: Arc<CryptoPaymentService>,
     base_url: String,
 }
 
 impl CryptoGatewayService {
-    async fn create_payment_with_identity(
-        &self,
-        request: &CreateCheckoutRequest,
-        coupon_service: &CouponService,
-        identity: Option<&UserIdentity>,
-        reseller_checkout: Option<&ResellerCheckout>,
-    ) -> Result<PaymentResponse, CryptoGatewayError> {
-        let invoice = crypto_create_invoice(
-            coupon_service,
-            request,
-            &self.crypto_service,
-            &self.base_url,
-            identity,
-            reseller_checkout,
-        )
-        .await?;
-        Ok(PaymentResponse {
-            id: invoice.invoice_id.clone(),
-            url: invoice.payment_uri.clone(),
-            gateway: "crypto".to_string(),
-            crypto_invoice: Some(invoice),
+    pub fn new(crypto_service: Arc<CryptoPaymentService>, base_url: String) -> Self {
+        Self {
+            crypto_service,
+            base_url,
+        }
+    }
+
+}
+
+impl PaymentGateway for CryptoGatewayService {
+    fn name(&self) -> &'static str {
+        "crypto"
+    }
+
+    fn handles(&self, sel: &GatewaySelector) -> bool {
+        sel.method == PaymentMethod::Crypto
+    }
+
+    fn create_checkout<'a>(
+        &'a self,
+        ctx: &'a CheckoutContext<'a>,
+    ) -> BoxFuture<'a, Result<CheckoutOutcome, BillingError>> {
+        Box::pin(async move {
+            let invoice = crypto_create_invoice(
+                ctx.coupon_service,
+                ctx.request,
+                &self.crypto_service,
+                &self.base_url,
+                Some(ctx.identity),
+                ctx.reseller,
+            )
+            .await
+            .map_err(|e| BillingError::upstream(format!("{e:?}")))?;
+            Ok(CheckoutOutcome::CryptoInvoice(Box::new(invoice)))
         })
+    }
+
+    /// Crypto has no webhook — its confirmation worker drives the grant directly.
+    fn parse_webhook<'a>(
+        &'a self,
+        _req: &'a WebhookRequest,
+    ) -> BoxFuture<'a, Result<Vec<ParsedWebhookEvent>, BillingError>> {
+        Box::pin(async { Ok(vec![]) })
     }
 }
 
@@ -1755,7 +1813,7 @@ pub fn get_tier_price(tier: &str, billing_period: &str) -> (i64, &'static str, i
 }
 
 pub async fn create_checkout_session(
-    Extension(provider): Extension<Option<Arc<dyn BillingProvider>>>,
+    Extension(registry): Extension<Arc<GatewayRegistry>>,
     Extension(coupon_service): Extension<Arc<CouponService>>,
     Extension(auth_service): Extension<Arc<AuthService>>,
     Extension(bot_user_sync): Extension<Option<Arc<BotUserSyncService>>>,
@@ -1763,9 +1821,16 @@ pub async fn create_checkout_session(
     headers: HeaderMap,
     Json(request): Json<CreateCheckoutRequest>,
 ) -> Result<impl IntoResponse, StatusCode> {
-    let provider = provider.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let identity = require_user_identity(&auth_service, &headers, &request).await?;
     let region = detect_pricing_region(&headers, Some(&request));
+    // The registry routes by region: Brazil → Asaas, Spanish-LatAm →
+    // MercadoPago, everywhere else → the default card gateway (Stripe/Paddle).
+    let provider = registry
+        .for_checkout(&GatewaySelector {
+            region,
+            method: PaymentMethod::Card,
+        })
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let reseller_checkout = resolve_reseller_checkout(
         Some(reseller_service.as_ref()),
         Some(auth_service.as_ref()),
@@ -1791,6 +1856,8 @@ pub async fn create_checkout_session(
         CheckoutOutcome::Hosted { id, url } | CheckoutOutcome::ProvisionedFree { id, url } => {
             (id, url)
         }
+        // A card-method checkout never yields a crypto invoice.
+        CheckoutOutcome::CryptoInvoice(_) => return Err(StatusCode::BAD_GATEWAY),
     };
     Ok(Json(CheckoutResponse { session_id, url }))
 }
@@ -2009,11 +2076,14 @@ pub async fn resume_annual_installments(
 }
 
 pub async fn create_billing_portal_session(
-    Extension(provider): Extension<Option<Arc<dyn BillingProvider>>>,
+    Extension(registry): Extension<Arc<GatewayRegistry>>,
     Extension(auth_service): Extension<Arc<AuthService>>,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, StatusCode> {
-    let provider = provider.ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
+    // Self-service portal is a card-MoR capability → the default card gateway.
+    let provider = registry
+        .default_card()
+        .ok_or(StatusCode::SERVICE_UNAVAILABLE)?;
     let token = extract_auth_token_from_headers(&headers).ok_or(StatusCode::UNAUTHORIZED)?;
     let identity = auth_service
         .get_user_identity(&token)
@@ -2110,13 +2180,13 @@ fn billing_error_to_crypto(err: BillingError) -> CryptoGatewayError {
 }
 
 pub async fn create_payment(
-    Extension(provider): Extension<Option<Arc<dyn BillingProvider>>>,
+    Extension(registry): Extension<Arc<GatewayRegistry>>,
     Extension(coupon_service): Extension<Arc<CouponService>>,
-    Extension(crypto_service): Extension<Arc<CryptoPaymentService>>,
     Extension(base_url): Extension<String>,
     Extension(auth_service): Extension<Arc<AuthService>>,
     Extension(bot_user_sync): Extension<Option<Arc<BotUserSyncService>>>,
     Extension(reseller_service): Extension<Arc<ResellerService>>,
+    Extension(crypto_service): Extension<Arc<CryptoPaymentService>>,
     headers: HeaderMap,
     Json(request): Json<CreateCheckoutRequest>,
 ) -> Result<impl IntoResponse, CryptoGatewayError> {
@@ -2136,7 +2206,13 @@ pub async fn create_payment(
     let gateway = resolve_gateway(request.payment_method.as_deref());
     let response = match gateway {
         GatewayKind::Stripe => {
-            let provider = provider
+            // "Stripe" here means "card method" — the registry picks the actual
+            // card gateway (a local rail for BR/LatAm, else the default MoR).
+            let provider = registry
+                .for_checkout(&GatewaySelector {
+                    region: pricing_region,
+                    method: PaymentMethod::Card,
+                })
                 .ok_or_else(|| CryptoGatewayError::service_unavailable("Payments not configured"))?;
             let ctx = CheckoutContext {
                 request: &request,
@@ -2166,21 +2242,66 @@ pub async fn create_payment(
                     gateway: "internal".to_string(),
                     crypto_invoice: None,
                 },
+                // A card-method checkout never yields a crypto invoice.
+                CheckoutOutcome::CryptoInvoice(_) => {
+                    return Err(CryptoGatewayError::internal("Unexpected crypto outcome"))
+                }
             }
         }
         GatewayKind::Crypto => {
-            let gateway = CryptoGatewayService {
-                crypto_service,
-                base_url,
+            // Crypto coins we run ourselves go to our on-chain rail; anything it
+            // doesn't support (e.g. BTC, or a chain we haven't enabled) falls back
+            // to the NOWPayments crypto checkout. If NOWPayments isn't configured,
+            // fall back to the on-chain rail so it surfaces its own clear error.
+            let gateway = if crypto_service
+                .supports(request.crypto_chain.as_deref(), request.crypto_token.as_deref())
+            {
+                registry.by_name("crypto")
+            } else {
+                registry.by_name("nowpayments").or_else(|| registry.by_name("crypto"))
+            }
+            .or_else(|| {
+                registry.for_checkout(&GatewaySelector {
+                    region: pricing_region,
+                    method: PaymentMethod::Crypto,
+                })
+            })
+            .ok_or_else(|| {
+                CryptoGatewayError::service_unavailable("Crypto payments not configured")
+            })?;
+            let ctx = CheckoutContext {
+                request: &request,
+                identity: &identity,
+                region: pricing_region,
+                reseller: reseller_checkout.as_ref(),
+                coupon_service: coupon_service.as_ref(),
+                auth_service: auth_service.as_ref(),
+                bot_user_sync: bot_user_sync.as_deref(),
             };
-            gateway
-                .create_payment_with_identity(
-                    &request,
-                    &coupon_service,
-                    Some(&identity),
-                    reseller_checkout.as_ref(),
-                )
-                .await?
+            match gateway
+                .create_checkout(&ctx)
+                .await
+                .map_err(billing_error_to_crypto)?
+            {
+                CheckoutOutcome::CryptoInvoice(invoice) => PaymentResponse {
+                    id: invoice.invoice_id.clone(),
+                    url: invoice.payment_uri.clone(),
+                    gateway: "crypto".to_string(),
+                    crypto_invoice: Some(*invoice),
+                },
+                CheckoutOutcome::Hosted { id, url } => PaymentResponse {
+                    id,
+                    url,
+                    gateway: gateway.name().to_string(),
+                    crypto_invoice: None,
+                },
+                CheckoutOutcome::ProvisionedFree { id, url } => PaymentResponse {
+                    id,
+                    url,
+                    gateway: "internal".to_string(),
+                    crypto_invoice: None,
+                },
+            }
         }
         GatewayKind::Performance => build_performance_setup_response(&base_url, &request)?,
     };
@@ -2508,7 +2629,11 @@ async fn stripe_create_checkout(
     params.cancel_url = Some(&stripe_service.cancel_url);
     params.payment_method_types = None;
     params.allow_promotion_codes = Some(request.coupon_code.is_none());
-    apply_stripe_tax(&mut params);
+    // Brazil/Argentina: Stripe Tax can't calculate, so fall back to a configured
+    // manual TaxRate (mutually exclusive with automatic_tax). Everywhere else,
+    // use automatic Stripe Tax. See STRIPE_DIRECT_LATAM_PLAN.md.
+    let manual_tax_rates = manual_tax_rate_ids(pricing_region);
+    apply_stripe_tax(&mut params, manual_tax_rates.is_none());
     let is_annual_installment_plan = billing_period == "annual_installments";
     params.line_items = Some(vec![if is_annual_installment_plan {
         let monthly_installment_cents =
@@ -2530,12 +2655,14 @@ async fn stripe_create_checkout(
             price: None,
             price_data: Some(price_data),
             quantity: Some(1),
+            tax_rates: manual_tax_rates.clone(),
             ..Default::default()
         }
     } else {
         CreateCheckoutSessionLineItems {
             price: Some(resolved_checkout.price_id),
             quantity: Some(1),
+            tax_rates: manual_tax_rates.clone(),
             ..Default::default()
         }
     }]);
@@ -2611,6 +2738,10 @@ async fn stripe_create_checkout(
     params.metadata = Some(metadata_map.clone());
     params.subscription_data = Some(CreateCheckoutSessionSubscriptionData {
         metadata: Some(metadata_map),
+        // Propagate the manual BR/AR rate to renewal invoices (line-item
+        // tax_rates only covers the first checkout). None for automatic-tax
+        // regions, where Stripe Tax recalculates each invoice.
+        default_tax_rates: manual_tax_rates.clone(),
         ..Default::default()
     });
     if let Some(promotion_code_id) = resolved_checkout.discount.promotion_code_id {
@@ -2730,4 +2861,42 @@ async fn apply_coupon_discount(
     }
 
     Ok((final_amount, applied_coupon))
+}
+
+#[cfg(test)]
+mod regional_pricing_tests {
+    use super::*;
+
+    #[test]
+    fn local_prices_match_matrix_and_select_period() {
+        // monthly vs annual selection (USD base)
+        assert_eq!(regional_price_cents(PricingRegion::GlobalUsd, "basic", "monthly").0, 1_470);
+        assert_eq!(regional_price_cents(PricingRegion::GlobalUsd, "basic", "annual").0, 14_970);
+        // annual_installments charges the annual total
+        assert_eq!(
+            regional_price_cents(PricingRegion::GlobalUsd, "basic", "annual_installments").0,
+            14_970
+        );
+        // a sampling across currencies (minor units = major*100)
+        assert_eq!(regional_price_cents(PricingRegion::EurozoneEur, "vip", "monthly").0, 9_170);
+        assert_eq!(regional_price_cents(PricingRegion::EurozoneEur, "vip", "annual").0, 93_970);
+        assert_eq!(regional_price_cents(PricingRegion::ColombiaCop, "fund", "annual").0, 319_990_000);
+        assert_eq!(regional_price_cents(PricingRegion::ChileClp, "basic", "monthly").0, 899_000);
+        assert_eq!(regional_price_cents(PricingRegion::BrazilBrl, "pro", "annual").0, 96_970);
+        assert_eq!(regional_price_cents(PricingRegion::CanadaCad, "fund", "monthly").0, 23_270);
+    }
+
+    #[test]
+    fn name_and_tier_number_preserved() {
+        let (_amt, name, tier) = regional_price_cents(PricingRegion::MexicoMxn, "pro", "monthly");
+        assert_eq!(tier, 2);
+        assert_eq!(name, "Pro");
+    }
+
+    #[test]
+    fn unknown_tier_falls_back_to_base() {
+        // enterprise/free have no self-serve local price → fall back (0 -> guarded out)
+        assert_eq!(regional_price_cents(PricingRegion::EurozoneEur, "enterprise", "monthly").0, 0);
+        assert_eq!(regional_price_cents(PricingRegion::GlobalUsd, "free", "monthly").0, 0);
+    }
 }

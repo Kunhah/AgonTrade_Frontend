@@ -255,7 +255,7 @@ async fn register_referral_on_backend(
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn request_wallet_account(language: Language) -> Result<String, String> {
+pub(crate) async fn request_wallet_account(language: Language) -> Result<String, String> {
     let accounts_value =
         ethereum_request(serde_json::json!({ "method": "eth_requestAccounts" }), language).await?;
     if let Some(array) = accounts_value.dyn_ref::<Array>() {
@@ -293,7 +293,7 @@ async fn request_wallet_chain(language: Language) -> Result<WalletChain, String>
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn await_tx_success(tx_hash: &str, max_attempts: u32, language: Language) -> Result<(), String> {
+pub(crate) async fn await_tx_success(tx_hash: &str, max_attempts: u32, language: Language) -> Result<(), String> {
     for _ in 0..max_attempts {
         let receipt_value = ethereum_request(
             serde_json::json!({
@@ -334,7 +334,7 @@ async fn await_tx_success(tx_hash: &str, max_attempts: u32, language: Language) 
 }
 
 #[cfg(target_arch = "wasm32")]
-fn normalized_address(raw: &str) -> Option<String> {
+pub(crate) fn normalized_address(raw: &str) -> Option<String> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
@@ -350,7 +350,7 @@ fn normalized_address(raw: &str) -> Option<String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn ethereum_request(payload: serde_json::Value, language: Language) -> Result<JsValue, String> {
+pub(crate) async fn ethereum_request(payload: serde_json::Value, language: Language) -> Result<JsValue, String> {
     let window =
         web_sys::window().ok_or_else(|| t(language, "errors.allowance.no_window").to_string())?;
     let ethereum = js_sys::Reflect::get(&window, &JsValue::from_str("ethereum"))
@@ -371,7 +371,7 @@ async fn ethereum_request(payload: serde_json::Value, language: Language) -> Res
         })
 }
 
-fn encode_erc20_approve_max(spender: &str, language: Language) -> Result<String, String> {
+pub(crate) fn encode_erc20_approve_max(spender: &str, language: Language) -> Result<String, String> {
     let clean = spender.trim_start_matches("0x");
     let decoded = hex::decode(clean)
         .map_err(|_| t(language, "errors.allowance.invalid_spender_hex").to_string())?;

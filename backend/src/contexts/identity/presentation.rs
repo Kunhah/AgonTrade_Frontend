@@ -334,6 +334,18 @@ pub async fn register_handler(
         }
     };
 
+    // Attribute this signup to a marketing-link campaign if the visitor arrived
+    // through a tracked link (eq_ref cookie). Best-effort; never fails signup.
+    if let Some(user_id) = response.user_id {
+        crate::marketing_links::attribute_signup(
+            auth_service.pool(),
+            &headers,
+            user_id,
+            email.trim(),
+        )
+        .await;
+    }
+
     if let Some(address) = affiliate {
         let _ = affiliate_service
             .record_attribution(AffiliateRegisterRequest {

@@ -3,6 +3,7 @@ use dioxus::prelude::*;
 use dioxus::html::geometry::WheelDelta;
 
 use super::candle_graph::Candle;
+use crate::i18n::{t, Language};
 
 const CHART_WIDTH: f64 = 1100.0;
 const PADDING_LEFT: f64 = 8.0;
@@ -87,6 +88,7 @@ impl Default for IndicatorToggles {
 
 #[component]
 pub fn ProCandleGraph(
+    #[props(default = Language::EnUs)] lang: Language,
     #[props(default = "BTC/USDT".to_string())] pair: String,
     #[props(default = "5m".to_string())] timeframe: String,
     #[props(default = Vec::new())] data: Vec<Candle>,
@@ -274,7 +276,7 @@ pub fn ProCandleGraph(
                             ),
                         }
                         if status_label.is_empty() {
-                            span { "Idle" }
+                            span { { t(lang, "chart.pro.idle") } }
                         } else {
                             span { "{status_label}" }
                         }
@@ -323,19 +325,19 @@ pub fn ProCandleGraph(
                     {indicator_chip("EMA 26", "#ffa3d0", toggles.ema_long, move |v| indicators.with_mut(|t| t.ema_long = v))}
                     {indicator_chip("BB", "#7ad3ff", toggles.bollinger, move |v| indicators.with_mut(|t| t.bollinger = v))}
                     {indicator_chip("VWAP", "#ffe17a", toggles.vwap, move |v| indicators.with_mut(|t| t.vwap = v))}
-                    {indicator_chip("Vol", "#cfb3ff", toggles.volume, move |v| indicators.with_mut(|t| t.volume = v))}
+                    {indicator_chip(t(lang, "chart.pro.vol"), "#cfb3ff", toggles.volume, move |v| indicators.with_mut(|t| t.volume = v))}
                     button {
                         r#type: "button",
                         style: format!(
                             "border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.04); color: rgba(226,234,244,0.85); cursor: pointer; padding: 0.28rem 0.6rem; border-radius: 8px; font-size: 0.74rem; font-weight: 600; font-family: {};",
                             METRIC_FONT
                         ),
-                        title: "Reset zoom",
+                        title: t(lang, "chart.pro.reset_zoom").to_string(),
                         onclick: move |_| {
                             visible_range.set(Some(VisibleRange { start: 0.0, end: total.max(MIN_VISIBLE_CANDLES) }));
                             user_zoomed.set(false);
                         },
-                        "Reset"
+                        { t(lang, "chart.pro.reset") }
                     }
                 }
             }
@@ -765,19 +767,19 @@ pub fn ProCandleGraph(
                                     {format!("{} • {}", c.time, active_interval)}
                                 }
                                 div { style: "display: grid; grid-template-columns: auto auto; column-gap: 0.6rem; row-gap: 0.18rem;",
-                                    span { style: "color: rgba(189,202,216,0.78);", "Open" }
+                                    span { style: "color: rgba(189,202,216,0.78);", { t(lang, "chart.pro.open") } }
                                     span { style: "text-align: right;", {format_price(c.open)} }
-                                    span { style: "color: rgba(189,202,216,0.78);", "High" }
+                                    span { style: "color: rgba(189,202,216,0.78);", { t(lang, "chart.pro.high") } }
                                     span { style: "text-align: right;", {format_price(c.high)} }
-                                    span { style: "color: rgba(189,202,216,0.78);", "Low" }
+                                    span { style: "color: rgba(189,202,216,0.78);", { t(lang, "chart.pro.low") } }
                                     span { style: "text-align: right;", {format_price(c.low)} }
-                                    span { style: "color: rgba(189,202,216,0.78);", "Close" }
+                                    span { style: "color: rgba(189,202,216,0.78);", { t(lang, "chart.pro.close") } }
                                     span { style: format!("text-align: right; color: {body_color}; font-weight: 700;"), {format_price(c.close)} }
-                                    span { style: "color: rgba(189,202,216,0.78);", "Change" }
+                                    span { style: "color: rgba(189,202,216,0.78);", { t(lang, "chart.pro.change") } }
                                     span { style: format!("text-align: right; color: {body_color};"),
                                         {format!("{:+.4} ({:+.2}%)", chg, chg_pct)}
                                     }
-                                    span { style: "color: rgba(189,202,216,0.78);", "Volume" }
+                                    span { style: "color: rgba(189,202,216,0.78);", { t(lang, "chart.pro.volume") } }
                                     span { style: "text-align: right;", {format_volume(c.volume)} }
                                 }
                             }
@@ -791,13 +793,13 @@ pub fn ProCandleGraph(
                 style: "display: flex; justify-content: space-between; gap: 0.65rem; padding: 0.55rem 1rem 0.75rem; border-top: 1px solid rgba(255,255,255,0.04); flex-wrap: wrap;",
                 div {
                     style: format!("display: flex; gap: 0.85rem; flex-wrap: wrap; font-family: {};", VALUE_FONT),
-                    span { style: "color: rgba(189,202,216,0.78); font-size: 0.74rem;", {format!("Visible: {}", (range.end - range.start).round() as i64)} }
-                    span { style: "color: rgba(189,202,216,0.78); font-size: 0.74rem;", {format!("Range high: {}", format_price(visible_high))} }
-                    span { style: "color: rgba(189,202,216,0.78); font-size: 0.74rem;", {format!("Range low: {}", format_price(visible_low))} }
+                    span { style: "color: rgba(189,202,216,0.78); font-size: 0.74rem;", {format!("{} {}", t(lang, "chart.pro.visible"), (range.end - range.start).round() as i64)} }
+                    span { style: "color: rgba(189,202,216,0.78); font-size: 0.74rem;", {format!("{} {}", t(lang, "chart.pro.range_high"), format_price(visible_high))} }
+                    span { style: "color: rgba(189,202,216,0.78); font-size: 0.74rem;", {format!("{} {}", t(lang, "chart.pro.range_low"), format_price(visible_low))} }
                 }
                 div {
                     style: format!("display: flex; gap: 0.85rem; flex-wrap: wrap; font-family: {}; color: rgba(172,184,198,0.78); font-size: 0.7rem;", METRIC_FONT),
-                    span { "Scroll to zoom • Drag to pan • Hover for OHLC" }
+                    span { { t(lang, "chart.pro.controls_hint") } }
                 }
             }
         }

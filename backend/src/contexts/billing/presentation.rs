@@ -28,9 +28,16 @@ pub fn public_routes() -> Router {
             "/api/payment/crypto/status/{invoice_id}",
             get(crypto_payment::crypto_status),
         )
+        // Legacy default-card webhook (existing Stripe/Paddle dashboard configs).
         .route(
             "/api/payment/webhook",
             post(billing_provider::handle_provider_webhook),
+        )
+        // Per-gateway webhook: `{provider}` = a gateway name (asaas, mercadopago,
+        // or an explicit stripe/paddle). Resolved from the registry.
+        .route(
+            "/api/payment/webhook/{provider}",
+            post(billing_provider::handle_named_webhook),
         )
         .route(
             "/api/payment/annual-installments/status",

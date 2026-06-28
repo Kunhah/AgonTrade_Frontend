@@ -28,9 +28,7 @@ use crate::utils::http::rest_json;
 use crate::utils::solana_wallet;
 
 use crate::app::Route;
-use crate::i18n::Language;
-#[cfg(target_arch = "wasm32")]
-use crate::i18n::t;
+use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, dashboard_seo};
 
 const PAGE_CSS: &str = r#"
@@ -315,20 +313,20 @@ pub fn SolanaDashboardPage(lang: Language) -> Element {
     rsx! {
         style { dangerous_inner_html: "{PAGE_CSS}" }
         div { class: "sol-shell",
-            nav { class: "sol-tabs", "aria-label": "Chain dashboard",
+            nav { class: "sol-tabs", "aria-label": t(lang, "solana.nav.aria"),
                 Link { class: "sol-tab sol-tab-active", to: Route::SolanaDashboardRoute { lang }, "Solana" }
                 Link { class: "sol-tab", to: Route::EvmDashboardRoute { lang }, "EVM" }
             }
             div {
-                h1 { class: "sol-h", "Solana Dashboard" }
+                h1 { class: "sol-h", { t(lang, "solana.page.title") } }
                 p { class: "sol-sub",
-                    "AUDD-settled trading vault, fees, risk policy, and public treasury — all on Solana mainnet."
+                    { t(lang, "solana.page.subtitle") }
                 }
             }
 
-            ConfigPanel {}
-            TreasuryPanel {}
-            VaultPanel {}
+            ConfigPanel { lang }
+            TreasuryPanel { lang }
+            VaultPanel { lang }
             ActionPanel { lang }
         }
     }
@@ -347,13 +345,13 @@ pub fn SolanaDashboardEmbed(lang: Language) -> Element {
             div {
                 h2 { class: "sol-h", "Solana" }
                 p { class: "sol-sub",
-                    "AUDD-settled trading vault, fees, risk policy, and public treasury — all on Solana mainnet."
+                    { t(lang, "solana.page.subtitle") }
                 }
             }
 
-            ConfigPanel {}
-            TreasuryPanel {}
-            VaultPanel {}
+            ConfigPanel { lang }
+            TreasuryPanel { lang }
+            VaultPanel { lang }
             ActionPanel { lang }
         }
     }
@@ -362,7 +360,7 @@ pub fn SolanaDashboardEmbed(lang: Language) -> Element {
 /* ---------------------------- config panel ------------------------- */
 
 #[component]
-fn ConfigPanel() -> Element {
+fn ConfigPanel(lang: Language) -> Element {
     #[cfg(target_arch = "wasm32")]
     let cfg = use_resource(|| async move {
         rest_json::<ConfigResponse>("GET", "/api/solana/config", None)
@@ -372,9 +370,9 @@ fn ConfigPanel() -> Element {
 
     rsx! {
         section { class: "sol-section",
-            h2 { class: "sol-section-h", "Deployment" }
+            h2 { class: "sol-section-h", { t(lang, "solana.config.heading") } }
             p { class: "sol-section-sub",
-                "What the program is configured to settle into. AUDD by default; any SPL stablecoin can be wired."
+                { t(lang, "solana.config.sub") }
             }
             {
                 #[cfg(target_arch = "wasm32")]
@@ -382,36 +380,36 @@ fn ConfigPanel() -> Element {
                     Some(Some(c)) => {
                         let issuer = c.display.issuer.clone().unwrap_or_else(|| "—".to_string());
                         let oracle = if c.config.oracle_disabled {
-                            rsx! { span { class: "sol-pill sol-pill-warn", "Oracle disabled" } }
+                            rsx! { span { class: "sol-pill sol-pill-warn", { t(lang, "solana.config.oracle_disabled") } } }
                         } else {
                             rsx! { span { class: "sol-pill", "Pyth FX.AUD/USD" } }
                         };
                         rsx! {
                             div {
                                 div { class: "sol-row",
-                                    span { class: "sol-row-k", "Settlement asset" }
+                                    span { class: "sol-row-k", { t(lang, "solana.config.settlement_asset") } }
                                     span { class: "sol-row-v",
-                                        "{c.display.settlement_symbol} ({c.config.settlement_decimals} decimals)"
+                                        { format!("{} ({} {})", c.display.settlement_symbol, c.config.settlement_decimals, t(lang, "solana.config.decimals")) }
                                     }
                                 }
                                 div { class: "sol-row",
-                                    span { class: "sol-row-k", "Issuer" }
+                                    span { class: "sol-row-k", { t(lang, "solana.config.issuer") } }
                                     span { class: "sol-row-v", "{issuer}" }
                                 }
                                 div { class: "sol-row",
-                                    span { class: "sol-row-k", "Settlement mint" }
+                                    span { class: "sol-row-k", { t(lang, "solana.config.settlement_mint") } }
                                     span { class: "sol-row-v", "{c.config.settlement_mint}" }
                                 }
                                 div { class: "sol-row",
-                                    span { class: "sol-row-k", "Fee receiver" }
+                                    span { class: "sol-row-k", { t(lang, "solana.config.fee_receiver") } }
                                     span { class: "sol-row-v", "{c.config.fee_receiver}" }
                                 }
                                 div { class: "sol-row",
-                                    span { class: "sol-row-k", "Program id" }
+                                    span { class: "sol-row-k", { t(lang, "solana.config.program_id") } }
                                     span { class: "sol-row-v", "{c.program_id}" }
                                 }
                                 div { class: "sol-row",
-                                    span { class: "sol-row-k", "Oracle" }
+                                    span { class: "sol-row-k", { t(lang, "solana.config.oracle") } }
                                     span { class: "sol-row-v", {oracle} }
                                 }
                             }
@@ -419,13 +417,13 @@ fn ConfigPanel() -> Element {
                     }
                     Some(None) => rsx! {
                         div { class: "sol-note",
-                            "Could not load /api/solana/config — the program may not be initialized yet."
+                            { t(lang, "solana.config.load_failed") }
                         }
                     },
-                    None => rsx! { div { class: "sol-note", "Loading deployment config…" } },
+                    None => rsx! { div { class: "sol-note", { t(lang, "solana.config.loading") } } },
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                rsx! { div { class: "sol-note", "Deployment metadata loads in the browser." } }
+                rsx! { div { class: "sol-note", { t(lang, "solana.config.ssr_note") } } }
             }
         }
     }
@@ -434,7 +432,7 @@ fn ConfigPanel() -> Element {
 /* ---------------------------- treasury ----------------------------- */
 
 #[component]
-fn TreasuryPanel() -> Element {
+fn TreasuryPanel(lang: Language) -> Element {
     #[cfg(target_arch = "wasm32")]
     let treasury = use_resource(|| async move {
         rest_json::<TreasuryResponse>("GET", "/api/v1/solana/treasury", None)
@@ -444,42 +442,42 @@ fn TreasuryPanel() -> Element {
 
     rsx! {
         section { class: "sol-section",
-            h2 { class: "sol-section-h", "Public Treasury" }
+            h2 { class: "sol-section-h", { t(lang, "solana.treasury.heading") } }
             p { class: "sol-section-sub",
-                "Cumulative on-chain activity since the indexer started. Denominated in the deployment's settlement asset."
+                { t(lang, "solana.treasury.sub") }
             }
             {
                 #[cfg(target_arch = "wasm32")]
                 match treasury.read().as_ref() {
-                    Some(Some(t)) => rsx! {
+                    Some(Some(tr)) => rsx! {
                         div { class: "sol-grid",
                             div { class: "sol-card",
-                                p { class: "sol-card-h", "Total settled volume" }
-                                div { class: "sol-card-v", "{t.total_settlement_volume} {t.settlement_symbol}" }
-                                p { class: "sol-card-foot", "Across {t.settles_executed} settle(s)" }
+                                p { class: "sol-card-h", { t(lang, "solana.treasury.total_volume") } }
+                                div { class: "sol-card-v", "{tr.total_settlement_volume} {tr.settlement_symbol}" }
+                                p { class: "sol-card-foot", { format!("{} {} {}", t(lang, "solana.treasury.across"), tr.settles_executed, t(lang, "solana.treasury.settles")) } }
                             }
                             div { class: "sol-card",
-                                p { class: "sol-card-h", "Protocol fees collected" }
-                                div { class: "sol-card-v", "{t.total_settlement_fees} {t.settlement_symbol}" }
-                                p { class: "sol-card-foot", "Profit-only, never on gross" }
+                                p { class: "sol-card-h", { t(lang, "solana.treasury.fees_collected") } }
+                                div { class: "sol-card-v", "{tr.total_settlement_fees} {tr.settlement_symbol}" }
+                                p { class: "sol-card-foot", { t(lang, "solana.treasury.fees_foot") } }
                             }
                             div { class: "sol-card",
-                                p { class: "sol-card-h", "Realised user profit" }
-                                div { class: "sol-card-v", "{t.total_settlement_profit} {t.settlement_symbol}" }
-                                p { class: "sol-card-foot", "Above prior HWM, post-fee" }
+                                p { class: "sol-card-h", { t(lang, "solana.treasury.realised_profit") } }
+                                div { class: "sol-card-v", "{tr.total_settlement_profit} {tr.settlement_symbol}" }
+                                p { class: "sol-card-foot", { t(lang, "solana.treasury.profit_foot") } }
                             }
                             div { class: "sol-card",
-                                p { class: "sol-card-h", "Total swaps routed" }
-                                div { class: "sol-card-v", "{t.swaps_executed}" }
-                                p { class: "sol-card-foot", "Includes non-settlement swaps (no fee)" }
+                                p { class: "sol-card-h", { t(lang, "solana.treasury.swaps_routed") } }
+                                div { class: "sol-card-v", "{tr.swaps_executed}" }
+                                p { class: "sol-card-foot", { t(lang, "solana.treasury.swaps_foot") } }
                             }
                         }
                     },
-                    Some(None) => rsx! { div { class: "sol-note", "Treasury endpoint unreachable." } },
-                    None => rsx! { div { class: "sol-note", "Loading treasury counters…" } },
+                    Some(None) => rsx! { div { class: "sol-note", { t(lang, "solana.treasury.unreachable") } } },
+                    None => rsx! { div { class: "sol-note", { t(lang, "solana.treasury.loading") } } },
                 }
                 #[cfg(not(target_arch = "wasm32"))]
-                rsx! { div { class: "sol-note", "Treasury loads in the browser." } }
+                rsx! { div { class: "sol-note", { t(lang, "solana.treasury.ssr_note") } } }
             }
         }
     }
@@ -488,7 +486,7 @@ fn TreasuryPanel() -> Element {
 /* ---------------------------- vault inspector ---------------------- */
 
 #[component]
-fn VaultPanel() -> Element {
+fn VaultPanel(lang: Language) -> Element {
     let mut wallet = use_signal(String::new);
     let mut active_owner = use_signal(|| Option::<String>::None);
 
@@ -533,15 +531,15 @@ fn VaultPanel() -> Element {
 
     rsx! {
         section { class: "sol-section",
-            h2 { class: "sol-section-h", "Your Vault" }
+            h2 { class: "sol-section-h", { t(lang, "solana.vault.heading") } }
             p { class: "sol-section-sub",
-                "Paste any Solana wallet pubkey to inspect its on-chain vault state and risk policy. The wallet doesn't have to be connected — this is a read-only lookup of public on-chain data."
+                { t(lang, "solana.vault.sub") }
             }
             div { class: "sol-form",
                 input {
                     class: "sol-input",
                     r#type: "text",
-                    placeholder: "Solana wallet pubkey (base58, 32–44 chars)",
+                    placeholder: t(lang, "solana.vault.pubkey_placeholder"),
                     value: "{wallet}",
                     oninput: move |e| wallet.set(e.value().trim().to_string()),
                 }
@@ -553,14 +551,14 @@ fn VaultPanel() -> Element {
                             active_owner.set(Some(w));
                         }
                     },
-                    "Inspect"
+                    { t(lang, "solana.vault.inspect") }
                 }
             }
 
             {
                 let owner_opt = active_owner.read().clone();
                 if owner_opt.is_none() {
-                    rsx! { div { class: "sol-note", "Enter a wallet pubkey above to see its vault." } }
+                    rsx! { div { class: "sol-note", { t(lang, "solana.vault.enter_prompt") } } }
                 } else {
                     #[cfg(target_arch = "wasm32")]
                     {
@@ -572,23 +570,23 @@ fn VaultPanel() -> Element {
                                 rsx! {
                                     div { style: "margin-top: 1rem;",
                                         div { class: "sol-row",
-                                            span { class: "sol-row-k", "Vault PDA" }
+                                            span { class: "sol-row-k", { t(lang, "solana.vault.vault_pda") } }
                                             span { class: "sol-row-v", "{v.vault_pda}" }
                                         }
                                         div { class: "sol-row",
-                                            span { class: "sol-row-k", "High-water mark" }
+                                            span { class: "sol-row-k", { t(lang, "solana.vault.hwm") } }
                                             span { class: "sol-row-v",
                                                 "{format_with_decimals(v.state.high_water_mark, decimals)}"
                                             }
                                         }
                                         div { class: "sol-row",
-                                            span { class: "sol-row-k", "Lifetime settled volume" }
+                                            span { class: "sol-row-k", { t(lang, "solana.vault.lifetime_volume") } }
                                             span { class: "sol-row-v",
                                                 "{format_with_decimals(v.state.lifetime_settlement_volume, decimals)}"
                                             }
                                         }
                                         div { class: "sol-row",
-                                            span { class: "sol-row-k", "Lifetime fees paid" }
+                                            span { class: "sol-row-k", { t(lang, "solana.vault.lifetime_fees") } }
                                             span { class: "sol-row-v",
                                                 "{format_with_decimals(v.state.lifetime_settlement_fees, decimals)}"
                                             }
@@ -599,63 +597,63 @@ fn VaultPanel() -> Element {
                                             Some(Some(rc)) => rsx! {
                                                 div { style: "margin-top: 1rem;",
                                                     h3 { style: "font-size: 0.95rem; color:#cfd9ea; margin: 0 0 0.5rem 0;",
-                                                        "Risk policy"
+                                                        { t(lang, "solana.vault.risk_policy") }
                                                     }
                                                     div { class: "sol-row",
-                                                        span { class: "sol-row-k", "Max position per settle" }
+                                                        span { class: "sol-row-k", { t(lang, "solana.vault.max_position") } }
                                                         span { class: "sol-row-v",
                                                             { if rc.state.max_position_per_settle == 0 {
-                                                                "disabled".to_string()
+                                                                t(lang, "solana.vault.disabled").to_string()
                                                               } else {
                                                                 format_with_decimals(rc.state.max_position_per_settle, decimals)
                                                               } }
                                                         }
                                                     }
                                                     div { class: "sol-row",
-                                                        span { class: "sol-row-k", "Max daily loss" }
+                                                        span { class: "sol-row-k", { t(lang, "solana.vault.max_daily_loss") } }
                                                         span { class: "sol-row-v",
                                                             { if rc.state.max_daily_loss == 0 {
-                                                                "disabled".to_string()
+                                                                t(lang, "solana.vault.disabled").to_string()
                                                               } else {
                                                                 format_with_decimals(rc.state.max_daily_loss, decimals)
                                                               } }
                                                         }
                                                     }
                                                     div { class: "sol-row",
-                                                        span { class: "sol-row-k", "Daily loss consumed" }
+                                                        span { class: "sol-row-k", { t(lang, "solana.vault.daily_loss_consumed") } }
                                                         span { class: "sol-row-v",
                                                             "{format_with_decimals(rc.state.daily_loss_consumed, decimals)}"
                                                         }
                                                     }
                                                     div { class: "sol-row",
-                                                        span { class: "sol-row-k", "Allowlist size" }
+                                                        span { class: "sol-row-k", { t(lang, "solana.vault.allowlist_size") } }
                                                         span { class: "sol-row-v",
                                                             {
                                                                 if rc.state.allowed_mints.is_empty() {
-                                                                    "open (any mint allowed)".to_string()
+                                                                    t(lang, "solana.vault.allowlist_open").to_string()
                                                                 } else {
-                                                                    format!("{} mint(s)", rc.state.allowed_mints.len())
+                                                                    format!("{} {}", rc.state.allowed_mints.len(), t(lang, "solana.vault.mints_suffix"))
                                                                 }
                                                             }
                                                         }
                                                     }
                                                 }
                                             },
-                                            _ => rsx! { div { class: "sol-note", "Risk config not initialized for this vault." } },
+                                            _ => rsx! { div { class: "sol-note", { t(lang, "solana.vault.risk_not_init") } } },
                                         }
                                     }
                                 }
                             }
                             (Some(None), _) => rsx! {
                                 div { class: "sol-note",
-                                    "No vault found for this owner. Use the action panel below to initialize one."
+                                    { t(lang, "solana.vault.not_found") }
                                 }
                             },
-                            (None, _) => rsx! { div { class: "sol-note", "Loading vault state…" } },
+                            (None, _) => rsx! { div { class: "sol-note", { t(lang, "solana.vault.loading") } } },
                         }
                     }
                     #[cfg(not(target_arch = "wasm32"))]
-                    rsx! { div { class: "sol-note", "Vault inspector runs in the browser." } }
+                    rsx! { div { class: "sol-note", { t(lang, "solana.vault.ssr_note") } } }
                 }
             }
         }
@@ -698,13 +696,13 @@ fn ActionPanel(lang: Language) -> Element {
         let language = language;
         spawn_local(async move {
             busy.set(true);
-            status.set(Some("Connecting wallet…".to_string()));
+            status.set(Some(t(language, "solana.status.connecting").to_string()));
             error.set(None);
             match solana_wallet::connect().await {
                 Ok(r) => {
                     owner.set(r.pubkey.clone());
                     wallet_connected.set(true);
-                    status.set(Some(format!("Wallet connected: {}", short_addr(&r.pubkey))));
+                    status.set(Some(format!("{}: {}", t(language, "solana.status.connected"), short_addr(&r.pubkey))));
                 }
                 Err(e) => {
                     error.set(Some(format!(
@@ -737,7 +735,7 @@ fn ActionPanel(lang: Language) -> Element {
             busy.set(true);
             error.set(None);
             explorer.set(None);
-            status.set(Some(format!("Building {kind} transaction…")));
+            status.set(Some(format!("{} {} {}", t(language, "solana.status.building"), kind, t(language, "solana.status.transaction_suffix"))));
 
             let endpoint = match kind {
                 "init_vault" => "/api/solana/build/init_vault",
@@ -803,11 +801,11 @@ fn ActionPanel(lang: Language) -> Element {
                 }
             };
 
-            status.set(Some("Awaiting wallet signature…".to_string()));
+            status.set(Some(t(language, "solana.status.awaiting_signature").to_string()));
             match solana_wallet::sign_and_send(&unsigned).await {
                 Ok(r) => {
                     explorer.set(Some(format!("https://solscan.io/tx/{}", r.signature)));
-                    status.set(Some(format!("Submitted! Signature: {}", r.signature)));
+                    status.set(Some(format!("{} {}", t(language, "solana.status.submitted"), r.signature)));
                 }
                 Err(e) => {
                     error.set(Some(format!(
@@ -867,7 +865,7 @@ fn ActionPanel(lang: Language) -> Element {
                 }
             };
 
-            status.set(Some("Building relay swap (Jupiter route)…".to_string()));
+            status.set(Some(t(language, "solana.status.building_relay").to_string()));
             let body = serde_json::json!({
                 "user": user_v,
                 "mint_in": mint_in_v,
@@ -910,12 +908,14 @@ fn ActionPanel(lang: Language) -> Element {
                 .and_then(|s| s.as_str())
                 .unwrap_or("unknown");
             status.set(Some(format!(
-                "Route built (≈{expected} raw out). Awaiting wallet signature…"
+                "{} (≈{expected} {})",
+                t(language, "solana.status.route_built"),
+                t(language, "solana.status.route_built_suffix")
             )));
             match solana_wallet::sign_and_send(&unsigned).await {
                 Ok(r) => {
                     explorer.set(Some(format!("https://solscan.io/tx/{}", r.signature)));
-                    status.set(Some(format!("Submitted! Signature: {}", r.signature)));
+                    status.set(Some(format!("{} {}", t(language, "solana.status.submitted"), r.signature)));
                 }
                 Err(e) => {
                     error.set(Some(format!(
@@ -936,9 +936,9 @@ fn ActionPanel(lang: Language) -> Element {
 
     rsx! {
         section { class: "sol-section",
-            h2 { class: "sol-section-h", "Actions" }
+            h2 { class: "sol-section-h", { t(lang, "solana.actions.heading") } }
             p { class: "sol-section-sub",
-                "Connect your Solana wallet (Phantom, Backpack, or Solflare), then deposit/withdraw or initialise a vault. The bot builds the on-chain instruction, your wallet signs and broadcasts. Your private key never leaves the browser."
+                { t(lang, "solana.actions.sub") }
             }
 
             // Connect bar
@@ -946,13 +946,13 @@ fn ActionPanel(lang: Language) -> Element {
                 button { class: "sol-btn", disabled: busy(),
                     onclick: on_connect,
                     {
-                        if *wallet_connected.read() { "Re-connect wallet" } else { "Connect Wallet" }
+                        if *wallet_connected.read() { t(lang, "solana.actions.reconnect") } else { t(lang, "solana.actions.connect") }
                     }
                 }
                 input {
                     class: "sol-input",
                     r#type: "text",
-                    placeholder: "Solana wallet pubkey (auto-filled after Connect)",
+                    placeholder: t(lang, "solana.actions.owner_placeholder"),
                     value: "{owner}",
                     oninput: move |e| owner.set(e.value().trim().to_string()),
                 }
@@ -962,14 +962,14 @@ fn ActionPanel(lang: Language) -> Element {
                 input {
                     class: "sol-input",
                     r#type: "text",
-                    placeholder: "Mint (defaults to AUDD)",
+                    placeholder: t(lang, "solana.actions.mint_placeholder"),
                     value: "{mint}",
                     oninput: move |e| mint.set(e.value().trim().to_string()),
                 }
                 input {
                     class: "sol-input",
                     r#type: "text",
-                    placeholder: "Amount (human, e.g. 12.5)",
+                    placeholder: t(lang, "solana.actions.amount_placeholder"),
                     value: "{amount}",
                     oninput: move |e| amount.set(e.value().trim().to_string()),
                 }
@@ -978,17 +978,17 @@ fn ActionPanel(lang: Language) -> Element {
                 button { class: "sol-btn sol-btn-secondary",
                     disabled: action_disabled,
                     onclick: move |_| trigger_action("init_vault"),
-                    "Initialize vault"
+                    { t(lang, "solana.actions.init_vault") }
                 }
                 button { class: "sol-btn",
                     disabled: action_disabled,
                     onclick: move |_| trigger_action("deposit"),
-                    "Deposit"
+                    { t(lang, "solana.actions.deposit") }
                 }
                 button { class: "sol-btn sol-btn-secondary",
                     disabled: action_disabled,
                     onclick: move |_| trigger_action("withdraw"),
-                    "Withdraw"
+                    { t(lang, "solana.actions.withdraw") }
                 }
             }
             {
@@ -1005,36 +1005,36 @@ fn ActionPanel(lang: Language) -> Element {
                                         target: "_blank",
                                         rel: "noopener noreferrer",
                                         style: "display: inline-block; margin-top: 0.4rem; color: #4cd9b4; font-size: 0.85rem;",
-                                        "View on Solscan ↗"
+                                        { format!("{} ↗", t(lang, "solana.actions.view_solscan")) }
                                     }
                                 }
                             } else { rsx! { div {} } }
                         }
                     }
                 } else if !owner_set {
-                    rsx! { div { class: "sol-note", "Connect your wallet to enable actions." } }
+                    rsx! { div { class: "sol-note", { t(lang, "solana.actions.connect_prompt") } } }
                 } else {
                     rsx! { div {} }
                 }
             }
             div { class: "sol-note",
-                "Settlement runs automatically when the bot routes a trade back to the settlement asset. You only need to use this panel for vault setup (init / deposit / withdraw)."
+                { t(lang, "solana.actions.settlement_note") }
             }
 
             // --- Quick swap (no-fee relay) ----------------------------------
             div {
                 style: "margin-top: 1.5rem; padding-top: 1.25rem; border-top: 1px solid rgba(255,255,255,0.06);",
                 h3 { style: "font-size: 1rem; color: #fff; margin: 0 0 0.4rem 0;",
-                    "Quick swap (no fee)"
+                    { t(lang, "solana.quickswap.heading") }
                 }
                 p { class: "sol-section-sub",
-                    "One-off Jupiter swap straight from your wallet, no vault, no performance fee. Parallel to the EVM no-fee path. Your wallet signs the transaction directly."
+                    { t(lang, "solana.quickswap.sub") }
                 }
                 div { class: "sol-form",
                     input {
                         class: "sol-input",
                         r#type: "text",
-                        placeholder: "Input mint (e.g. So11111111111111111111111111111111111111112 for SOL)",
+                        placeholder: t(lang, "solana.quickswap.mint_in_placeholder"),
                         value: "{quick_mint_in}",
                         oninput: move |e| quick_mint_in.set(e.value().trim().to_string()),
                     }
@@ -1043,14 +1043,14 @@ fn ActionPanel(lang: Language) -> Element {
                     input {
                         class: "sol-input",
                         r#type: "text",
-                        placeholder: "Output mint (defaults to AUDD)",
+                        placeholder: t(lang, "solana.quickswap.mint_out_placeholder"),
                         value: "{quick_mint_out}",
                         oninput: move |e| quick_mint_out.set(e.value().trim().to_string()),
                     }
                     input {
                         class: "sol-input",
                         r#type: "text",
-                        placeholder: "Amount in (human, e.g. 0.5)",
+                        placeholder: t(lang, "solana.quickswap.amount_placeholder"),
                         value: "{quick_amount}",
                         oninput: move |e| quick_amount.set(e.value().trim().to_string()),
                     }
@@ -1059,11 +1059,11 @@ fn ActionPanel(lang: Language) -> Element {
                     button { class: "sol-btn",
                         disabled: action_disabled,
                         onclick: trigger_quick_swap,
-                        "Quick swap"
+                        { t(lang, "solana.quickswap.button") }
                     }
                 }
                 div { class: "sol-note",
-                    "Jupiter quotes the best route across all Solana DEXs and the program emits a RelaySwapExecuted event so this trade still shows up in the public treasury indexer."
+                    { t(lang, "solana.quickswap.note") }
                 }
             }
         }

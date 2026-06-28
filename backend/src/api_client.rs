@@ -233,6 +233,14 @@ pub struct IndicatorConfig {
     #[serde(skip_serializing_if = "Option::is_none")] pub volume_osc_long: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")] pub cmf_period: Option<usize>,
     #[serde(skip_serializing_if = "Option::is_none")] pub support_resistance_lookback: Option<usize>,
+    /// Catch-all for advanced keys this gateway struct does not model explicitly
+    /// (`bot_type`/`grid_config`/`cash_carry_config`/`funding_fade_config`,
+    /// `order_notional_usd`, `target_annualized_vol`, `sizing_equity_cap_usd`,
+    /// `trend_filter_ma_bars`, `risk_distribution`, …). Without this flatten the
+    /// proxy would silently drop them when it re-serializes a created/updated
+    /// bot, so the bot service never sees the user's config. The Bot service owns
+    /// the typed schema for these — the gateway only needs to pass them through.
+    #[serde(flatten)] pub extra: serde_json::Map<String, Value>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -798,6 +806,23 @@ impl ApiClient {
         {
             Ok(value) => Ok(value),
             Err(_) => self.http_json("PUT", path, Some(body), headers).await,
+        }
+    }
+
+    pub async fn patch_json(
+        &self,
+        token: &str,
+        path: &str,
+        payload: &Value,
+    ) -> Result<Value, String> {
+        let body = serde_json::to_vec(payload).map_err(|e| e.to_string())?;
+        let headers = self.auth_headers(token);
+        match self
+            .grpc_json("PATCH", path, Some(body.clone()), headers.clone())
+            .await
+        {
+            Ok(value) => Ok(value),
+            Err(_) => self.http_json("PATCH", path, Some(body), headers).await,
         }
     }
 

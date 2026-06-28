@@ -9,47 +9,32 @@ import { ICurveFi } from "../interfaces/ICurveFi.sol";
 
 /**
  * @title SwapTokens
- * @dev Library for swapping tokens across multiple DEXs: Uniswap V3, Uniswap V2, SushiSwap, PancakeSwap, and Curve.
+ * @dev Chain-agnostic token-swap helpers for Uniswap V3, Uniswap-V2-style
+ *      routers (Uniswap V2 / SushiSwap / QuickSwap / PancakeSwap / any V2 fork),
+ *      Curve, and generic aggregators.
+ *
+ * Router addresses are NOT hardcoded here. The calling contract holds the
+ * per-chain router addresses (set once at deploy) and passes the right one in,
+ * so the SAME bytecode works on every EVM chain — only the deploy-time router
+ * config differs.
  *
  * Notes for production:
- * - The calling contract must hold `tokenIn` balance when calling these functions.
- * - These functions approve the router/pool to spend `amountIn`. Approvals are set by first setting allowance to 0
- *   and then to the desired amount to support tokens that require 0-first approval (eg. USDT).
- * - Curve token index discovery queries coins(i) with try/catch up to MAX_COINS (safe upper bound).
+ * - The calling contract must hold `tokenIn` balance when calling these.
+ * - Approvals are max-set once per (token, router) and skipped thereafter.
+ * - Curve token-index discovery queries `coins(i)` with try/catch up to MAX_COINS.
  */
 library SwapTokens {
     using SafeERC20 for IERC20;
-
-    // // Mainnet router addresses (immutable-ish constants)
-    // ISwapRouter public constant uniswapV3Router =
-    //     ISwapRouter(0xE592427A0AEce92De3Edee1F18E0157C05861564);
-    // IUniswapV2Router02 public constant uniswapV2Router =
-    //     IUniswapV2Router02(0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D);
-    // IUniswapV2Router02 public constant sushiswapRouter =
-    //     IUniswapV2Router02(0xd9e1CE17f2641f24aE83637ab66a2cca9C378B9F);
-    // IUniswapV2Router02 public constant pancakeswapRouter =
-    //     IUniswapV2Router02(0x10ED43C718714eb63d5aA57B78B54704E256024E);
-
-    // Polygon mainnet router addresses
-    ISwapRouter public constant uniswapV3Router =
-        ISwapRouter(0xE592427A0AEce92De3Edee1F18E0157C05861564); // Uniswap V3 Router (same as Ethereum)
-    IUniswapV2Router02 public constant uniswapV2Router =
-        IUniswapV2Router02(0xedf6066a2b290C185783862C7F4776A2C8077AD1); // Uniswap V2 
-    IUniswapV2Router02 public constant sushiswapRouter =
-        IUniswapV2Router02(0x1b02dA8Cb0d097eB8D57A175b88c7D8b47997506); // SushiSwap 
-    IUniswapV2Router02 public constant quickswapRouter = 
-        IUniswapV2Router02(0xa5E0829CaCEd8fFDD4De3c43696c57F7D7A678ff); // QuickSwap
-    IUniswapV2Router02 public constant pancakeswapRouterBsc =
-        IUniswapV2Router02(0x10ED43C718714eb63d5aA57B78B54704E256024E); // PancakeSwap BSC mainnet
 
     uint256 private constant MAX_CURVE_COINS = 32; // safe upper bound; adjust if you know pools bigger
 
     error AggregatorCallFailed(address router, bytes returnData);
     error AggregatorOutputBelowMinimum(uint256 actual, uint256 minimum);
+    error RouterNotConfigured();
 
     /**
-     * @dev Internal helper to safely set allowance for `spender` to `amount`.
-     *      For maximum compatibility with non-standard ERC20s, we first set to 0 then to amount.
+     * @dev Internal helper to safely set allowance for `spender` to at least `amount`.
+     *      Sets to max once and skips on subsequent calls to save gas.
      */
     function ensureApprove(
         address token,
@@ -57,32 +42,27 @@ library SwapTokens {
         uint256 amount
     ) internal {
         IERC20 t = IERC20(token);
-        // If allowance already equals amount, skip
         uint256 current = t.allowance(address(this), spender);
         if (current < amount) {
             t.approve(spender, type(uint256).max);
         }
-
-        // // Some tokens (eg. USDT) require setting allowance to 0 before changing it.
-        // if (current > 0) {
-        //     t.approve(spender, 0);
-        // }
-        // t.approve(spender, amount);
     }
 
     /**
-     * @dev Swap tokens using Uniswap V3.
-     *      Caller must have tokenIn balance in this contract prior to calling.
+     * @dev Swap via a Uniswap V3 `SwapRouter`. `router` is the per-chain
+     *      V3 router supplied by the caller. Caller must hold `tokenIn`.
      */
     function UniswapV3(
+        address router,
         address tokenIn,
         address tokenOut,
         uint256 amountIn,
         address receiver,
         uint256 minAmountOut
     ) internal returns (bool, uint256) {
+        if (router == address(0)) revert RouterNotConfigured();
 
-        ensureApprove(tokenIn, address(uniswapV3Router), amountIn);
+        ensureApprove(tokenIn, router, amountIn);
 
         ISwapRouter.ExactInputSingleParams memory params = ISwapRouter
             .ExactInputSingleParams({
@@ -96,7 +76,7 @@ library SwapTokens {
                 sqrtPriceLimitX96: 0
             });
 
-        uint256 amountOut = uniswapV3Router.exactInputSingle(params);
+        uint256 amountOut = ISwapRouter(router).exactInputSingle(params);
 
         // forward to receiver
         if (receiver != address(this)) {
@@ -107,23 +87,27 @@ library SwapTokens {
     }
 
     /**
-     * @dev Swap tokens using Uniswap V2 (also used for generic Uniswap V2 forks).
+     * @dev Swap via any Uniswap-V2-style router (Uniswap V2, SushiSwap,
+     *      QuickSwap, PancakeSwap, or any V2 fork). `router` is supplied by the
+     *      caller so the same code serves every chain and every V2 DEX.
      */
     function UniswapV2(
+        address router,
         address tokenIn,
         address tokenOut,
         uint256 amountIn,
         address receiver,
         uint256 minAmountOut
     ) internal returns (bool, uint256) {
+        if (router == address(0)) revert RouterNotConfigured();
 
         address[] memory path = new address[](2);
         path[0] = tokenIn;
         path[1] = tokenOut;
 
-        ensureApprove(tokenIn, address(uniswapV2Router), amountIn);
+        ensureApprove(tokenIn, router, amountIn);
 
-        uint256[] memory amounts = uniswapV2Router.swapExactTokensForTokens(
+        uint256[] memory amounts = IUniswapV2Router02(router).swapExactTokensForTokens(
             amountIn,
             minAmountOut,
             path,
@@ -140,110 +124,11 @@ library SwapTokens {
     }
 
     /**
-     * @dev Swap tokens using SushiSwap.
-     */
-    function Sushiswap(
-        address tokenIn,
-        address tokenOut,
-        uint256 amountIn,
-        address receiver,
-        uint256 minAmountOut
-    ) internal returns (bool, uint256) {
-
-        address[] memory path = new address[](2);
-        path[0] = tokenIn;
-        path[1] = tokenOut;
-
-        ensureApprove(tokenIn, address(sushiswapRouter), amountIn);
-
-        uint256[] memory amounts = sushiswapRouter.swapExactTokensForTokens(
-            amountIn,
-            minAmountOut,
-            path,
-            address(this),
-            block.timestamp + 300
-        );
-
-        uint256 amountOut = amounts[amounts.length - 1];
-        if (receiver != address(this)) {
-            IERC20(tokenOut).safeTransfer(receiver, amountOut);
-        }
-
-        return (true, amountOut);
-    }
-
-    /**
-     * @dev Swap tokens using QuickSwap.
-     */
-    function Quickswap(
-        address tokenIn,
-        address tokenOut,
-        uint256 amountIn,
-        address receiver,
-        uint256 minAmountOut
-    ) internal returns (bool, uint256) {
-
-        address[] memory path = new address[](2);
-        path[0] = tokenIn;
-        path[1] = tokenOut;
-
-        ensureApprove(tokenIn, address(quickswapRouter), amountIn);
-
-        uint256[] memory amounts = quickswapRouter.swapExactTokensForTokens(
-            amountIn,
-            minAmountOut,
-            path,
-            address(this),
-            block.timestamp + 300
-        );
-
-        uint256 amountOut = amounts[amounts.length - 1];
-        if (receiver != address(this)) {
-            IERC20(tokenOut).safeTransfer(receiver, amountOut);
-        }
-
-        return (true, amountOut);
-    }
-
-    /**
-     * @dev Swap tokens using PancakeSwap (BSC).
-     */
-    function Pancakeswap(
-        address tokenIn,
-        address tokenOut,
-        uint256 amountIn,
-        address receiver,
-        uint256 minAmountOut
-    ) internal returns (bool, uint256) {
-        require(block.chainid == 56, "PancakeSwap only supported on BSC");
-
-        address[] memory path = new address[](2);
-        path[0] = tokenIn;
-        path[1] = tokenOut;
-
-        ensureApprove(tokenIn, address(pancakeswapRouterBsc), amountIn);
-
-        uint256[] memory amounts = pancakeswapRouterBsc.swapExactTokensForTokens(
-            amountIn,
-            minAmountOut,
-            path,
-            address(this),
-            block.timestamp + 300
-        );
-
-        uint256 amountOut = amounts[amounts.length - 1];
-        if (receiver != address(this)) {
-            IERC20(tokenOut).safeTransfer(receiver, amountOut);
-        }
-
-        return (true, amountOut);
-    }
-
-    /**
-     * @dev Swap tokens using a Curve pool.
+     * @dev Swap via a Curve pool. Chain-agnostic already: the pool address is
+     *      passed per call.
      *
-     * curvePool: address of the Curve pool contract (must implement `coins(uint256)` and `exchange(int128,int128,uint256,uint256)`).
-     * Note: this function queries the pool's coins(i) to find token indices.
+     * curvePool: address of the Curve pool (implements `coins(uint256)` and
+     * `exchange(int128,int128,uint256,uint256)`).
      */
     function Curve(
         int128 i,
@@ -263,14 +148,11 @@ library SwapTokens {
         // approve pool to take `amountIn` of tokenIn
         IERC20(tokenIn).safeIncreaseAllowance(curvePool, amountIn);
         // For safety with tokens that don't support increaseAllowance, also call ensureApprove as fallback
-        // (safeIncreaseAllowance may fail for some tokens; try-catch is more expensive, so we do both)
         try IERC20(tokenIn).allowance(address(this), curvePool) returns (uint256 allowanceAfter) {
             if (allowanceAfter < amountIn) {
-                // fallback to ensureApprove
                 ensureApprove(tokenIn, curvePool, amountIn);
             }
         } catch {
-            // if allowance call fails for the token, fallback to ensureApprove
             ensureApprove(tokenIn, curvePool, amountIn);
         }
 
@@ -288,15 +170,11 @@ library SwapTokens {
 
     /**
      * @dev Generic external-aggregator swap (1inch / 0x / Paraswap / ...).
-     *      The off-chain client packs `(address router, uint256 minAmountOut, bytes calldata)`
-     *      into `extraData`. We approve the router for `amountIn` of `tokenIn`,
-     *      record the receiver's `tokenOut` balance, low-level-call the router
-     *      with the supplied calldata, then verify the realized output
-     *      against `minAmountOut`.
-     *
-     *      The router itself enforces internal slippage; the explicit
-     *      `minAmountOut` check is defense-in-depth in case the router is
-     *      misconfigured or returns a tx that swaps to a different recipient.
+     *      Chain-agnostic already: the off-chain client packs
+     *      `(address router, uint256 minAmountOut, bytes calldata)` into
+     *      `extraData`. We approve the router for `amountIn` of `tokenIn`,
+     *      record the receiver's `tokenOut` balance, low-level-call the router,
+     *      then verify the realized output against `minAmountOut`.
      */
     function Aggregator(
         address tokenIn,
@@ -335,7 +213,7 @@ library SwapTokens {
 
     /**
      * @dev Find token indices i and j for tokenIn and tokenOut on a Curve pool by calling coins(k).
-     *      This function tries indices from 0 .. MAX_CURVE_COINS-1 and returns when matches are found.
+     *      Tries indices 0 .. MAX_CURVE_COINS-1 and returns when matches are found.
      *      Reverts if a token is not found or indices are identical.
      */
     function getCurveTokenIndices(
@@ -350,7 +228,6 @@ library SwapTokens {
         uint256 foundJCandidate;
 
         for (uint256 k = 0; k < MAX_CURVE_COINS; k++) {
-            // safe external call using try/catch on the interface method
             try ICurveFi(curvePool).coins(k) returns (address coinAddr) {
                 if (!foundI && coinAddr == tokenIn) {
                     foundI = true;
@@ -371,7 +248,6 @@ library SwapTokens {
         require(foundI && foundJ, "Curve: token(s) not in pool");
         require(foundICandidate != foundJCandidate, "Curve: invalid or same token indices");
 
-        // safe conversion to int128 (indices are small)
         iIndex = int128(int256(int256(foundICandidate)));
         jIndex = int128(int256(int256(foundJCandidate)));
     }

@@ -47,6 +47,7 @@ enum DisplayPricingRegion {
     MexicoMxn,
     ColombiaCop,
     ChileClp,
+    PeruPen,
     ArgentinaUsd,
     CanadaCad,
     EurozoneEur,
@@ -104,6 +105,10 @@ fn format_region_amount(amount: f64, region: DisplayPricingRegion) -> String {
         DisplayPricingRegion::ChileClp => {
             let pesos = amount.round() as i64;
             format!("CLP$ {}", format_minor_units(pesos, '.', ',', 0))
+        }
+        DisplayPricingRegion::PeruPen => {
+            let cents = (amount * 100.0).round() as i64;
+            format!("S/ {}", format_minor_units(cents, ',', '.', 2))
         }
         DisplayPricingRegion::ArgentinaUsd => {
             let cents = (amount * 100.0).round() as i64;
@@ -240,6 +245,12 @@ fn detect_display_pricing_region() -> DisplayPricingRegion {
         || matches!(timezone.as_str(), "America/Santiago" | "Pacific/Easter")
     {
         DisplayPricingRegion::ChileClp
+    } else if locale.contains("es-pe")
+        || locale.ends_with("-pe")
+        || locale.ends_with("_pe")
+        || timezone == "America/Lima"
+    {
+        DisplayPricingRegion::PeruPen
     } else if locale.contains("es-py")
         || locale.ends_with("-py")
         || locale.ends_with("_py")
@@ -591,9 +602,9 @@ pub fn HomePage(lang: Language) -> Element {
             tier: t(language, "home.pricing.basic.tier"),
             monthly_amount: "$14.70",
             monthly_value: Some(14.7),
-            annual_amount: "$149.94",
+            annual_amount: "$149.70",
             period: t(language, "home.pricing.basic.period"),
-            yearly_hint: Some("$12.50/mo billed annually"),
+            yearly_hint: Some("$12.48/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot6"),
                 t(language, "home.pricing.features.sim25"),
@@ -610,9 +621,9 @@ pub fn HomePage(lang: Language) -> Element {
             tier: t(language, "home.pricing.pro.tier"),
             monthly_amount: "$34.70",
             monthly_value: Some(34.7),
-            annual_amount: "$353.94",
+            annual_amount: "$349.70",
             period: t(language, "home.pricing.pro.period"),
-            yearly_hint: Some("$29.50/mo billed annually"),
+            yearly_hint: Some("$29.14/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot15"),
                 t(language, "home.pricing.features.sim100"),
@@ -629,9 +640,9 @@ pub fn HomePage(lang: Language) -> Element {
             tier: t(language, "home.pricing.advanced.tier"),
             monthly_amount: "$69.70",
             monthly_value: Some(69.7),
-            annual_amount: "$710.94",
+            annual_amount: "$699.70",
             period: t(language, "home.pricing.advanced.period"),
-            yearly_hint: Some("$59.25/mo billed annually"),
+            yearly_hint: Some("$58.31/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot40"),
                 t(language, "home.pricing.features.sim250"),
@@ -648,9 +659,9 @@ pub fn HomePage(lang: Language) -> Element {
             tier: t(language, "home.pricing.vip.tier"),
             monthly_amount: "$99.70",
             monthly_value: Some(99.7),
-            annual_amount: "$1,016.94",
+            annual_amount: "$999.70",
             period: t(language, "home.pricing.vip.period"),
-            yearly_hint: Some("$84.75/mo billed annually"),
+            yearly_hint: Some("$83.31/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot75"),
                 t(language, "home.pricing.features.sim1000"),
@@ -713,28 +724,28 @@ pub fn HomePage(lang: Language) -> Element {
         for plan in plans.iter_mut() {
             match plan.id {
                 "basic" => {
-                    plan.monthly_amount = "R$ 49,70";
-                    plan.monthly_value = Some(49.7);
-                    plan.annual_amount = "R$ 506,94";
-                    plan.yearly_hint = Some("R$ 42,25/mês cobrado anualmente");
+                    plan.monthly_amount = "R$ 39,70";
+                    plan.monthly_value = Some(39.7);
+                    plan.annual_amount = "R$ 399,70";
+                    plan.yearly_hint = Some("R$ 33,31/mês cobrado anualmente");
                 }
                 "pro" => {
-                    plan.monthly_amount = "R$ 109,70";
-                    plan.monthly_value = Some(109.7);
-                    plan.annual_amount = "R$ 1.118,94";
-                    plan.yearly_hint = Some("R$ 93,25/mês cobrado anualmente");
+                    plan.monthly_amount = "R$ 94,70";
+                    plan.monthly_value = Some(94.7);
+                    plan.annual_amount = "R$ 969,70";
+                    plan.yearly_hint = Some("R$ 80,81/mês cobrado anualmente");
                 }
                 "advanced" => {
-                    plan.monthly_amount = "R$ 229,70";
-                    plan.monthly_value = Some(229.7);
-                    plan.annual_amount = "R$ 2.342,94";
-                    plan.yearly_hint = Some("R$ 195,25/mês cobrado anualmente");
+                    plan.monthly_amount = "R$ 189,70";
+                    plan.monthly_value = Some(189.7);
+                    plan.annual_amount = "R$ 1.929,70";
+                    plan.yearly_hint = Some("R$ 160,81/mês cobrado anualmente");
                 }
                 "vip" => {
-                    plan.monthly_amount = "R$ 299,70";
-                    plan.monthly_value = Some(299.7);
-                    plan.annual_amount = "R$ 3.056,94";
-                    plan.yearly_hint = Some("R$ 254,75/mês cobrado anualmente");
+                    plan.monthly_amount = "R$ 269,70";
+                    plan.monthly_value = Some(269.7);
+                    plan.annual_amount = "R$ 2.749,70";
+                    plan.yearly_hint = Some("R$ 229,14/mês cobrado anualmente");
                 }
                 _ => {}
             }
@@ -743,28 +754,28 @@ pub fn HomePage(lang: Language) -> Element {
         for plan in plans.iter_mut() {
             match plan.id {
                 "basic" => {
-                    plan.monthly_amount = "MX$ 199.00";
-                    plan.monthly_value = Some(199.0);
-                    plan.annual_amount = "MX$ 2,029.80";
-                    plan.yearly_hint = Some("MX$ 169.15/mo billed annually");
+                    plan.monthly_amount = "MX$ 169";
+                    plan.monthly_value = Some(169.0);
+                    plan.annual_amount = "MX$ 1,699";
+                    plan.yearly_hint = Some("MX$ 142/mo billed annually");
                 }
                 "pro" => {
-                    plan.monthly_amount = "MX$ 449.00";
-                    plan.monthly_value = Some(449.0);
-                    plan.annual_amount = "MX$ 4,579.80";
-                    plan.yearly_hint = Some("MX$ 381.65/mo billed annually");
+                    plan.monthly_amount = "MX$ 389";
+                    plan.monthly_value = Some(389.0);
+                    plan.annual_amount = "MX$ 3,899";
+                    plan.yearly_hint = Some("MX$ 325/mo billed annually");
                 }
                 "advanced" => {
-                    plan.monthly_amount = "MX$ 949.00";
-                    plan.monthly_value = Some(949.0);
-                    plan.annual_amount = "MX$ 9,679.80";
-                    plan.yearly_hint = Some("MX$ 806.65/mo billed annually");
+                    plan.monthly_amount = "MX$ 779";
+                    plan.monthly_value = Some(779.0);
+                    plan.annual_amount = "MX$ 7,899";
+                    plan.yearly_hint = Some("MX$ 658/mo billed annually");
                 }
                 "vip" => {
-                    plan.monthly_amount = "MX$ 1,249.00";
-                    plan.monthly_value = Some(1249.0);
-                    plan.annual_amount = "MX$ 12,739.80";
-                    plan.yearly_hint = Some("MX$ 1,061.65/mo billed annually");
+                    plan.monthly_amount = "MX$ 1,109";
+                    plan.monthly_value = Some(1109.0);
+                    plan.annual_amount = "MX$ 11,299";
+                    plan.yearly_hint = Some("MX$ 942/mo billed annually");
                 }
                 _ => {}
             }
@@ -773,28 +784,28 @@ pub fn HomePage(lang: Language) -> Element {
         for plan in plans.iter_mut() {
             match plan.id {
                 "basic" => {
-                    plan.monthly_amount = "COP$ 49.700";
-                    plan.monthly_value = Some(49_700.0);
-                    plan.annual_amount = "COP$ 506.940";
-                    plan.yearly_hint = Some("COP$ 42.245/mes cobrado anualmente");
+                    plan.monthly_amount = "COP$ 27.900";
+                    plan.monthly_value = Some(27_900.0);
+                    plan.annual_amount = "COP$ 283.900";
+                    plan.yearly_hint = Some("COP$ 23.658/mes cobrado anualmente");
                 }
                 "pro" => {
-                    plan.monthly_amount = "COP$ 109.700";
-                    plan.monthly_value = Some(109_700.0);
-                    plan.annual_amount = "COP$ 1.118.940";
-                    plan.yearly_hint = Some("COP$ 93.245/mes cobrado anualmente");
+                    plan.monthly_amount = "COP$ 63.900";
+                    plan.monthly_value = Some(63_900.0);
+                    plan.annual_amount = "COP$ 649.900";
+                    plan.yearly_hint = Some("COP$ 54.158/mes cobrado anualmente");
                 }
                 "advanced" => {
-                    plan.monthly_amount = "COP$ 229.700";
-                    plan.monthly_value = Some(229_700.0);
-                    plan.annual_amount = "COP$ 2.342.940";
-                    plan.yearly_hint = Some("COP$ 195.245/mes cobrado anualmente");
+                    plan.monthly_amount = "COP$ 128.900";
+                    plan.monthly_value = Some(128_900.0);
+                    plan.annual_amount = "COP$ 1.313.900";
+                    plan.yearly_hint = Some("COP$ 109.492/mes cobrado anualmente");
                 }
                 "vip" => {
-                    plan.monthly_amount = "COP$ 299.700";
-                    plan.monthly_value = Some(299_700.0);
-                    plan.annual_amount = "COP$ 3.056.940";
-                    plan.yearly_hint = Some("COP$ 254.745/mes cobrado anualmente");
+                    plan.monthly_amount = "COP$ 183.900";
+                    plan.monthly_value = Some(183_900.0);
+                    plan.annual_amount = "COP$ 1.875.900";
+                    plan.yearly_hint = Some("COP$ 156.325/mes cobrado anualmente");
                 }
                 _ => {}
             }
@@ -803,28 +814,58 @@ pub fn HomePage(lang: Language) -> Element {
         for plan in plans.iter_mut() {
             match plan.id {
                 "basic" => {
-                    plan.monthly_amount = "CLP$ 9.997";
-                    plan.monthly_value = Some(9_997.0);
-                    plan.annual_amount = "CLP$ 101.969";
-                    plan.yearly_hint = Some("CLP$ 8.497/mes cobrado anualmente");
+                    plan.monthly_amount = "CLP$ 8.990";
+                    plan.monthly_value = Some(8_990.0);
+                    plan.annual_amount = "CLP$ 90.990";
+                    plan.yearly_hint = Some("CLP$ 7.583/mes cobrado anualmente");
                 }
                 "pro" => {
-                    plan.monthly_amount = "CLP$ 21.997";
-                    plan.monthly_value = Some(21_997.0);
-                    plan.annual_amount = "CLP$ 224.369";
-                    plan.yearly_hint = Some("CLP$ 18.697/mes cobrado anualmente");
+                    plan.monthly_amount = "CLP$ 21.490";
+                    plan.monthly_value = Some(21_490.0);
+                    plan.annual_amount = "CLP$ 218.990";
+                    plan.yearly_hint = Some("CLP$ 18.249/mes cobrado anualmente");
                 }
                 "advanced" => {
-                    plan.monthly_amount = "CLP$ 45.997";
-                    plan.monthly_value = Some(45_997.0);
-                    plan.annual_amount = "CLP$ 469.169";
-                    plan.yearly_hint = Some("CLP$ 39.097/mes cobrado anualmente");
+                    plan.monthly_amount = "CLP$ 42.990";
+                    plan.monthly_value = Some(42_990.0);
+                    plan.annual_amount = "CLP$ 437.990";
+                    plan.yearly_hint = Some("CLP$ 36.499/mes cobrado anualmente");
                 }
                 "vip" => {
-                    plan.monthly_amount = "CLP$ 58.997";
-                    plan.monthly_value = Some(58_997.0);
-                    plan.annual_amount = "CLP$ 601.769";
-                    plan.yearly_hint = Some("CLP$ 50.147/mes cobrado anualmente");
+                    plan.monthly_amount = "CLP$ 61.490";
+                    plan.monthly_value = Some(61_490.0);
+                    plan.annual_amount = "CLP$ 626.990";
+                    plan.yearly_hint = Some("CLP$ 52.249/mes cobrado anualmente");
+                }
+                _ => {}
+            }
+        }
+    } else if matches!(current_pricing_region, DisplayPricingRegion::PeruPen) {
+        for plan in plans.iter_mut() {
+            match plan.id {
+                "basic" => {
+                    plan.monthly_amount = "S/ 27.70";
+                    plan.monthly_value = Some(27.7);
+                    plan.annual_amount = "S/ 279.70";
+                    plan.yearly_hint = Some("S/ 23.31/mes cobrado anualmente");
+                }
+                "pro" => {
+                    plan.monthly_amount = "S/ 64.70";
+                    plan.monthly_value = Some(64.7);
+                    plan.annual_amount = "S/ 659.70";
+                    plan.yearly_hint = Some("S/ 54.98/mes cobrado anualmente");
+                }
+                "advanced" => {
+                    plan.monthly_amount = "S/ 129.70";
+                    plan.monthly_value = Some(129.7);
+                    plan.annual_amount = "S/ 1,319.70";
+                    plan.yearly_hint = Some("S/ 109.98/mes cobrado anualmente");
+                }
+                "vip" => {
+                    plan.monthly_amount = "S/ 189.70";
+                    plan.monthly_value = Some(189.7);
+                    plan.annual_amount = "S/ 1,929.70";
+                    plan.yearly_hint = Some("S/ 160.81/mes cobrado anualmente");
                 }
                 _ => {}
             }
@@ -833,28 +874,28 @@ pub fn HomePage(lang: Language) -> Element {
         for plan in plans.iter_mut() {
             match plan.id {
                 "basic" => {
-                    plan.monthly_amount = "US$ 9.70";
-                    plan.monthly_value = Some(9.7);
-                    plan.annual_amount = "US$ 98.94";
-                    plan.yearly_hint = Some("US$ 8.25/mo billed annually");
+                    plan.monthly_amount = "US$ 6.70";
+                    plan.monthly_value = Some(6.7);
+                    plan.annual_amount = "US$ 69.70";
+                    plan.yearly_hint = Some("US$ 5.81/mo billed annually");
                 }
                 "pro" => {
-                    plan.monthly_amount = "US$ 21.70";
-                    plan.monthly_value = Some(21.7);
-                    plan.annual_amount = "US$ 221.34";
-                    plan.yearly_hint = Some("US$ 18.45/mo billed annually");
+                    plan.monthly_amount = "US$ 15.70";
+                    plan.monthly_value = Some(15.7);
+                    plan.annual_amount = "US$ 159.70";
+                    plan.yearly_hint = Some("US$ 13.31/mo billed annually");
                 }
                 "advanced" => {
-                    plan.monthly_amount = "US$ 45.70";
-                    plan.monthly_value = Some(45.7);
-                    plan.annual_amount = "US$ 466.14";
-                    plan.yearly_hint = Some("US$ 38.85/mo billed annually");
+                    plan.monthly_amount = "US$ 31.70";
+                    plan.monthly_value = Some(31.7);
+                    plan.annual_amount = "US$ 319.70";
+                    plan.yearly_hint = Some("US$ 26.64/mo billed annually");
                 }
                 "vip" => {
-                    plan.monthly_amount = "US$ 59.70";
-                    plan.monthly_value = Some(59.7);
-                    plan.annual_amount = "US$ 608.94";
-                    plan.yearly_hint = Some("US$ 50.75/mo billed annually");
+                    plan.monthly_amount = "US$ 44.70";
+                    plan.monthly_value = Some(44.7);
+                    plan.annual_amount = "US$ 459.70";
+                    plan.yearly_hint = Some("US$ 38.31/mo billed annually");
                 }
                 _ => {}
             }
@@ -863,28 +904,28 @@ pub fn HomePage(lang: Language) -> Element {
         for plan in plans.iter_mut() {
             match plan.id {
                 "basic" => {
-                    plan.monthly_amount = "CA$ 14.70";
-                    plan.monthly_value = Some(14.7);
-                    plan.annual_amount = "CA$ 149.94";
-                    plan.yearly_hint = Some("CA$ 12.50/mo billed annually");
+                    plan.monthly_amount = "CA$ 19.70";
+                    plan.monthly_value = Some(19.7);
+                    plan.annual_amount = "CA$ 199.70";
+                    plan.yearly_hint = Some("CA$ 16.64/mo billed annually");
                 }
                 "pro" => {
-                    plan.monthly_amount = "CA$ 34.70";
-                    plan.monthly_value = Some(34.7);
-                    plan.annual_amount = "CA$ 353.94";
-                    plan.yearly_hint = Some("CA$ 29.50/mo billed annually");
+                    plan.monthly_amount = "CA$ 47.70";
+                    plan.monthly_value = Some(47.7);
+                    plan.annual_amount = "CA$ 489.70";
+                    plan.yearly_hint = Some("CA$ 40.81/mo billed annually");
                 }
                 "advanced" => {
-                    plan.monthly_amount = "CA$ 69.70";
-                    plan.monthly_value = Some(69.7);
-                    plan.annual_amount = "CA$ 710.94";
-                    plan.yearly_hint = Some("CA$ 59.25/mo billed annually");
+                    plan.monthly_amount = "CA$ 94.70";
+                    plan.monthly_value = Some(94.7);
+                    plan.annual_amount = "CA$ 969.70";
+                    plan.yearly_hint = Some("CA$ 80.81/mo billed annually");
                 }
                 "vip" => {
-                    plan.monthly_amount = "CA$ 99.70";
-                    plan.monthly_value = Some(99.7);
-                    plan.annual_amount = "CA$ 1,016.94";
-                    plan.yearly_hint = Some("CA$ 84.75/mo billed annually");
+                    plan.monthly_amount = "CA$ 136.70";
+                    plan.monthly_value = Some(136.7);
+                    plan.annual_amount = "CA$ 1,389.70";
+                    plan.yearly_hint = Some("CA$ 115.81/mo billed annually");
                 }
                 _ => {}
             }
@@ -893,28 +934,28 @@ pub fn HomePage(lang: Language) -> Element {
         for plan in plans.iter_mut() {
             match plan.id {
                 "basic" => {
-                    plan.monthly_amount = "€14,70";
-                    plan.monthly_value = Some(14.7);
-                    plan.annual_amount = "€149,94";
-                    plan.yearly_hint = Some("€12,50/mo billed annually");
+                    plan.monthly_amount = "€13,70";
+                    plan.monthly_value = Some(13.7);
+                    plan.annual_amount = "€139,70";
+                    plan.yearly_hint = Some("€11,64/mo billed annually");
                 }
                 "pro" => {
-                    plan.monthly_amount = "€34,70";
-                    plan.monthly_value = Some(34.7);
-                    plan.annual_amount = "€353,94";
-                    plan.yearly_hint = Some("€29,50/mo billed annually");
+                    plan.monthly_amount = "€31,70";
+                    plan.monthly_value = Some(31.7);
+                    plan.annual_amount = "€319,70";
+                    plan.yearly_hint = Some("€26,64/mo billed annually");
                 }
                 "advanced" => {
-                    plan.monthly_amount = "€69,70";
-                    plan.monthly_value = Some(69.7);
-                    plan.annual_amount = "€710,94";
-                    plan.yearly_hint = Some("€59,25/mo billed annually");
+                    plan.monthly_amount = "€63,70";
+                    plan.monthly_value = Some(63.7);
+                    plan.annual_amount = "€649,70";
+                    plan.yearly_hint = Some("€54,14/mo billed annually");
                 }
                 "vip" => {
-                    plan.monthly_amount = "€99,70";
-                    plan.monthly_value = Some(99.7);
-                    plan.annual_amount = "€1.016,94";
-                    plan.yearly_hint = Some("€84,75/mo billed annually");
+                    plan.monthly_amount = "€91,70";
+                    plan.monthly_value = Some(91.7);
+                    plan.annual_amount = "€939,70";
+                    plan.yearly_hint = Some("€78,31/mo billed annually");
                 }
                 _ => {}
             }
@@ -923,28 +964,28 @@ pub fn HomePage(lang: Language) -> Element {
         for plan in plans.iter_mut() {
             match plan.id {
                 "basic" => {
-                    plan.monthly_amount = "A$ 14.70";
-                    plan.monthly_value = Some(14.7);
-                    plan.annual_amount = "A$ 149.94";
-                    plan.yearly_hint = Some("A$ 12.50/mo billed annually");
+                    plan.monthly_amount = "A$ 21.70";
+                    plan.monthly_value = Some(21.7);
+                    plan.annual_amount = "A$ 219.70";
+                    plan.yearly_hint = Some("A$ 18.31/mo billed annually");
                 }
                 "pro" => {
-                    plan.monthly_amount = "A$ 34.70";
-                    plan.monthly_value = Some(34.7);
-                    plan.annual_amount = "A$ 353.94";
-                    plan.yearly_hint = Some("A$ 29.50/mo billed annually");
+                    plan.monthly_amount = "A$ 49.70";
+                    plan.monthly_value = Some(49.7);
+                    plan.annual_amount = "A$ 499.70";
+                    plan.yearly_hint = Some("A$ 41.64/mo billed annually");
                 }
                 "advanced" => {
-                    plan.monthly_amount = "A$ 69.70";
-                    plan.monthly_value = Some(69.7);
-                    plan.annual_amount = "A$ 710.94";
-                    plan.yearly_hint = Some("A$ 59.25/mo billed annually");
-                }
-                "vip" => {
                     plan.monthly_amount = "A$ 99.70";
                     plan.monthly_value = Some(99.7);
-                    plan.annual_amount = "A$ 1,016.94";
-                    plan.yearly_hint = Some("A$ 84.75/mo billed annually");
+                    plan.annual_amount = "A$ 999.70";
+                    plan.yearly_hint = Some("A$ 83.31/mo billed annually");
+                }
+                "vip" => {
+                    plan.monthly_amount = "A$ 143.70";
+                    plan.monthly_value = Some(143.7);
+                    plan.annual_amount = "A$ 1,469.70";
+                    plan.yearly_hint = Some("A$ 122.48/mo billed annually");
                 }
                 _ => {}
             }
@@ -1273,7 +1314,7 @@ pub fn HomePage(lang: Language) -> Element {
             section { class: "eq-section reveal-on-scroll", id: "features",
                 div { class: "container",
                     div { class: "eq-divider-label reveal-item",
-                        span { "Platform coverage" }
+                        span { { t(language, "home_extra.platform_coverage") } }
                     }
                     div { class: "eq-section__header reveal-item",
                         h2 { class: "eq-display eq-display--xl", "What the platform already ships" }
@@ -1325,7 +1366,7 @@ pub fn HomePage(lang: Language) -> Element {
             section { class: "pricing-section eq-section reveal-on-scroll", id: "pricing",
                 div { class: "container",
                     div { class: "eq-divider-label reveal-item",
-                        span { "Pricing" }
+                        span { { t(language, "home_extra.pricing") } }
                     }
                     div { class: "eq-section__header reveal-item",
                         h2 { class: "eq-display eq-display--xl", { t(language, "home.pricing.title") } }
@@ -1355,13 +1396,14 @@ pub fn HomePage(lang: Language) -> Element {
                             class: "eq-panel eq-panel--tight eq-panel--no-crosshair reveal-item pricing-cycle-shell",
                             style: "width: 100%; max-width: 520px;",
                             BillingCycleSelector {
+                                lang: language,
                                 selected: current_billing,
                                 on_change: move |value| billing_period.set(value),
-                                title: "Billing cycle",
-                                monthly_label: "Monthly",
-                                annual_upfront_label: "Yearly upfront",
-                                annual_installments_label: "Yearly monthly",
-                                helper_text: Some("Choose monthly, pay yearly upfront, or split the yearly total across 12 monthly installments."),
+                                title: t(language, "billing_cycle.title"),
+                                monthly_label: t(language, "billing_cycle.monthly"),
+                                annual_upfront_label: t(language, "billing_cycle.annual_upfront"),
+                                annual_installments_label: t(language, "billing_cycle.annual_installments"),
+                                helper_text: Some(t(language, "billing_cycle.helper")),
                             }
                         }
                     }

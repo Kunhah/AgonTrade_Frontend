@@ -1,6 +1,8 @@
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 use dioxus::prelude::*;
 
+use crate::i18n::{t, Language};
+
 const DEFAULT_HEIGHT: f64 = 360.0;
 const DEFAULT_PADDING_LEFT: f64 = 16.0;
 const DEFAULT_PADDING_RIGHT: f64 = 84.0;
@@ -29,6 +31,7 @@ impl Candle {
 
 #[component]
 pub fn CandleGraph(
+    #[props(default = Language::EnUs)] lang: Language,
     #[props(default = "BTC/USDT".to_string())] pair: String,
     #[props(default = "5m".to_string())] timeframe: String,
     #[props(default = Vec::new())] data: Vec<Candle>,
@@ -49,31 +52,31 @@ pub fn CandleGraph(
                         }
                         div {
                             h3 { style: "margin: 0; color: var(--text-light); font-size: 1.1rem;", "{pair}" }
-                            p { style: "margin: 0.2rem 0 0; color: var(--text-muted); font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase;", "{timeframe} live market view" }
+                            p { style: "margin: 0.2rem 0 0; color: var(--text-muted); font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase;", {format!("{} {}", timeframe, t(lang, "chart.candle.live_market_view"))} }
                         }
                     }
                     span {
                         style: "padding: 0.4rem 0.65rem; border-radius: 999px; background: rgba(255,255,255,0.05); color: var(--text-muted); font-size: 0.76rem;",
-                        "Waiting for live candles"
+                        { t(lang, "chart.candle.waiting_for_candles") }
                     }
                 }
                 div {
                     style: format!("height: {}px; display: grid; place-items: center; color: var(--text-muted); font-size: 0.95rem; background: linear-gradient(180deg, rgba(255,255,255,0.015) 0%, rgba(255,255,255,0) 100%);", height),
-                    "No candles available yet"
+                    { t(lang, "chart.candle.no_candles") }
                 }
                 div {
                     style: "display: flex; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; padding: 0.85rem 1rem 1rem; border-top: 1px solid rgba(255,255,255,0.05);",
                     div {
                         style: "display: flex; gap: 0.55rem; flex-wrap: wrap;",
-                        {legend_badge("Candles", "#1dd29b")}
+                        {legend_badge(t(lang, "chart.candle.legend_candles"), "#1dd29b")}
                         {legend_badge("MA 7", "#f9b44d")}
                         {legend_badge("MA 21", "#53b7ff")}
-                        {legend_badge("Volume", "#cfb3ff")}
+                        {legend_badge(t(lang, "chart.candle.legend_volume"), "#cfb3ff")}
                     }
                     div {
                         style: format!("display: flex; gap: 0.7rem; flex-wrap: wrap; font-family: {};", VALUE_FONT),
-                        span { style: "color: var(--text-muted); font-size: 0.78rem;", "High --" }
-                        span { style: "color: var(--text-muted); font-size: 0.78rem;", "Low --" }
+                        span { style: "color: var(--text-muted); font-size: 0.78rem;", {format!("{} --", t(lang, "chart.candle.high"))} }
+                        span { style: "color: var(--text-muted); font-size: 0.78rem;", {format!("{} --", t(lang, "chart.candle.low"))} }
                     }
                 }
             }
@@ -141,7 +144,7 @@ pub fn CandleGraph(
                     }
                     div {
                         h3 { style: "margin: 0; color: var(--text-light); font-size: 1.1rem;", "{pair}" }
-                        p { style: "margin: 0.2rem 0 0; color: var(--text-muted); font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase;", "{timeframe} live market view" }
+                        p { style: "margin: 0.2rem 0 0; color: var(--text-muted); font-size: 0.78rem; letter-spacing: 0.06em; text-transform: uppercase;", {format!("{} {}", timeframe, t(lang, "chart.candle.live_market_view"))} }
                     }
                 }
                 div {
@@ -156,7 +159,7 @@ pub fn CandleGraph(
                     }
                     span {
                         style: "padding: 0.36rem 0.62rem; border-radius: 999px; background: rgba(29,210,155,0.12); color: #86f1c7; font-size: 0.74rem; font-weight: 700;",
-                        "Live"
+                        { t(lang, "chart.candle.live") }
                     }
                 }
             }
@@ -306,15 +309,15 @@ pub fn CandleGraph(
                 style: "display: flex; justify-content: space-between; gap: 0.8rem; flex-wrap: wrap; padding: 0.85rem 1rem 1rem; border-top: 1px solid rgba(255,255,255,0.05);",
                 div {
                     style: "display: flex; gap: 0.55rem; flex-wrap: wrap;",
-                    {legend_badge("Candles", "#1dd29b")}
+                    {legend_badge(t(lang, "chart.candle.legend_candles"), "#1dd29b")}
                     {legend_badge("MA 7", "#f9b44d")}
                     {legend_badge("MA 21", "#53b7ff")}
-                    {legend_badge("Volume", "#cfb3ff")}
+                    {legend_badge(t(lang, "chart.candle.legend_volume"), "#cfb3ff")}
                 }
                 div {
                     style: format!("display: flex; gap: 0.7rem; flex-wrap: wrap; font-family: {};", VALUE_FONT),
-                    span { style: "color: var(--text-muted); font-size: 0.78rem;", "High {highest:.4}" }
-                    span { style: "color: var(--text-muted); font-size: 0.78rem;", "Low {lowest:.4}" }
+                    span { style: "color: var(--text-muted); font-size: 0.78rem;", {format!("{} {:.4}", t(lang, "chart.candle.high"), highest)} }
+                    span { style: "color: var(--text-muted); font-size: 0.78rem;", {format!("{} {:.4}", t(lang, "chart.candle.low"), lowest)} }
                 }
             }
         }

@@ -21,8 +21,8 @@ fn beginner_guide_text(lang: Language, key: &'static str) -> &'static str {
             "q1.opt3" => "Fine — drawdowns are part of trading",
             "q2.title" => "2 of 4 — What are you here for?",
             "q2.hint" => "Different goals point to very different strategies.",
-            "q2.opt1" => "Steady yield on idle capital",
-            "q2.opt2" => "Growth — beat market returns",
+            "q2.opt1" => "Lower-volatility strategies for idle capital",
+            "q2.opt2" => "Growth — higher-volatility strategies",
             "q2.opt3" => "Mostly to learn how this works",
             "q3.title" => "3 of 4 — How long do you plan to keep funds copying?",
             "q3.hint" => "Short horizons need lower-volatility strategies.",
@@ -49,7 +49,7 @@ fn beginner_guide_text(lang: Language, key: &'static str) -> &'static str {
             "rec.howto.title" => "How to run it",
             "rec.howto.s1" => "Connect a trade-only API key (withdrawals disabled) — see the exchange setup guide below.",
             "rec.howto.s2" => "Click \"Use this strategy\" — it opens the bot builder with this strategy pre-filled.",
-            "rec.howto.s3" => "Choose your market (e.g. BTCUSDT) and start in paper mode to watch it risk-free first.",
+            "rec.howto.s3" => "Choose your market (e.g. BTCUSDT) and start in paper mode to watch how it behaves first — no real capital is at risk while in paper mode.",
             "rec.howto.s4" => "When you're comfortable, turn off paper mode and start with a small allocation.",
             "rec.aggressive.style" => "Trend participation (bull markets)",
             "rec.aggressive.why" => "You're comfortable with swings and aiming for growth. This rides confirmed uptrends and steps aside to cash when the trend breaks — so you join bull runs but don't ride a top all the way down. Honest caveat: in a steady bull, simply holding still wins.",
@@ -129,8 +129,8 @@ fn beginner_guide_text(lang: Language, key: &'static str) -> &'static str {
             "q1.opt3" => "Tranquilo — las caídas son parte del trading",
             "q2.title" => "2 de 4 — ¿Para qué estás aquí?",
             "q2.hint" => "Objetivos distintos llevan a estrategias muy diferentes.",
-            "q2.opt1" => "Rendimiento estable sobre capital inactivo",
-            "q2.opt2" => "Crecimiento — superar al mercado",
+            "q2.opt1" => "Estrategias de menor volatilidad para capital inactivo",
+            "q2.opt2" => "Crecimiento — estrategias de mayor volatilidad",
             "q2.opt3" => "Sobre todo aprender cómo funciona esto",
             "q3.title" => "3 de 4 — ¿Cuánto tiempo planeas mantener los fondos copiando?",
             "q3.hint" => "Los horizontes cortos requieren estrategias de menor volatilidad.",
@@ -157,7 +157,7 @@ fn beginner_guide_text(lang: Language, key: &'static str) -> &'static str {
             "rec.howto.title" => "Cómo usarla",
             "rec.howto.s1" => "Conecta una clave de API solo de trading (retiros desactivados) — mira la guía de configuración abajo.",
             "rec.howto.s2" => "Pulsa \"Usar esta estrategia\" — abre el constructor de bots ya rellenado con ella.",
-            "rec.howto.s3" => "Elige tu mercado (p. ej. BTCUSDT) y empieza en modo simulación para observarla sin riesgo primero.",
+            "rec.howto.s3" => "Elige tu mercado (p. ej. BTCUSDT) y empieza en modo simulación para observar cómo se comporta primero — en modo simulación no hay capital real en riesgo.",
             "rec.howto.s4" => "Cuando te sientas cómodo, desactiva el modo simulación y empieza con una asignación pequeña.",
             "rec.aggressive.style" => "Participación en tendencia (bull market)",
             "rec.aggressive.why" => "Te sientes cómodo con las oscilaciones y buscas crecimiento. Esta sigue tendencias alcistas confirmadas y se va a efectivo cuando la tendencia se rompe — así te unes a las subidas pero no bajas desde el techo. Aviso honesto: en un bull estable, simplemente mantener sigue ganando.",
@@ -303,7 +303,7 @@ pub fn BeginnerQuizPanel(lang: Language) -> Element {
     };
 
     rsx! {
-            MetricsGlossaryModal { open: glossary_open }
+            MetricsGlossaryModal { lang: language, open: glossary_open }
 
             div { style: "display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap;",
                 div {
@@ -315,7 +315,7 @@ pub fn BeginnerQuizPanel(lang: Language) -> Element {
                         { beginner_guide_text(language, "subtitle") }
                     }
                 }
-                GlossaryButton { open: glossary_open }
+                GlossaryButton { lang: language, open: glossary_open }
             }
 
             BeginnerCallout {

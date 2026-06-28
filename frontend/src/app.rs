@@ -68,7 +68,6 @@ use crate::pages::{
     freebies::FreebiesPage,
     reseller::ResellerPage,
     trading_presets::TradingPresetsPage,
-    copy_trading::CopyTradingPage,
     beginner_guide::BeginnerGuidePage,
     broker_api_guide::BrokerApiGuidePage,
     bot_json_guide::BotJsonGuidePage,
@@ -108,7 +107,6 @@ fn web_only_more_links_a(language: Language) -> Element {
     rsx! {
         Link { class: "nav-link", to: Route::BeginnerGuideRoute { lang: language }, { t(language, "nav.beginner_guide") } }
         Link { class: "nav-link", to: Route::TradingPresetsRoute { lang: language }, { t(language, "nav.trading_presets") } }
-        Link { class: "nav-link", to: Route::CopyTradingRoute { lang: language }, { t(language, "nav.copy_trading") } }
     }
 }
 
@@ -178,6 +176,54 @@ body {
 [data-eq-ssr-root] *::after {
   animation: none !important;
   transition: none !important;
+}
+
+/* Critical navbar layout — guarantees the fixed-top horizontal bar paints
+   correctly even before bootstrap.css applies, preventing the unstyled
+   vertical-list flash on heavy routes (e.g. /arbitrage). Mirrors bootstrap's
+   .navbar / .navbar-expand-lg so there is zero visual change once the external
+   stylesheets load. Kept in sync with the inline block in frontend/index.html. */
+#mainNav {
+  position: fixed;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 1030;
+  display: flex;
+  align-items: center;
+  padding: 0.5rem 1rem;
+}
+#mainNav .container {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  margin: 0 auto;
+}
+#mainNav .navbar-nav {
+  margin: 0;
+  padding-left: 0;
+  list-style: none;
+}
+#mainNav .nav-item { list-style: none; }
+@media (min-width: 992px) {
+  #mainNav,
+  #mainNav .container { flex-wrap: nowrap; }
+  #mainNav .navbar-collapse {
+    display: flex !important;
+    flex-basis: auto;
+    flex-grow: 1;
+    align-items: center;
+  }
+  #mainNav .navbar-nav {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+  }
+  #mainNav .navbar-toggler { display: none; }
+}
+@media (max-width: 991px) {
+  #mainNav .navbar-collapse:not(.show) { display: none; }
 }
 "#;
 // The large stylesheets (bootstrap, style, responsive, font-awesome, landing) used to be
@@ -831,6 +877,15 @@ fn OptionsDashboardRoute(lang: Language) -> Element {
     rsx!( OptionsDashboardPage { lang } )
 }
 
+/// Whether the arbitrage module is exposed in the client UI.
+///
+/// Kept off for now for contractual reasons (we cannot offer arbitrage to
+/// clients yet). The real enforcement is the backend `ARBITRAGE_MODULE_LOCKED`
+/// env gate on the `/api/arbitrage/*` proxy; this just hides the nav entry so
+/// the page isn't advertised. Flip to `true` (and unlock the backend env) when
+/// the module is cleared for clients.
+const ARBITRAGE_UI_ENABLED: bool = false;
+
 #[component]
 fn ArbitrageRoute(lang: Language) -> Element {
     rsx!( ArbitragePage { lang } )
@@ -950,7 +1005,14 @@ fn TradingPresetsRoute(lang: Language) -> Element {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn CopyTradingRoute(lang: Language) -> Element {
-    rsx!( CopyTradingPage { lang } )
+    // Copy-trading surface removed for compliance positioning (software-tool, not a
+    // copy-trading service). The page code is retained but no longer reachable —
+    // redirect to the compliant Trading Presets page.
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::TradingPresetsRoute { lang });
+    });
+    rsx!( div {} )
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1204,14 +1266,15 @@ fn AppShell() -> Element {
                                 }
                             }
                             li { class: "nav-item",
-                                if header_user.read().is_some() {
+                                if ARBITRAGE_UI_ENABLED && header_user.read().is_some() {
                                     Link { class: "nav-link", to: Route::ArbitrageRoute { lang: language }, "Arbitrage" }
                                 }
                             }
                             li { class: "nav-item",
-                                if header_user.read().is_some() {
-                                    // Fund (asset-manager) dashboard. Visible to all signed-in
-                                    // users; the page itself enforces Fund-tier access.
+                                // Fund (asset-manager) dashboard. Shown only to Fund (5) and
+                                // Enterprise (6+) tiers — mirrors the backend require_fund_tier
+                                // gate and the page-level gate in FundManagerPage.
+                                if header_user.read().as_ref().is_some_and(|u| u.tier >= 5) {
                                     Link { class: "nav-link", to: Route::FundsManagerRoute { lang: language }, "Funds" }
                                 }
                             }
@@ -1293,8 +1356,8 @@ fn AppShell() -> Element {
                 if user.is_admin && !user.totp_enabled {
                     div {
                         class: "alert alert-warning",
-                        style: "margin: 5rem 1rem 0; border-radius: 12px; display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap;",
-                        i { class: "fas fa-shield-alt", style: "font-size: 1.2rem;" }
+                        style: "margin: 5rem 1rem 0; border-radius: 12px; display: flex; gap: 0.75rem; align-items: center; flex-wrap: wrap; padding: 0.9rem 1.1rem; background: linear-gradient(135deg, rgba(241,178,80,0.12), rgba(58,38,8,0.5)); border: 1px solid rgba(241,178,80,0.4); color: #f6d79a;",
+                        i { class: "fas fa-shield-alt", style: "font-size: 1.2rem; color: #f1b250;" }
                         span { style: "flex: 1 1 240px;",
                             { t(language, "admin.mfa.warning") }
                         }
@@ -2029,10 +2092,11 @@ fn TradingPresetsAuto() -> Element {
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 #[component]
 fn CopyTradingAuto() -> Element {
+    // Copy-trading surface removed for compliance positioning; redirect to Trading Presets.
     let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
     let navigator = use_navigator();
     use_effect(move || {
-        navigator.replace(Route::CopyTradingRoute { lang: preferred });
+        navigator.replace(Route::TradingPresetsRoute { lang: preferred });
     });
     rsx!( div {} )
 }

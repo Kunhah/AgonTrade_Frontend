@@ -15,6 +15,9 @@ use crate::components::auth_panel::redirect_to_login;
 #[cfg(target_arch = "wasm32")]
 use crate::grpc;
 use crate::{
+    components::charts::{
+        BarChartSvg, BarDatum, DrawdownChartSvg, HeatCell, HeatmapSvg, LineChartSvg,
+    },
     components::live_candle_graph::{BotRealtimeSnapshot, DataSource, LiveCandleGraph},
     i18n::{t, Language},
     seo::{analytics_seo, apply_seo},
@@ -107,6 +110,35 @@ struct AnalyticsIndicators {
     bollinger_lower: Option<f64>,
     #[serde(default)]
     recommendation: Option<String>,
+}
+
+/// Envelope for the bot decision journal (`/api/bots/{id}/decisions`).
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct BotDecisionsResponse {
+    #[serde(default)]
+    decisions: Vec<BotDecisionItem>,
+}
+
+/// One row of the bot's activity feed. Numeric fields arrive as strings (or
+/// null) from the bot service, so they stay `Option<String>` for display.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct BotDecisionItem {
+    #[serde(default)]
+    timestamp: String,
+    #[serde(default)]
+    action: String,
+    #[serde(default)]
+    reason: String,
+    #[serde(default)]
+    recommendation: Option<String>,
+    #[serde(default)]
+    confidence: Option<String>,
+    #[serde(default)]
+    rsi: Option<String>,
+    #[serde(default)]
+    price: Option<String>,
+    #[serde(default)]
+    trend_ma: Option<String>,
 }
 
 /// Rich performance metrics — shape shared by the bot service
@@ -206,66 +238,148 @@ struct ArbMetricsResponse {
     metrics: PerfMetrics,
 }
 
-fn analytics_text(lang: Language, key: &'static str) -> &'static str {
-    match lang {
-        Language::EnUs => match key {
-            "loading" => "Loading your bot analytics...",
-            "eyebrow" => "Per-bot analytics",
-            "subtitle" => "Drill into each of your trading bots: live candles, technical indicators, realized performance, and full trade history so you can judge and tune the bot.",
-            "active" => "Active",
-            "paused" => "Paused",
-            "simulation" => "Simulation",
-            "live" => "Live",
-            "empty.title" => "No bots yet",
-            "empty.body" => "Create or follow a bot from the dashboard to see detailed analytics here.",
-            "select_bot" => "Select a bot",
-            "perf.title" => "Performance summary",
-            "derived.title" => "Derived metrics",
-            "history.title" => "Trade history",
-            "history.empty" => "No recorded trades yet for this bot.",
-            "history.count_suffix" => "recorded trades",
-            "history.open" => "Open",
-            _ => key,
-        },
-        Language::PtBr => match key {
-            "loading" => "Carregando as analises do seu bot...",
-            "eyebrow" => "Analises por bot",
-            "subtitle" => "Aprofunde em cada um dos seus bots de trading: candles ao vivo, indicadores tecnicos, performance realizada e historico completo para avaliar e ajustar o bot.",
-            "active" => "Ativo",
-            "paused" => "Pausado",
-            "simulation" => "Simulacao",
-            "live" => "Ao vivo",
-            "empty.title" => "Ainda nao ha bots",
-            "empty.body" => "Crie ou siga um bot no painel para ver analises detalhadas aqui.",
-            "select_bot" => "Selecione um bot",
-            "perf.title" => "Resumo de performance",
-            "derived.title" => "Metricas derivadas",
-            "history.title" => "Historico de trades",
-            "history.empty" => "Ainda nao ha trades registrados para este bot.",
-            "history.count_suffix" => "trades registrados",
-            "history.open" => "Aberto",
-            _ => analytics_text(Language::EnUs, key),
-        },
-        Language::Es => match key {
-            "loading" => "Cargando la analitica de tu bot...",
-            "eyebrow" => "Analitica por bot",
-            "subtitle" => "Profundiza en cada uno de tus bots de trading: velas en vivo, indicadores tecnicos, rendimiento realizado e historial completo para evaluar y ajustar el bot.",
-            "active" => "Activo",
-            "paused" => "Pausado",
-            "simulation" => "Simulacion",
-            "live" => "En vivo",
-            "empty.title" => "Aun no hay bots",
-            "empty.body" => "Crea o sigue un bot desde el panel para ver aqui la analitica detallada.",
-            "select_bot" => "Selecciona un bot",
-            "perf.title" => "Resumen de rendimiento",
-            "derived.title" => "Metricas derivadas",
-            "history.title" => "Historial de operaciones",
-            "history.empty" => "Todavia no hay operaciones registradas para este bot.",
-            "history.count_suffix" => "operaciones registradas",
-            "history.open" => "Abierta",
-            _ => analytics_text(Language::EnUs, key),
-        },
-    }
+// ---------------------------------------------------------------------------
+// Rich analytics endpoints: /api/bots/{id}/analytics + /api/account/analytics
+// ---------------------------------------------------------------------------
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct EquityPoint {
+    #[serde(default)]
+    t: i64,
+    #[serde(default)]
+    equity: f64,
+    #[serde(default)]
+    drawdown_pct: f64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct VolumePoint {
+    #[serde(default)]
+    t: i64,
+    #[serde(default)]
+    volume: f64,
+    #[serde(default)]
+    trades: u32,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct HourBucket {
+    #[serde(default)]
+    hour: u8,
+    #[serde(default)]
+    trades: u32,
+    #[serde(default)]
+    wins: u32,
+    #[serde(default)]
+    win_rate: f64,
+    #[serde(default)]
+    net_pnl: f64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct DowBucket {
+    #[serde(default)]
+    dow: u8,
+    #[serde(default)]
+    label: String,
+    #[serde(default)]
+    trades: u32,
+    #[serde(default)]
+    wins: u32,
+    #[serde(default)]
+    win_rate: f64,
+    #[serde(default)]
+    net_pnl: f64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct TimeHeatCell {
+    #[serde(default)]
+    hour: u8,
+    #[serde(default)]
+    dow: u8,
+    #[serde(default)]
+    trades: u32,
+    #[serde(default)]
+    wins: u32,
+    #[serde(default)]
+    win_rate: f64,
+    #[serde(default)]
+    net_pnl: f64,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct BotAnalyticsResponse {
+    #[serde(default)]
+    bot_id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    symbol: String,
+    #[serde(default)]
+    equity_curve: Vec<EquityPoint>,
+    #[serde(default)]
+    volume_series: Vec<VolumePoint>,
+    #[serde(default)]
+    hour_of_day: Vec<HourBucket>,
+    #[serde(default)]
+    day_of_week: Vec<DowBucket>,
+    #[serde(default)]
+    time_heatmap: Vec<TimeHeatCell>,
+    #[serde(default)]
+    best_hour: Option<u8>,
+    #[serde(default)]
+    worst_hour: Option<u8>,
+    #[serde(default)]
+    best_dow: Option<u8>,
+    #[serde(default)]
+    worst_dow: Option<u8>,
+    #[serde(default)]
+    metrics: PerfMetrics,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct AccountBotAnalytics {
+    #[serde(default)]
+    bot_id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    symbol: String,
+    #[serde(default)]
+    net_pnl: f64,
+    #[serde(default)]
+    return_pct: Option<f64>,
+    #[serde(default)]
+    win_rate: f64,
+    #[serde(default)]
+    max_drawdown_pct: Option<f64>,
+    #[serde(default)]
+    trades: u32,
+    #[serde(default)]
+    best_hour: Option<u8>,
+    #[serde(default)]
+    best_dow: Option<u8>,
+}
+
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct AccountAnalyticsResponse {
+    #[serde(default)]
+    user_id: String,
+    #[serde(default)]
+    bots: Vec<AccountBotAnalytics>,
+    #[serde(default)]
+    equity_curve: Vec<EquityPoint>,
+    #[serde(default)]
+    hour_of_day: Vec<HourBucket>,
+    #[serde(default)]
+    day_of_week: Vec<DowBucket>,
+    #[serde(default)]
+    time_heatmap: Vec<TimeHeatCell>,
+    #[serde(default)]
+    best_bot: Option<String>,
+    #[serde(default)]
+    worst_bot: Option<String>,
 }
 
 fn de_f64<'de, D>(deserializer: D) -> Result<f64, D::Error>
@@ -309,24 +423,28 @@ pub fn AnalyticsPage(lang: Language) -> Element {
     let selected_bot_id = use_signal(|| Option::<String>::None);
     let performance = use_signal(|| Option::<AnalyticsPerformance>::None);
     let trade_history = use_signal(Vec::<AnalyticsTradeItem>::new);
+    let decisions = use_signal(Vec::<BotDecisionItem>::new);
     let indicators = use_signal(AnalyticsIndicators::default);
     let status = use_signal(|| Option::<String>::None);
     let snapshot = use_signal(BotRealtimeSnapshot::default);
     // Account-wide performance (all bots aggregated) + arbitrage performance.
     let account = use_signal(|| Option::<AccountPerformanceResponse>::None);
     let arb = use_signal(|| Option::<PerfMetrics>::None);
+    // Rich analytics: per-bot time/equity analytics + account-wide bot ranking.
+    let bot_analytics = use_signal(|| Option::<BotAnalyticsResponse>::None);
+    let account_analytics = use_signal(|| Option::<AccountAnalyticsResponse>::None);
 
     #[cfg(target_arch = "wasm32")]
     {
         use_effect({
-            to_owned![auth_checked, bots, selected_bot_id, status, account, arb];
+            to_owned![auth_checked, bots, selected_bot_id, status, account, arb, account_analytics];
             let navigator = navigator.clone();
             move || {
                 if *auth_checked.read() {
                     return;
                 }
                 spawn_local({
-                    to_owned![auth_checked, bots, selected_bot_id, status, account, arb];
+                    to_owned![auth_checked, bots, selected_bot_id, status, account, arb, account_analytics];
                     let navigator = navigator.clone();
                     async move {
                         // Account-wide + arbitrage performance load in parallel
@@ -337,13 +455,15 @@ pub fn AnalyticsPage(lang: Language) -> Element {
                         if let Ok(m) = fetch_arbitrage_metrics().await {
                             arb.set(Some(m));
                         }
+                        if let Ok(aa) = fetch_account_analytics().await {
+                            account_analytics.set(Some(aa));
+                        }
                         let list = fetch_analytics_bots().await;
                         match list {
                             Ok(items) => {
                                 if items.is_empty() {
                                     status.set(Some(
-                                        "No bots yet — create one from the dashboard to see detailed analytics."
-                                            .to_string(),
+                                        t(language, "analytics.status_no_bots").to_string(),
                                     ));
                                 }
                                 if let Some(first) = items.first() {
@@ -363,15 +483,16 @@ pub fn AnalyticsPage(lang: Language) -> Element {
         });
 
         use_effect({
-            to_owned![selected_bot_id, performance, trade_history, indicators, snapshot, status];
+            to_owned![selected_bot_id, performance, trade_history, decisions, indicators, snapshot, status, bot_analytics];
             move || {
                 let Some(id) = selected_bot_id.read().clone() else {
                     return;
                 };
                 spawn_local({
-                    to_owned![performance, trade_history, indicators, snapshot, status];
+                    to_owned![performance, trade_history, decisions, indicators, snapshot, status, bot_analytics];
                     async move {
                         snapshot.set(BotRealtimeSnapshot::default());
+                        bot_analytics.set(None);
                         match fetch_analytics_performance(&id).await {
                             Ok(resp) => performance.set(Some(resp.performance)),
                             Err(err) => status.set(Some(err)),
@@ -380,8 +501,16 @@ pub fn AnalyticsPage(lang: Language) -> Element {
                             Ok(items) => trade_history.set(items),
                             Err(_) => trade_history.set(Vec::new()),
                         }
+                        match fetch_bot_decisions(&id).await {
+                            Ok(items) => decisions.set(items),
+                            Err(_) => decisions.set(Vec::new()),
+                        }
                         if let Ok(values) = fetch_analytics_indicators(&id).await {
                             indicators.set(values);
+                        }
+                        match fetch_bot_analytics(&id).await {
+                            Ok(a) => bot_analytics.set(Some(a)),
+                            Err(_) => bot_analytics.set(None),
                         }
                     }
                 });
@@ -424,7 +553,7 @@ pub fn AnalyticsPage(lang: Language) -> Element {
     if !*auth_checked.read() {
         return rsx! {
             div { class: "container", style: "padding: 7rem 0 3rem; text-align: center; color: var(--text-muted);",
-                { analytics_text(language, "loading") }
+                { t(language, "analytics.loading") }
             }
         };
     }
@@ -434,25 +563,29 @@ pub fn AnalyticsPage(lang: Language) -> Element {
             div {
                 style: "display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem;",
                 div {
-                    p { style: "margin: 0; color: var(--accent-green); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;", { analytics_text(language, "eyebrow") } }
+                    p { style: "margin: 0; color: var(--accent-green); font-size: 0.8rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;", { t(language, "analytics.eyebrow") } }
                     h1 { style: "margin: 0.35rem 0 0; color: var(--text-light); font-size: clamp(2rem, 3vw, 2.8rem);", { t(language, "analytics.title") } }
-                    p { style: "margin: 0.55rem 0 0; color: var(--text-muted); max-width: 52rem;", { analytics_text(language, "subtitle") } }
+                    p { style: "margin: 0.55rem 0 0; color: var(--text-muted); max-width: 52rem;", { t(language, "analytics.subtitle") } }
                 }
                 div { style: "display: flex; gap: 0.6rem; flex-wrap: wrap;",
                     if let Some(bot) = selected.as_ref() {
                         span { class: if bot.is_active { "badge badge-success" } else { "badge badge-warning" },
-                            { if bot.is_active { analytics_text(language, "active") } else { analytics_text(language, "paused") } }
+                            { if bot.is_active { t(language, "analytics.status_active") } else { t(language, "analytics.status_paused") } }
                         }
                         if bot.simulation_mode {
-                            span { class: "badge badge-info", { analytics_text(language, "simulation") } }
+                            span { class: "badge badge-info", { t(language, "analytics.status_simulation") } }
                         } else {
-                            span { class: "badge badge-dark", { analytics_text(language, "live") } }
+                            span { class: "badge badge-dark", { t(language, "analytics.status_live") } }
                         }
                     }
                 }
             }
 
             { account_section(language, account.read().clone(), arb.read().clone()) }
+
+            if let Some(aa) = account_analytics.read().clone() {
+                { account_analytics_section(language, &aa) }
+            }
 
             if let Some(status_msg) = status.read().clone() {
                 div { style: "margin-bottom: 1rem; padding: 0.75rem 1rem; border-radius: 14px; background: rgba(255, 255, 255, 0.04); color: var(--text-muted); border: 1px solid rgba(255,255,255,0.08);",
@@ -462,8 +595,8 @@ pub fn AnalyticsPage(lang: Language) -> Element {
 
             if bots.read().is_empty() {
                 div { class: "card", style: "padding: 2rem; text-align: center; border-radius: 22px; background: rgba(255, 255, 255, 0.02); border: 1px dashed rgba(255, 255, 255, 0.12);",
-                    h3 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { analytics_text(language, "empty.title") } }
-                    p { style: "color: var(--text-muted); margin: 0;", { analytics_text(language, "empty.body") } }
+                    h3 { style: "color: var(--text-light); margin: 0 0 0.5rem;", { t(language, "analytics.empty_title") } }
+                    p { style: "color: var(--text-muted); margin: 0;", { t(language, "analytics.empty_body") } }
                 }
             } else {
                 div { style: "display: flex; gap: 0.6rem; flex-wrap: wrap; margin-bottom: 1.1rem;",
@@ -496,7 +629,7 @@ pub fn AnalyticsPage(lang: Language) -> Element {
                         div { style: "display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; margin-bottom: 0.9rem; flex-wrap: wrap;",
                             div {
                                 h3 { style: "margin: 0; color: var(--text-light);",
-                                    { if let Some(bot) = selected.as_ref() { bot.name.clone() } else { analytics_text(language, "select_bot").to_string() } }
+                                    { if let Some(bot) = selected.as_ref() { bot.name.clone() } else { t(language, "analytics.select_bot").to_string() } }
                                 }
                                 if let Some(bot) = selected.as_ref() {
                                     p { style: "margin: 0.3rem 0 0; color: var(--text-muted); font-size: 0.88rem;", "{bot.symbol} · {bot.broker}" }
@@ -516,16 +649,16 @@ pub fn AnalyticsPage(lang: Language) -> Element {
                             let live = snapshot.read().clone();
                             rsx! {
                                 div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.45rem; margin-top: 0.75rem;",
-                                    { tiny_metric("Price", format_optional_number(live.price, 4)) }
-                                    { tiny_metric("Volume", format_optional_number(live.volume, 2)) }
-                                    { tiny_metric("RSI", format_optional_metric(live.rsi.or(indicator_snapshot.rsi), 2)) }
-                                    { tiny_metric("MACD", format_optional_metric(live.macd.or(indicator_snapshot.macd), 4)) }
-                                    { tiny_metric("EMA short", format_optional_metric(live.ema_short.or(indicator_snapshot.ema_short), 2)) }
-                                    { tiny_metric("EMA long", format_optional_metric(live.ema_long.or(indicator_snapshot.ema_long), 2)) }
-                                    { tiny_metric("VWAP", format_optional_metric(live.vwap.or(indicator_snapshot.vwap), 2)) }
-                                    { tiny_metric("Bollinger Upper", format_optional_metric(live.bollinger_upper.or(indicator_snapshot.bollinger_upper), 2)) }
-                                    { tiny_metric("Bollinger Lower", format_optional_metric(live.bollinger_lower.or(indicator_snapshot.bollinger_lower), 2)) }
-                                    { tiny_metric("Signal", format_optional_metric(live.signal.or(indicator_snapshot.signal), 2)) }
+                                    { tiny_metric(t(language, "analytics.metric_price"), format_optional_number(live.price, 4)) }
+                                    { tiny_metric(t(language, "analytics.metric_volume"), format_optional_number(live.volume, 2)) }
+                                    { tiny_metric(t(language, "analytics.metric_rsi"), format_optional_metric(live.rsi.or(indicator_snapshot.rsi), 2)) }
+                                    { tiny_metric(t(language, "analytics.metric_macd"), format_optional_metric(live.macd.or(indicator_snapshot.macd), 4)) }
+                                    { tiny_metric(t(language, "analytics.metric_ema_short"), format_optional_metric(live.ema_short.or(indicator_snapshot.ema_short), 2)) }
+                                    { tiny_metric(t(language, "analytics.metric_ema_long"), format_optional_metric(live.ema_long.or(indicator_snapshot.ema_long), 2)) }
+                                    { tiny_metric(t(language, "analytics.metric_vwap"), format_optional_metric(live.vwap.or(indicator_snapshot.vwap), 2)) }
+                                    { tiny_metric(t(language, "analytics.metric_bollinger_upper"), format_optional_metric(live.bollinger_upper.or(indicator_snapshot.bollinger_upper), 2)) }
+                                    { tiny_metric(t(language, "analytics.metric_bollinger_lower"), format_optional_metric(live.bollinger_lower.or(indicator_snapshot.bollinger_lower), 2)) }
+                                    { tiny_metric(t(language, "analytics.metric_signal"), format_optional_metric(live.signal.or(indicator_snapshot.signal), 2)) }
                                 }
                             }
                         }
@@ -535,30 +668,30 @@ pub fn AnalyticsPage(lang: Language) -> Element {
                         div {
                             class: "card",
                             style: "border-radius: 24px; border: 1px solid rgba(148, 163, 184, 0.14); background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97));",
-                            h3 { style: "margin: 0 0 0.9rem; color: var(--text-light);", { analytics_text(language, "perf.title") } }
+                            h3 { style: "margin: 0 0 0.9rem; color: var(--text-light);", { t(language, "analytics.perf_title") } }
                             div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 0.55rem;",
-                                { big_metric("Total trades", format!("{}", perf.total_trades), "") }
-                                { big_metric("Win rate", format!("{:.2}%", perf.win_rate), "") }
-                                { big_metric("Wins", format!("{}", perf.winning_trades), "positive-ok") }
-                                { big_metric("Losses", format!("{}", perf.losing_trades), "negative-ok") }
-                                { signed_metric("Total P&L", perf.total_profit_loss) }
-                                { signed_metric("Average trade", perf.average_profit_loss) }
-                                { signed_metric("Best trade", perf.best_trade) }
-                                { signed_metric("Worst trade", perf.worst_trade) }
+                                { big_metric(t(language, "analytics.perf_total_trades"), format!("{}", perf.total_trades), "") }
+                                { big_metric(t(language, "analytics.perf_win_rate"), format!("{:.2}%", perf.win_rate), "") }
+                                { big_metric(t(language, "analytics.perf_wins"), format!("{}", perf.winning_trades), "positive-ok") }
+                                { big_metric(t(language, "analytics.perf_losses"), format!("{}", perf.losing_trades), "negative-ok") }
+                                { signed_metric(t(language, "analytics.perf_total_pnl"), perf.total_profit_loss) }
+                                { signed_metric(t(language, "analytics.perf_average_trade"), perf.average_profit_loss) }
+                                { signed_metric(t(language, "analytics.perf_best_trade"), perf.best_trade) }
+                                { signed_metric(t(language, "analytics.perf_worst_trade"), perf.worst_trade) }
                             }
                         }
 
                         div {
                             class: "card",
                             style: "border-radius: 24px; border: 1px solid rgba(148, 163, 184, 0.14); background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97));",
-                            h3 { style: "margin: 0 0 0.9rem; color: var(--text-light);", { analytics_text(language, "derived.title") } }
+                            h3 { style: "margin: 0 0 0.9rem; color: var(--text-light);", { t(language, "analytics.derived_title") } }
                             div { style: "display: grid; gap: 0.55rem;",
-                                { big_metric("Profit factor", profit_factor_label(profit_factor), "") }
-                                { big_metric("Avg notional per trade", format!("${:.2}", avg_trade_amount), "") }
-                                { big_metric("Recommendation", indicator_snapshot.recommendation.clone().unwrap_or_else(|| "--".to_string()), "") }
-                                { big_metric("Last trade", last_trade_ts, "") }
+                                { big_metric(t(language, "analytics.derived_profit_factor"), profit_factor_label(profit_factor), "") }
+                                { big_metric(t(language, "analytics.derived_avg_notional"), format!("${:.2}", avg_trade_amount), "") }
+                                { big_metric(t(language, "analytics.derived_recommendation"), indicator_snapshot.recommendation.clone().unwrap_or_else(|| "--".to_string()), "") }
+                                { big_metric(t(language, "analytics.derived_last_trade"), last_trade_ts, "") }
                             }
-                            p { style: "margin: 0.9rem 0 0; color: rgba(148,163,184,0.68); font-size: 0.82rem;", "Profit factor = gross wins / gross losses on recent recorded trades." }
+                            p { style: "margin: 0.9rem 0 0; color: rgba(148,163,184,0.68); font-size: 0.82rem;", { t(language, "analytics.derived_pf_note") } }
                         }
                     }
                 }
@@ -567,23 +700,23 @@ pub fn AnalyticsPage(lang: Language) -> Element {
                     class: "card",
                     style: "margin-top: 1rem; border-radius: 24px; border: 1px solid rgba(148, 163, 184, 0.14); background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97));",
                     div { style: "display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.85rem; gap: 0.75rem; flex-wrap: wrap;",
-                        h3 { style: "margin: 0; color: var(--text-light);", { analytics_text(language, "history.title") } }
-                        span { style: "color: var(--text-muted); font-size: 0.82rem;", "{trade_history.read().len()} {analytics_text(language, \"history.count_suffix\")}" }
+                        h3 { style: "margin: 0; color: var(--text-light);", { t(language, "analytics.history_title") } }
+                        span { style: "color: var(--text-muted); font-size: 0.82rem;", { format!("{} {}", trade_history.read().len(), t(language, "analytics.history_count_suffix")) } }
                     }
                     if trade_history.read().is_empty() {
-                        p { style: "color: var(--text-muted); margin: 0;", { analytics_text(language, "history.empty") } }
+                        p { style: "color: var(--text-muted); margin: 0;", { t(language, "analytics.history_empty") } }
                     } else {
                         div { style: "overflow-x: auto;",
                             table { style: "width: 100%; border-collapse: collapse; min-width: 640px;",
                                 thead {
                                     tr {
-                                        {history_th("#")}
-                                        {history_th("Side")}
-                                        {history_th("Qty")}
-                                        {history_th("Price")}
-                                        {history_th("Total")}
-                                        {history_th("P&L")}
-                                        {history_th("Time")}
+                                        {history_th(t(language, "analytics.th_num"))}
+                                        {history_th(t(language, "analytics.th_side"))}
+                                        {history_th(t(language, "analytics.th_qty"))}
+                                        {history_th(t(language, "analytics.th_price"))}
+                                        {history_th(t(language, "analytics.th_total"))}
+                                        {history_th(t(language, "analytics.th_pnl"))}
+                                        {history_th(t(language, "analytics.th_time"))}
                                     }
                                 }
                                 tbody {
@@ -600,7 +733,7 @@ pub fn AnalyticsPage(lang: Language) -> Element {
                                                     td { style: "padding: 0.6rem 0.65rem;", "${item.price:.4}" }
                                                     td { style: "padding: 0.6rem 0.65rem;", "${item.total_amount:.2}" }
                                                     td { style: format!("padding: 0.6rem 0.65rem; {}", pnl_style),
-                                                        { item.profit_loss.map(signed_money).unwrap_or_else(|| analytics_text(language, "history.open").to_string()) }
+                                                        { item.profit_loss.map(signed_money).unwrap_or_else(|| t(language, "analytics.history_open").to_string()) }
                                                     }
                                                     td { style: "padding: 0.6rem 0.65rem; color: rgba(148,163,184,0.68);", "{short_timestamp(&item.timestamp)}" }
                                                 }
@@ -611,6 +744,54 @@ pub fn AnalyticsPage(lang: Language) -> Element {
                             }
                         }
                     }
+                }
+
+                div {
+                    class: "card",
+                    style: "margin-top: 1rem; border-radius: 24px; border: 1px solid rgba(148, 163, 184, 0.14); background: linear-gradient(180deg, rgba(13, 20, 37, 0.95), rgba(8, 14, 28, 0.97));",
+                    div { style: "display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 0.35rem; gap: 0.75rem; flex-wrap: wrap;",
+                        h3 { style: "margin: 0; color: var(--text-light);", { t(language, "analytics.activity_title") } }
+                        span { style: "color: var(--text-muted); font-size: 0.82rem;", { format!("{} {}", decisions.read().len(), t(language, "analytics.activity_count_suffix")) } }
+                    }
+                    p { style: "margin: 0 0 0.85rem; color: rgba(148,163,184,0.6); font-size: 0.8rem;", { t(language, "analytics.activity_note") } }
+                    if decisions.read().is_empty() {
+                        p { style: "color: var(--text-muted); margin: 0;", { t(language, "analytics.activity_empty") } }
+                    } else {
+                        div { style: "overflow-x: auto;",
+                            table { style: "width: 100%; border-collapse: collapse; min-width: 640px;",
+                                thead {
+                                    tr {
+                                        {history_th(t(language, "analytics.th_time"))}
+                                        {history_th(t(language, "analytics.th_action"))}
+                                        {history_th(t(language, "analytics.th_detail"))}
+                                        {history_th(t(language, "analytics.th_context"))}
+                                    }
+                                }
+                                tbody {
+                                    for item in decisions.read().iter() {
+                                        {
+                                            let badge = decision_badge_style(&item.action);
+                                            let context = decision_context(item);
+                                            rsx! {
+                                                tr { style: "border-top: 1px solid rgba(148, 163, 184, 0.08);",
+                                                    td { style: "padding: 0.6rem 0.65rem; color: rgba(148,163,184,0.68); white-space: nowrap; font-size: 0.78rem;", "{short_timestamp(&item.timestamp)}" }
+                                                    td { style: "padding: 0.6rem 0.65rem;",
+                                                        span { style: format!("display: inline-block; padding: 0.15rem 0.55rem; border-radius: 999px; font-size: 0.7rem; font-weight: 700; letter-spacing: 0.02em; {}", badge), "{item.action}" }
+                                                    }
+                                                    td { style: "padding: 0.6rem 0.65rem; color: var(--text-light); font-size: 0.85rem;", "{item.reason}" }
+                                                    td { style: "padding: 0.6rem 0.65rem; color: rgba(148,163,184,0.7); font-size: 0.78rem; white-space: nowrap;", "{context}" }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                if let Some(ba) = bot_analytics.read().clone() {
+                    { bot_analytics_section(language, &ba) }
                 }
             }
         }
@@ -680,21 +861,32 @@ fn period_row(p: &PeriodReturn) -> Element {
     }
 }
 
-fn period_table(title: &'static str, periods: Vec<PeriodReturn>) -> Element {
+fn period_table(language: Language, title: &'static str, periods: Vec<PeriodReturn>) -> Element {
     rsx! {
         div { class: "card", style: format!("flex: 1 1 320px; min-width: 280px; {}", PANEL_STYLE),
             h4 { style: "margin: 0 0 0.7rem; color: var(--text-light); font-size: 0.95rem;", "{title}" }
             if periods.is_empty() {
-                p { style: "color: var(--text-muted); margin: 0; font-size: 0.85rem;", "No closed trades in this period yet." }
+                p { style: "color: var(--text-muted); margin: 0; font-size: 0.85rem;", { t(language, "analytics.period_empty") } }
             } else {
-                div { style: "overflow-x: auto;",
+                {
+                    // Visualize returns per period as signed bars (green/red) above the table.
+                    let bars: Vec<BarDatum> = periods
+                        .iter()
+                        .map(|p| BarDatum {
+                            label: p.period.clone(),
+                            value: p.return_pct.unwrap_or(0.0),
+                        })
+                        .collect();
+                    rsx! { BarChartSvg { bars, title: None, height: Some(170) } }
+                }
+                div { style: "overflow-x: auto; margin-top: 0.6rem;",
                     table { style: "width: 100%; border-collapse: collapse;",
                         thead {
                             tr {
-                                th { style: "text-align: left; padding: 0.45rem 0.65rem; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;", "Period" }
-                                th { style: "text-align: right; padding: 0.45rem 0.65rem; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;", "P&L" }
-                                th { style: "text-align: right; padding: 0.45rem 0.65rem; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;", "Return" }
-                                th { style: "text-align: right; padding: 0.45rem 0.65rem; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;", "Trades" }
+                                th { style: "text-align: left; padding: 0.45rem 0.65rem; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;", { t(language, "analytics.period_th_period") } }
+                                th { style: "text-align: right; padding: 0.45rem 0.65rem; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;", { t(language, "analytics.period_th_pnl") } }
+                                th { style: "text-align: right; padding: 0.45rem 0.65rem; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;", { t(language, "analytics.period_th_return") } }
+                                th { style: "text-align: right; padding: 0.45rem 0.65rem; color: var(--text-muted); font-size: 0.7rem; text-transform: uppercase;", { t(language, "analytics.period_th_trades") } }
                             }
                         }
                         tbody {
@@ -710,14 +902,21 @@ fn period_table(title: &'static str, periods: Vec<PeriodReturn>) -> Element {
 }
 
 /// Compact source summary card (bots vs arbitrage).
-fn source_card(label: &'static str, pnl: f64, trades: i64, win_rate: f64) -> Element {
+fn source_card(language: Language, label: &'static str, pnl: f64, trades: i64, win_rate: f64) -> Element {
     let color = if pnl >= 0.0 { "#00c896" } else { "#ff7070" };
     let pnl_str = signed_money(pnl);
+    let meta = format!(
+        "{} {} · {:.1}% {}",
+        trades,
+        t(language, "analytics.source_trades"),
+        win_rate,
+        t(language, "analytics.source_win")
+    );
     rsx! {
         div { style: "flex: 1 1 200px; min-width: 180px; padding: 0.85rem 1rem; border-radius: 16px; border: 1px solid rgba(148, 163, 184, 0.12); background: rgba(255,255,255,0.02);",
             div { style: "color: var(--text-muted); font-size: 0.74rem; letter-spacing: 0.05em; text-transform: uppercase;", "{label}" }
             div { style: format!("margin-top: 0.3rem; font-weight: 800; font-size: 1.1rem; color: {};", color), "{pnl_str}" }
-            div { style: "margin-top: 0.25rem; color: rgba(148,163,184,0.7); font-size: 0.78rem;", "{trades} trades · {win_rate:.1}% win" }
+            div { style: "margin-top: 0.25rem; color: rgba(148,163,184,0.7); font-size: 0.78rem;", "{meta}" }
         }
     }
 }
@@ -726,14 +925,14 @@ fn source_card(label: &'static str, pnl: f64, trades: i64, win_rate: f64) -> Ele
 /// (all-time totals + windowed returns) with the arbitrage engine into one
 /// headline, a per-source split, and monthly / annual return tables.
 fn account_section(
-    _language: Language,
+    language: Language,
     account: Option<AccountPerformanceResponse>,
     arb: Option<PerfMetrics>,
 ) -> Element {
     if account.is_none() && arb.is_none() {
         return rsx! {
             div { class: "card", style: format!("margin-bottom: 1.1rem; padding: 1rem 1.25rem; {}", PANEL_STYLE),
-                p { style: "margin: 0; color: var(--text-muted);", "Loading account performance…" }
+                p { style: "margin: 0; color: var(--text-muted);", { t(language, "analytics.account_loading") } }
             }
         };
     }
@@ -789,34 +988,234 @@ fn account_section(
         div { class: "card", style: format!("margin-bottom: 1.25rem; padding: 1.1rem 1.25rem; {}", PANEL_STYLE),
             div { style: "display: flex; justify-content: space-between; align-items: baseline; gap: 0.75rem; flex-wrap: wrap; margin-bottom: 0.9rem;",
                 div {
-                    p { style: "margin: 0; color: var(--accent-green); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;", "Account performance" }
-                    h2 { style: "margin: 0.3rem 0 0; color: var(--text-light); font-size: clamp(1.4rem, 2.4vw, 1.9rem);", "Everything you run, combined" }
-                    p { style: "margin: 0.35rem 0 0; color: var(--text-muted); font-size: 0.86rem; max-width: 46rem;", "All trading bots plus the arbitrage engine — lifetime P&L, return on capital, and month-by-month history." }
+                    p { style: "margin: 0; color: var(--accent-green); font-size: 0.74rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;", { t(language, "analytics.account_eyebrow") } }
+                    h2 { style: "margin: 0.3rem 0 0; color: var(--text-light); font-size: clamp(1.4rem, 2.4vw, 1.9rem);", { t(language, "analytics.account_headline") } }
+                    p { style: "margin: 0.35rem 0 0; color: var(--text-muted); font-size: 0.86rem; max-width: 46rem;", { t(language, "analytics.account_subtitle") } }
                 }
             }
 
             div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.6rem;",
-                { kpi_tile("Total P&L (all-time)", signed_money(combined_pnl), pnl_color, format!("{} bots + arbitrage", bot_count)) }
-                { kpi_tile("Return on capital", fmt_opt_pct(combined_return), if combined_return.unwrap_or(0.0) >= 0.0 { "#00c896" } else { "#ff7070" }, format!("annualized {}", fmt_opt_pct(acc.metrics.annualized_return_pct))) }
-                { kpi_tile("Win rate", format!("{:.1}%", combined_win_rate), "var(--text-light)", format!("{} of {} trades", total_wins, total_trades)) }
-                { kpi_tile("Sharpe (bots)", fmt_opt_ratio(sharpe), "var(--text-light)", "daily, annualized".to_string()) }
-                { kpi_tile("Max drawdown", signed_money(-combined_dd), "#ff7070", fmt_opt_pct(combined_dd_pct.map(|v| -v))) }
-                { kpi_tile("Active bots", format!("{}/{}", active_bots, bot_count), "var(--text-light)", "running now".to_string()) }
+                { kpi_tile(t(language, "analytics.kpi_total_pnl"), signed_money(combined_pnl), pnl_color, format!("{} {}", bot_count, t(language, "analytics.kpi_total_pnl_meta"))) }
+                { kpi_tile(t(language, "analytics.kpi_return_capital"), fmt_opt_pct(combined_return), if combined_return.unwrap_or(0.0) >= 0.0 { "#00c896" } else { "#ff7070" }, format!("{} {}", t(language, "analytics.kpi_annualized"), fmt_opt_pct(acc.metrics.annualized_return_pct))) }
+                { kpi_tile(t(language, "analytics.kpi_win_rate"), format!("{:.1}%", combined_win_rate), "var(--text-light)", format!("{} {} {} {}", total_wins, t(language, "analytics.kpi_of"), total_trades, t(language, "analytics.kpi_trades"))) }
+                { kpi_tile(t(language, "analytics.kpi_sharpe"), fmt_opt_ratio(sharpe), "var(--text-light)", t(language, "analytics.kpi_sharpe_meta").to_string()) }
+                { kpi_tile(t(language, "analytics.kpi_max_drawdown"), signed_money(-combined_dd), "#ff7070", fmt_opt_pct(combined_dd_pct.map(|v| -v))) }
+                { kpi_tile(t(language, "analytics.kpi_active_bots"), format!("{}/{}", active_bots, bot_count), "var(--text-light)", t(language, "analytics.kpi_running_now").to_string()) }
             }
 
             div { style: "display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.85rem;",
-                { source_card("Trading bots", bots_pnl, acc.lifetime.total_trades, acc.lifetime.win_rate) }
-                { source_card("Arbitrage", arb_pnl, arb.closed_trades, arb.win_rate) }
+                { source_card(language, t(language, "analytics.source_trading_bots"), bots_pnl, acc.lifetime.total_trades, acc.lifetime.win_rate) }
+                { source_card(language, t(language, "analytics.source_arbitrage"), arb_pnl, arb.closed_trades, arb.win_rate) }
             }
 
             div { style: "display: flex; gap: 0.85rem; flex-wrap: wrap; margin-top: 0.95rem;",
-                { period_table("Monthly returns", monthly) }
-                { period_table("Annual returns", annual) }
+                { period_table(language, t(language, "analytics.monthly_returns"), monthly) }
+                { period_table(language, t(language, "analytics.annual_returns"), annual) }
             }
 
             if combined_cap > 0.0 {
                 p { style: "margin: 0.85rem 0 0; color: rgba(148,163,184,0.6); font-size: 0.76rem;",
-                    "Returns are on deployed capital ≈ ${combined_cap:.0} (configured allocation, else peak capital at risk). Sharpe and drawdown cover the live window; lifetime P&L is the full history." }
+                    { format!("{} ${:.0} {}", t(language, "analytics.capital_note_pre"), combined_cap, t(language, "analytics.capital_note_post")) } }
+            }
+        }
+    }
+}
+
+/// Short "MM-DD" (or "MM-DD HH:MM") label from an epoch-millisecond timestamp,
+/// computed with plain arithmetic (no chrono dependency on this page).
+fn short_date_from_ms(ms: i64) -> String {
+    let days = ms.div_euclid(86_400_000);
+    // days since 1970-01-01 -> civil date (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+    let y = yoe + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let _y = if m <= 2 { y + 1 } else { y };
+    format!("{:02}-{:02}", m, d)
+}
+
+const DOW_LABELS: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+
+fn hour_label(h: Option<u8>) -> String {
+    h.map(|v| format!("{:02}:00", v)).unwrap_or_else(|| "--".to_string())
+}
+
+fn dow_label(d: Option<u8>) -> String {
+    d.and_then(|v| DOW_LABELS.get(v as usize).copied())
+        .unwrap_or("--")
+        .to_string()
+}
+
+/// Rich per-bot analytics block: equity, drawdown, volume, hour/day PnL,
+/// time-of-week heatmap, and best/worst-time callouts.
+fn bot_analytics_section(language: Language, data: &BotAnalyticsResponse) -> Element {
+    let equity_pts: Vec<(f64, f64)> = data
+        .equity_curve
+        .iter()
+        .map(|p| (p.t as f64, p.equity))
+        .collect();
+    let dd_pts: Vec<(f64, f64)> = data
+        .equity_curve
+        .iter()
+        .map(|p| (p.t as f64, p.drawdown_pct))
+        .collect();
+    let vol_bars: Vec<BarDatum> = data
+        .volume_series
+        .iter()
+        .map(|v| BarDatum {
+            label: short_date_from_ms(v.t),
+            value: v.volume,
+        })
+        .collect();
+    let hour_bars: Vec<BarDatum> = data
+        .hour_of_day
+        .iter()
+        .map(|h| BarDatum {
+            label: format!("{:02}", h.hour),
+            value: h.net_pnl,
+        })
+        .collect();
+    let dow_bars: Vec<BarDatum> = data
+        .day_of_week
+        .iter()
+        .map(|d| BarDatum {
+            label: if d.label.is_empty() {
+                DOW_LABELS.get(d.dow as usize).copied().unwrap_or("?").to_string()
+            } else {
+                d.label.clone()
+            },
+            value: d.net_pnl,
+        })
+        .collect();
+    let heat_cells: Vec<HeatCell> = data
+        .time_heatmap
+        .iter()
+        .map(|c| HeatCell {
+            x: c.hour as u32,
+            y: c.dow as u32,
+            value: c.net_pnl,
+            label: Some(format!("{:.0}", c.win_rate)),
+        })
+        .collect();
+    let x_labels: Vec<String> = (0..24).map(|h| format!("{:02}", h)).collect();
+    let y_labels: Vec<String> = DOW_LABELS.iter().map(|s| s.to_string()).collect();
+
+    rsx! {
+        div { class: "card", style: format!("margin-top: 1rem; padding: 1.1rem 1.25rem; {}", PANEL_STYLE),
+            h3 { style: "margin: 0 0 0.2rem; color: var(--text-light);", { t(language, "analytics.title") } }
+            p { style: "margin: 0 0 0.85rem; color: rgba(148,163,184,0.7); font-size: 0.82rem;", "Equity, drawdown, and when this bot trades (UTC)." }
+
+            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0.85rem;",
+                LineChartSvg { points: equity_pts, title: Some("Equity curve".to_string()), color: None, height: Some(220), fill_area: Some(true) }
+                DrawdownChartSvg { points: dd_pts, title: Some("Drawdown (underwater)".to_string()), height: Some(200) }
+                BarChartSvg { bars: vol_bars, title: Some("Volume over time".to_string()), height: Some(200) }
+                BarChartSvg { bars: hour_bars, title: Some("Net P&L by hour (UTC)".to_string()), height: Some(200) }
+                BarChartSvg { bars: dow_bars, title: Some("Net P&L by weekday".to_string()), height: Some(200) }
+            }
+
+            div { style: "margin-top: 0.85rem;",
+                HeatmapSvg {
+                    cells: heat_cells,
+                    x_labels: x_labels,
+                    y_labels: y_labels,
+                    title: Some("When this bot profits (UTC)".to_string()),
+                    height: Some(220),
+                }
+            }
+
+            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.5rem; margin-top: 0.85rem;",
+                { tiny_metric("Best hour", hour_label(data.best_hour)) }
+                { tiny_metric("Worst hour", hour_label(data.worst_hour)) }
+                { tiny_metric("Best day", dow_label(data.best_dow)) }
+                { tiny_metric("Worst day", dow_label(data.worst_dow)) }
+            }
+        }
+    }
+}
+
+/// Account-wide "which bots performed better" block from /api/account/analytics.
+fn account_analytics_section(language: Language, data: &AccountAnalyticsResponse) -> Element {
+    if data.bots.is_empty() {
+        return rsx! {};
+    }
+    let pnl_bars: Vec<BarDatum> = data
+        .bots
+        .iter()
+        .map(|b| BarDatum {
+            label: if b.name.trim().is_empty() { b.symbol.clone() } else { b.name.clone() },
+            value: b.net_pnl,
+        })
+        .collect();
+    let best = data.best_bot.clone();
+    let worst = data.worst_bot.clone();
+    let rows = data.bots.clone();
+
+    rsx! {
+        div { class: "card", style: format!("margin-top: 1rem; padding: 1.1rem 1.25rem; {}", PANEL_STYLE),
+            h3 { style: "margin: 0 0 0.2rem; color: var(--text-light);", "Which bots performed better" }
+            div { style: "display: flex; gap: 0.6rem; flex-wrap: wrap; margin: 0.4rem 0 0.85rem;",
+                if let Some(b) = best.clone() {
+                    span { class: "badge badge-success", "Best: {b}" }
+                }
+                if let Some(w) = worst.clone() {
+                    span { class: "badge badge-warning", "Worst: {w}" }
+                }
+            }
+
+            BarChartSvg { bars: pnl_bars, title: Some("Net P&L by bot".to_string()), height: Some(220) }
+
+            div { style: "overflow-x: auto; margin-top: 0.85rem;",
+                table { style: "width: 100%; border-collapse: collapse; min-width: 620px;",
+                    thead {
+                        tr {
+                            {history_th("Bot")}
+                            {history_th("Net P&L")}
+                            {history_th("Return")}
+                            {history_th("Win rate")}
+                            {history_th("Max DD")}
+                            {history_th("Trades")}
+                            {history_th("Best hour")}
+                            {history_th("Best day")}
+                        }
+                    }
+                    tbody {
+                        for b in rows.iter() {
+                            {
+                                let name = if b.name.trim().is_empty() { b.symbol.clone() } else { b.name.clone() };
+                                let is_best = best.as_deref() == Some(name.as_str());
+                                let is_worst = worst.as_deref() == Some(name.as_str());
+                                let row_bg = if is_best {
+                                    "background: rgba(0,200,150,0.07);"
+                                } else if is_worst {
+                                    "background: rgba(255,112,112,0.06);"
+                                } else {
+                                    ""
+                                };
+                                let pnl_color = if b.net_pnl >= 0.0 { "#00c896" } else { "#ff7070" };
+                                let pnl = signed_money(b.net_pnl);
+                                let ret = fmt_opt_pct(b.return_pct);
+                                let dd = b.max_drawdown_pct.map(|v| format!("{:.1}%", -v.abs())).unwrap_or_else(|| "--".to_string());
+                                rsx! {
+                                    tr { style: format!("border-top: 1px solid rgba(148, 163, 184, 0.08); {}", row_bg),
+                                        td { style: "padding: 0.55rem 0.65rem; color: var(--text-light);", "{name}" }
+                                        td { style: format!("padding: 0.55rem 0.65rem; font-weight: 700; color: {};", pnl_color), "{pnl}" }
+                                        td { style: "padding: 0.55rem 0.65rem; color: rgba(148,163,184,0.85);", "{ret}" }
+                                        td { style: "padding: 0.55rem 0.65rem; color: rgba(148,163,184,0.85);", {format!("{:.1}%", b.win_rate)} }
+                                        td { style: "padding: 0.55rem 0.65rem; color: #ff7070;", "{dd}" }
+                                        td { style: "padding: 0.55rem 0.65rem; color: rgba(148,163,184,0.7);", "{b.trades}" }
+                                        td { style: "padding: 0.55rem 0.65rem; color: rgba(148,163,184,0.7);", { hour_label(b.best_hour) } }
+                                        td { style: "padding: 0.55rem 0.65rem; color: rgba(148,163,184,0.7);", { dow_label(b.best_dow) } }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }
@@ -924,6 +1323,54 @@ fn short_timestamp(raw: &str) -> String {
     }
 }
 
+/// Pill colour for a decision action in the activity log. Greens for getting
+/// into the market, reds for getting out / errors, neutral grey for the resting
+/// states (hold / warmup / suppressed) so they don't read as alarming.
+fn decision_badge_style(action: &str) -> &'static str {
+    match action {
+        "TRADE" | "ENTER" => "background: rgba(0,200,150,0.15); color: #00c896;",
+        "EXIT" => "background: rgba(255,112,112,0.15); color: #ff7070;",
+        "REBALANCE" => "background: rgba(96,165,250,0.16); color: #60a5fa;",
+        "WARMUP" => "background: rgba(250,204,21,0.14); color: #facc15;",
+        "ERROR" => "background: rgba(255,112,112,0.22); color: #ff8a8a;",
+        // HOLD / SUPPRESSED / REGIME_HOLD / NO_SIGNAL and anything new.
+        _ => "background: rgba(148,163,184,0.14); color: rgba(203,213,225,0.9);",
+    }
+}
+
+/// Trim a full-precision decimal string to something readable: 2 decimals for
+/// values ≥ 1, more for sub-dollar coins; pass through if it isn't a number.
+fn trim_num(s: &str) -> String {
+    match s.parse::<f64>() {
+        Ok(v) if v.abs() >= 1.0 => format!("{v:.2}"),
+        Ok(v) => format!("{v:.6}"),
+        Err(_) => s.to_string(),
+    }
+}
+
+/// Compact "read" column for a decision row — the price/indicator/trend context
+/// behind the call, joined into one short string.
+fn decision_context(item: &BotDecisionItem) -> String {
+    let mut parts: Vec<String> = Vec::new();
+    if let Some(p) = item.price.as_ref().filter(|s| !s.is_empty()) {
+        parts.push(format!("${}", trim_num(p)));
+    }
+    if let Some(r) = item.rsi.as_ref().filter(|s| !s.is_empty()) {
+        parts.push(format!("RSI {}", trim_num(r)));
+    }
+    if let Some(m) = item.trend_ma.as_ref().filter(|s| !s.is_empty()) {
+        parts.push(format!("MA {}", trim_num(m)));
+    }
+    if let Some(c) = item.confidence.as_ref().filter(|s| !s.is_empty()) {
+        parts.push(format!("conf {}", trim_num(c)));
+    }
+    if parts.is_empty() {
+        "--".to_string()
+    } else {
+        parts.join(" · ")
+    }
+}
+
 #[cfg(target_arch = "wasm32")]
 async fn fetch_analytics_bots() -> Result<Vec<AnalyticsBot>, String> {
     let list = grpc::list_bots().await?;
@@ -982,4 +1429,21 @@ async fn fetch_analytics_indicators(bot_id: &str) -> Result<AnalyticsIndicators,
         None,
     )
     .await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_bot_decisions(bot_id: &str) -> Result<Vec<BotDecisionItem>, String> {
+    let resp: BotDecisionsResponse =
+        rest_json("GET", &format!("/api/bots/{bot_id}/decisions"), None).await?;
+    Ok(resp.decisions)
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_bot_analytics(bot_id: &str) -> Result<BotAnalyticsResponse, String> {
+    rest_json("GET", &format!("/api/bots/{bot_id}/analytics"), None).await
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_account_analytics() -> Result<AccountAnalyticsResponse, String> {
+    rest_json("GET", "/api/account/analytics", None).await
 }

@@ -20,8 +20,9 @@ use serde_json::Value;
 use sha2::Sha256;
 
 use crate::billing_provider::{
-    month_from_unix, ActivationData, BillingError, BillingEvent, BillingProvider, CheckoutContext,
-    CheckoutOutcome, ParsedWebhookEvent, RecurringData,
+    month_from_unix, ActivationData, BillingError, BillingEvent, CheckoutContext, CheckoutOutcome,
+    GatewaySelector, ParsedWebhookEvent, PaymentGateway, PaymentMethod, RecurringData,
+    WebhookRequest,
 };
 use crate::stripe_payment::get_tier_price;
 
@@ -115,9 +116,15 @@ fn resolve_paddle_price_id(tier: &str, billing_period: &str) -> Option<String> {
     Some(trimmed.to_string())
 }
 
-impl BillingProvider for PaddleProvider {
+impl PaymentGateway for PaddleProvider {
     fn name(&self) -> &'static str {
         "paddle"
+    }
+
+    /// Paddle is a global card MoR — it's the default-card fallback, so it claims
+    /// any card checkout the registry doesn't route to a local rail first.
+    fn handles(&self, sel: &GatewaySelector) -> bool {
+        sel.method == PaymentMethod::Card
     }
 
     fn create_checkout<'a>(
@@ -129,11 +136,10 @@ impl BillingProvider for PaddleProvider {
 
     fn parse_webhook<'a>(
         &'a self,
-        headers: &'a HeaderMap,
-        body: &'a str,
+        req: &'a WebhookRequest,
     ) -> BoxFuture<'a, Result<Vec<ParsedWebhookEvent>, BillingError>> {
         // Verification is pure/sync; wrap the already-parsed result in a future.
-        let result = self.parse_paddle_webhook(headers, body);
+        let result = self.parse_paddle_webhook(&req.headers, &req.body);
         Box::pin(async move { result })
     }
 

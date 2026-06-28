@@ -699,6 +699,7 @@ pub fn LiveCandleGraph(
     if pro {
         return rsx! {
             ProCandleGraph {
+                lang: lang,
                 pair: pair,
                 timeframe: timeframe,
                 data: current_candles,
@@ -729,6 +730,7 @@ pub fn LiveCandleGraph(
                 }
             }
             CandleGraph {
+                lang: lang,
                 pair: pair,
                 timeframe: timeframe,
                 data: current_candles,

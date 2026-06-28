@@ -46,7 +46,7 @@ pub async fn grpc_json<T: DeserializeOwned>(
     ));
     let has_body = body.is_some();
     let body_bytes = body.map(|value| value.into_bytes());
-    let response = proxy_with_refresh(method, path, body_bytes, build_headers(has_body)).await?;
+    let response = proxy_with_refresh(method, path, body_bytes, has_body).await?;
     debug_transport(&format!("json response path={} status={}", path, response.status));
     if response.status >= 400 {
         let detail = String::from_utf8(response.body).unwrap_or_default();
@@ -77,7 +77,7 @@ pub async fn grpc_text(
     ));
     let has_body = body.is_some();
     let body_bytes = body.map(|value| value.into_bytes());
-    let response = proxy_with_refresh(method, path, body_bytes, build_headers(has_body)).await?;
+    let response = proxy_with_refresh(method, path, body_bytes, has_body).await?;
     let text = String::from_utf8(response.body).map_err(|e| format!("{e}"))?;
     debug_transport(&format!(
         "text response path={} status={} body={}",
@@ -94,7 +94,7 @@ pub async fn grpc_text(
 
 #[cfg(target_arch = "wasm32")]
 pub async fn grpc_bytes(method: &str, path: &str) -> Result<Vec<u8>, String> {
-    let response = proxy_with_refresh(method, path, None, build_headers(false)).await?;
+    let response = proxy_with_refresh(method, path, None, false).await?;
     if response.status >= 400 {
         let detail = String::from_utf8(response.body).unwrap_or_default();
         if detail.is_empty() {
@@ -110,9 +110,9 @@ async fn proxy_with_refresh(
     method: &str,
     path: &str,
     body: Option<Vec<u8>>,
-    headers: Vec<(String, String)>,
+    has_body: bool,
 ) -> Result<crate::grpc::epochalquant_frontend::ProxyResponse, String> {
-    let response = match proxy_request(method, path, body.clone(), headers.clone()).await {
+    let response = match proxy_request(method, path, body.clone(), build_headers(has_body)).await {
         Ok(response) => response,
         Err(err) => {
             let wrapped = synthetic_500_comm_failure(method, path, &err);
@@ -120,13 +120,25 @@ async fn proxy_with_refresh(
             return Err(wrapped);
         }
     };
-    if response.status == 401 {
+    // Self-heal two recoverable auth failures with a single refresh + retry:
+    //   * 401 — the access token expired; refresh_session() renews it.
+    //   * empty-body 403 — the backend CSRF gate rejected us because the
+    //     browser holds a session cookie but no readable `csrf_token` cookie
+    //     (a session minted before the CSRF cookie existed, or by a flow that
+    //     didn't set it). refresh_session() re-mints `csrf_token`. We only
+    //     treat the EMPTY-body 403 this way so genuine authorization 403s
+    //     (which carry a JSON error body) are surfaced, not silently retried.
+    // Headers are rebuilt AFTER the refresh so the retry carries the freshly
+    // minted csrf token — the first attempt's header vec reflects the stale
+    // cookie state and would just reproduce the failure.
+    let needs_csrf_heal = response.status == 403 && response.body.is_empty();
+    if response.status == 401 || needs_csrf_heal {
         debug_transport(&format!(
-            "received 401 path={}, attempting refresh and retry",
-            path
+            "received {} path={}, refreshing session and retrying",
+            response.status, path
         ));
         let _ = crate::utils::auth_refresh::refresh_session().await;
-        return match proxy_request(method, path, body, headers).await {
+        return match proxy_request(method, path, body, build_headers(has_body)).await {
             Ok(response) => Ok(response),
             Err(err) => {
                 let wrapped = synthetic_500_comm_failure(method, path, &err);

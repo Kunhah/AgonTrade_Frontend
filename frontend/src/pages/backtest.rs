@@ -229,7 +229,7 @@ pub fn BacktestPage(lang: Language) -> Element {
 
     rsx! {
         main { style: "max-width: 1100px; margin: 0 auto; padding: 2rem 1.25rem 4rem;",
-            MetricsGlossaryModal { open: glossary_open }
+            MetricsGlossaryModal { lang: language, open: glossary_open }
 
             div { style: "display: flex; align-items: flex-start; justify-content: space-between; gap: 1rem; flex-wrap: wrap; margin-bottom: 1.25rem;",
                 div {
@@ -242,7 +242,7 @@ pub fn BacktestPage(lang: Language) -> Element {
                     }
                 }
                 div { style: "display: flex; flex-direction: column; gap: 0.5rem; align-items: flex-end;",
-                    GlossaryButton { open: glossary_open }
+                    GlossaryButton { lang: language, open: glossary_open }
                     label { style: "display: flex; align-items: center; gap: 0.5rem; font-size: 0.85rem; color: var(--text-muted);",
                         input {
                             r#type: "checkbox",
@@ -274,19 +274,23 @@ pub fn BacktestPage(lang: Language) -> Element {
                 h2 { style: "margin: 0 0 0.75rem; font-size: 1.15rem;", { backtest_text(language, "results.title") } }
                 if beginner_on {
                     BeginnerExplain {
+                        lang: language,
                         label: backtest_text(language, "results.equity.label").to_string(),
                         body: backtest_text(language, "results.equity.body").to_string(),
                         start_open: true,
                     }
                     BeginnerExplain {
+                        lang: language,
                         label: backtest_text(language, "results.drawdown.label").to_string(),
                         body: backtest_text(language, "results.drawdown.body").to_string(),
                     }
                     BeginnerExplain {
+                        lang: language,
                         label: backtest_text(language, "results.sharpe.label").to_string(),
                         body: backtest_text(language, "results.sharpe.body").to_string(),
                     }
                     BeginnerExplain {
+                        lang: language,
                         label: backtest_text(language, "results.winrate.label").to_string(),
                         body: backtest_text(language, "results.winrate.body").to_string(),
                     }
