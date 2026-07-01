@@ -1814,6 +1814,9 @@ fn param_help(key: &str) -> &'static str {
         "arb_botform.label.warmup" => "How many attempts a new pair gets before the scorer starts gating it.",
         "arb_botform.risk.breakeven_safety" => "Extra bps above pure breakeven before a deferred resell fires, so a tick of slippage doesn't flip it to a loss. Default 3.",
         "arb_botform.risk.max_held" => "Max held positions per (symbol, venue). At the cap the bot hedges instead of holding. Default 10.",
+        "arb_botform.risk.hold_stop_loss" => "Force-exit a held position if the bid falls this many bps below the price paid. The main lever on how large a held loss gets — lower cuts sooner. 0 disables. Default 50.",
+        "arb_botform.risk.max_hold_secs" => "Longest (seconds) a position may sit held before a forced market exit to free capital; also the horizon the time-decaying target slides over. 0 disables. Default 3600.",
+        "arb_botform.risk.hold_ladder" => "Sell voluntary exits in this many equal tranches instead of all at once; forced stop/age exits always dump the whole remainder. 0 or 1 = off.",
         "arb_botform.tri.venue" => "All three legs of the cycle trade on this single exchange.",
         "arb_botform.tri.base" => "The asset the cycle starts and ends in, e.g. USDT.",
         "arb_botform.tri.leg1" => "First leg: the pair to trade and whether to buy or sell it.",
@@ -2008,6 +2011,25 @@ fn BotForm(
         let s = seed_str(&seed, &["execution", "max_held_positions"]);
         if s.is_empty() { "10".to_string() } else { s }
     });
+    // Held-position backstops + advanced exit strategies (mirror the bot's
+    // ExecutionConfig.hold_exit + hold_stop_loss_bps/max_hold_secs).
+    let mut hold_stop_loss = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "hold_stop_loss_bps"]);
+        if s.is_empty() { "50".to_string() } else { s }
+    });
+    let mut max_hold_secs = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "max_hold_secs"]);
+        if s.is_empty() { "3600".to_string() } else { s }
+    });
+    let mut hold_decay = use_signal(|| seed_bool(&seed, &["execution", "hold_decay_to_stop"], false));
+    let mut hold_vol_stop =
+        use_signal(|| seed_bool(&seed, &["execution", "hold_volatility_aware_stop"], false));
+    let mut hold_reverse_netting =
+        use_signal(|| seed_bool(&seed, &["execution", "hold_reverse_arb_netting"], false));
+    let mut hold_ladder = use_signal(|| {
+        let s = seed_str(&seed, &["execution", "hold_ladder_tranches"]);
+        if s.is_empty() { "0".to_string() } else { s }
+    });
 
     let mut saving = use_signal(|| false);
     let mut msg = use_signal(|| None::<(bool, String)>);
@@ -2179,6 +2201,25 @@ fn BotForm(
         }
         if let Some(n) = jint(&max_held()) {
             execution.insert("max_held_positions".into(), n);
+        }
+        // Held-position backstops + advanced exit strategies.
+        if let Some(n) = jdec(&hold_stop_loss()) {
+            execution.insert("hold_stop_loss_bps".into(), n);
+        }
+        if let Some(n) = jint(&max_hold_secs()) {
+            execution.insert("max_hold_secs".into(), n);
+        }
+        execution.insert("hold_decay_to_stop".into(), Value::from(hold_decay()));
+        execution.insert(
+            "hold_volatility_aware_stop".into(),
+            Value::from(hold_vol_stop()),
+        );
+        execution.insert(
+            "hold_reverse_arb_netting".into(),
+            Value::from(hold_reverse_netting()),
+        );
+        if let Some(n) = jint(&hold_ladder()) {
+            execution.insert("hold_ladder_tranches".into(), n);
         }
 
         // Triangular: one single-venue cycle pointing at the chosen account's
@@ -2721,6 +2762,42 @@ fn BotForm(
                         { label_help(lang, "arb_botform.risk.max_held") }
                         input { value: "{max_held}", oninput: move |e| max_held.set(e.value()) }
                         span { class: "hint", { t(lang, "arb_botform.risk.max_held.hint") } }
+                    }
+                    div { class: "arb-field",
+                        { label_help(lang, "arb_botform.risk.hold_stop_loss") }
+                        input { value: "{hold_stop_loss}", oninput: move |e| hold_stop_loss.set(e.value()) }
+                        span { class: "hint", { t(lang, "arb_botform.risk.hold_stop_loss.hint") } }
+                    }
+                    div { class: "arb-field",
+                        { label_help(lang, "arb_botform.risk.max_hold_secs") }
+                        input { value: "{max_hold_secs}", oninput: move |e| max_hold_secs.set(e.value()) }
+                        span { class: "hint", { t(lang, "arb_botform.risk.max_hold_secs.hint") } }
+                    }
+                    div { class: "arb-field",
+                        label {
+                            input { r#type: "checkbox", checked: hold_decay(), oninput: move |e| hold_decay.set(e.checked()) }
+                            { t(lang, "arb_botform.risk.hold_decay") }
+                        }
+                        span { class: "hint", { t(lang, "arb_botform.risk.hold_decay.hint") } }
+                    }
+                    div { class: "arb-field",
+                        label {
+                            input { r#type: "checkbox", checked: hold_vol_stop(), oninput: move |e| hold_vol_stop.set(e.checked()) }
+                            { t(lang, "arb_botform.risk.hold_vol_stop") }
+                        }
+                        span { class: "hint", { t(lang, "arb_botform.risk.hold_vol_stop.hint") } }
+                    }
+                    div { class: "arb-field",
+                        label {
+                            input { r#type: "checkbox", checked: hold_reverse_netting(), oninput: move |e| hold_reverse_netting.set(e.checked()) }
+                            { t(lang, "arb_botform.risk.hold_reverse") }
+                        }
+                        span { class: "hint", { t(lang, "arb_botform.risk.hold_reverse.hint") } }
+                    }
+                    div { class: "arb-field",
+                        { label_help(lang, "arb_botform.risk.hold_ladder") }
+                        input { value: "{hold_ladder}", oninput: move |e| hold_ladder.set(e.value()) }
+                        span { class: "hint", { t(lang, "arb_botform.risk.hold_ladder.hint") } }
                     }
                 }
             }

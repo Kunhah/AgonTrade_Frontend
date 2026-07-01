@@ -40,6 +40,10 @@ const X_AUTH_URL: &str = "https://twitter.com/i/oauth2/authorize";
 const X_TOKEN_URL: &str = "https://api.twitter.com/2/oauth2/token";
 const X_USERINFO_URL: &str = "https://api.twitter.com/2/users/me";
 
+const DISCORD_AUTH_URL: &str = "https://discord.com/api/oauth2/authorize";
+const DISCORD_TOKEN_URL: &str = "https://discord.com/api/oauth2/token";
+const DISCORD_USERINFO_URL: &str = "https://discord.com/api/users/@me";
+
 pub async fn google_auth_handler() -> Result<Response, (StatusCode, String)> {
     let client = google_client()?;
     let (auth_url, csrf_state) = client
@@ -72,6 +76,22 @@ pub async fn x_auth_handler() -> Result<Response, (StatusCode, String)> {
         auth_url.to_string(),
         csrf_state.secret(),
         Some(pkce_verifier.secret()),
+    ))
+}
+
+pub async fn discord_auth_handler() -> Result<Response, (StatusCode, String)> {
+    let client = discord_client()?;
+    let (auth_url, csrf_state) = client
+        .authorize_url(CsrfToken::new_random)
+        .add_scope(Scope::new("identify".to_string()))
+        .add_scope(Scope::new("email".to_string()))
+        .url();
+
+    Ok(redirect_with_state(
+        "discord",
+        auth_url.to_string(),
+        csrf_state.secret(),
+        None,
     ))
 }
 
@@ -108,6 +128,24 @@ pub async fn x_callback_handler(
         auth_service,
         X_USERINFO_URL,
         pkce_verifier,
+    )
+    .await
+}
+
+pub async fn discord_callback_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    headers: HeaderMap,
+    Query(query): Query<OAuthCallbackQuery>,
+) -> Result<Response, (StatusCode, String)> {
+    let client = discord_client()?;
+    handle_oauth_callback(
+        "discord",
+        client,
+        headers,
+        query,
+        auth_service,
+        DISCORD_USERINFO_URL,
+        None,
     )
     .await
 }
@@ -266,6 +304,42 @@ fn x_client() -> Result<BasicClient, (StatusCode, String)> {
     ))
 }
 
+fn discord_client() -> Result<BasicClient, (StatusCode, String)> {
+    let client_id = env::var("DISCORD_CLIENT_ID").map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Missing DISCORD_CLIENT_ID".into(),
+        )
+    })?;
+    let client_secret = env::var("DISCORD_CLIENT_SECRET").map_err(|_| {
+        (
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Missing DISCORD_CLIENT_SECRET".into(),
+        )
+    })?;
+    let backend_base =
+        env::var("OAUTH_BACKEND_BASE").unwrap_or_else(|_| "http://localhost:5000".to_string());
+    let redirect = format!(
+        "{}/api/auth/discord/callback",
+        backend_base.trim_end_matches('/')
+    );
+
+    Ok(BasicClient::new(
+        ClientId::new(client_id),
+        Some(ClientSecret::new(client_secret)),
+        AuthUrl::new(DISCORD_AUTH_URL.to_string())
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
+        Some(
+            TokenUrl::new(DISCORD_TOKEN_URL.to_string())
+                .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
+        ),
+    )
+    .set_redirect_uri(
+        RedirectUrl::new(redirect)
+            .map_err(|e| (StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?,
+    ))
+}
+
 async fn fetch_userinfo(url: &str, access_token: &str) -> Result<Value, (StatusCode, String)> {
     let client = reqwest::Client::new();
     let response = client
@@ -380,6 +454,65 @@ fn resolve_identity(provider: &str, value: &Value) -> Result<OAuthIdentity, (Sta
                 display
             } else {
                 format!("x_{}", id)
+            };
+            Ok(OAuthIdentity { email, username })
+        }
+        "discord" => {
+            let id = value
+                .get("id")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            if id.is_empty() {
+                return Err((
+                    StatusCode::BAD_REQUEST,
+                    "Discord account missing id.".into(),
+                ));
+            }
+            let verified = value
+                .get("verified")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
+            let raw_email = value
+                .get("email")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_lowercase();
+            // Prefer the real verified email; otherwise fall back to a
+            // stable synthetic address keyed on the Discord user id so the
+            // account still resolves uniquely (same approach as X).
+            let email = if verified && !raw_email.is_empty() {
+                raw_email
+            } else {
+                let domain = env::var("DISCORD_EMAIL_DOMAIN")
+                    .unwrap_or_else(|_| "discord.oauth".to_string())
+                    .trim()
+                    .trim_start_matches('@')
+                    .to_lowercase();
+                format!("{}@{}", id, domain)
+            };
+            // `global_name` is the display name; `username` is the unique
+            // handle. Prefer the display name, fall back to the handle.
+            let display = value
+                .get("global_name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let handle = value
+                .get("username")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .trim()
+                .to_string();
+            let username = if !display.is_empty() {
+                display
+            } else if !handle.is_empty() {
+                handle
+            } else {
+                format!("discord_{}", id)
             };
             Ok(OAuthIdentity { email, username })
         }

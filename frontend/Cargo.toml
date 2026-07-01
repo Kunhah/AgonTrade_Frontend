@@ -15,9 +15,20 @@ desktop = ["dioxus-desktop"]
 mobile = []
 web = ["dioxus-web"]
 ssg = ["dioxus-ssr", "dioxus-history"]
+# Per-route wasm bundle splitting. OFF by default and MUST stay off for the wasm-pack build:
+# enabling it makes the router emit lazy-loaders (`wasm_split::lazy_loader!`) for every route,
+# and those only resolve when the binary is built+split by `dx build --wasm-split`. Build with
+# `--features web,wasm-split` under dx; never enable it under wasm-pack (routes would try to
+# load chunks that don't exist). Measured ~70% smaller first-paint download (login 487KB vs
+# 1.74MB monolith); heavy pages (Dashboard/Vault/dashboards) load lazily on visit.
+wasm-split = ["dioxus/wasm-split"]
 
 [dependencies]
-dioxus = { version = "0.7.3", features = ["router"] }
+# `default-features = false` drops dioxus's `devtools` (dev-only hot-reload) and `logger`
+# features. The app never uses tracing/logging (only console_error_panic_hook), and `logger`
+# pulls dioxus-logger → tracing-subscriber → `matchers` → the `regex` engine into the wasm
+# (hundreds of KB). `launch` + `lib` + `router` keep every real feature the default set gave us.
+dioxus = { version = "0.7.3", default-features = false, features = ["launch", "lib", "router"] }
 dioxus-web = { version = "0.7.3", optional = true }
 dioxus-router = "0.7.3"
 dioxus-ssr = { version = "0.7.3", optional = true }
@@ -29,7 +40,6 @@ serde_json = "1.0.149"
 wasm-bindgen = { version = "0.2.114", features = ["serde-serialize"] }
 gloo-timers = "0.3"
 futures = "0.3.32"
-ammonia = "4.1.2"
 hex = "0.4"
 tiny-keccak = { version = "2", features = ["keccak"] }
 tonic = { version = "0.14.2", default-features = false, features = ["codegen"] }

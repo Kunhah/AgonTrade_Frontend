@@ -80,22 +80,34 @@ const cacheBust = (path) => {
   return `${path}${sep}v=${encodeURIComponent(ASSET_VERSION)}`;
 };
 
+// `eq-boot-mode=dx` (emitted by the SSG for a `dx build --wasm-split` build) means the dx glue —
+// loaded via its own `<script type="module">` — boots the Dioxus app and owns lazy route-chunk
+// loading. In that mode bootstrap.js must NOT import the wasm-pack glue (a fixed name that does
+// not exist in a split build) or call init(); it still runs the auth guard + the SSR→client-root
+// swap below. Default ("wasmpack") preserves the monolith behavior exactly.
+const BOOT_MODE =
+  document.querySelector('meta[name="eq-boot-mode"]')?.getAttribute("content") || "wasmpack";
+
 // Start downloading the WASM bundle immediately. The browser already has it in-flight from
 // the SSG preload hints, but kicking off the dynamic `import()` here lets us await the
 // resolved module in parallel with the auth route guard (`/api/users/me`, `/api/auth/refresh`)
 // instead of after it — those two network round-trips used to sit on the critical path and
 // delayed hydration by ~600ms. Errors are captured and re-thrown from the awaiter below.
-const frontendModulePromise = (() => {
-  try {
-    return import(cacheBust("/epochalquant_frontend.js")).catch((err) => {
-      window.__eqFrontendImportError = err;
-      throw err;
-    });
-  } catch (err) {
-    window.__eqFrontendImportError = err;
-    return Promise.reject(err);
-  }
-})();
+// In dx mode there is no glue to import here (dx's own module script does it), so this is null.
+const frontendModulePromise =
+  BOOT_MODE === "dx"
+    ? null
+    : (() => {
+        try {
+          return import(cacheBust("/epochalquant_frontend.js")).catch((err) => {
+            window.__eqFrontendImportError = err;
+            throw err;
+          });
+        } catch (err) {
+          window.__eqFrontendImportError = err;
+          return Promise.reject(err);
+        }
+      })();
 const LOGOUT_IN_PROGRESS_STORAGE_KEY = "eq_logout_in_progress";
 
 const currentLangFromPath = () => {
@@ -2093,14 +2105,23 @@ window.addEventListener("unhandledrejection", (evt) => {
     clientRoot.setAttribute("aria-busy", "true");
     const startedAt = performance.now();
     window.__eqBootStage = "importing_module";
-    const [mod] = await Promise.all([frontendModulePromise, authGuardPromise]);
-    const init = mod && (mod.default || mod.init);
-    if (typeof init !== "function") {
-      throw new Error("frontend module loaded but did not expose init()");
+    if (BOOT_MODE === "dx") {
+      // dx's own `<script type="module">` boots the Dioxus app and lazy-loads route chunks. We
+      // don't import/init the wasm here — just await the auth guard, then wait for dx to render
+      // into #eq-client-root and run the SSR→client-root swap (same MutationObserver path).
+      await authGuardPromise;
+      window.__eqBootStage = "running_init";
+      await showClientRootWhenReady();
+    } else {
+      const [mod] = await Promise.all([frontendModulePromise, authGuardPromise]);
+      const init = mod && (mod.default || mod.init);
+      if (typeof init !== "function") {
+        throw new Error("frontend module loaded but did not expose init()");
+      }
+      window.__eqBootStage = "running_init";
+      await init();
+      await showClientRootWhenReady();
     }
-    window.__eqBootStage = "running_init";
-    await init();
-    await showClientRootWhenReady();
     window.__eqHydrated = true;
     window.__eqBootStage = "hydrated";
     hideBootNotice();

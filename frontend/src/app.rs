@@ -106,7 +106,8 @@ fn blog_nav_item(_language: Language) -> Element { rsx!() }
 fn web_only_more_links_a(language: Language) -> Element {
     rsx! {
         Link { class: "nav-link", to: Route::BeginnerGuideRoute { lang: language }, { t(language, "nav.beginner_guide") } }
-        Link { class: "nav-link", to: Route::TradingPresetsRoute { lang: language }, { t(language, "nav.trading_presets") } }
+        // Trading Presets temporarily hidden from the nav (route still exists).
+        // Link { class: "nav-link", to: Route::TradingPresetsRoute { lang: language }, { t(language, "nav.trading_presets") } }
     }
 }
 
@@ -1088,6 +1089,25 @@ fn AppShell() -> Element {
             }
         });
     }
+    // pt-br / es translation tables are fetched lazily (only en-us ships in the wasm). On an
+    // in-app language switch (SPA nav to a different /{lang}/ route) the new table may not be
+    // loaded yet — fetch it, then bump a tick this component reads so the localized tree
+    // re-renders once it is ready. First-load languages are loaded before launch (see lib.rs),
+    // so this only covers switches after first paint.
+    #[cfg(target_arch = "wasm32")]
+    {
+        let mut i18n_tick = use_signal(|| 0u32);
+        let _ = i18n_tick.read(); // subscribe AppShell so a completed load forces a re-render
+        use_effect(move || {
+            let lang = route_language;
+            if lang != Language::EnUs && !crate::i18n::is_language_loaded(lang) {
+                spawn_local(async move {
+                    crate::load_language_if_needed(lang).await;
+                    i18n_tick.set(i18n_tick() + 1);
+                });
+            }
+        });
+    }
     {
         let mut language_ctx = language_ctx.clone();
         use_effect(move || {
@@ -1369,7 +1389,19 @@ fn AppShell() -> Element {
                     }
                 }
             }
-            Outlet::<Route> {}
+            // SuspenseBoundary gives lazy-loaded route chunks (when built with the `wasm-split`
+            // feature under `dx`) a loading fallback while their wasm downloads. With wasm-split
+            // off (the wasm-pack build) nothing suspends, so this renders the Outlet directly.
+            SuspenseBoundary {
+                fallback: |_| rsx! {
+                    div {
+                        class: "eq-route-loading",
+                        style: "display:flex;align-items:center;justify-content:center;min-height:50vh;color:#7fe9c4;font-size:0.95rem;letter-spacing:0.02em;",
+                        "Loading\u{2026}"
+                    }
+                },
+                Outlet::<Route> {}
+            }
             MobileAppPrompt { lang: language }
             CookieConsentBanner { lang: language }
             AgentChatWidget { lang: language }

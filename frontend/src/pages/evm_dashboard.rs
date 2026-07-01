@@ -103,6 +103,33 @@ const PAGE_CSS: &str = r#"
         font-variant-numeric: tabular-nums;
     }
     .evm-card-foot { margin-top: 0.4rem; font-size: 0.78rem; color: #7c8ba2; }
+    /* Compact supported-chains list: small inline chips that wrap, instead of
+       full-size cards — keeps the chain roster from dominating the page. */
+    .evm-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.5rem;
+        margin-bottom: 1rem;
+    }
+    .evm-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.5rem;
+        padding: 0.4rem 0.7rem;
+        background: linear-gradient(135deg, rgba(8,14,26,0.96), rgba(14,22,38,0.94));
+        border: 1px solid rgba(255,255,255,0.07);
+        border-radius: 10px;
+        box-shadow: 0 3px 10px rgba(0,0,0,0.22);
+    }
+    .evm-chip-name { font-size: 0.85rem; font-weight: 600; color: #fff; }
+    .evm-chip-sym {
+        font-size: 0.7rem; font-weight: 600;
+        color: #4cd9b4;
+        background: rgba(0,182,133,0.14);
+        padding: 0.1rem 0.45rem;
+        border-radius: 999px;
+    }
+    .evm-chip-id { font-size: 0.72rem; color: #7c8ba2; font-variant-numeric: tabular-nums; }
     .evm-section {
         background: rgba(8,14,26,0.6);
         border: 1px solid rgba(255,255,255,0.05);
@@ -399,8 +426,8 @@ fn ChainSwitcher(lang: Language, active: &'static str) -> Element {
     let evm_class = if active == "evm" { "evm-tab evm-tab-active" } else { "evm-tab" };
     rsx! {
         nav { class: "evm-tabs", "aria-label": t(lang, "evm.nav_aria"),
-            Link { class: "{solana_class}", to: Route::SolanaDashboardRoute { lang }, "Solana" }
             Link { class: "{evm_class}", to: Route::EvmDashboardRoute { lang }, "EVM" }
+            Link { class: "{solana_class}", to: Route::SolanaDashboardRoute { lang }, "Solana" }
         }
     }
 }
@@ -431,16 +458,17 @@ fn ChainsPanel(lang: Language) -> Element {
                             _ => format!("{}: {}", t(lang, "evm.performance_fee"), t(lang, "evm.see_deployment")),
                         };
                         rsx! {
-                            div { class: "evm-grid",
+                            div { class: "evm-chips",
                                 {c.chains.iter().map(|ch| {
                                     let name = ch.name.clone();
                                     let sym = ch.symbol.clone();
                                     let id = ch.chain_id;
                                     rsx! {
-                                        div { key: "{id}", class: "evm-card",
-                                            p { class: "evm-card-h", "{name}" }
-                                            div { class: "evm-card-v", "{sym}" }
-                                            p { class: "evm-card-foot", { format!("{} {id}", t(lang, "evm.chain_id_label")) } }
+                                        div { key: "{id}", class: "evm-chip",
+                                            title: format!("{} {id}", t(lang, "evm.chain_id_label")),
+                                            span { class: "evm-chip-name", "{name}" }
+                                            span { class: "evm-chip-sym", "{sym}" }
+                                            span { class: "evm-chip-id", "#{id}" }
                                         }
                                     }
                                 })}

@@ -428,16 +428,17 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                     { t(language, "dashboard.auth.title") }
                 }
             }
-            form { id: "login-form", onsubmit: handle_login, autocomplete: "off",
+            form { id: "login-form", onsubmit: handle_login,
                 if !in_verify_step {
                     div { class: "form-group",
                         label { class: "form-label", r#for: "identifier", { t(language, "dashboard.auth.identifier") } }
                         input {
-                            r#type: "text",
+                            r#type: "email",
                             id: "identifier",
+                            name: "email",
                             class: "form-input",
                             required: true,
-                            autocomplete: "off",
+                            autocomplete: "email",
                             placeholder: t(language, "dashboard.auth.identifier_placeholder"),
                             value: "{login.read().identifier_input}",
                             oninput: move |e| login.write().identifier_input = e.value(),
@@ -631,6 +632,11 @@ pub fn AuthPanel(props: AuthPanelProps) -> Element {
                         class: "btn btn-secondary",
                         href: "/api/auth/x",
                         { t(language, "auth.oauth.x") }
+                    }
+                    a {
+                        class: "btn btn-secondary",
+                        href: "/api/auth/discord",
+                        { t(language, "auth.oauth.discord") }
                     }
                 }
             }

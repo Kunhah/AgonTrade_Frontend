@@ -31,11 +31,75 @@ const FRONTEND_ASSET_VERSION_FALLBACK: &str = "2026-05-12-wasm-mismatch-fix-v1";
 
 static FRONTEND_ASSET_VERSION: OnceLock<String> = OnceLock::new();
 
+// --- Code-splitting (dx) vs monolith (wasm-pack) asset wiring ------------------------------
+//
+// `dx build --wasm-split` emits content-hashed assets under `web-dist/assets/`:
+//   - glue:      epochalquant_frontend-<hash>.js        (boots the app + lazy-loads route chunks)
+//   - main wasm: epochalquant_frontend_bg-<hash>.wasm   (loaded on every page)
+//   - chunks:    module_<n>_route<Route><hash>.wasm     (one per route, fetched on demand)
+// `wasm-pack` instead emits fixed names at the web root, cache-busted with `?v=<version>`.
+//
+// The SSG auto-detects which build produced the output by globbing `web-dist/assets/`, so the
+// current wasm-pack pipeline is untouched until a dx build is actually run.
+struct WebAssets {
+    /// True when a `dx build --wasm-split` produced hashed assets under `/assets/`.
+    is_split: bool,
+    /// modulepreload / boot-script target for the JS glue.
+    glue_href: String,
+    /// preload-as-fetch target for the main wasm.
+    main_wasm_href: String,
+}
+
+static WEB_ASSETS: OnceLock<WebAssets> = OnceLock::new();
+
+/// Find the first file in `web-dist/assets/` whose name matches `prefix*suffix`.
+fn find_hashed_asset(prefix: &str, suffix: &str) -> Option<String> {
+    let out = std::env::var("SSG_OUT_DIR").unwrap_or_else(|_| "../web-dist".into());
+    let dir = PathBuf::from(out).join("assets");
+    fs::read_dir(dir)
+        .ok()?
+        .flatten()
+        .filter_map(|e| e.file_name().into_string().ok())
+        .find(|n| n.starts_with(prefix) && n.ends_with(suffix))
+}
+
+fn dx_main_wasm_path() -> Option<PathBuf> {
+    let name = find_hashed_asset("epochalquant_frontend_bg-", ".wasm")?;
+    let out = std::env::var("SSG_OUT_DIR").unwrap_or_else(|_| "../web-dist".into());
+    Some(PathBuf::from(out).join("assets").join(name))
+}
+
+fn web_assets() -> &'static WebAssets {
+    WEB_ASSETS.get_or_init(|| {
+        // dx glue is `epochalquant_frontend-<hash>.js` (note: NOT the `_bg` wasm).
+        let glue = find_hashed_asset("epochalquant_frontend-", ".js");
+        let main = find_hashed_asset("epochalquant_frontend_bg-", ".wasm");
+        match (glue, main) {
+            (Some(glue), Some(main)) => WebAssets {
+                is_split: true,
+                glue_href: format!("/assets/{glue}"),
+                main_wasm_href: format!("/assets/{main}"),
+            },
+            // wasm-pack monolith: fixed names at the web root, cache-busted with the version.
+            _ => WebAssets {
+                is_split: false,
+                glue_href: format!("/epochalquant_frontend.js?v={}", frontend_asset_version()),
+                main_wasm_href: format!(
+                    "/epochalquant_frontend_bg.wasm?v={}",
+                    frontend_asset_version()
+                ),
+            },
+        }
+    })
+}
+
 fn frontend_asset_version() -> &'static str {
     FRONTEND_ASSET_VERSION
         .get_or_init(|| {
             let candidate_paths = [
                 std::env::var("FRONTEND_WASM_PATH").ok().map(PathBuf::from),
+                // dx split build: hashed main wasm under assets/ (used for css/static cache-bust).
+                dx_main_wasm_path(),
                 std::env::var("SSG_OUT_DIR")
                     .ok()
                     .map(|d| PathBuf::from(d).join("epochalquant_frontend_bg.wasm")),
@@ -107,6 +171,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let out_dir = PathBuf::from(std::env::var("SSG_OUT_DIR").unwrap_or_else(|_| "../web-dist".into()));
     fs::create_dir_all(&out_dir)?;
+
+    // pt-br / es translations live in JSON (lazy-loaded out of the wasm). Embed them in THIS
+    // native SSG binary (not the wasm) so localized pages render with real translations, and
+    // also emit them to `web-dist/i18n/` so the running app can fetch the active language at
+    // runtime. The SSG must render exactly what the client will hydrate to.
+    const PT_BR_JSON: &str = include_str!("../i18n/pt-br.json");
+    const ES_JSON: &str = include_str!("../i18n/es.json");
+    epochalquant_frontend::i18n::load_language_json(Language::PtBr, PT_BR_JSON);
+    epochalquant_frontend::i18n::load_language_json(Language::Es, ES_JSON);
+    let i18n_out = out_dir.join("i18n");
+    fs::create_dir_all(&i18n_out)?;
+    fs::write(i18n_out.join("pt-br.json"), PT_BR_JSON)?;
+    fs::write(i18n_out.join("es.json"), ES_JSON)?;
+    println!("wrote {}/{{pt-br,es}}.json", i18n_out.display());
 
     // Default root landing page (English) plus language-prefixed variants.
     let default_lang = available_languages().first().copied().unwrap_or(Language::EnUs);
@@ -501,17 +579,26 @@ fn render_document(
         "    <meta name=\"eq-asset-version\" content=\"{}\">",
         frontend_asset_version()
     );
+    // Signals bootstrap.js that the dx glue (loaded below) owns wasm boot + chunk loading, so
+    // bootstrap.js should skip its own `import()` of the wasm-pack glue. Absent in monolith builds.
+    if web_assets().is_split {
+        let _ = writeln!(&mut doc, "    <meta name=\"eq-boot-mode\" content=\"dx\">");
+    }
     // Kick off the WASM/JS fetch in parallel with bootstrap.js parsing instead of waiting for
     // the dynamic `import()` chain inside bootstrap.js to discover them. Saves ~1–2s on LCP.
+    // `web_assets()` resolves to dx's hashed `/assets/...` names when a split build produced them,
+    // else the wasm-pack fixed names + `?v=`. Only the MAIN wasm is preloaded — route chunks load
+    // on demand via the glue (and, with a split build, the entry route's chunk is small).
+    let assets = web_assets();
     let _ = writeln!(
         &mut doc,
-        "    <link rel=\"modulepreload\" href=\"/epochalquant_frontend.js?v={}\">",
-        frontend_asset_version()
+        "    <link rel=\"modulepreload\" href=\"{}\">",
+        assets.glue_href
     );
     let _ = writeln!(
         &mut doc,
-        "    <link rel=\"preload\" as=\"fetch\" type=\"application/wasm\" href=\"/epochalquant_frontend_bg.wasm?v={}\" crossorigin>",
-        frontend_asset_version()
+        "    <link rel=\"preload\" as=\"fetch\" type=\"application/wasm\" href=\"{}\" crossorigin>",
+        assets.main_wasm_href
     );
     // The hero `LiveCandleGraph` fetches Binance klines as soon as WASM hydrates; warming
     // the TLS connection while WASM downloads removes that handshake from the critical path.
@@ -562,6 +649,18 @@ fn render_document(
         "    <script src=\"/static/bootstrap_pre.js?v={}\"></script>",
         frontend_asset_version()
     );
+    // In a split (dx) build the dx glue is an ES module that boots the app itself and owns the
+    // lazy chunk loading — so we load it directly here. The `eq-boot-mode=dx` head marker (emitted
+    // above) tells bootstrap.js to KEEP doing the auth-guard + SSR→client-root swap but SKIP its
+    // own wasm `import()` (which targets the wasm-pack fixed name that doesn't exist in a split
+    // build). TODO(bootstrap.js): read `eq-boot-mode` and early-return its wasm-loading in dx mode.
+    if web_assets().is_split {
+        let _ = writeln!(
+            &mut doc,
+            "    <script type=\"module\" src=\"{}\"></script>",
+            web_assets().glue_href
+        );
+    }
     let _ = writeln!(
         &mut doc,
         "    <script type=\"module\" src=\"/static/bootstrap.js?v={}\"></script>",
@@ -659,6 +758,18 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
         "    <script src=\"/static/bootstrap_pre.js?v={}\"></script>",
         frontend_asset_version()
     );
+    // In a split (dx) build the dx glue is an ES module that boots the app itself and owns the
+    // lazy chunk loading — so we load it directly here. The `eq-boot-mode=dx` head marker (emitted
+    // above) tells bootstrap.js to KEEP doing the auth-guard + SSR→client-root swap but SKIP its
+    // own wasm `import()` (which targets the wasm-pack fixed name that doesn't exist in a split
+    // build). TODO(bootstrap.js): read `eq-boot-mode` and early-return its wasm-loading in dx mode.
+    if web_assets().is_split {
+        let _ = writeln!(
+            &mut doc,
+            "    <script type=\"module\" src=\"{}\"></script>",
+            web_assets().glue_href
+        );
+    }
     let _ = writeln!(
         &mut doc,
         "    <script type=\"module\" src=\"/static/bootstrap.js?v={}\"></script>",

@@ -477,6 +477,29 @@ pub fn RegisterPage(lang: Language) -> Element {
                                 ),
                                 div {
                                     style: "display: grid; gap: 1rem;",
+                                    div { style: "display: grid; gap: 0.6rem;",
+                                        a {
+                                            class: "btn btn-secondary",
+                                            style: "width: 100%;",
+                                            href: "/api/auth/google",
+                                            { t(language, "auth.oauth.google") }
+                                        }
+                                        a {
+                                            class: "btn btn-secondary",
+                                            style: "width: 100%;",
+                                            href: "/api/auth/x",
+                                            { t(language, "auth.oauth.x") }
+                                        }
+                                        a {
+                                            class: "btn btn-secondary",
+                                            style: "width: 100%;",
+                                            href: "/api/auth/discord",
+                                            { t(language, "auth.oauth.discord") }
+                                        }
+                                    }
+                                    div { style: "text-align: center; color: var(--text-muted); font-size: 0.9rem;",
+                                        { t(language, "register.oauth.divider") }
+                                    }
                                     div {
                                         style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 0.9rem;",
                                         div { class: "form-group",

@@ -1323,6 +1323,14 @@ async fn main() {
         )
         .route("/api/users/me/export", get(current_user_export_handler))
         .route("/api/users/me/consent", post(current_user_consent_handler))
+        // Durable live-trading risk acknowledgement. Proxies to the bot service,
+        // which is the server-side source of truth the live-trading guard reads.
+        // Without this route the same-origin POST 405s and the WASM client falls
+        // back to a `:5000` URL the page CSP blocks.
+        .route(
+            "/api/users/me/risk-acknowledge",
+            post(proxy_risk_acknowledge),
+        )
         .route(
             "/api/trial/activate",
             post(identity_routes::trial_activate_handler),
@@ -4581,6 +4589,26 @@ async fn proxy_get_bots(
     match api_client.get_json(&token, "/api/bots").await {
         Ok(value) => Json(value).into_response(),
         Err(e) => passthrough_upstream_error("proxy_get_bots", &e),
+    }
+}
+
+/// `POST /api/users/me/risk-acknowledge` — forward the authenticated user's
+/// live-trading risk acknowledgement to the bot service (the durable source of
+/// truth the live-trading gate checks). The bot endpoint takes no body.
+async fn proxy_risk_acknowledge(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .post_json(&token, "/api/users/me/risk-acknowledge", &serde_json::json!({}))
+        .await
+    {
+        Ok(value) => Json(value).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_risk_acknowledge", &e),
     }
 }
 

@@ -25,7 +25,8 @@ use crate::business_metrics::MetricsDelta;
 use crate::contexts::identity::application::IdentityApplication;
 use crate::contexts::identity::domain::map_auth_error_public;
 use crate::oauth::{
-    google_auth_handler, google_callback_handler, x_auth_handler, x_callback_handler,
+    discord_auth_handler, discord_callback_handler, google_auth_handler, google_callback_handler,
+    x_auth_handler, x_callback_handler,
 };
 
 pub fn oauth_routes() -> axum::Router {
@@ -37,6 +38,11 @@ pub fn oauth_routes() -> axum::Router {
         )
         .route("/x", axum::routing::get(x_auth_handler))
         .route("/x/callback", axum::routing::get(x_callback_handler))
+        .route("/discord", axum::routing::get(discord_auth_handler))
+        .route(
+            "/discord/callback",
+            axum::routing::get(discord_callback_handler),
+        )
 }
 
 pub async fn login_handler(

@@ -2777,19 +2777,19 @@ pub fn BotForm(
                 // wins while they fill the form. Each later layer overrides the
                 // matching values from the layer above it.
                 div { class: "bot-form-hint-panel", style: "margin-bottom: 1rem;",
-                    strong { "How your settings combine — each layer overrides the one above" }
+                    strong { {t(language, "bot_form.settings_combine.title")} }
                     ol { style: "margin: 0.5rem 0 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; line-height: 1.5;",
                         li {
-                            strong { "Strategy preset" }
-                            " — picking one fills the whole form for you (an optional starting point). Leave it unselected to start blank."
+                            strong { {t(language, "bot_form.settings_combine.preset_label")} }
+                            {t(language, "bot_form.settings_combine.preset_text")}
                         }
                         li {
-                            strong { "Form fields" }
-                            " — anything you type or change here overrides the preset's value for that field."
+                            strong { {t(language, "bot_form.settings_combine.fields_label")} }
+                            {t(language, "bot_form.settings_combine.fields_text")}
                         }
                         li {
-                            strong { "Raw JSON (advanced, below)" }
-                            " — leave it empty to just use the form. If you fill it with a full config, it is sent exactly as written and overrides the form."
+                            strong { {t(language, "bot_form.settings_combine.json_label")} }
+                            {t(language, "bot_form.settings_combine.json_text")}
                         }
                     }
                 }

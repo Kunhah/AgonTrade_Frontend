@@ -928,10 +928,10 @@ pub fn PortfolioFormCard() -> Element {
             if let Some(message) = &status.read().clone() {
                 div { class: "indicator-label", style: "margin-top: 0.5rem; color: var(--text-muted);", "{message}" }
             }
-            { render_portfolio_summary(summary_json.read().as_deref()) }
-            { render_portfolio_sources(sources_json, status) }
-            { render_portfolio_holdings(holdings_json.read().as_deref()) }
-            { render_onchain_investments(onchain_json.read().as_deref()) }
+            { render_portfolio_summary(language, summary_json.read().as_deref()) }
+            { render_portfolio_sources(language, sources_json, status) }
+            { render_portfolio_holdings(language, holdings_json.read().as_deref()) }
+            { render_onchain_investments(language, onchain_json.read().as_deref()) }
         }
     }
 }
@@ -957,7 +957,7 @@ fn fmt_decimal(v: Option<&Value>) -> String {
 #[cfg(not(target_arch = "wasm32"))]
 fn fmt_decimal(_v: Option<&serde_json::Value>) -> String { "—".to_string() }
 
-fn render_portfolio_summary(json: Option<&str>) -> Element {
+fn render_portfolio_summary(language: Language, json: Option<&str>) -> Element {
     let Some(s) = json else { return rsx!{}; };
     let Ok(v) = serde_json::from_str::<serde_json::Value>(s) else {
         return rsx! {
@@ -976,25 +976,25 @@ fn render_portfolio_summary(json: Option<&str>) -> Element {
 
     rsx! {
         div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px;",
-            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", "Portfolio summary" }
+            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", { t(language, "strategy_forms.portfolio.summary_title") } }
             div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.5rem; color: var(--text-light); font-size: 0.85rem;",
-                div { strong { "Total value (USD): " } "{total_value}" }
-                div { strong { "Unrealized PnL: " } "{total_pnl}" }
-                div { strong { "Realized PnL: " } "{realized_pnl}" }
-                div { strong { "PnL %: " } "{pnl_pct}" }
-                div { strong { "Holdings: " } "{holdings_count}" }
-                div { strong { "Sources: " } "{sources_count}" }
+                div { strong { { t(language, "strategy_forms.portfolio.total_value_usd") } } "{total_value}" }
+                div { strong { { t(language, "strategy_forms.portfolio.unrealized_pnl") } } "{total_pnl}" }
+                div { strong { { t(language, "strategy_forms.portfolio.realized_pnl") } } "{realized_pnl}" }
+                div { strong { { t(language, "strategy_forms.portfolio.pnl_pct") } } "{pnl_pct}" }
+                div { strong { { t(language, "strategy_forms.portfolio.holdings") } } "{holdings_count}" }
+                div { strong { { t(language, "strategy_forms.portfolio.sources") } } "{sources_count}" }
             }
             if !by_source.is_empty() {
                 div { style: "margin-top: 0.5rem;",
-                    div { style: "color: var(--text-light); font-weight: 600; margin-bottom: 0.25rem;", "By source type" }
+                    div { style: "color: var(--text-light); font-weight: 600; margin-bottom: 0.25rem;", { t(language, "strategy_forms.portfolio.by_source_type") } }
                     table { style: "width: 100%; color: var(--text-light); font-size: 0.82rem; border-collapse: collapse;",
                         thead {
                             tr {
-                                th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Type" }
-                                th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Value (USD)" }
-                                th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "PnL" }
-                                th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "#" }
+                                th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_type") } }
+                                th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_value_usd") } }
+                                th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_pnl") } }
+                                th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_count") } }
                             }
                         }
                         tbody {
@@ -1014,7 +1014,7 @@ fn render_portfolio_summary(json: Option<&str>) -> Element {
     }
 }
 
-fn render_portfolio_holdings(json: Option<&str>) -> Element {
+fn render_portfolio_holdings(language: Language, json: Option<&str>) -> Element {
     let Some(s) = json else { return rsx!{}; };
     let Ok(v) = serde_json::from_str::<serde_json::Value>(s) else {
         return rsx! {
@@ -1026,22 +1026,22 @@ fn render_portfolio_holdings(json: Option<&str>) -> Element {
     let rows = v.as_array().cloned().unwrap_or_default();
     if rows.is_empty() {
         return rsx! {
-            div { style: "margin-top: 0.85rem; color: var(--text-muted); font-size: 0.85rem;", "No holdings yet — sync your sources to populate." }
+            div { style: "margin-top: 0.85rem; color: var(--text-muted); font-size: 0.85rem;", { t(language, "strategy_forms.portfolio.holdings_empty") } }
         };
     }
     rsx! {
         div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px; overflow-x: auto;",
-            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", "Holdings" }
+            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", { t(language, "strategy_forms.portfolio.holdings_title") } }
             table { style: "width: 100%; color: var(--text-light); font-size: 0.82rem; border-collapse: collapse;",
                 thead {
                     tr {
-                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Symbol" }
-                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Source" }
-                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Chain/Venue" }
-                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Quantity" }
-                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Price (USD)" }
-                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Value (USD)" }
-                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "PnL" }
+                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_symbol") } }
+                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_source") } }
+                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_chain_venue") } }
+                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_quantity") } }
+                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_price_usd") } }
+                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_value_usd") } }
+                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_pnl") } }
                     }
                 }
                 tbody {
@@ -1062,7 +1062,7 @@ fn render_portfolio_holdings(json: Option<&str>) -> Element {
     }
 }
 
-fn render_onchain_investments(json: Option<&str>) -> Element {
+fn render_onchain_investments(language: Language, json: Option<&str>) -> Element {
     let Some(s) = json else { return rsx!{}; };
     let Ok(v) = serde_json::from_str::<serde_json::Value>(s) else {
         return rsx! {
@@ -1077,17 +1077,17 @@ fn render_onchain_investments(json: Option<&str>) -> Element {
     }
     rsx! {
         div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px; overflow-x: auto;",
-            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", "On-chain investments" }
+            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", { t(language, "strategy_forms.portfolio.onchain_title") } }
             table { style: "width: 100%; color: var(--text-light); font-size: 0.82rem; border-collapse: collapse;",
                 thead {
                     tr {
-                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Protocol" }
-                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Chain" }
-                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Asset" }
-                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Type" }
-                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Value (USD)" }
-                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "APY" }
-                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Health" }
+                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_protocol") } }
+                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_chain") } }
+                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_asset") } }
+                        th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_type") } }
+                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_value_usd") } }
+                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_apy") } }
+                        th { style: "text-align: right; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_health") } }
                     }
                 }
                 tbody {
@@ -1109,6 +1109,7 @@ fn render_onchain_investments(json: Option<&str>) -> Element {
 }
 
 fn render_portfolio_sources(
+    language: Language,
     sources_json: Signal<Option<String>>,
     status: Signal<Option<String>>,
 ) -> Element {
@@ -1127,23 +1128,23 @@ fn render_portfolio_sources(
     let rows = v.as_array().cloned().unwrap_or_default();
     rsx! {
         div { style: "margin-top: 0.85rem; padding: 0.6rem; background: var(--primary-dark); border-radius: 6px; overflow-x: auto;",
-            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", "My sources" }
+            div { style: "color: var(--accent-green); font-weight: 700; margin-bottom: 0.4rem;", { t(language, "strategy_forms.portfolio.sources_title") } }
             if rows.is_empty() {
-                div { style: "color: var(--text-muted); font-size: 0.85rem;", "No sources yet — add one above and click 'Sync portfolio'." }
+                div { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "strategy_forms.portfolio.sources_empty") } }
             } else {
                 table { style: "width: 100%; color: var(--text-light); font-size: 0.82rem; border-collapse: collapse;",
                     thead {
                         tr {
-                            th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "ID" }
-                            th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Type" }
-                            th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Detail" }
-                            th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Last synced" }
-                            th { style: "padding: 0.25rem; border-bottom: 1px solid var(--border-color);", "Actions" }
+                            th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_id") } }
+                            th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_type") } }
+                            th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_detail") } }
+                            th { style: "text-align: left; padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_last_synced") } }
+                            th { style: "padding: 0.25rem; border-bottom: 1px solid var(--border-color);", { t(language, "strategy_forms.portfolio.col_actions") } }
                         }
                     }
                     tbody {
                         for entry in rows.iter() {
-                            { source_row(entry.clone(), sources_json, status) }
+                            { source_row(language, entry.clone(), sources_json, status) }
                         }
                     }
                 }
@@ -1153,6 +1154,7 @@ fn render_portfolio_sources(
 }
 
 fn source_row(
+    language: Language,
     entry: serde_json::Value,
     sources_json: Signal<Option<String>>,
     status: Signal<Option<String>>,
@@ -1231,14 +1233,14 @@ fn source_row(
                     class: "btn btn-secondary",
                     style: "padding: 0.15rem 0.4rem; font-size: 0.78rem; margin-right: 0.25rem;",
                     onclick: on_sync,
-                    "Sync"
+                    { t(language, "strategy_forms.portfolio.btn_sync") }
                 }
                 button {
                     r#type: "button",
                     class: "btn btn-secondary",
                     style: "padding: 0.15rem 0.4rem; font-size: 0.78rem;",
                     onclick: on_delete,
-                    "Delete"
+                    { t(language, "strategy_forms.portfolio.btn_delete") }
                 }
             }
         }

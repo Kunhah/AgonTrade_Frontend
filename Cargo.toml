@@ -8,13 +8,20 @@ resolver = "2"
 # Workspace-scoped release profile applied to both the WASM (wasm-pack --release) and
 # backend builds.
 #
-# - `opt-level = "s"` optimizes for size. `"z"` shaves another ~3% but in practice the
-#   runtime cost on the post-download instantiate phase outweighs the bandwidth saved.
+# - `opt-level = "s"` here is the BACKEND default. The wasm build overrides to `"z"` (see the
+#   note below) — measured ~8% smaller brotli, and it does not slow in-browser instantiate
+#   (smaller code compiles faster). `"s"` stays for the backend, where exec speed matters more.
 # - `lto = "fat"` + `codegen-units = 1`: tightest output the compiler can produce.
 #
-# `panic` is left at the default ("unwind"). Cargo does not allow per-package overrides
-# of the panic strategy, so we cannot set `abort` for the WASM build alone — and setting
-# it workspace-wide would break tokio's per-task panic recovery in the backend.
+# `panic` is left at the default ("unwind") HERE because setting it workspace-wide would
+# break tokio's per-task panic recovery in the backend, and Cargo forbids per-package panic
+# overrides inside a `[profile]`. The WASM build instead gets `panic=abort` via a
+# per-invocation env override (`CARGO_PROFILE_RELEASE_PANIC=abort`) applied only to the
+# wasm-pack/cargo wasm32 build — see Dockerfile and scripts/build_web.sh. That strips the
+# unwinding machinery from the bundle (size win) without touching the backend. The same
+# wasm-only override mechanism also bumps `opt-level = "z"` for the wasm build (measured
+# ~8% smaller brotli than "s" on the current bundle — the earlier "z costs instantiate
+# time" note was wrong: smaller code compiles *faster* in-browser). The backend stays "s".
 [profile.release]
 opt-level = "s"
 lto = "fat"

@@ -314,8 +314,8 @@ pub fn SolanaDashboardPage(lang: Language) -> Element {
         style { dangerous_inner_html: "{PAGE_CSS}" }
         div { class: "sol-shell",
             nav { class: "sol-tabs", "aria-label": t(lang, "solana.nav.aria"),
-                Link { class: "sol-tab sol-tab-active", to: Route::SolanaDashboardRoute { lang }, "Solana" }
                 Link { class: "sol-tab", to: Route::EvmDashboardRoute { lang }, "EVM" }
+                Link { class: "sol-tab sol-tab-active", to: Route::SolanaDashboardRoute { lang }, "Solana" }
             }
             div {
                 h1 { class: "sol-h", { t(lang, "solana.page.title") } }
