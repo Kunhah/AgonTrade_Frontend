@@ -393,8 +393,11 @@ fn classify_auth_error(err: &str) -> &'static str {
 pub async fn confirm_handler(
     Path(token): Path<String>,
     Extension(auth_service): Extension<Arc<AuthService>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
 ) -> Result<Json<ConfirmationResponse>, (StatusCode, String)> {
-    match auth_service.confirm_user(&token).await {
+    let client_ip = Some(resolve_client_ip(&headers, addr).to_string());
+    match auth_service.confirm_user(&token, client_ip).await {
         Ok(resp) => Ok(Json(resp)),
         Err(err) => {
             IdentityApplication::auth_failure_delay().await;
@@ -534,10 +537,13 @@ pub async fn trial_activate_handler(
         Arc<crate::notification_service::NotificationService>,
     >,
     Extension(email_service): Extension<Arc<crate::email_service::EmailService>>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(payload): Json<TrialActivateRequest>,
 ) -> Result<Json<TrialActivateResponse>, (StatusCode, String)> {
     let email = payload.email.clone();
-    match auth_service.activate_free_trial(payload).await {
+    let client_ip = Some(resolve_client_ip(&headers, addr).to_string());
+    match auth_service.activate_free_trial(payload, client_ip).await {
         Ok(resp) => {
             let now = chrono::Utc::now();
             let month = format!("{:04}-{:02}", now.year(), now.month());

@@ -1,11 +1,10 @@
-// Live engine SLA panel.
+// Per-org SLA panel.
 //
-// `GET /api/sla` is system-wide (not per-org) so this panel mirrors what
-// any authenticated customer can read off the status page: the current
-// engine status, the timestamp of the last heartbeat, and uptime for
-// the standard windows (1h / 24h / 7d / 30d / 90d). The component
-// accepts `org_id` for parity with the other workspace panels but
-// doesn't use it.
+// `GET /api/orgs/{org_id}/sla` scopes the report to THIS workspace: the
+// shared engine uptime windows (the platform SLA every tenant runs on)
+// plus the org's own order activity — per-status counts and order-
+// resolution latency percentiles over the report window. This is the
+// monthly evidence an Enterprise SLA conversation references.
 
 use dioxus::prelude::*;
 use serde::Deserialize;
@@ -32,52 +31,75 @@ struct SlaReport {
     windows: Vec<WindowUptime>,
 }
 
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+struct OrgOrderStats {
+    total_orders: i64,
+    total_events: i64,
+    status_counts: Vec<(String, i64)>,
+    median_resolution_secs: Option<f64>,
+    p95_resolution_secs: Option<f64>,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq)]
+struct OrgSlaReport {
+    window_days: i64,
+    engine: SlaReport,
+    orders: OrgOrderStats,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum LoadState {
     Idle,
     Loading,
-    Loaded(SlaReport),
+    Loaded(OrgSlaReport),
     Error(String),
 }
 
 #[component]
 pub fn OrgSlaPanel(lang: Language, org_id: String) -> Element {
     let language = lang;
-    let _ = org_id; // accepted for consistency with sibling panels
     let mut state = use_signal(|| LoadState::Idle);
 
-    use_effect(move || {
-        let mut state = state;
-        #[cfg(target_arch = "wasm32")]
-        {
-            use wasm_bindgen_futures::spawn_local;
-            spawn_local(async move {
-                state.set(LoadState::Loading);
-                match fetch_sla().await {
-                    Ok(report) => state.set(LoadState::Loaded(report)),
-                    Err(e) => state.set(LoadState::Error(e)),
-                }
-            });
-        }
-        #[cfg(not(target_arch = "wasm32"))]
-        let _ = &mut state;
-    });
+    {
+        let org_id = org_id.clone();
+        use_effect(move || {
+            let org_id = org_id.clone();
+            let mut state = state;
+            #[cfg(target_arch = "wasm32")]
+            {
+                use wasm_bindgen_futures::spawn_local;
+                spawn_local(async move {
+                    state.set(LoadState::Loading);
+                    match fetch_sla(&org_id).await {
+                        Ok(report) => state.set(LoadState::Loaded(report)),
+                        Err(e) => state.set(LoadState::Error(e)),
+                    }
+                });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = (org_id, &mut state);
+        });
+    }
 
-    let reload = move |_| {
-        let mut state = state;
-        #[cfg(target_arch = "wasm32")]
-        {
-            use wasm_bindgen_futures::spawn_local;
-            spawn_local(async move {
-                state.set(LoadState::Loading);
-                match fetch_sla().await {
-                    Ok(report) => state.set(LoadState::Loaded(report)),
-                    Err(e) => state.set(LoadState::Error(e)),
-                }
-            });
+    let reload = {
+        let org_id = org_id.clone();
+        move |_| {
+            let org_id = org_id.clone();
+            let mut state = state;
+            #[cfg(target_arch = "wasm32")]
+            {
+                use wasm_bindgen_futures::spawn_local;
+                spawn_local(async move {
+                    state.set(LoadState::Loading);
+                    match fetch_sla(&org_id).await {
+                        Ok(report) => state.set(LoadState::Loaded(report)),
+                        Err(e) => state.set(LoadState::Error(e)),
+                    }
+                });
+            }
+            #[cfg(not(target_arch = "wasm32"))]
+            let _ = (org_id, &mut state);
         }
-        #[cfg(not(target_arch = "wasm32"))]
-        let _ = &mut state;
     };
 
     rsx! {
@@ -104,7 +126,10 @@ pub fn OrgSlaPanel(lang: Language, org_id: String) -> Element {
                 LoadState::Error(message) => rsx! {
                     div { class: "eq-form-error", "{message}" }
                 },
-                LoadState::Loaded(report) => {
+                LoadState::Loaded(org_report) => {
+                    let report = org_report.engine.clone();
+                    let orders = org_report.orders.clone();
+                    let window_days = org_report.window_days;
                     let (status_label, status_color) = status_chip(&report.current_status, language);
                     let target_pct = format!("{:.2}%", report.target * 100.0);
                     let last_hb = report
@@ -182,6 +207,38 @@ pub fn OrgSlaPanel(lang: Language, org_id: String) -> Element {
                                 }
                             }
                         }
+                        h4 { style: "margin: 0.75rem 0 0;", "This workspace's order activity ({window_days}d)" }
+                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 0.65rem;",
+                            div { class: "indicator",
+                                div { class: "indicator-label", "Orders" }
+                                div { class: "indicator-value", "{orders.total_orders}" }
+                            }
+                            div { class: "indicator",
+                                div { class: "indicator-label", "Order events" }
+                                div { class: "indicator-value", "{orders.total_events}" }
+                            }
+                            div { class: "indicator",
+                                div { class: "indicator-label", "Median resolution" }
+                                div { class: "indicator-value",
+                                    { orders.median_resolution_secs.map(|s| format!("{s:.1}s")).unwrap_or_else(|| "—".to_string()) }
+                                }
+                            }
+                            div { class: "indicator",
+                                div { class: "indicator-label", "p95 resolution" }
+                                div { class: "indicator-value",
+                                    { orders.p95_resolution_secs.map(|s| format!("{s:.1}s")).unwrap_or_else(|| "—".to_string()) }
+                                }
+                            }
+                        }
+                        if !orders.status_counts.is_empty() {
+                            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; font-size: 0.82rem;",
+                                for (status, count) in orders.status_counts.iter().take(8) {
+                                    span { style: "padding: 0.2rem 0.55rem; border-radius: 999px; border: 1px solid var(--border-color); color: var(--text-muted);",
+                                        "{status}: {count}"
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -211,12 +268,12 @@ fn short_datetime(raw: &str) -> String {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_sla() -> Result<SlaReport, String> {
-    rest_json::<SlaReport>("GET", "/api/sla", None).await
+async fn fetch_sla(org_id: &str) -> Result<OrgSlaReport, String> {
+    rest_json::<OrgSlaReport>("GET", &format!("/api/orgs/{}/sla", org_id), None).await
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn fetch_sla() -> Result<SlaReport, String> {
+async fn fetch_sla(_org_id: &str) -> Result<OrgSlaReport, String> {
     Err("REST requests are only supported in web builds.".into())
 }
 

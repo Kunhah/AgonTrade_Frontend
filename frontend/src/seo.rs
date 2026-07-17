@@ -163,6 +163,17 @@ pub fn blog_seo(lang: Language) -> SeoContent {
     }
 }
 
+pub fn news_seo(lang: Language) -> SeoContent {
+    SeoContent {
+        title: t(lang, "meta.news.title").to_string(),
+        description: t(lang, "meta.news.description").to_string(),
+        path: page_path(lang, "news"),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales("news"),
+    }
+}
+
 pub fn dashboard_seo(lang: Language) -> SeoContent {
     SeoContent {
         title: t(lang, "meta.dashboard.title").to_string(),

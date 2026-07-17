@@ -500,37 +500,6 @@ pub fn HomePage(lang: Language) -> Element {
     let price_detail = format_optional_price(
         bot_snapshot_value.price.or(chart_stats_value.last_price),
     );
-    let volume_detail = format_optional_volume(
-        bot_snapshot_value.volume.or(chart_stats_value.last_volume),
-    );
-    let rsi_detail =
-        format_optional_metric(bot_snapshot_value.rsi.or(chart_stats_value.rsi), 2);
-    let macd_detail = format_optional_signed_metric(
-        bot_snapshot_value.macd.or(chart_stats_value.macd),
-        4,
-    );
-    let ema_spread_detail = format_ema_spread(
-        bot_snapshot_value.ema_short.or(chart_stats_value.ema_short),
-        bot_snapshot_value.ema_long.or(chart_stats_value.ema_long),
-    );
-    let vwap_detail =
-        format_optional_price(bot_snapshot_value.vwap.or(chart_stats_value.vwap));
-    let bollinger_detail = format_bollinger_band(
-        bot_snapshot_value
-            .bollinger_lower
-            .or(chart_stats_value.bollinger_lower),
-        bot_snapshot_value
-            .bollinger_upper
-            .or(chart_stats_value.bollinger_upper),
-    );
-    let ichimoku_detail = {
-        let bot_bias = format_ichimoku_bias(&bot_snapshot_value.ichimoku);
-        if bot_bias == "Waiting" {
-            format_ma_bias(chart_stats_value.ma_fast, chart_stats_value.ma_slow)
-        } else {
-            bot_bias
-        }
-    };
     let last_trade_detail =
         format_last_trade(bot_snapshot_value.trade_type.clone(), bot_snapshot_value.trade_quantity, bot_snapshot_value.trade_price);
     let buy_strength_detail = match bot_snapshot_value.signals.buy_strength {
@@ -551,10 +520,15 @@ pub fn HomePage(lang: Language) -> Element {
         ("fas fa-cog", t(language, "home.feature.strategy_title"), t(language, "home.feature.strategy_desc")),
     ];
 
-    let mut billing_period = use_signal(|| BillingCycle::Monthly);
+    // Default to the "yearly, paid per month" cycle so the lower per-month price leads.
+    // The pay-once "yearly upfront" option is hidden on the landing page (shown only when a
+    // reseller offer that is billed annually is active — see the selector below).
+    let mut billing_period = use_signal(|| BillingCycle::AnnualInstallments);
     let mut selected_payment = use_signal(|| "stripe".to_string());
     let selected_plan = use_signal(|| None::<SelectedPlan>);
     let mut coupon_code = use_signal(String::new);
+    let mut checkout_pending = use_signal(|| false);
+    let mut checkout_error = use_signal(|| None::<String>);
     let reseller_token = use_signal(reseller_token_from_query);
     let reseller_offer = use_signal(|| Option::<ResellerOffer>::None);
     let reseller_error = use_signal(|| Option::<String>::None);
@@ -584,15 +558,21 @@ pub fn HomePage(lang: Language) -> Element {
             monthly_amount: "$0",
             monthly_value: Some(0.0),
             annual_amount: "$0",
+            annual_value: Some(0.0),
             period: t(language, "home.pricing.free.period"),
             yearly_hint: None,
             features: vec![
+                t(language, "home.pricing.features.trial_pro"),
                 t(language, "home.pricing.features.bot3"),
                 t(language, "home.pricing.features.sim10"),
                 t(language, "home.pricing.features.backtest10"),
+                t(language, "home.pricing.features.wf5"),
+                t(language, "home.pricing.features.sweep25"),
+                t(language, "home.pricing.features.exchange1"),
+                t(language, "home.pricing.features.datasets1"),
                 t(language, "home.pricing.features.volume10000"),
             ],
-            cta: t(language, "home.cta.start"),
+            cta: t(language, "home.pricing.cta.start_trial"),
             primary: false,
             featured: false,
             contact: false,
@@ -603,12 +583,17 @@ pub fn HomePage(lang: Language) -> Element {
             monthly_amount: "$14.70",
             monthly_value: Some(14.7),
             annual_amount: "$149.70",
+            annual_value: Some(149.7),
             period: t(language, "home.pricing.basic.period"),
             yearly_hint: Some("$12.48/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot6"),
                 t(language, "home.pricing.features.sim25"),
                 t(language, "home.pricing.features.backtest25"),
+                t(language, "home.pricing.features.wf6"),
+                t(language, "home.pricing.features.sweep60"),
+                t(language, "home.pricing.features.exchange2"),
+                t(language, "home.pricing.features.datasets3"),
                 t(language, "home.pricing.features.volume25000"),
             ],
             cta: t(language, "home.pricing.cta.get_started"),
@@ -622,12 +607,17 @@ pub fn HomePage(lang: Language) -> Element {
             monthly_amount: "$34.70",
             monthly_value: Some(34.7),
             annual_amount: "$349.70",
+            annual_value: Some(349.7),
             period: t(language, "home.pricing.pro.period"),
             yearly_hint: Some("$29.14/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot15"),
                 t(language, "home.pricing.features.sim100"),
                 t(language, "home.pricing.features.backtest100"),
+                t(language, "home.pricing.features.wf8"),
+                t(language, "home.pricing.features.sweep200"),
+                t(language, "home.pricing.features.exchange3"),
+                t(language, "home.pricing.features.datasets10"),
                 t(language, "home.pricing.features.volume100000"),
             ],
             cta: t(language, "home.pricing.cta.get_started"),
@@ -640,13 +630,18 @@ pub fn HomePage(lang: Language) -> Element {
             tier: t(language, "home.pricing.advanced.tier"),
             monthly_amount: "$69.70",
             monthly_value: Some(69.7),
-            annual_amount: "$699.70",
+            annual_amount: "$709.70",
+            annual_value: Some(709.7),
             period: t(language, "home.pricing.advanced.period"),
-            yearly_hint: Some("$58.31/mo billed annually"),
+            yearly_hint: Some("$59.14/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot40"),
                 t(language, "home.pricing.features.sim250"),
                 t(language, "home.pricing.features.backtest250"),
+                t(language, "home.pricing.features.wf10"),
+                t(language, "home.pricing.features.sweep600"),
+                t(language, "home.pricing.features.exchange5"),
+                t(language, "home.pricing.features.datasets20"),
                 t(language, "home.pricing.features.volume250000"),
             ],
             cta: t(language, "home.pricing.cta.get_started"),
@@ -660,12 +655,17 @@ pub fn HomePage(lang: Language) -> Element {
             monthly_amount: "$99.70",
             monthly_value: Some(99.7),
             annual_amount: "$999.70",
+            annual_value: Some(999.7),
             period: t(language, "home.pricing.vip.period"),
             yearly_hint: Some("$83.31/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.bot75"),
                 t(language, "home.pricing.features.sim1000"),
                 t(language, "home.pricing.features.backtest1000"),
+                t(language, "home.pricing.features.wf12"),
+                t(language, "home.pricing.features.sweep1500"),
+                t(language, "home.pricing.features.exchange8"),
+                t(language, "home.pricing.features.datasets20"),
                 t(language, "home.pricing.features.volume750000"),
             ],
             cta: t(language, "home.pricing.cta.get_started"),
@@ -678,9 +678,10 @@ pub fn HomePage(lang: Language) -> Element {
             tier: t(language, "home.pricing.fund.tier"),
             monthly_amount: "$169.70",
             monthly_value: Some(169.7),
-            annual_amount: "$1,730.94",
+            annual_amount: "$1,729.70",
+            annual_value: Some(1729.7),
             period: t(language, "home.pricing.fund.period"),
-            yearly_hint: Some("$144.25/mo billed annually"),
+            yearly_hint: Some("$144.14/mo billed annually"),
             features: vec![
                 t(language, "home.pricing.features.unlimited"),
                 t(language, "home.pricing.features.sim1000"),
@@ -698,6 +699,7 @@ pub fn HomePage(lang: Language) -> Element {
             monthly_amount: t(language, "home.pricing.enterprise.amount"),
             monthly_value: None,
             annual_amount: t(language, "home.pricing.enterprise.amount"),
+            annual_value: None,
             period: t(language, "home.pricing.enterprise.period"),
             yearly_hint: None,
             features: vec![
@@ -727,24 +729,28 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_amount = "R$ 39,70";
                     plan.monthly_value = Some(39.7);
                     plan.annual_amount = "R$ 399,70";
+                    plan.annual_value = Some(399.7);
                     plan.yearly_hint = Some("R$ 33,31/mês cobrado anualmente");
                 }
                 "pro" => {
                     plan.monthly_amount = "R$ 94,70";
                     plan.monthly_value = Some(94.7);
                     plan.annual_amount = "R$ 969,70";
+                    plan.annual_value = Some(969.7);
                     plan.yearly_hint = Some("R$ 80,81/mês cobrado anualmente");
                 }
                 "advanced" => {
                     plan.monthly_amount = "R$ 189,70";
                     plan.monthly_value = Some(189.7);
                     plan.annual_amount = "R$ 1.929,70";
+                    plan.annual_value = Some(1929.7);
                     plan.yearly_hint = Some("R$ 160,81/mês cobrado anualmente");
                 }
                 "vip" => {
                     plan.monthly_amount = "R$ 269,70";
                     plan.monthly_value = Some(269.7);
                     plan.annual_amount = "R$ 2.749,70";
+                    plan.annual_value = Some(2749.7);
                     plan.yearly_hint = Some("R$ 229,14/mês cobrado anualmente");
                 }
                 _ => {}
@@ -757,24 +763,28 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_amount = "MX$ 169";
                     plan.monthly_value = Some(169.0);
                     plan.annual_amount = "MX$ 1,699";
+                    plan.annual_value = Some(1699.0);
                     plan.yearly_hint = Some("MX$ 142/mo billed annually");
                 }
                 "pro" => {
                     plan.monthly_amount = "MX$ 389";
                     plan.monthly_value = Some(389.0);
                     plan.annual_amount = "MX$ 3,899";
+                    plan.annual_value = Some(3899.0);
                     plan.yearly_hint = Some("MX$ 325/mo billed annually");
                 }
                 "advanced" => {
                     plan.monthly_amount = "MX$ 779";
                     plan.monthly_value = Some(779.0);
                     plan.annual_amount = "MX$ 7,899";
+                    plan.annual_value = Some(7899.0);
                     plan.yearly_hint = Some("MX$ 658/mo billed annually");
                 }
                 "vip" => {
                     plan.monthly_amount = "MX$ 1,109";
                     plan.monthly_value = Some(1109.0);
                     plan.annual_amount = "MX$ 11,299";
+                    plan.annual_value = Some(11299.0);
                     plan.yearly_hint = Some("MX$ 942/mo billed annually");
                 }
                 _ => {}
@@ -787,24 +797,28 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_amount = "COP$ 27.900";
                     plan.monthly_value = Some(27_900.0);
                     plan.annual_amount = "COP$ 283.900";
+                    plan.annual_value = Some(283900.0);
                     plan.yearly_hint = Some("COP$ 23.658/mes cobrado anualmente");
                 }
                 "pro" => {
                     plan.monthly_amount = "COP$ 63.900";
                     plan.monthly_value = Some(63_900.0);
                     plan.annual_amount = "COP$ 649.900";
+                    plan.annual_value = Some(649900.0);
                     plan.yearly_hint = Some("COP$ 54.158/mes cobrado anualmente");
                 }
                 "advanced" => {
                     plan.monthly_amount = "COP$ 128.900";
                     plan.monthly_value = Some(128_900.0);
                     plan.annual_amount = "COP$ 1.313.900";
+                    plan.annual_value = Some(1313900.0);
                     plan.yearly_hint = Some("COP$ 109.492/mes cobrado anualmente");
                 }
                 "vip" => {
                     plan.monthly_amount = "COP$ 183.900";
                     plan.monthly_value = Some(183_900.0);
                     plan.annual_amount = "COP$ 1.875.900";
+                    plan.annual_value = Some(1875900.0);
                     plan.yearly_hint = Some("COP$ 156.325/mes cobrado anualmente");
                 }
                 _ => {}
@@ -817,24 +831,28 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_amount = "CLP$ 8.990";
                     plan.monthly_value = Some(8_990.0);
                     plan.annual_amount = "CLP$ 90.990";
+                    plan.annual_value = Some(90990.0);
                     plan.yearly_hint = Some("CLP$ 7.583/mes cobrado anualmente");
                 }
                 "pro" => {
                     plan.monthly_amount = "CLP$ 21.490";
                     plan.monthly_value = Some(21_490.0);
                     plan.annual_amount = "CLP$ 218.990";
+                    plan.annual_value = Some(218990.0);
                     plan.yearly_hint = Some("CLP$ 18.249/mes cobrado anualmente");
                 }
                 "advanced" => {
                     plan.monthly_amount = "CLP$ 42.990";
                     plan.monthly_value = Some(42_990.0);
                     plan.annual_amount = "CLP$ 437.990";
+                    plan.annual_value = Some(437990.0);
                     plan.yearly_hint = Some("CLP$ 36.499/mes cobrado anualmente");
                 }
                 "vip" => {
                     plan.monthly_amount = "CLP$ 61.490";
                     plan.monthly_value = Some(61_490.0);
                     plan.annual_amount = "CLP$ 626.990";
+                    plan.annual_value = Some(626990.0);
                     plan.yearly_hint = Some("CLP$ 52.249/mes cobrado anualmente");
                 }
                 _ => {}
@@ -847,24 +865,28 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_amount = "S/ 27.70";
                     plan.monthly_value = Some(27.7);
                     plan.annual_amount = "S/ 279.70";
+                    plan.annual_value = Some(279.7);
                     plan.yearly_hint = Some("S/ 23.31/mes cobrado anualmente");
                 }
                 "pro" => {
                     plan.monthly_amount = "S/ 64.70";
                     plan.monthly_value = Some(64.7);
                     plan.annual_amount = "S/ 659.70";
+                    plan.annual_value = Some(659.7);
                     plan.yearly_hint = Some("S/ 54.98/mes cobrado anualmente");
                 }
                 "advanced" => {
                     plan.monthly_amount = "S/ 129.70";
                     plan.monthly_value = Some(129.7);
                     plan.annual_amount = "S/ 1,319.70";
+                    plan.annual_value = Some(1319.7);
                     plan.yearly_hint = Some("S/ 109.98/mes cobrado anualmente");
                 }
                 "vip" => {
                     plan.monthly_amount = "S/ 189.70";
                     plan.monthly_value = Some(189.7);
                     plan.annual_amount = "S/ 1,929.70";
+                    plan.annual_value = Some(1929.7);
                     plan.yearly_hint = Some("S/ 160.81/mes cobrado anualmente");
                 }
                 _ => {}
@@ -877,24 +899,28 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_amount = "US$ 6.70";
                     plan.monthly_value = Some(6.7);
                     plan.annual_amount = "US$ 69.70";
+                    plan.annual_value = Some(69.7);
                     plan.yearly_hint = Some("US$ 5.81/mo billed annually");
                 }
                 "pro" => {
                     plan.monthly_amount = "US$ 15.70";
                     plan.monthly_value = Some(15.7);
                     plan.annual_amount = "US$ 159.70";
+                    plan.annual_value = Some(159.7);
                     plan.yearly_hint = Some("US$ 13.31/mo billed annually");
                 }
                 "advanced" => {
                     plan.monthly_amount = "US$ 31.70";
                     plan.monthly_value = Some(31.7);
                     plan.annual_amount = "US$ 319.70";
+                    plan.annual_value = Some(319.7);
                     plan.yearly_hint = Some("US$ 26.64/mo billed annually");
                 }
                 "vip" => {
                     plan.monthly_amount = "US$ 44.70";
                     plan.monthly_value = Some(44.7);
                     plan.annual_amount = "US$ 459.70";
+                    plan.annual_value = Some(459.7);
                     plan.yearly_hint = Some("US$ 38.31/mo billed annually");
                 }
                 _ => {}
@@ -907,24 +933,28 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_amount = "CA$ 19.70";
                     plan.monthly_value = Some(19.7);
                     plan.annual_amount = "CA$ 199.70";
+                    plan.annual_value = Some(199.7);
                     plan.yearly_hint = Some("CA$ 16.64/mo billed annually");
                 }
                 "pro" => {
                     plan.monthly_amount = "CA$ 47.70";
                     plan.monthly_value = Some(47.7);
                     plan.annual_amount = "CA$ 489.70";
+                    plan.annual_value = Some(489.7);
                     plan.yearly_hint = Some("CA$ 40.81/mo billed annually");
                 }
                 "advanced" => {
                     plan.monthly_amount = "CA$ 94.70";
                     plan.monthly_value = Some(94.7);
                     plan.annual_amount = "CA$ 969.70";
+                    plan.annual_value = Some(969.7);
                     plan.yearly_hint = Some("CA$ 80.81/mo billed annually");
                 }
                 "vip" => {
                     plan.monthly_amount = "CA$ 136.70";
                     plan.monthly_value = Some(136.7);
                     plan.annual_amount = "CA$ 1,389.70";
+                    plan.annual_value = Some(1389.7);
                     plan.yearly_hint = Some("CA$ 115.81/mo billed annually");
                 }
                 _ => {}
@@ -937,24 +967,28 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_amount = "€13,70";
                     plan.monthly_value = Some(13.7);
                     plan.annual_amount = "€139,70";
+                    plan.annual_value = Some(139.7);
                     plan.yearly_hint = Some("€11,64/mo billed annually");
                 }
                 "pro" => {
                     plan.monthly_amount = "€31,70";
                     plan.monthly_value = Some(31.7);
                     plan.annual_amount = "€319,70";
+                    plan.annual_value = Some(319.7);
                     plan.yearly_hint = Some("€26,64/mo billed annually");
                 }
                 "advanced" => {
                     plan.monthly_amount = "€63,70";
                     plan.monthly_value = Some(63.7);
                     plan.annual_amount = "€649,70";
+                    plan.annual_value = Some(649.7);
                     plan.yearly_hint = Some("€54,14/mo billed annually");
                 }
                 "vip" => {
                     plan.monthly_amount = "€91,70";
                     plan.monthly_value = Some(91.7);
                     plan.annual_amount = "€939,70";
+                    plan.annual_value = Some(939.7);
                     plan.yearly_hint = Some("€78,31/mo billed annually");
                 }
                 _ => {}
@@ -967,24 +1001,28 @@ pub fn HomePage(lang: Language) -> Element {
                     plan.monthly_amount = "A$ 21.70";
                     plan.monthly_value = Some(21.7);
                     plan.annual_amount = "A$ 219.70";
+                    plan.annual_value = Some(219.7);
                     plan.yearly_hint = Some("A$ 18.31/mo billed annually");
                 }
                 "pro" => {
                     plan.monthly_amount = "A$ 49.70";
                     plan.monthly_value = Some(49.7);
-                    plan.annual_amount = "A$ 499.70";
-                    plan.yearly_hint = Some("A$ 41.64/mo billed annually");
+                    plan.annual_amount = "A$ 509.70";
+                    plan.annual_value = Some(509.7);
+                    plan.yearly_hint = Some("A$ 42.48/mo billed annually");
                 }
                 "advanced" => {
                     plan.monthly_amount = "A$ 99.70";
                     plan.monthly_value = Some(99.7);
-                    plan.annual_amount = "A$ 999.70";
-                    plan.yearly_hint = Some("A$ 83.31/mo billed annually");
+                    plan.annual_amount = "A$ 1,019.70";
+                    plan.annual_value = Some(1019.7);
+                    plan.yearly_hint = Some("A$ 84.98/mo billed annually");
                 }
                 "vip" => {
                     plan.monthly_amount = "A$ 143.70";
                     plan.monthly_value = Some(143.7);
                     plan.annual_amount = "A$ 1,469.70";
+                    plan.annual_value = Some(1469.7);
                     plan.yearly_hint = Some("A$ 122.48/mo billed annually");
                 }
                 _ => {}
@@ -1106,16 +1144,26 @@ pub fn HomePage(lang: Language) -> Element {
                             p { class: "hero-description",
                                 { t(language, "home.hero.subtitle") }
                             }
-                            div { class: "d-flex flex-wrap gap-3 mb-4 hero-actions",
+                            div { class: "d-flex flex-wrap gap-3 mb-2 hero-actions",
                                 a { class: "btn btn-primary-custom mr-3 mb-2", href: "{register_href}", { t(language, "home.cta.start") } }
                                 a { class: "btn btn-outline-custom mb-2", href: "#features", { t(language, "home.cta.learn") } }
                             }
+                            p { class: "hero-cta-note", style: "color: rgba(176,198,187,0.72); font-size: 0.86rem; margin: 0 0 1.5rem;",
+                                { t(language, "home.cta.note") }
+                            }
                             div { class: "trust-badges",
-                                p { style: "color: rgba(255,255,255,0.5); font-size: 0.9rem; margin-bottom: 1rem;", { t(language, "home.trust.title") } }
-                                div { class: "d-flex align-items-center flex-wrap trust-badge-row",
-                                    for icon in ["fas fa-shield-alt", "fas fa-lock", "fas fa-chart-line", "fas fa-robot"] {
-                                        div { class: "trust-badge mr-4",
-                                            i { class: icon, style: "font-size: 2rem;" }
+                                p { style: "color: rgba(255,255,255,0.5); font-size: 0.78rem; letter-spacing: 0.14em; text-transform: uppercase; font-weight: 700; margin-bottom: 0.85rem;", { t(language, "home.trust.title") } }
+                                div { class: "d-flex align-items-center flex-wrap trust-chip-row", style: "gap: 0.5rem;",
+                                    for (icon, key) in [
+                                        ("fas fa-flask", "home.trust.chip_test"),
+                                        ("fas fa-bolt", "home.trust.chip_rust"),
+                                        ("fas fa-lock", "home.trust.chip_security"),
+                                        ("fas fa-exchange-alt", "home.trust.chip_exchanges"),
+                                    ] {
+                                        div { class: "trust-chip",
+                                            style: "display: inline-flex; align-items: center; gap: 0.45rem; padding: 0.42rem 0.72rem; border-radius: 999px; border: 1px solid rgba(211,223,236,0.1); background: rgba(255,255,255,0.03); color: rgba(206,220,229,0.9); font-size: 0.82rem; font-weight: 600;",
+                                            i { class: icon, style: "font-size: 0.9rem; color: var(--accent-green-light);" }
+                                            { t(language, key) }
                                         }
                                     }
                                 }
@@ -1148,9 +1196,8 @@ pub fn HomePage(lang: Language) -> Element {
                                         }
                                     }
                                 }
-                                div { style: "display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.45rem; margin-bottom: 0.55rem;",
+                                div { style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem; margin-bottom: 0.55rem;",
                                     { hero_stat_card("Price", price_detail, "Live bot feed") }
-                                    { hero_stat_card("Volume", volume_detail, "Current observed volume") }
                                     { hero_stat_card("Buy Strength", buy_strength_detail, "Signal engine") }
                                     { hero_stat_card("Sell Strength", sell_strength_detail, "Signal engine") }
                                 }
@@ -1175,51 +1222,11 @@ pub fn HomePage(lang: Language) -> Element {
                                         },
                                     }
                                 }
-                                div {
-                                    class: "home-param-panel",
-                                    // `min-height` reserves the panel's final dimensions while it
-                                    // is still waiting for the first bot snapshot. Without it, the
-                                    // panel grew when indicator values populated and pushed the
-                                    // rest of the hero down — a small but Lighthouse-visible CLS.
-                                    style: "display: grid; gap: 0.75rem; padding: 0.85rem; border-radius: 16px; border: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.015); margin-bottom: 0.55rem; min-height: 280px; contain: layout;",
-                                    div {
-                                        style: "color: rgba(189,202,216,0.72); font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 700;",
-                                        "Chart"
-                                    }
-                                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.45rem;",
-                                        { hero_indicator_card("Window", format_window_label(chart_stats.read().count), "Candles") }
-                                        { hero_indicator_card("Range", format_range_label(chart_stats.read().lowest, chart_stats.read().highest), "Low → High") }
-                                        { hero_indicator_card("MA 7", format_optional_metric(chart_stats.read().ma_fast, 4), "Fast moving average") }
-                                        { hero_indicator_card("MA 21", format_optional_metric(chart_stats.read().ma_slow, 4), "Slow moving average") }
-                                        { hero_indicator_card("Volume", format_optional_metric(chart_stats.read().last_volume, 2), "Latest candle") }
-                                        { hero_indicator_card("Span", format_span_label(chart_stats.read().time_start.as_deref(), chart_stats.read().time_end.as_deref()), "Time range") }
-                                    }
-                                    div {
-                                        style: "color: rgba(189,202,216,0.72); font-size: 0.68rem; letter-spacing: 0.06em; text-transform: uppercase; font-weight: 700;",
-                                        "Indicators"
-                                    }
-                                    div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 0.45rem;",
-                                        { hero_indicator_card("RSI", rsi_detail, "Momentum strength") }
-                                        { hero_indicator_card("MACD", macd_detail, "Trend acceleration") }
-                                        { hero_indicator_card("EMA Spread", ema_spread_detail, "Short vs long bias") }
-                                        { hero_indicator_card("VWAP", vwap_detail, "Execution baseline") }
-                                        { hero_indicator_card("Bollinger", bollinger_detail, "Volatility envelope") }
-                                        { hero_indicator_card("Ichimoku", ichimoku_detail, "Cloud structure") }
-                                    }
-                                }
                                 div { class: "hero-signal-stats", style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem;",
                                     if let Some(bot) = landing_bot.read().clone() {
                                         { hero_fact_block(HeroFact {
                                             title: "Bot",
                                             detail: bot.bot_name,
-                                        }) }
-                                        { hero_fact_block(HeroFact {
-                                            title: "Broker",
-                                            detail: bot.broker_label,
-                                        }) }
-                                        { hero_fact_block(HeroFact {
-                                            title: "Mode",
-                                            detail: bot.mode_label,
                                         }) }
                                         { hero_fact_block(HeroFact {
                                             title: "Trades / PnL",
@@ -1228,10 +1235,6 @@ pub fn HomePage(lang: Language) -> Element {
                                         { hero_fact_block(HeroFact {
                                             title: "Last Trade",
                                             detail: last_trade_detail,
-                                        }) }
-                                        { hero_fact_block(HeroFact {
-                                            title: "Default Boot",
-                                            detail: if bot.auto_started { "Auto-started at page load".to_string() } else { "Already running".to_string() },
                                         }) }
                                     } else {
                                         { hero_fact_block(HeroFact {
@@ -1404,6 +1407,7 @@ pub fn HomePage(lang: Language) -> Element {
                                 annual_upfront_label: t(language, "billing_cycle.annual_upfront"),
                                 annual_installments_label: t(language, "billing_cycle.annual_installments"),
                                 helper_text: Some(t(language, "billing_cycle.helper")),
+                                show_annual_upfront: reseller_offer.read().is_some(),
                             }
                         }
                     }
@@ -1463,7 +1467,13 @@ pub fn HomePage(lang: Language) -> Element {
                                 r#type: "button",
                                 class: "btn btn-primary-custom mt-3",
                                 style: "width: 100%; padding: 0.85rem; border-radius: 12px;",
+                                disabled: *checkout_pending.read(),
                                 onclick: move |_| {
+                                    if *checkout_pending.read() {
+                                        return;
+                                    }
+                                    checkout_pending.set(true);
+                                    checkout_error.set(None);
                                     #[cfg(target_arch = "wasm32")]
                                     {
                                         let billing_value = match current_billing {
@@ -1490,13 +1500,25 @@ pub fn HomePage(lang: Language) -> Element {
                                                 language.as_path(),
                                             )
                                             .await;
+                                            // On success the tab navigates to the gateway; on
+                                            // error we surface it and re-enable the button.
                                             if let Err(err) = result {
                                                 web_sys::console::error_1(&JsValue::from_str(&err));
+                                                checkout_error.set(Some(err));
                                             }
+                                            checkout_pending.set(false);
                                         });
                                     }
                                 },
-                                "Proceed to checkout"
+                                if *checkout_pending.read() {
+                                    i { class: "fas fa-circle-notch fa-spin", style: "margin-right: 0.5rem;" }
+                                    "Starting checkout…"
+                                } else {
+                                    "Proceed to checkout"
+                                }
+                            }
+                            if let Some(err) = checkout_error.read().clone() {
+                                p { style: "margin: 0.75rem 0 0; color: #ff8a8a; font-size: 0.85rem;", "{err}" }
                             }
                         }
                     }
@@ -1515,6 +1537,47 @@ pub fn HomePage(lang: Language) -> Element {
                             a { class: "btn btn-outline-custom btn-lg mb-2", href: format!("/{}/pricing", lang_path), { t(language, "home.cta.view_pricing") } }
                         }
                         p { style: "margin: 1.5rem 0 0; color: var(--text-muted); font-size: 0.85rem;", { t(language, "home.cta.note") } }
+                    }
+                }
+            }
+
+            // Talk to the founder
+            section { class: "eq-section eq-section--tight reveal-on-scroll",
+                div { class: "container",
+                    div { class: "founder-contact reveal-item",
+                        p { class: "eq-kicker eq-kicker--center", "Any doubts?" }
+                        h2 { class: "eq-display eq-display--lg", style: "margin-bottom: 0.75rem;",
+                            "Talk to the founder and developer"
+                        }
+                        p { class: "eq-lede", style: "margin: 0 auto 2rem;",
+                            "No sales team, no bots — reach me directly and I'll answer myself."
+                        }
+                        div { class: "founder-contact__links",
+                            a {
+                                class: "founder-contact__link",
+                                href: "https://wa.me/5548984256517",
+                                target: "_blank",
+                                rel: "noopener noreferrer",
+                                i { class: "fab fa-whatsapp" }
+                                span { class: "founder-contact__label", "WhatsApp" }
+                                span { class: "founder-contact__value", "+55 (48) 98425-6517" }
+                            }
+                            a {
+                                class: "founder-contact__link",
+                                href: "https://t.me/Kunhah127",
+                                target: "_blank",
+                                rel: "noopener noreferrer",
+                                i { class: "fab fa-telegram" }
+                                span { class: "founder-contact__label", "Telegram" }
+                                span { class: "founder-contact__value", "@Kunhah127" }
+                            }
+                            div {
+                                class: "founder-contact__link",
+                                i { class: "fab fa-discord" }
+                                span { class: "founder-contact__label", "Discord" }
+                                span { class: "founder-contact__value", "kunhah" }
+                            }
+                        }
                     }
                 }
             }
@@ -1567,7 +1630,7 @@ pub fn HomePage(lang: Language) -> Element {
                     hr { style: "border-color: rgba(255,255,255,0.1); margin: 3rem 0 2rem;" }
                     div { class: "row",
                         div { class: "col-md-6 text-center text-md-left",
-                            p { style: "color: rgba(255,255,255,0.5); margin: 0;", "© 2024 EpochalQuant Trading Platform. All rights reserved." }
+                            p { style: "color: rgba(255,255,255,0.5); margin: 0;", "© 2026 EpochalQuant Trading Platform. All rights reserved." }
                         }
                         div { class: "col-md-6 text-center text-md-right",
                             p { style: "color: rgba(255,255,255,0.5); margin: 0;",
@@ -1601,15 +1664,6 @@ fn hero_stat_card(title: &'static str, value: String, subtitle: &'static str) ->
     }
 }
 
-fn hero_indicator_card(title: &'static str, value: String, subtitle: &'static str) -> Element {
-    rsx! {
-        div { title: "{subtitle}", style: "min-width: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 0.4rem; padding: 0.38rem 0.5rem; border-radius: 9px; background: rgba(255,255,255,0.024); border: 1px solid rgba(255,255,255,0.045);",
-            span { style: "color: rgba(184,216,230,0.58); font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.06em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{title}" }
-            span { style: "color: #f6fffb; font-size: 0.76rem; font-weight: 750; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;", "{value}" }
-        }
-    }
-}
-
 #[derive(Clone)]
 struct PricingPlan {
     id: &'static str,
@@ -1617,6 +1671,12 @@ struct PricingPlan {
     monthly_amount: &'static str,
     monthly_value: Option<f64>,
     annual_amount: &'static str,
+    /// Numeric counterpart of `annual_amount` — the real yearly total we charge,
+    /// which is NOT `monthly_value * 12` (annual is discounted) nor a clean
+    /// multiple of the monthly price (the totals are charm-rounded, e.g. Pro is
+    /// $349.70, not $353.94). Every displayed yearly figure derives from this, so
+    /// it must stay equal to `annual_amount` and to the Stripe annual Price.
+    annual_value: Option<f64>,
     period: &'static str,
     yearly_hint: Option<&'static str>,
     features: Vec<&'static str>,
@@ -1639,8 +1699,6 @@ struct SelectedPlan {
     tier: String,
 }
 
-const ANNUAL_MONTHS_CHARGED: f64 = 10.0;
-
 fn display_amount(
     plan: &PricingPlan,
     billing_period: BillingCycle,
@@ -1649,30 +1707,32 @@ fn display_amount(
     match billing_period {
         BillingCycle::Monthly => (plan.monthly_amount.to_string(), "/mo"),
         BillingCycle::AnnualUpfront => (plan.annual_amount.to_string(), "/yr"),
-        BillingCycle::AnnualInstallments => {
-            if let Some(base) = plan.monthly_value {
-                let annual_total = base * ANNUAL_MONTHS_CHARGED;
-                let effective_monthly = annual_total / 12.0;
-                (format_region_amount(effective_monthly, pricing_region), "/mo")
-            } else {
-                (plan.monthly_amount.to_string(), "/mo")
-            }
-        }
+        // "Yearly, paid monthly" bills the real yearly total in 12 installments
+        // (backend: annual_installments divides the annual Stripe price by 12), so
+        // the headline must be annual_value / 12. Deriving it from the monthly
+        // price instead understates what we actually charge.
+        BillingCycle::AnnualInstallments => match plan.annual_value {
+            Some(annual_total) => (
+                format_region_amount(annual_total / 12.0, pricing_region),
+                "/mo",
+            ),
+            None => (plan.monthly_amount.to_string(), "/mo"),
+        },
     }
 }
 
+/// `(regular_yearly_total, savings, savings_pct)` for the annual cycles, or
+/// `None` when there is nothing meaningful to compare — free and contact-sales
+/// plans, where a "Save $0.00 (0.0%)" badge is just noise.
 fn annual_savings(plan: &PricingPlan) -> Option<(f64, f64, f64)> {
-    plan.monthly_value.map(|monthly| {
-        let regular_total = monthly * 12.0;
-        let annual_total = monthly * ANNUAL_MONTHS_CHARGED;
-        let savings = regular_total - annual_total;
-        let savings_pct = if regular_total > 0.0 {
-            (savings / regular_total) * 100.0
-        } else {
-            0.0
-        };
-        (regular_total, savings, savings_pct)
-    })
+    let monthly = plan.monthly_value?;
+    let annual_total = plan.annual_value?;
+    let regular_total = monthly * 12.0;
+    if regular_total <= 0.0 || annual_total >= regular_total {
+        return None;
+    }
+    let savings = regular_total - annual_total;
+    Some((regular_total, savings, (savings / regular_total) * 100.0))
 }
 
 fn pricing_card(
@@ -1726,7 +1786,9 @@ fn pricing_card(
                     }
                     p { style: "margin-top: 0.2rem; margin-bottom: 0.7rem; color: rgba(148,163,184,0.9); font-size: 0.88rem;",
                         if matches!(billing_period, BillingCycle::AnnualUpfront) {
-                            "Yearly upfront: 12 months for the price of 10."
+                            // The exact saving is on the badge above; the yearly totals are
+                            // charm-rounded to ~10.1 monthly payments, so don't claim a flat 10.
+                            "Yearly upfront: one charge for the whole year."
                         } else {
                             "Yearly monthly: same discounted yearly total, split across 12 monthly installments."
                         }
@@ -2251,18 +2313,6 @@ fn merge_bot_snapshots(current: BotRealtimeSnapshot, incoming: BotRealtimeSnapsh
     }
 }
 
-fn format_optional_metric(value: Option<f64>, precision: usize) -> String {
-    value
-        .map(|value| format!("{value:.precision$}", precision = precision))
-        .unwrap_or_else(|| "Waiting".to_string())
-}
-
-fn format_optional_signed_metric(value: Option<f64>, precision: usize) -> String {
-    value
-        .map(|value| format!("{value:+.precision$}", precision = precision))
-        .unwrap_or_else(|| "Waiting".to_string())
-}
-
 fn format_optional_price(value: Option<f64>) -> String {
     value
         .map(|value| {
@@ -2277,12 +2327,6 @@ fn format_optional_price(value: Option<f64>) -> String {
         .unwrap_or_else(|| "Waiting".to_string())
 }
 
-fn format_optional_volume(value: Option<f64>) -> String {
-    value
-        .map(format_compact_number)
-        .unwrap_or_else(|| "Waiting".to_string())
-}
-
 fn format_compact_number(value: f64) -> String {
     let abs = value.abs();
     if abs >= 1_000_000_000.0 {
@@ -2293,56 +2337,6 @@ fn format_compact_number(value: f64) -> String {
         format!("{:.2}K", value / 1_000.0)
     } else {
         format!("{value:.2}")
-    }
-}
-
-fn format_ema_spread(short: Option<f64>, long: Option<f64>) -> String {
-    match (short, long) {
-        (Some(short), Some(long)) if long != 0.0 => {
-            let pct = ((short - long) / long) * 100.0;
-            format!("{pct:+.2}%")
-        }
-        _ => "Waiting".to_string(),
-    }
-}
-
-fn format_window_label(count: usize) -> String {
-    if count == 0 {
-        "Waiting".to_string()
-    } else {
-        format!("{count} candles")
-    }
-}
-
-fn format_range_label(lowest: Option<f64>, highest: Option<f64>) -> String {
-    match (lowest, highest) {
-        (Some(lo), Some(hi)) => format!("{lo:.4} → {hi:.4}"),
-        _ => "Waiting".to_string(),
-    }
-}
-
-fn format_span_label(start: Option<&str>, end: Option<&str>) -> String {
-    match (start, end) {
-        (Some(s), Some(e)) if !s.is_empty() && !e.is_empty() => format!("{s} → {e}"),
-        _ => "Waiting".to_string(),
-    }
-}
-
-fn format_bollinger_band(lower: Option<f64>, upper: Option<f64>) -> String {
-    match (lower, upper) {
-        (Some(lower), Some(upper)) => format!("{} - {}", format_optional_price(Some(lower)), format_optional_price(Some(upper))),
-        _ => "Waiting".to_string(),
-    }
-}
-
-fn format_ichimoku_bias(snapshot: &crate::components::live_candle_graph::BotIchimokuSnapshot) -> String {
-    match (snapshot.tenkan_sen, snapshot.kijun_sen, snapshot.senkou_span_a, snapshot.senkou_span_b) {
-        (Some(tenkan), Some(kijun), Some(span_a), Some(span_b)) => {
-            let trend = if tenkan >= kijun { "Bullish" } else { "Bearish" };
-            let cloud = if span_a >= span_b { "green cloud" } else { "red cloud" };
-            format!("{trend} • {cloud}")
-        }
-        _ => "Waiting".to_string(),
     }
 }
 
@@ -2369,15 +2363,6 @@ fn format_rsi_sell_strength(rsi: Option<f64>) -> String {
             format!("{:.0}%", value * 100.0)
         }
         None => "Waiting".to_string(),
-    }
-}
-
-fn format_ma_bias(fast: Option<f64>, slow: Option<f64>) -> String {
-    match (fast, slow) {
-        (Some(f), Some(s)) if f > s => "Bullish (MA7 > MA21)".to_string(),
-        (Some(f), Some(s)) if f < s => "Bearish (MA7 < MA21)".to_string(),
-        (Some(_), Some(_)) => "Neutral".to_string(),
-        _ => "Waiting".to_string(),
     }
 }
 

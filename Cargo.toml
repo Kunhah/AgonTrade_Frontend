@@ -13,15 +13,13 @@ resolver = "2"
 #   (smaller code compiles faster). `"s"` stays for the backend, where exec speed matters more.
 # - `lto = "fat"` + `codegen-units = 1`: tightest output the compiler can produce.
 #
-# `panic` is left at the default ("unwind") HERE because setting it workspace-wide would
-# break tokio's per-task panic recovery in the backend, and Cargo forbids per-package panic
-# overrides inside a `[profile]`. The WASM build instead gets `panic=abort` via a
-# per-invocation env override (`CARGO_PROFILE_RELEASE_PANIC=abort`) applied only to the
-# wasm-pack/cargo wasm32 build — see Dockerfile and scripts/build_web.sh. That strips the
-# unwinding machinery from the bundle (size win) without touching the backend. The same
-# wasm-only override mechanism also bumps `opt-level = "z"` for the wasm build (measured
-# ~8% smaller brotli than "s" on the current bundle — the earlier "z costs instantiate
-# time" note was wrong: smaller code compiles *faster* in-browser). The backend stays "s".
+# `panic` stays at the default "unwind" for BOTH backend and wasm. panic=abort was tried on the
+# wasm build (via a per-invocation env override) and REVERTED: it turned any single panic (e.g.
+# the live chart indexing empty kline data) into a full wasm-instance abort that killed the whole
+# UI — blank graph, dead buttons. Under unwind a panic stays contained (logged, one render fails,
+# the app survives). Do NOT re-add `CARGO_PROFILE_RELEASE_PANIC=abort` anywhere. The wasm build
+# does still override `opt-level = "z"` (measured ~8% smaller brotli than "s", and smaller code
+# compiles *faster* in-browser) via env in the Dockerfile/build_web.sh. The backend stays "s".
 [profile.release]
 opt-level = "s"
 lto = "fat"

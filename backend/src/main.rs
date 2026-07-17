@@ -39,6 +39,7 @@ use uuid::Uuid;
 
 mod affiliate;
 mod affiliate_commissions;
+mod announcements;
 mod api_client;
 mod arbitrage_proxy;
 mod audit;
@@ -55,6 +56,8 @@ mod exchange_connect;
 mod binance_connect;
 #[allow(dead_code)]
 mod bitget_connect;
+mod blofin_connect;
+mod blofin_promo;
 #[allow(dead_code)]
 mod bybit_connect;
 #[allow(dead_code)]
@@ -74,6 +77,7 @@ mod business_metrics;
 mod contexts;
 mod coupons;
 mod crypto_payment;
+mod disposable_email;
 mod email_service;
 mod event_bus;
 mod grpc;
@@ -110,6 +114,7 @@ use api_client::{
     UpdateDCAStrategy, UpdateLimitOrder,
 };
 use auth::{AdminUserSyncPatch, AuthError, AuthService};
+use announcements::AnnouncementService;
 use blog::BlogService;
 use bot_user_sync::BotUserSyncService;
 use business_leads::BusinessLeadsService;
@@ -631,6 +636,11 @@ async fn main() {
             .await
             .expect("Failed to init blog service"),
     );
+    let announcement_service = Arc::new(
+        AnnouncementService::new_from_env()
+            .await
+            .expect("Failed to init announcement service"),
+    );
     let email_service = Arc::new(
         EmailService::new_from_env()
             .await
@@ -816,6 +826,24 @@ async fn main() {
                 .run_bot_event_worker(email_service.clone()),
         );
     }
+    // User-defined price alerts: poll the spot book and fire on crossings.
+    tokio::spawn(
+        notification_service
+            .clone()
+            .run_price_alert_worker(email_service.clone()),
+    );
+    // Scheduled daily/weekly performance report digests.
+    tokio::spawn(
+        notification_service
+            .clone()
+            .run_report_worker(email_service.clone()),
+    );
+    // Realized-equity drawdown / risk warnings.
+    tokio::spawn(
+        notification_service
+            .clone()
+            .run_drawdown_worker(email_service.clone()),
+    );
 
     // ServeDir points to the Dioxus build output folder.
     // Local builds write to EpochalQuant_Frontend/web-dist; Docker can override via WEB_DIST_DIR.
@@ -1138,6 +1166,18 @@ async fn main() {
         .route("/blog/posts/{slug}", put(blog::update_admin_post))
         .route("/blog/posts/{slug}", delete(blog::delete_admin_post))
         .route(
+            "/announcements",
+            get(announcements::list_admin_announcements),
+        )
+        .route(
+            "/announcements",
+            post(announcements::create_admin_announcement),
+        )
+        .route(
+            "/announcements/{slug}",
+            delete(announcements::delete_admin_announcement),
+        )
+        .route(
             "/newsletter/subscribers",
             get(email_service::list_newsletter_subscribers),
         )
@@ -1336,6 +1376,14 @@ async fn main() {
             post(identity_routes::trial_activate_handler),
         )
         .route(
+            "/api/promos/blofin/redeem",
+            post(blofin_promo::redeem_handler),
+        )
+        .route(
+            "/api/promos/blofin/status",
+            get(blofin_promo::status_handler),
+        )
+        .route(
             "/api/notifications/preferences",
             get(notification_service::preferences_handler)
                 .put(notification_service::preferences_update_handler),
@@ -1359,6 +1407,15 @@ async fn main() {
         .route(
             "/api/notifications/incidents",
             get(notification_service::incidents_handler),
+        )
+        .route(
+            "/api/notifications/price-alerts",
+            get(notification_service::price_alerts_list_handler)
+                .post(notification_service::price_alerts_create_handler),
+        )
+        .route(
+            "/api/notifications/price-alerts/{id}",
+            delete(notification_service::price_alerts_delete_handler),
         )
         .route("/api/bots", get(proxy_get_bots))
         .route("/api/bots", post(proxy_create_bot))
@@ -1408,6 +1465,47 @@ async fn main() {
         .route("/api/backtests/bot/{bot_id}", get(proxy_backtest_list_bot))
         // Walk-forward robustness analysis (rolling K-segment OOS test)
         .route("/api/walk-forward", post(proxy_walk_forward_create))
+        .route(
+            "/api/walk-forward/bot/{bot_id}",
+            get(proxy_walk_forward_list_bot),
+        )
+        // Unified research report: full validation battery + APPROVED /
+        // REJECTED / NEEDS_MORE_DATA decision, composed on the bot service.
+        .route("/api/research-report", post(proxy_research_report_create))
+        // Strategy entities: the research-lifecycle spine on the bot service
+        // (research → validated → paper → live → deprecated, server-enforced).
+        // Pure passthroughs — lifecycle rejections carry actionable JSON
+        // bodies that must reach the client verbatim.
+        .route(
+            "/api/strategies",
+            post(proxy_strategy_create).get(proxy_strategies_list),
+        )
+        .route(
+            "/api/strategies/{id}",
+            get(proxy_strategy_get).patch(proxy_strategy_update),
+        )
+        .route(
+            "/api/strategies/{id}/transition",
+            post(proxy_strategy_transition),
+        )
+        .route("/api/strategies/{id}/events", get(proxy_strategy_events))
+        .route("/api/strategies/{id}/runs", get(proxy_strategy_runs))
+        .route("/api/research-log", get(proxy_research_log))
+        // Research data layer: series catalog, IC feature screen, user datasets.
+        // Payloads stay serde_json::Value end-to-end (no typed FeatureSpec
+        // mirror here — same flatten-passthrough philosophy as bot configs).
+        .route("/api/research/catalog", get(proxy_research_catalog))
+        .route(
+            "/api/research/feature-screen",
+            post(proxy_research_feature_screen),
+        )
+        .route(
+            "/api/datasets",
+            post(proxy_dataset_upload)
+                .get(proxy_datasets_list)
+                .layer(axum::extract::DefaultBodyLimit::max(110_000_000)),
+        )
+        .route("/api/datasets/{id}", delete(proxy_dataset_delete))
         // Broker data
         .route("/api/brokers", get(proxy_brokers))
         .route(
@@ -1474,6 +1572,66 @@ async fn main() {
         .route(
             "/api/orgs/{org_id}/members/{member_id}",
             delete(proxy_remove_org_member),
+        )
+        // Enterprise / org: governance policy + four-eyes go-live approvals
+        .route(
+            "/api/orgs/{org_id}/policy",
+            get(proxy_get_org_policy).put(proxy_put_org_policy),
+        )
+        .route(
+            "/api/orgs/{org_id}/strategy-approvals",
+            get(proxy_list_strategy_approvals).post(proxy_create_strategy_approval),
+        )
+        // Org research workspace (team view with per-member attribution)
+        .route(
+            "/api/orgs/{org_id}/research-log",
+            get(proxy_org_research_log),
+        )
+        .route(
+            "/api/orgs/{org_id}/strategies",
+            get(proxy_org_strategies),
+        )
+        .route(
+            "/api/orgs/{org_id}/members/{owner_id}/strategies/{strategy_id}/runs",
+            get(proxy_org_member_strategy_runs),
+        )
+        .route("/api/orgs/{org_id}/datasets", get(proxy_org_datasets))
+        // Enterprise / org: audit export + tamper-evidence + per-org SLA
+        .route(
+            "/api/orgs/{org_id}/audit/export",
+            get(proxy_org_audit_export),
+        )
+        .route(
+            "/api/orgs/{org_id}/audit/verify-chain",
+            get(proxy_org_audit_verify_chain),
+        )
+        .route("/api/orgs/{org_id}/sla", get(proxy_org_sla))
+        // SCIM 2.0 provisioning passthrough (IdPs authenticate with an org
+        // API key; the bot enforces admin role + Enterprise tier).
+        .route(
+            "/api/orgs/{org_id}/scim/v2/Users",
+            get(proxy_scim_list).post(proxy_scim_create),
+        )
+        .route(
+            "/api/orgs/{org_id}/scim/v2/Users/{member_id}",
+            get(proxy_scim_get)
+                .patch(proxy_scim_patch)
+                .put(proxy_scim_patch)
+                .delete(proxy_scim_delete),
+        )
+        // Fund investor accounting
+        .route(
+            "/api/funds/{fund_id}/investors",
+            get(proxy_fund_investors),
+        )
+        .route(
+            "/api/funds/{fund_id}/accounts/{managed_account_id}/statement",
+            get(proxy_fund_statement),
+        )
+        // Client-deliverable research report artifact (HTML passthrough)
+        .route(
+            "/api/research-report/export",
+            get(proxy_research_report_export),
         )
         // Enterprise / org: branding (white-label)
         .route(
@@ -1668,6 +1826,18 @@ async fn main() {
         )
         .merge(billing_routes::public_routes())
         .route("/api/blog/posts", get(blog::list_public_posts))
+        .route(
+            "/api/announcements",
+            get(announcements::list_public_announcements),
+        )
+        .route(
+            "/api/announcements/banner",
+            get(announcements::active_banner),
+        )
+        .route(
+            "/api/announcements/latest",
+            get(announcements::latest_announcement),
+        )
         .nest(
             "/api/email",
             Router::new()
@@ -1770,6 +1940,7 @@ async fn main() {
         .layer(Extension(crypto_service))
         .layer(Extension(crypto_base_url))
         .layer(Extension(blog_service))
+        .layer(Extension(announcement_service))
         .layer(Extension(coupon_service))
         .layer(Extension(email_service))
         .layer(Extension(affiliate_service))
@@ -1803,7 +1974,7 @@ async fn main() {
             header::CONTENT_SECURITY_POLICY,
             HeaderValue::from_static(
                 "default-src 'self'; \
-                 script-src 'self' 'wasm-unsafe-eval' https://www.googletagmanager.com https://challenges.cloudflare.com; \
+                 script-src 'self' 'wasm-unsafe-eval' https://www.googletagmanager.com https://challenges.cloudflare.com https://static.cloudflareinsights.com; \
                  style-src 'self' 'unsafe-inline'; \
                  img-src 'self' data: https:; \
                  font-src 'self'; \
@@ -1811,7 +1982,7 @@ async fn main() {
                  wss://ws.kraken.com wss://ws-feed.exchange.coinbase.com wss://ws.bitstamp.net \
                  https://www.googletagmanager.com https://www.google-analytics.com \
                  https://*.google-analytics.com https://*.analytics.google.com \
-                 https://challenges.cloudflare.com; \
+                 https://challenges.cloudflare.com https://cloudflareinsights.com; \
                  object-src 'none'; \
                  base-uri 'self'; \
                  form-action 'self'; \
@@ -4686,12 +4857,43 @@ async fn proxy_delete_bot(
 
 async fn proxy_start_bot(
     Extension(api_client): Extension<Arc<ApiClient>>,
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(notification_service): Extension<Arc<NotificationService>>,
+    Extension(email_service): Extension<Arc<EmailService>>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
     match api_client.start_bot(&token, id).await {
-        Ok(response) => Ok(Json(response)),
+        Ok(response) => {
+            // Fire a bot-lifecycle "started" notification (best-effort — never
+            // block the control response on delivery). Identity + name/symbol are
+            // resolved the same way proxy_stop_bot does.
+            if let Ok(identity) = auth_service.get_user_identity(&token).await {
+                let bot_snapshot = api_client
+                    .get_json(&token, &format!("/api/bots/{id}"))
+                    .await
+                    .ok();
+                let bot_name = bot_snapshot
+                    .as_ref()
+                    .and_then(|value| value.get("name"))
+                    .and_then(|value| value.as_str());
+                let symbol = bot_snapshot
+                    .as_ref()
+                    .and_then(|value| value.get("symbol"))
+                    .and_then(|value| value.as_str());
+                let _ = notification_service
+                    .notify_bot_started(
+                        identity.user_id,
+                        id,
+                        bot_name,
+                        symbol,
+                        email_service.as_ref(),
+                    )
+                    .await;
+            }
+            Ok(Json(response))
+        }
         Err(_) => Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
@@ -5058,6 +5260,320 @@ async fn proxy_walk_forward_create(
     }
 }
 
+async fn proxy_walk_forward_list_bot(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(bot_id): Path<Uuid>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .get_json(&token, &format!("/api/walk-forward/bot/{bot_id}"))
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_walk_forward_list_bot", &e),
+    }
+}
+
+async fn proxy_research_report_create(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    tracing::info!(
+        bot_id = ?payload.get("bot_id"),
+        strategy_id = ?payload.get("strategy_id"),
+        "proxy_research_report_create: forwarding to bot service"
+    );
+    match api_client
+        .post_json(&token, "/api/research-report", &payload)
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_research_report_create", &e),
+    }
+}
+
+// --- Strategy entity proxies (research lifecycle spine) --------------------
+//
+// All passthroughs: the bot service is the source of truth for lifecycle
+// enforcement, and its rejection bodies (409 lifecycle_violation /
+// missing_validation_evidence) are actionable documents the client must see.
+
+async fn proxy_strategy_create(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client.post_json(&token, "/api/strategies", &payload).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_strategy_create", &e),
+    }
+}
+
+async fn proxy_strategies_list(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client.get_json(&token, "/api/strategies").await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_strategies_list", &e),
+    }
+}
+
+async fn proxy_strategy_get(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .get_json(&token, &format!("/api/strategies/{id}"))
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_strategy_get", &e),
+    }
+}
+
+async fn proxy_strategy_update(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .patch_json(&token, &format!("/api/strategies/{id}"), &payload)
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_strategy_update", &e),
+    }
+}
+
+async fn proxy_strategy_transition(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .post_json(&token, &format!("/api/strategies/{id}/transition"), &payload)
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_strategy_transition", &e),
+    }
+}
+
+async fn proxy_strategy_events(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .get_json(&token, &format!("/api/strategies/{id}/events"))
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_strategy_events", &e),
+    }
+}
+
+async fn proxy_research_log(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    let mut path = "/api/research-log".to_string();
+    let qs: Vec<String> = params
+        .iter()
+        .filter(|(k, _)| matches!(k.as_str(), "q" | "kind" | "verdict"))
+        .map(|(k, v)| format!("{k}={}", urlencoding::encode(v)))
+        .collect();
+    if !qs.is_empty() {
+        path = format!("{path}?{}", qs.join("&"));
+    }
+    match api_client.get_json(&token, &path).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_research_log", &e),
+    }
+}
+
+async fn proxy_strategy_runs(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .get_json(&token, &format!("/api/strategies/{id}/runs"))
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_strategy_runs", &e),
+    }
+}
+
+// --- Research data layer proxies ------------------------------------------
+
+async fn proxy_research_catalog(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    axum::extract::Query(params): axum::extract::Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    let symbol = params.get("symbol").cloned().unwrap_or_default();
+    if symbol.is_empty() || !symbol.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '-') {
+        return (StatusCode::BAD_REQUEST, "invalid symbol").into_response();
+    }
+    match api_client
+        .get_json(&token, &format!("/api/research/catalog?symbol={symbol}"))
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_research_catalog", &e),
+    }
+}
+
+async fn proxy_research_feature_screen(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    tracing::info!(
+        symbol = ?payload.get("symbol"),
+        timeframe = ?payload.get("timeframe"),
+        "proxy_research_feature_screen: forwarding to bot service"
+    );
+    match api_client
+        .post_json(&token, "/api/research/feature-screen", &payload)
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_research_feature_screen", &e),
+    }
+}
+
+/// CSV dataset upload: raw body straight through, metadata headers preserved.
+/// The bot service enforces per-tier row/byte caps; the gateway's body limit
+/// is only the transport ceiling.
+async fn proxy_dataset_upload(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    req: axum::extract::Request,
+) -> Response {
+    // Take the raw request so we can authenticate from the HEADERS before
+    // reading the body. With a `body: String` extractor, Axum buffers and
+    // UTF-8-validates the whole (up to 110 MB) payload BEFORE the handler runs
+    // — so an unauthenticated client could force the gateway to buffer 110 MB
+    // per request just to be told 401. A few concurrent such requests are a
+    // cheap memory-pressure DoS. Check the token first; only then read the body.
+    let (parts, body) = req.into_parts();
+    let headers = &parts.headers;
+    let token = match extract_auth_token(headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    let mut extra: Vec<(String, String)> = Vec::new();
+    for name in ["x-dataset-name", "x-dataset-slug", "x-dataset-mapping"] {
+        if let Some(v) = headers.get(name).and_then(|v| v.to_str().ok()) {
+            extra.push((name.to_string(), v.to_string()));
+        }
+    }
+    let bytes = match axum::body::to_bytes(body, 110_000_000).await {
+        Ok(b) => b,
+        Err(_) => {
+            return (StatusCode::PAYLOAD_TOO_LARGE, "Dataset upload too large.").into_response()
+        }
+    };
+    let body = match String::from_utf8(bytes.to_vec()) {
+        Ok(s) => s,
+        Err(_) => {
+            return (StatusCode::BAD_REQUEST, "Dataset must be UTF-8 text.").into_response()
+        }
+    };
+    match api_client.post_csv(&token, "/api/datasets", body, &extra).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_dataset_upload", &e),
+    }
+}
+
+async fn proxy_datasets_list(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client.get_json(&token, "/api/datasets").await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_datasets_list", &e),
+    }
+}
+
+async fn proxy_dataset_delete(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(id): Path<Uuid>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .delete_json(&token, &format!("/api/datasets/{id}"))
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_dataset_delete", &e),
+    }
+}
+
 async fn proxy_backtest_list_bot(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
@@ -5116,10 +5632,18 @@ async fn proxy_bot_decisions(
     Extension(api_client): Extension<Arc<ApiClient>>,
     headers: HeaderMap,
     Path(id): Path<Uuid>,
+    Query(query): Query<HashMap<String, String>>,
 ) -> Result<Json<Value>, StatusCode> {
     let token = extract_auth_token(&headers)?;
+    // Forward the caller's `limit` (validated integer, clamped) to the backend.
+    // Dropping the query string here made the backend always return its default
+    // page size regardless of what the chat bots requested.
+    let path = match query.get("limit").and_then(|v| v.parse::<u32>().ok()) {
+        Some(limit) => format!("/api/bots/{id}/decisions?limit={}", limit.clamp(1, 1000)),
+        None => format!("/api/bots/{id}/decisions"),
+    };
     api_client
-        .get_json(&token, &format!("/api/bots/{id}/decisions"))
+        .get_json(&token, &path)
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
@@ -5645,6 +6169,382 @@ async fn proxy_list_org_members(
         .await
         .map(Json)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_get_org_policy(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/orgs/{}/policy", org_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_put_org_policy(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    Json(payload): Json<Value>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .put_json(&token, &format!("/api/orgs/{}/policy", org_id), &payload)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_list_strategy_approvals(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let mut path = format!("/api/orgs/{}/strategy-approvals", org_id);
+    if let Some(strategy_id) = params.get("strategy_id") {
+        path = format!("{path}?strategy_id={}", urlencoding::encode(strategy_id));
+    }
+    api_client
+        .get_json(&token, &path)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_create_strategy_approval(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .post_json(&token, &format!("/api/orgs/{}/strategy-approvals", org_id), &payload)
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_create_strategy_approval", &e),
+    }
+}
+
+async fn proxy_org_research_log(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let mut path = format!("/api/orgs/{}/research-log", org_id);
+    let qs: Vec<String> = params
+        .iter()
+        .filter(|(k, _)| matches!(k.as_str(), "q" | "kind" | "verdict"))
+        .map(|(k, v)| format!("{k}={}", urlencoding::encode(v)))
+        .collect();
+    if !qs.is_empty() {
+        path = format!("{path}?{}", qs.join("&"));
+    }
+    api_client
+        .get_json(&token, &path)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_org_strategies(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/orgs/{}/strategies", org_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_org_member_strategy_runs(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, owner_id, strategy_id)): Path<(Uuid, Uuid, Uuid)>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(
+            &token,
+            &format!("/api/orgs/{}/members/{}/strategies/{}/runs", org_id, owner_id, strategy_id),
+        )
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_org_datasets(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/orgs/{}/datasets", org_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_org_audit_export(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    let qs: Vec<String> = params
+        .iter()
+        .filter(|(k, _)| matches!(k.as_str(), "format" | "limit"))
+        .map(|(k, v)| format!("{k}={}", urlencoding::encode(v)))
+        .collect();
+    let mut path = format!("/api/orgs/{}/audit/export", org_id);
+    if !qs.is_empty() {
+        path = format!("{path}?{}", qs.join("&"));
+    }
+    match api_client.get_text(&token, &path).await {
+        Ok((status, content_type, body)) => {
+            let status =
+                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            (
+                status,
+                [(axum::http::header::CONTENT_TYPE, content_type)],
+                body,
+            )
+                .into_response()
+        }
+        Err(e) => passthrough_upstream_error("proxy_org_audit_export", &e),
+    }
+}
+
+async fn proxy_org_audit_verify_chain(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/orgs/{}/audit/verify-chain", org_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_org_sla(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    let mut path = format!("/api/orgs/{}/sla", org_id);
+    if let Some(days) = params.get("days") {
+        path = format!("{path}?days={}", urlencoding::encode(days));
+    }
+    api_client
+        .get_json(&token, &path)
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+async fn proxy_scim_list(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    let qs: Vec<String> = params
+        .iter()
+        .filter(|(k, _)| matches!(k.as_str(), "filter" | "startIndex" | "count"))
+        .map(|(k, v)| format!("{k}={}", urlencoding::encode(v)))
+        .collect();
+    let mut path = format!("/api/orgs/{}/scim/v2/Users", org_id);
+    if !qs.is_empty() {
+        path = format!("{path}?{}", qs.join("&"));
+    }
+    match api_client.get_json(&token, &path).await {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_scim_list", &e),
+    }
+}
+
+async fn proxy_scim_create(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(org_id): Path<Uuid>,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .post_json(&token, &format!("/api/orgs/{}/scim/v2/Users", org_id), &payload)
+        .await
+    {
+        Ok(v) => (StatusCode::CREATED, Json(v)).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_scim_create", &e),
+    }
+}
+
+async fn proxy_scim_get(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, member_id)): Path<(Uuid, Uuid)>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .get_json(&token, &format!("/api/orgs/{}/scim/v2/Users/{}", org_id, member_id))
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_scim_get", &e),
+    }
+}
+
+async fn proxy_scim_patch(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, member_id)): Path<(Uuid, Uuid)>,
+    Json(payload): Json<Value>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .patch_json(
+            &token,
+            &format!("/api/orgs/{}/scim/v2/Users/{}", org_id, member_id),
+            &payload,
+        )
+        .await
+    {
+        Ok(v) => Json(v).into_response(),
+        Err(e) => passthrough_upstream_error("proxy_scim_patch", &e),
+    }
+}
+
+async fn proxy_scim_delete(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((org_id, member_id)): Path<(Uuid, Uuid)>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    match api_client
+        .delete_json(&token, &format!("/api/orgs/{}/scim/v2/Users/{}", org_id, member_id))
+        .await
+    {
+        Ok(_) => StatusCode::NO_CONTENT.into_response(),
+        Err(e) => passthrough_upstream_error("proxy_scim_delete", &e),
+    }
+}
+
+async fn proxy_fund_investors(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path(fund_id): Path<Uuid>,
+) -> Result<Json<Value>, StatusCode> {
+    let token = extract_auth_token(&headers)?;
+    api_client
+        .get_json(&token, &format!("/api/funds/{}/investors", fund_id))
+        .await
+        .map(Json)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+}
+
+/// Text passthrough so statement links can download CSV / open HTML directly.
+async fn proxy_fund_statement(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Path((fund_id, managed_account_id)): Path<(Uuid, Uuid)>,
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    let mut path = format!(
+        "/api/funds/{}/accounts/{}/statement",
+        fund_id, managed_account_id
+    );
+    if let Some(format) = params.get("format") {
+        path = format!("{path}?format={}", urlencoding::encode(format));
+    }
+    match api_client.get_text(&token, &path).await {
+        Ok((status, content_type, body)) => {
+            let status =
+                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            (
+                status,
+                [(axum::http::header::CONTENT_TYPE, content_type)],
+                body,
+            )
+                .into_response()
+        }
+        Err(e) => passthrough_upstream_error("proxy_fund_statement", &e),
+    }
+}
+
+/// HTML passthrough for the client-deliverable research report artifact. The
+/// bot renders the document; this proxy forwards status + content type
+/// verbatim so the browser can open it in a new tab (and print to PDF).
+async fn proxy_research_report_export(
+    Extension(api_client): Extension<Arc<ApiClient>>,
+    headers: HeaderMap,
+    Query(params): Query<std::collections::HashMap<String, String>>,
+) -> Response {
+    let token = match extract_auth_token(&headers) {
+        Ok(t) => t,
+        Err(s) => return s.into_response(),
+    };
+    let qs: Vec<String> = params
+        .iter()
+        .filter(|(k, _)| matches!(k.as_str(), "strategy_id" | "run_id" | "org_id" | "owner_id"))
+        .map(|(k, v)| format!("{k}={}", urlencoding::encode(v)))
+        .collect();
+    let path = format!("/api/research-report/export?{}", qs.join("&"));
+    match api_client.get_text(&token, &path).await {
+        Ok((status, content_type, body)) => {
+            let status =
+                StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+            (
+                status,
+                [(axum::http::header::CONTENT_TYPE, content_type)],
+                body,
+            )
+                .into_response()
+        }
+        Err(e) => passthrough_upstream_error("proxy_research_report_export", &e),
+    }
 }
 
 async fn proxy_add_org_member(

@@ -23,6 +23,8 @@ use crate::components::bot_form::{
     SupportedBrokerOption,
 };
 use crate::components::notification_bell::NotificationBell;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::components::whats_new_card::WhatsNewCard;
 use crate::components::risk_disclosure::RiskDisclosureBanner;
 use crate::components::strategy_presets::BuiltInStrategiesSection;
 use crate::pages::beginner_guide::BeginnerQuizPanel;
@@ -1075,6 +1077,120 @@ const DASHBOARD_CSS: &str = r#"
                         border: 0;
                         border-radius: 0;
                         overflow: hidden;
+                        min-width: 0;
+                    }
+
+                    /* ── Chart + breakdown row ─────────────────────────────── */
+                    .dex-chart-row {
+                        display: grid;
+                        grid-template-columns: minmax(0, 1fr) 272px;
+                        gap: 0.75rem;
+                        align-items: start;
+                        min-width: 0;
+                    }
+
+                    .dex-breakdown {
+                        display: flex;
+                        flex-direction: column;
+                        gap: 0.7rem;
+                        padding: 0.9rem 0.95rem;
+                        border-radius: 16px;
+                        background: linear-gradient(180deg, rgba(15, 23, 42, 0.72), rgba(15, 23, 42, 0.5));
+                        border: 1px solid rgba(255, 255, 255, 0.06);
+                        min-width: 0;
+                    }
+                    .dex-breakdown-head {
+                        display: flex;
+                        flex-direction: column;
+                        gap: 0.15rem;
+                    }
+                    .dex-breakdown-title {
+                        font-size: 0.82rem;
+                        font-weight: 700;
+                        color: var(--text-light, #f8fafc);
+                    }
+                    .dex-breakdown-scope {
+                        font-size: 0.68rem;
+                        letter-spacing: 0.05em;
+                        text-transform: uppercase;
+                        color: var(--text-muted, #94a3b8);
+                    }
+                    .dex-breakdown-empty {
+                        font-size: 0.76rem;
+                        color: var(--text-muted, #94a3b8);
+                        padding: 0.6rem 0;
+                    }
+
+                    /* Win/loss ratio meter. A 2px surface gap separates the two
+                       fills so they never read as one continuous bar. */
+                    .dex-meter {
+                        display: flex;
+                        gap: 2px;
+                        height: 10px;
+                        border-radius: 999px;
+                        overflow: hidden;
+                        background: rgba(148, 163, 184, 0.14);
+                    }
+                    .dex-meter-fill { height: 100%; }
+                    .dex-meter-fill.is-win  { background: #6ee7b7; }
+                    .dex-meter-fill.is-loss { background: #f43f5e; }
+
+                    .dex-breakdown-legend {
+                        display: flex;
+                        flex-direction: column;
+                        gap: 0.3rem;
+                    }
+                    .dex-legend-row {
+                        display: flex;
+                        align-items: center;
+                        gap: 0.45rem;
+                        font-size: 0.74rem;
+                    }
+                    .dex-legend-dot {
+                        width: 8px;
+                        height: 8px;
+                        border-radius: 50%;
+                        flex-shrink: 0;
+                    }
+                    .dex-legend-dot.is-win  { background: #6ee7b7; }
+                    .dex-legend-dot.is-loss { background: #f43f5e; }
+                    .dex-legend-lbl {
+                        color: var(--text-muted, #94a3b8);
+                        flex: 1;
+                        min-width: 0;
+                    }
+                    .dex-legend-val {
+                        color: var(--text-light, #f8fafc);
+                        font-weight: 600;
+                        font-variant-numeric: tabular-nums;
+                    }
+
+                    .dex-breakdown-table {
+                        display: flex;
+                        flex-direction: column;
+                        border-top: 1px solid rgba(255, 255, 255, 0.06);
+                    }
+                    .dex-bd-row {
+                        display: flex;
+                        align-items: center;
+                        justify-content: space-between;
+                        gap: 0.5rem;
+                        padding: 0.42rem 0;
+                        font-size: 0.74rem;
+                        border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+                    }
+                    .dex-bd-row:last-child { border-bottom: 0; }
+                    .dex-bd-key { color: var(--text-muted, #94a3b8); }
+                    .dex-bd-val {
+                        color: var(--text-light, #f8fafc);
+                        font-weight: 700;
+                        font-variant-numeric: tabular-nums;
+                    }
+                    .dex-bd-val.is-pos { color: #6ee7b7; }
+                    .dex-bd-val.is-neg { color: #f43f5e; }
+
+                    @media (max-width: 1200px) {
+                        .dex-chart-row { grid-template-columns: minmax(0, 1fr); }
                     }
 
                     .dex-indicator-strip {
@@ -2269,17 +2385,71 @@ const DASHBOARD_CSS: &str = r#"
 
                     .dex-cockpit-kpis {
                         display: grid;
-                        grid-template-columns: repeat(4, minmax(0, 1fr));
+                        grid-template-columns: repeat(6, minmax(0, 1fr));
+                        gap: 0.7rem;
+                    }
+                    /* Period filter row above the stat cards. */
+                    .dex-cockpit-toolbar {
+                        display: flex;
+                        align-items: center;
+                        flex-wrap: wrap;
                         gap: 0.6rem;
                     }
+                    .dex-toolbar-note {
+                        font-size: 0.72rem;
+                        color: var(--text-muted, #94a3b8);
+                    }
+                    .dex-kpi-period {
+                        display: inline-flex;
+                        gap: 2px;
+                        padding: 3px;
+                        border-radius: 10px;
+                        background: rgba(15, 23, 42, 0.6);
+                        border: 1px solid rgba(255, 255, 255, 0.06);
+                    }
+                    .dex-period-btn {
+                        appearance: none;
+                        border: 0;
+                        background: transparent;
+                        color: var(--text-muted, #94a3b8);
+                        font-size: 0.74rem;
+                        font-weight: 700;
+                        letter-spacing: 0.02em;
+                        padding: 0.3rem 0.66rem;
+                        border-radius: 7px;
+                        cursor: pointer;
+                        line-height: 1;
+                        transition: background 0.12s ease, color 0.12s ease;
+                    }
+                    .dex-period-btn:hover { color: #e2e8f0; }
+                    .dex-period-btn.active {
+                        background: rgba(16, 185, 129, 0.16);
+                        color: #6ee7b7;
+                    }
                     .dex-kpi {
+                        position: relative;
                         display: flex;
                         flex-direction: column;
-                        gap: 0.15rem;
-                        padding: 0.85rem 1rem;
-                        border-radius: 14px;
-                        background: rgba(15, 23, 42, 0.55);
+                        gap: 0.35rem;
+                        padding: 0.95rem 1.05rem;
+                        border-radius: 16px;
+                        background: linear-gradient(180deg, rgba(15, 23, 42, 0.72), rgba(15, 23, 42, 0.5));
                         border: 1px solid rgba(255, 255, 255, 0.06);
+                        overflow: hidden;
+                        transition: transform 0.12s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+                    }
+                    .dex-kpi::before {
+                        content: "";
+                        position: absolute;
+                        inset: 0 auto 0 0;
+                        width: 3px;
+                        background: linear-gradient(180deg, #34d399, #10b981);
+                        opacity: 0.55;
+                    }
+                    .dex-kpi:hover {
+                        transform: translateY(-2px);
+                        border-color: rgba(255, 255, 255, 0.14);
+                        box-shadow: 0 12px 26px rgba(0, 0, 0, 0.28);
                     }
                     .dex-kpi-label {
                         font-size: 0.72rem;
@@ -2296,9 +2466,51 @@ const DASHBOARD_CSS: &str = r#"
                     }
                     .dex-kpi-value.is-positive { color: #34d399; }
                     .dex-kpi-value.is-negative { color: #f87171; }
+                    .dex-kpi-trend {
+                        display: inline-flex;
+                        align-items: center;
+                        gap: 0.35rem;
+                        align-self: flex-start;
+                        padding: 0.18rem 0.5rem;
+                        border-radius: 999px;
+                        font-size: 0.72rem;
+                        font-weight: 600;
+                        letter-spacing: 0.01em;
+                        background: rgba(148, 163, 184, 0.12);
+                        color: #cbd5e1;
+                    }
+                    .dex-kpi--loading { gap: 0.5rem; }
+                    .dex-kpi-skel {
+                        display: block;
+                        background: linear-gradient(
+                            90deg,
+                            rgba(255, 255, 255, 0.03) 0%,
+                            rgba(255, 255, 255, 0.08) 50%,
+                            rgba(255, 255, 255, 0.03) 100%
+                        );
+                        background-size: 200% 100%;
+                        animation: dex-shimmer 1.4s ease-in-out infinite;
+                        border-radius: 7px;
+                    }
+                    .dex-kpi-skel--label { width: 55%; height: 0.7rem; }
+                    .dex-kpi-skel--value { width: 72%; height: 1.5rem; margin: 0.2rem 0; }
+                    .dex-kpi-skel--trend { width: 40%; height: 1rem; border-radius: 999px; }
+                    .dex-kpi-trend.up   { background: rgba(16, 185, 129, 0.14); color: #6ee7b7; }
+                    .dex-kpi-trend.down { background: rgba(248, 113, 113, 0.14); color: #fca5a5; }
+                    .dex-kpi-trend i { font-size: 0.66rem; }
                     .dex-kpi-meta {
                         font-size: 0.78rem;
                         color: var(--text-muted, #94a3b8);
+                    }
+                    /* Stat-card trend sparkline: sits flush at the card's foot,
+                       stretched to full width. Decorative reinforcement only —
+                       the value and trend pill above carry the actual reading. */
+                    .dex-kpi-spark {
+                        display: block;
+                        width: 100%;
+                        height: 26px;
+                        margin-top: auto;
+                        overflow: visible;
                     }
 
                     .dex-cockpit-actions {
@@ -2337,7 +2549,12 @@ const DASHBOARD_CSS: &str = r#"
                     }
                     .dex-cta--ghost { color: var(--text-muted, #94a3b8); }
 
-                    @media (max-width: 960px) {
+                    /* Six across only while each card still has room for a long
+                       currency value (e.g. +$125,245.30); 3×2 below that. */
+                    @media (max-width: 1440px) {
+                        .dex-cockpit-kpis { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+                    }
+                    @media (max-width: 780px) {
                         .dex-cockpit-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
                     }
                     @media (max-width: 560px) {
@@ -2346,6 +2563,8 @@ const DASHBOARD_CSS: &str = r#"
                         .dex-kpi { padding: 0.7rem 0.8rem; }
                         .dex-kpi-value { font-size: 1.3rem; }
                         .dex-cta { padding: 0.5rem 0.8rem; font-size: 0.82rem; }
+                        .dex-period-btn { padding: 0.26rem 0.5rem; font-size: 0.68rem; }
+                        .dex-toolbar-note { display: none; }
                     }
 "#;
 
@@ -2435,6 +2654,129 @@ struct Stats {
     active_bots: usize,
     total_profit: f64,
     win_rate: f64,
+}
+
+/// Account-wide activity summary from `GET /api/account/activity`: realized P&L
+/// bucketed by recency plus current open positions & their dollar exposure.
+/// Powers the cockpit's period-P&L toggle and open-positions card. Every field
+/// defaults so a partial/empty response never breaks the dashboard.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct AccountActivity {
+    #[serde(default)]
+    periods: ActivityPeriods,
+    /// Trailing 30 UTC days of realized activity, oldest first — the series
+    /// behind the stat-card sparklines.
+    #[serde(default)]
+    daily: Vec<DailyPoint>,
+    #[serde(default)]
+    open_positions: u32,
+    #[serde(default)]
+    exposure_usd: f64,
+}
+
+/// Realized totals for each window the P&L toggle offers.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct ActivityPeriods {
+    #[serde(default)]
+    today: PeriodStats,
+    #[serde(default)]
+    week: PeriodStats,
+    #[serde(default)]
+    month: PeriodStats,
+    #[serde(default)]
+    all: PeriodStats,
+}
+
+/// Realized-trade totals for one window, incl. the win/loss split that feeds
+/// the breakdown panel.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct PeriodStats {
+    #[serde(default)]
+    pnl: f64,
+    #[serde(default)]
+    trades: u32,
+    #[serde(default)]
+    wins: u32,
+    #[serde(default)]
+    losses: u32,
+    #[serde(default)]
+    avg_win: f64,
+    #[serde(default)]
+    avg_loss: f64,
+    /// `None` when there are no losing trades — profit factor is undefined, not
+    /// infinite, and the UI renders it as "--" rather than inventing a number.
+    #[serde(default)]
+    profit_factor: Option<f64>,
+    #[serde(default)]
+    win_rate: f64,
+}
+
+/// One UTC day of realized activity.
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+struct DailyPoint {
+    #[serde(default)]
+    pnl: f64,
+    /// Running cumulative P&L across the window — the equity-style sparkline.
+    #[serde(default)]
+    cum_pnl: f64,
+    #[serde(default)]
+    trades: u32,
+}
+
+impl AccountActivity {
+    /// Realized totals for a given period selection.
+    fn for_period(&self, period: PnlPeriod) -> &PeriodStats {
+        match period {
+            PnlPeriod::Today => &self.periods.today,
+            PnlPeriod::Week => &self.periods.week,
+            PnlPeriod::Month => &self.periods.month,
+            PnlPeriod::All => &self.periods.all,
+        }
+    }
+
+    /// Cumulative-P&L series for the equity sparkline on the P&L card.
+    fn cum_series(&self) -> Vec<f64> {
+        self.daily.iter().map(|d| d.cum_pnl).collect()
+    }
+
+    /// Per-day trade counts for the sparkline on the trades card.
+    fn trades_series(&self) -> Vec<f64> {
+        self.daily.iter().map(|d| d.trades as f64).collect()
+    }
+}
+
+/// Selected window for the cockpit's P&L KPI toggle.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum PnlPeriod {
+    Today,
+    Week,
+    Month,
+    All,
+}
+
+impl PnlPeriod {
+    const ALL: [PnlPeriod; 4] =
+        [PnlPeriod::Today, PnlPeriod::Week, PnlPeriod::Month, PnlPeriod::All];
+
+    /// i18n key for the toggle button label.
+    fn label_key(self) -> &'static str {
+        match self {
+            PnlPeriod::Today => "dashboard.cockpit.period.today",
+            PnlPeriod::Week => "dashboard.cockpit.period.week",
+            PnlPeriod::Month => "dashboard.cockpit.period.month",
+            PnlPeriod::All => "dashboard.cockpit.period.all",
+        }
+    }
+
+    /// i18n key for the KPI card sub-label (period-scoped realized trades).
+    fn meta_key(self) -> &'static str {
+        match self {
+            PnlPeriod::Today => "dashboard.cockpit.period.meta_today",
+            PnlPeriod::Week => "dashboard.cockpit.period.meta_week",
+            PnlPeriod::Month => "dashboard.cockpit.period.meta_month",
+            PnlPeriod::All => "dashboard.cockpit.period.meta_all",
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -2814,6 +3156,18 @@ struct WalkForwardCreatePayload {
     parameters: serde_json::Value,
 }
 
+/// Payload for the unified research report — the full validation battery
+/// (backtest + timing permutation + walk-forward + Monte Carlo) with an
+/// APPROVED / REJECTED / NEEDS_MORE_DATA decision.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+struct ResearchReportCreatePayload {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bot_id: Option<String>,
+    initial_balance: f64,
+    n_segments: u32,
+    parameters: serde_json::Value,
+}
+
 #[derive(Clone, Debug, Deserialize, PartialEq)]
 struct CredentialRow {
     credential_id: String,
@@ -2978,12 +3332,19 @@ pub fn DashboardPage(lang: Language) -> Element {
     let brokers = use_signal(Vec::<BrokerInfo>::new);
     let mut credentials = use_signal(Vec::<CredentialRow>::new);
     let stats = use_signal(Stats::default);
+    // False until the first account fetch resolves, so the KPI row shows a
+    // skeleton instead of an all-zero "wiped account" flash on first paint.
+    let stats_loaded = use_signal(|| false);
     let indicators = use_signal(Indicators::default);
     // Latest indicators keyed by bot id, so every bot card can show live
     // RSI/MACD/EMA/Signal without first being clicked. `indicators` above
     // stays the single-bot signal that feeds the expanded detail panel.
     let bot_indicators = use_signal(std::collections::HashMap::<String, Indicators>::new);
     let market_data = use_signal(MarketDataState::default);
+    // Account-wide activity summary (period P&L + open positions/exposure) that
+    // powers the cockpit cards, plus the currently-selected P&L window.
+    let mut activity = use_signal(AccountActivity::default);
+    let pnl_period = use_signal(|| PnlPeriod::Today);
     let trade_history = use_signal(Vec::<TradeHistoryItem>::new);
     // Decision journal for the selected bot — surfaced in the history tab so a
     // paper bot with zero fills still shows *why* it isn't trading (near misses).
@@ -3000,6 +3361,8 @@ pub fn DashboardPage(lang: Language) -> Element {
     // until the user clicks the card's "Actions" toggle; this holds the set of
     // bot ids whose action row is currently revealed.
     let expanded_actions = use_signal(std::collections::HashSet::<String>::new);
+    // Bot ids with an in-flight start/stop request, so the toggle can't be double-fired.
+    let toggling_bots = use_signal(std::collections::HashSet::<String>::new);
     // Per-bot research progress. When `Some((bot_id, kind))` the sidebar shows
     // a spinner inside that specific button and disables both research
     // buttons on the card. `saved_bot_research_status` carries the last
@@ -3111,6 +3474,9 @@ pub fn DashboardPage(lang: Language) -> Element {
     let mut sell_amount = use_signal(String::new);
     let buy_status = use_signal(|| Option::<String>::None);
     let sell_status = use_signal(|| Option::<String>::None);
+    // In-flight guards so a live manual order can't be double-submitted by rapid clicks.
+    let buy_busy = use_signal(|| false);
+    let sell_busy = use_signal(|| false);
     let mut ml_prediction = use_signal(|| Option::<f64>::None);
     let mut ml_signal = use_signal(|| Option::<i32>::None);
     let mut ml_threshold = use_signal(|| Option::<f64>::None);
@@ -3173,6 +3539,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                 brokers,
                 credentials,
                 stats,
+                stats_loaded,
                 selected_bot_id,
                 selected_copy_source_id,
                 credential_status,
@@ -3217,6 +3584,8 @@ pub fn DashboardPage(lang: Language) -> Element {
                     recent_invoices.set(load_recent_invoices());
 
                     stats.set(compute_stats(&bot_list));
+                    activity.set(fetch_account_activity().await.unwrap_or_default());
+                    stats_loaded.set(true);
                     let selected_id = selected_id.or_else(|| default_selected_bot_id(&bot_list));
                     selected_bot_id.set(selected_id.clone());
                     bots.set(bot_list);
@@ -3351,55 +3720,99 @@ pub fn DashboardPage(lang: Language) -> Element {
                 research_status.set(Some(format!("{} {}", t(language, "dashboard.status.loading_research_for"), bot.name)));
                 show_allowance.set(is_onchain_live_bot(&bot));
 
+                // These per-bot endpoints are all independent and individually
+                // cheap (single-partition reads). Awaiting them one after another
+                // made a bot's load time the *sum* of ~9 HTTP round-trips, which is
+                // why the history (trades/decisions/orders) felt slow — it waited
+                // behind indicators + market snapshot and blocked everything after.
+                // Fire each as its own task so they run concurrently instead.
+                let bot_id = bot.id.clone();
+                {
+                    let bot_id = bot_id.clone();
+                    spawn_local(async move {
+                        if let Ok(next) = fetch_bot_indicators(&bot_id).await {
+                            indicators.set(next);
+                        }
+                    });
+                }
                 spawn_local(async move {
-                    if let Ok(next) = fetch_bot_indicators(&bot.id).await {
-                        indicators.set(next);
-                    }
                     if let Ok(next) = fetch_bot_market_snapshot(&bot).await {
                         market_data.set(next);
                     }
-                    if let Ok(next) = fetch_trade_history(&bot.id).await {
-                        trade_history.set(next);
-                    } else {
-                        trade_history.set(Vec::new());
-                    }
-                    match fetch_bot_decisions(&bot.id).await {
-                        Ok(next) => bot_decisions.set(next),
-                        Err(_) => bot_decisions.set(Vec::new()),
-                    }
-                    match fetch_bot_order_events(&bot.id).await {
-                        Ok(next) => bot_order_events.set(next),
-                        Err(_) => bot_order_events.set(Vec::new()),
-                    }
-                    match fetch_bot_performance(&bot.id).await {
-                        Ok(next) => bot_performance.set(Some(next)),
-                        Err(_) => bot_performance.set(None),
-                    }
-                    match fetch_ml_status(&bot.id).await {
-                        Ok(next) => {
-                            ml_prediction.set(next.prediction);
-                            ml_threshold.set(next.threshold);
-                            ml_signal.set(next.signal);
-                            ml_status.set(Some(if next.ml_enabled {
-                                next.direction
-                                    .clone()
-                                    .map(|direction| format!("{direction} signal ready"))
-                                    .unwrap_or_else(|| t(language, "dashboard.status.ml_model_ready").to_string())
-                            } else {
-                                t(language, "dashboard.status.ml_disabled").to_string()
-                            }));
-                            ml_feedback.set(Some(next));
+                });
+                {
+                    let bot_id = bot_id.clone();
+                    spawn_local(async move {
+                        if let Ok(next) = fetch_trade_history(&bot_id).await {
+                            trade_history.set(next);
+                        } else {
+                            trade_history.set(Vec::new());
                         }
-                        Err(err) => {
-                            ml_status.set(Some(format!("ML status unavailable: {err}")));
-                            ml_feedback.set(None);
+                    });
+                }
+                {
+                    let bot_id = bot_id.clone();
+                    spawn_local(async move {
+                        match fetch_bot_decisions(&bot_id).await {
+                            Ok(next) => bot_decisions.set(next),
+                            Err(_) => bot_decisions.set(Vec::new()),
                         }
-                    }
-                    match fetch_bot_backtests(&bot.id).await {
-                        Ok(next) => backtests.set(next),
-                        Err(_) => backtests.set(Vec::new()),
-                    }
-                    match fetch_bot_simulations(&bot.id).await {
+                    });
+                }
+                {
+                    let bot_id = bot_id.clone();
+                    spawn_local(async move {
+                        match fetch_bot_order_events(&bot_id).await {
+                            Ok(next) => bot_order_events.set(next),
+                            Err(_) => bot_order_events.set(Vec::new()),
+                        }
+                    });
+                }
+                {
+                    let bot_id = bot_id.clone();
+                    spawn_local(async move {
+                        match fetch_bot_performance(&bot_id).await {
+                            Ok(next) => bot_performance.set(Some(next)),
+                            Err(_) => bot_performance.set(None),
+                        }
+                    });
+                }
+                {
+                    let bot_id = bot_id.clone();
+                    spawn_local(async move {
+                        match fetch_ml_status(&bot_id).await {
+                            Ok(next) => {
+                                ml_prediction.set(next.prediction);
+                                ml_threshold.set(next.threshold);
+                                ml_signal.set(next.signal);
+                                ml_status.set(Some(if next.ml_enabled {
+                                    next.direction
+                                        .clone()
+                                        .map(|direction| format!("{direction} signal ready"))
+                                        .unwrap_or_else(|| t(language, "dashboard.status.ml_model_ready").to_string())
+                                } else {
+                                    t(language, "dashboard.status.ml_disabled").to_string()
+                                }));
+                                ml_feedback.set(Some(next));
+                            }
+                            Err(err) => {
+                                ml_status.set(Some(format!("ML status unavailable: {err}")));
+                                ml_feedback.set(None);
+                            }
+                        }
+                    });
+                }
+                {
+                    let bot_id = bot_id.clone();
+                    spawn_local(async move {
+                        match fetch_bot_backtests(&bot_id).await {
+                            Ok(next) => backtests.set(next),
+                            Err(_) => backtests.set(Vec::new()),
+                        }
+                    });
+                }
+                spawn_local(async move {
+                    match fetch_bot_simulations(&bot_id).await {
                         Ok(next) => simulations.set(next),
                         Err(_) => simulations.set(Vec::new()),
                     }
@@ -3542,6 +3955,8 @@ pub fn DashboardPage(lang: Language) -> Element {
             ("kucoin", "KuCoin"),
             ("okx", "OKX"),
             ("bybit", "Bybit"),
+            ("bitget", "Bitget (USDT-M perps)"),
+            ("blofin", "BloFin (USDT-M perps)"),
             ("mexc", "MEXC"),
             ("coinex", "CoinEx"),
             ("coinw", "CoinW"),
@@ -4063,6 +4478,194 @@ pub fn DashboardPage(lang: Language) -> Element {
         }
     };
 
+    // Walk-forward runner for the Research tab. Same parameter assembly as
+    // the backtest/MC runners (advanced JSON wins, beginner form otherwise);
+    // the result lands in last_saved_research_result so the tab's result grid
+    // renders the full walk-forward card with verdict + significance.
+    let run_research_walk_forward = {
+        to_owned![
+            selected_bot,
+            research_symbol,
+            research_timeframe,
+            research_initial_balance,
+            research_max_candles,
+            research_threshold,
+            research_sensitivity_buy,
+            research_sensitivity_sell,
+            research_fee_bps,
+            research_slippage_bps,
+            research_iterations,
+            research_horizon_steps,
+            research_trades_per_step,
+            research_mode,
+            research_advanced_config,
+            research_status,
+            last_saved_research_result,
+            saved_bot_research_in_flight
+        ];
+        move |_: MouseEvent| {
+            let selected_bot = selected_bot.clone();
+            #[cfg(target_arch = "wasm32")]
+            spawn_local(async move {
+                let Some(bot) = selected_bot.as_ref() else {
+                    research_status.set(Some(t(language, "dashboard.research.select_bot_first").to_string()));
+                    return;
+                };
+                let parameters = if research_mode.read().as_str() == "advanced" {
+                    match serde_json::from_str::<serde_json::Value>(
+                        research_advanced_config.read().as_str(),
+                    ) {
+                        Ok(value) => value,
+                        Err(err) => {
+                            research_status
+                                .set(Some(format!("{} {err}", t(language, "dashboard.research.advanced_invalid"))));
+                            return;
+                        }
+                    }
+                } else {
+                    beginner_research_config(
+                        research_symbol.read().as_str(),
+                        research_timeframe.read().as_str(),
+                        optional_usize(research_max_candles.read().as_str()),
+                        optional_f64(research_initial_balance.read().as_str()).unwrap_or(10_000.0),
+                        optional_f64(research_threshold.read().as_str()).unwrap_or(0.95),
+                        optional_f64(research_sensitivity_buy.read().as_str()).unwrap_or(1.0),
+                        optional_f64(research_sensitivity_sell.read().as_str()).unwrap_or(1.0),
+                        optional_f64(research_fee_bps.read().as_str()).unwrap_or(6.0),
+                        optional_f64(research_slippage_bps.read().as_str()).unwrap_or(10.0),
+                        optional_usize(research_iterations.read().as_str()).unwrap_or(100),
+                        optional_usize(research_horizon_steps.read().as_str()).unwrap_or(288),
+                        optional_f64(research_trades_per_step.read().as_str()).unwrap_or(0.15),
+                    )
+                };
+                let initial_balance =
+                    optional_f64(research_initial_balance.read().as_str()).unwrap_or(10_000.0);
+                let payload = WalkForwardCreatePayload {
+                    bot_id: Some(bot.id.clone()),
+                    initial_balance,
+                    n_segments: 6,
+                    parameters,
+                };
+                saved_bot_research_in_flight
+                    .set(Some((bot.id.clone(), BotResearchKind::WalkForward)));
+                research_status.set(Some(
+                    "Running robustness test (6 contiguous segments)…".to_string(),
+                ));
+                match run_walk_forward_with_result(payload).await {
+                    Ok(value) => {
+                        let summary = value
+                            .get("summary")
+                            .and_then(|v| v.as_str())
+                            .map(str::to_string)
+                            .unwrap_or_else(|| "Robustness test complete.".to_string());
+                        research_status.set(Some(summary));
+                        last_saved_research_result.set(Some((
+                            bot.id.clone(),
+                            BotResearchKind::WalkForward,
+                            value,
+                        )));
+                    }
+                    Err(err) => research_status.set(Some(err)),
+                }
+                saved_bot_research_in_flight.set(None);
+            });
+        }
+    };
+
+    // Full research-report runner for the Research tab: the complete battery
+    // (backtest + causal permutation + walk-forward + Monte Carlo) with the
+    // APPROVED / REJECTED / NEEDS_MORE_DATA decision.
+    let run_research_report_tab = {
+        to_owned![
+            selected_bot,
+            research_symbol,
+            research_timeframe,
+            research_initial_balance,
+            research_max_candles,
+            research_threshold,
+            research_sensitivity_buy,
+            research_sensitivity_sell,
+            research_fee_bps,
+            research_slippage_bps,
+            research_iterations,
+            research_horizon_steps,
+            research_trades_per_step,
+            research_mode,
+            research_advanced_config,
+            research_status,
+            last_saved_research_result,
+            saved_bot_research_in_flight
+        ];
+        move |_: MouseEvent| {
+            let selected_bot = selected_bot.clone();
+            #[cfg(target_arch = "wasm32")]
+            spawn_local(async move {
+                let Some(bot) = selected_bot.as_ref() else {
+                    research_status.set(Some(t(language, "dashboard.research.select_bot_first").to_string()));
+                    return;
+                };
+                let parameters = if research_mode.read().as_str() == "advanced" {
+                    match serde_json::from_str::<serde_json::Value>(
+                        research_advanced_config.read().as_str(),
+                    ) {
+                        Ok(value) => value,
+                        Err(err) => {
+                            research_status
+                                .set(Some(format!("{} {err}", t(language, "dashboard.research.advanced_invalid"))));
+                            return;
+                        }
+                    }
+                } else {
+                    beginner_research_config(
+                        research_symbol.read().as_str(),
+                        research_timeframe.read().as_str(),
+                        optional_usize(research_max_candles.read().as_str()),
+                        optional_f64(research_initial_balance.read().as_str()).unwrap_or(10_000.0),
+                        optional_f64(research_threshold.read().as_str()).unwrap_or(0.95),
+                        optional_f64(research_sensitivity_buy.read().as_str()).unwrap_or(1.0),
+                        optional_f64(research_sensitivity_sell.read().as_str()).unwrap_or(1.0),
+                        optional_f64(research_fee_bps.read().as_str()).unwrap_or(6.0),
+                        optional_f64(research_slippage_bps.read().as_str()).unwrap_or(10.0),
+                        optional_usize(research_iterations.read().as_str()).unwrap_or(100),
+                        optional_usize(research_horizon_steps.read().as_str()).unwrap_or(288),
+                        optional_f64(research_trades_per_step.read().as_str()).unwrap_or(0.15),
+                    )
+                };
+                let initial_balance =
+                    optional_f64(research_initial_balance.read().as_str()).unwrap_or(10_000.0);
+                let payload = ResearchReportCreatePayload {
+                    bot_id: Some(bot.id.clone()),
+                    initial_balance,
+                    n_segments: 6,
+                    parameters,
+                };
+                saved_bot_research_in_flight
+                    .set(Some((bot.id.clone(), BotResearchKind::ResearchReport)));
+                research_status.set(Some(
+                    "Compiling research report (backtest, causal permutation, walk-forward, Monte Carlo)…"
+                        .to_string(),
+                ));
+                match run_research_report_with_result(payload).await {
+                    Ok(value) => {
+                        let verdict = value
+                            .get("decision")
+                            .and_then(|d| d.get("verdict"))
+                            .and_then(|v| v.as_str())
+                            .unwrap_or("complete");
+                        research_status.set(Some(format!("Research report: {verdict}")));
+                        last_saved_research_result.set(Some((
+                            bot.id.clone(),
+                            BotResearchKind::ResearchReport,
+                            value,
+                        )));
+                    }
+                    Err(err) => research_status.set(Some(err)),
+                }
+                saved_bot_research_in_flight.set(None);
+            });
+        }
+    };
+
     let bot_form_research = {
         to_owned![selected_bot, research_status, backtests, simulations];
         move |req: BotResearchRequest| {
@@ -4247,175 +4850,42 @@ pub fn DashboardPage(lang: Language) -> Element {
                                 }
                             }
                         }
+                        BotResearchKind::ResearchReport => {
+                            let payload = ResearchReportCreatePayload {
+                                bot_id: target_bot_id.clone(),
+                                initial_balance,
+                                n_segments: 6,
+                                parameters,
+                            };
+                            let running_msg =
+                                "Compiling research report (backtest, causal permutation, walk-forward, Monte Carlo)…"
+                                    .to_string();
+                            set_form_status.call((running_msg.clone(), StatusKind::Info));
+                            research_status.set(Some(running_msg));
+                            match run_research_report_with_result(payload).await {
+                                Ok(value) => {
+                                    let verdict = value
+                                        .get("decision")
+                                        .and_then(|d| d.get("verdict"))
+                                        .and_then(|v| v.as_str())
+                                        .unwrap_or("complete");
+                                    let summary = format!("Research report: {verdict}");
+                                    set_form_status.call((summary.clone(), StatusKind::Success));
+                                    set_form_result.call(value.clone());
+                                    research_status.set(Some(summary));
+                                }
+                                Err(err) => {
+                                    set_form_status.call((err.clone(), StatusKind::Error));
+                                    research_status.set(Some(err));
+                                }
+                            }
+                        }
                     }
                 });
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
                 let _ = req;
-            }
-        }
-    };
-
-    // Per-bot quick research handler. Fires on the Backtest / MC buttons in
-    // each bot card. The backend hydrates the runner config from the saved
-    // bot row when `parameters` is empty, so we only need to ship `bot_id`
-    // and an `initial_balance`. Result is stored against the bot and the
-    // dashboard's research lists are refreshed.
-    let run_saved_bot_research = {
-        to_owned![
-            research_status,
-            backtests,
-            simulations,
-            saved_bot_research_in_flight,
-            saved_bot_research_status,
-            last_saved_research_result,
-            selected_bot_id,
-            active_bot_tab
-        ];
-        move |args: (String, String, BotResearchKind)| {
-            let (bot_id, bot_name, kind) = args;
-            #[cfg(target_arch = "wasm32")]
-            {
-                // Ignore re-clicks while a run is in flight.
-                if saved_bot_research_in_flight.read().is_some() {
-                    return;
-                }
-                // Auto-select the bot and switch to its Research tab so the
-                // user is looking at the place where the new result will
-                // appear. Without this, clicking the button on a bot the
-                // user is NOT viewing produced silent no-feedback runs.
-                {
-                    let mut sel = selected_bot_id.clone();
-                    let mut tab = active_bot_tab.clone();
-                    sel.set(Some(bot_id.clone()));
-                    tab.set("research".to_string());
-                }
-                let mut research_status = research_status.clone();
-                let mut backtests = backtests.clone();
-                let mut simulations = simulations.clone();
-                let mut in_flight = saved_bot_research_in_flight.clone();
-                let mut status_banner = saved_bot_research_status.clone();
-                let mut rich_result = last_saved_research_result.clone();
-                // Clear the previous rich card while the new one is computed,
-                // so the user never sees a stale chart next to the spinner.
-                rich_result.set(None);
-                in_flight.set(Some((bot_id.clone(), kind.clone())));
-                let running_msg = match kind {
-                    BotResearchKind::Backtest => {
-                        format!("Running backtest on {bot_name}… (~5-30s)")
-                    }
-                    BotResearchKind::MonteCarlo => format!(
-                        "Running Monte Carlo on {bot_name}… (300 iterations, ~30-90s)"
-                    ),
-                    BotResearchKind::WalkForward => format!(
-                        "Running robustness test on {bot_name}… (6 segments, ~30-90s)"
-                    ),
-                };
-                status_banner.set(Some((running_msg.clone(), StatusKind::Info)));
-                research_status.set(Some(running_msg));
-                spawn_local(async move {
-                    let result_status = match kind {
-                        BotResearchKind::Backtest => {
-                            let payload = BacktestCreatePayload {
-                                bot_id: Some(bot_id.clone()),
-                                backtest_name: format!("{bot_name} backtest"),
-                                initial_balance: 10_000.0,
-                                start_date: chrono_today_offset_days(-365),
-                                end_date: chrono_today_offset_days(0),
-                                parameters: serde_json::json!({}),
-                            };
-                            match run_backtest_with_result(payload).await {
-                                Ok(value) => {
-                                    backtests.set(
-                                        fetch_bot_backtests(&bot_id).await.unwrap_or_default(),
-                                    );
-                                    simulations.set(
-                                        fetch_bot_simulations(&bot_id).await.unwrap_or_default(),
-                                    );
-                                    let summary = format_backtest_summary(&value, false);
-                                    research_status.set(Some(summary.clone()));
-                                    rich_result.set(Some((
-                                        bot_id.clone(),
-                                        BotResearchKind::Backtest,
-                                        value,
-                                    )));
-                                    (summary, StatusKind::Success)
-                                }
-                                Err(err) => {
-                                    research_status.set(Some(err.clone()));
-                                    (err, StatusKind::Error)
-                                }
-                            }
-                        }
-                        BotResearchKind::MonteCarlo => {
-                            let payload = MonteCarloCreatePayload {
-                                bot_id: Some(bot_id.clone()),
-                                simulation_name: format!("{bot_name} simulation"),
-                                iterations: 300,
-                                initial_balance: 10_000.0,
-                                parameters: serde_json::json!({}),
-                                mode: None,
-                            };
-                            match run_monte_carlo_with_result(payload).await {
-                                Ok(value) => {
-                                    backtests.set(
-                                        fetch_bot_backtests(&bot_id).await.unwrap_or_default(),
-                                    );
-                                    simulations.set(
-                                        fetch_bot_simulations(&bot_id).await.unwrap_or_default(),
-                                    );
-                                    let summary = format_monte_carlo_summary(&value, false);
-                                    research_status.set(Some(summary.clone()));
-                                    rich_result.set(Some((
-                                        bot_id.clone(),
-                                        BotResearchKind::MonteCarlo,
-                                        value,
-                                    )));
-                                    (summary, StatusKind::Success)
-                                }
-                                Err(err) => {
-                                    research_status.set(Some(err.clone()));
-                                    (err, StatusKind::Error)
-                                }
-                            }
-                        }
-                        BotResearchKind::WalkForward => {
-                            let payload = WalkForwardCreatePayload {
-                                bot_id: Some(bot_id.clone()),
-                                initial_balance: 10_000.0,
-                                n_segments: 6,
-                                parameters: serde_json::json!({}),
-                            };
-                            match run_walk_forward_with_result(payload).await {
-                                Ok(value) => {
-                                    let summary = value
-                                        .get("summary")
-                                        .and_then(|v| v.as_str())
-                                        .map(str::to_string)
-                                        .unwrap_or_else(|| "Robustness test complete.".to_string());
-                                    research_status.set(Some(summary.clone()));
-                                    rich_result.set(Some((
-                                        bot_id.clone(),
-                                        BotResearchKind::WalkForward,
-                                        value,
-                                    )));
-                                    (summary, StatusKind::Success)
-                                }
-                                Err(err) => {
-                                    research_status.set(Some(err.clone()));
-                                    (err, StatusKind::Error)
-                                }
-                            }
-                        }
-                    };
-                    status_banner.set(Some(result_status));
-                    in_flight.set(None);
-                });
-            }
-            #[cfg(not(target_arch = "wasm32"))]
-            {
-                let _ = (bot_id, bot_name, kind);
             }
         }
     };
@@ -4461,8 +4931,12 @@ pub fn DashboardPage(lang: Language) -> Element {
     };
 
     let on_toggle_bot = {
-        to_owned![bots, stats, selected_bot_id, show_allowance];
+        to_owned![bots, stats, selected_bot_id, show_allowance, toggling_bots];
         move |(bot_id, start): (String, bool)| {
+            // Ignore repeat clicks while this bot's start/stop is already in flight.
+            if toggling_bots.read().contains(&bot_id) {
+                return;
+            }
             #[cfg(target_arch = "wasm32")]
             {
                 console::log_1(&format!("Toggle bot {} to {}", bot_id, start).into());
@@ -4470,21 +4944,30 @@ pub fn DashboardPage(lang: Language) -> Element {
                 // the entire bot list (and every action button) while it's
                 // true, so the user feels like the page froze. Mutate the bot
                 // list in place when the request completes instead.
-                spawn_local(async move {
-                    let result = if start {
-                        grpc::start_bot(&bot_id).await
-                    } else {
-                        grpc::stop_bot(&bot_id).await
-                    };
-                    if let Err(err) = result {
-                        if start && looks_like_allowance_error(&err) {
-                            show_allowance.set(true);
+                spawn_local({
+                    to_owned![toggling_bots];
+                    async move {
+                        toggling_bots.with_mut(|set| {
+                            set.insert(bot_id.clone());
+                        });
+                        let result = if start {
+                            grpc::start_bot(&bot_id).await
+                        } else {
+                            grpc::stop_bot(&bot_id).await
+                        };
+                        if let Err(err) = result {
+                            if start && looks_like_allowance_error(&err) {
+                                show_allowance.set(true);
+                            }
                         }
+                        let bot_list = fetch_bots().await.unwrap_or_default();
+                        toggling_bots.with_mut(|set| {
+                            set.remove(&bot_id);
+                        });
+                        selected_bot_id.set(Some(bot_id));
+                        stats.set(compute_stats(&bot_list));
+                        bots.set(bot_list);
                     }
-                    let bot_list = fetch_bots().await.unwrap_or_default();
-                    selected_bot_id.set(Some(bot_id));
-                    stats.set(compute_stats(&bot_list));
-                    bots.set(bot_list);
                 });
             }
             #[cfg(not(target_arch = "wasm32"))]
@@ -5001,10 +5484,13 @@ pub fn DashboardPage(lang: Language) -> Element {
     };
 
     let execute_buy = {
-        to_owned![buy_amount, buy_status, selected_bot_id];
+        to_owned![buy_amount, buy_status, buy_busy, selected_bot_id];
         move |_| {
             #[cfg(target_arch = "wasm32")]
             console::log_1(&"Execute buy clicked".into());
+            if *buy_busy.read() {
+                return;
+            }
             let bot_id = selected_bot_id.read().clone().unwrap_or_default();
             let amount = buy_amount.read().trim().to_string();
             if bot_id.is_empty() {
@@ -5016,23 +5502,33 @@ pub fn DashboardPage(lang: Language) -> Element {
                 return;
             }
             buy_status.set(Some(format!("{} {} {}", t(language, "dashboard.trade.buy_submitted"), amount, t(language, "dashboard.trade.units"))));
+            buy_busy.set(true);
             #[cfg(target_arch = "wasm32")]
-            spawn_local(async move {
-                let body = format!(
-                    r#"{{"bot_id":"{}","side":"buy","quantity":"{}"}}"#,
-                    bot_id, amount
-                );
-                match grpc_text("POST", "/api/bots/manual-order", Some(body)).await {
-                    Ok(_) => buy_status.set(Some(format!("{} {} {}.", t(language, "dashboard.trade.buy_placed"), amount, t(language, "dashboard.trade.units")))),
-                    Err(err) => buy_status.set(Some(format!("{} {}", t(language, "dashboard.trade.buy_error"), err))),
+            spawn_local({
+                to_owned![buy_busy];
+                async move {
+                    let body = format!(
+                        r#"{{"bot_id":"{}","side":"buy","quantity":"{}"}}"#,
+                        bot_id, amount
+                    );
+                    match grpc_text("POST", "/api/bots/manual-order", Some(body)).await {
+                        Ok(_) => buy_status.set(Some(format!("{} {} {}.", t(language, "dashboard.trade.buy_placed"), amount, t(language, "dashboard.trade.units")))),
+                        Err(err) => buy_status.set(Some(format!("{} {}", t(language, "dashboard.trade.buy_error"), err))),
+                    }
+                    buy_busy.set(false);
                 }
             });
+            #[cfg(not(target_arch = "wasm32"))]
+            buy_busy.set(false);
         }
     };
 
     let execute_sell = {
-        to_owned![sell_amount, sell_status, selected_bot_id];
+        to_owned![sell_amount, sell_status, sell_busy, selected_bot_id];
         move |_| {
+            if *sell_busy.read() {
+                return;
+            }
             let bot_id = selected_bot_id.read().clone().unwrap_or_default();
             let amount = sell_amount.read().trim().to_string();
             if bot_id.is_empty() {
@@ -5044,17 +5540,24 @@ pub fn DashboardPage(lang: Language) -> Element {
                 return;
             }
             sell_status.set(Some(format!("{} {} {}", t(language, "dashboard.trade.sell_submitted"), amount, t(language, "dashboard.trade.units"))));
+            sell_busy.set(true);
             #[cfg(target_arch = "wasm32")]
-            spawn_local(async move {
-                let body = format!(
-                    r#"{{"bot_id":"{}","side":"sell","quantity":"{}"}}"#,
-                    bot_id, amount
-                );
-                match grpc_text("POST", "/api/bots/manual-order", Some(body)).await {
-                    Ok(_) => sell_status.set(Some(format!("{} {} {}.", t(language, "dashboard.trade.sell_placed"), amount, t(language, "dashboard.trade.units")))),
-                    Err(err) => sell_status.set(Some(format!("{} {}", t(language, "dashboard.trade.sell_error"), err))),
+            spawn_local({
+                to_owned![sell_busy];
+                async move {
+                    let body = format!(
+                        r#"{{"bot_id":"{}","side":"sell","quantity":"{}"}}"#,
+                        bot_id, amount
+                    );
+                    match grpc_text("POST", "/api/bots/manual-order", Some(body)).await {
+                        Ok(_) => sell_status.set(Some(format!("{} {} {}.", t(language, "dashboard.trade.sell_placed"), amount, t(language, "dashboard.trade.units")))),
+                        Err(err) => sell_status.set(Some(format!("{} {}", t(language, "dashboard.trade.sell_error"), err))),
+                    }
+                    sell_busy.set(false);
                 }
             });
+            #[cfg(not(target_arch = "wasm32"))]
+            sell_busy.set(false);
         }
     };
 
@@ -5101,6 +5604,9 @@ pub fn DashboardPage(lang: Language) -> Element {
     } else if workspace_key == "strategies" {
         rsx! {
             div {
+                // The user's own strategy entities — the lifecycle surface —
+                // above the validated catalog they can start from.
+                crate::components::my_strategies::MyStrategiesSection { lang: language }
                 div { class: "dex-section-title", style: "margin-bottom: 0.65rem;", { t(language, "dashboard.strategies.presets_title") } }
                 BuiltInStrategiesSection {
                     lang: language,
@@ -5206,6 +5712,12 @@ pub fn DashboardPage(lang: Language) -> Element {
                         class: if operation_key == "lifecycle" { "dex-subtab active" } else { "dex-subtab" },
                         onclick: move |_| active_operations.set("lifecycle".to_string()),
                         { t(language, "dashboard.operations.lifecycle") }
+                    }
+                    button {
+                        r#type: "button",
+                        class: if operation_key == "risk_mgmt" { "dex-subtab active" } else { "dex-subtab" },
+                        onclick: move |_| active_operations.set("risk_mgmt".to_string()),
+                        { t(language, "dashboard.operations.risk_mgmt") }
                     }
                     // Credentials moved to its own top-level "Brokers" workspace tab
                     // for discoverability — this sub-tab is intentionally gone.
@@ -5317,6 +5829,8 @@ pub fn DashboardPage(lang: Language) -> Element {
                             }
                         }
                     }
+                } else if operation_key == "risk_mgmt" {
+                    crate::components::risk_management_panel::RiskManagementPanel { lang: language }
                 } else if operation_key == "risk" && is_enterprise_user {
                     div { class: "dex-indicator-panel",
                         div { class: "dex-section-title", { t(language, "dashboard.risk_controls") } }
@@ -5421,7 +5935,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                         class: "dex-form-control",
                                         value: "{selected_broker}",
                                         onchange: move |evt| credential_broker.set(evt.value()),
-                                        option { value: "", { t(language, "dashboard.brokers.select_broker") } }
+                                        option { value: "", disabled: true, { t(language, "dashboard.brokers.select_broker") } }
                                         for opt in displayed_broker_options.iter() {
                                             option { value: "{opt.slug}", "{opt.label}" }
                                         }
@@ -5775,7 +6289,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                             class: "dex-form-control",
                                             value: "{rotate_credential_id.read()}",
                                             onchange: move |evt| rotate_credential_id.set(evt.value()),
-                                            option { value: "", { t(language, "dashboard.brokers.select_saved_key") } }
+                                            option { value: "", disabled: true, { t(language, "dashboard.brokers.select_saved_key") } }
                                             for cred in active_creds.iter() {
                                                 option { value: "{cred.credential_id}", "{cred.label} ({cred.broker})" }
                                             }
@@ -6056,6 +6570,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                         r#type: "button",
                                         class: if bot.is_active { "dex-bot-action-btn dex-bot-toggle stop" } else { "dex-bot-action-btn dex-bot-toggle start" },
                                         title: if bot.is_active { t(language, "dashboard.bot.toggle.stop") } else { t(language, "dashboard.bot.toggle.start") },
+                                        disabled: toggling_bots.read().contains(&bot.id),
                                         onclick: {
                                             let bot_id_toggle = bot.id.clone();
                                             let is_active = bot.is_active;
@@ -6064,7 +6579,7 @@ pub fn DashboardPage(lang: Language) -> Element {
                                                 on_toggle_bot((bot_id_toggle.clone(), !is_active));
                                             }
                                         },
-                                        i { class: if bot.is_active { "fas fa-stop" } else { "fas fa-play" } }
+                                        i { class: if toggling_bots.read().contains(&bot.id) { "fas fa-spinner fa-spin" } else if bot.is_active { "fas fa-stop" } else { "fas fa-play" } }
                                         span { { if bot.is_active { t(language, "dashboard.bot.toggle.stop") } else { t(language, "dashboard.bot.toggle.start") } } }
                                     }
                                     button {
@@ -6143,65 +6658,40 @@ pub fn DashboardPage(lang: Language) -> Element {
                                         i { class: "fas fa-store" }
                                         span { { t(language, "dashboard.bot.publish_marketplace") } }
                                     }
-                                    // Row 2: research actions. Show a spinner
-                                    // inside whichever button is in-flight
-                                    // and disable both while either runs.
+                                    // Row 2: one Research entry point. The
+                                    // individual tools (report, walk-forward,
+                                    // backtest, Monte Carlo) live in the
+                                    // bot's Research tab — this button just
+                                    // takes you there. Shows a spinner while
+                                    // any research is running for this bot.
                                     {
-                                        let in_flight = saved_bot_research_in_flight.read().clone();
-                                        let any_running = in_flight.is_some();
-                                        let bt_running = matches!(
-                                            in_flight.as_ref(),
-                                            Some((id, BotResearchKind::Backtest)) if id == &bot.id
-                                        );
-                                        let mc_running = matches!(
-                                            in_flight.as_ref(),
-                                            Some((id, BotResearchKind::MonteCarlo)) if id == &bot.id
-                                        );
+                                        let researching = saved_bot_research_in_flight
+                                            .read()
+                                            .as_ref()
+                                            .map(|(id, _)| id == &bot.id)
+                                            .unwrap_or(false);
                                         rsx! {
                                             button {
                                                 r#type: "button",
                                                 class: "dex-bot-action-btn dex-bot-research",
-                                                disabled: any_running,
-                                                title: t(language, "dashboard.bot.run_backtest"),
-                                                "aria-label": t(language, "dashboard.bot.run_backtest"),
+                                                title: "Open this bot's Research tab: full report, walk-forward validation, backtest and Monte Carlo.",
+                                                "aria-label": "Open research tab",
                                                 onclick: {
-                                                    let bot_id_bt = bot.id.clone();
-                                                    let bot_name_bt = bot.name.clone();
-                                                    let handler = run_saved_bot_research.clone();
+                                                    let bot_id_r = bot.id.clone();
+                                                    let mut selected_bot_id = selected_bot_id.clone();
+                                                    let mut active_bot_tab = active_bot_tab.clone();
                                                     move |evt: MouseEvent| {
                                                         evt.stop_propagation();
-                                                        handler((bot_id_bt.clone(), bot_name_bt.clone(), BotResearchKind::Backtest));
+                                                        selected_bot_id.set(Some(bot_id_r.clone()));
+                                                        active_bot_tab.set("research".to_string());
                                                     }
                                                 },
-                                                if bt_running {
+                                                if researching {
                                                     span { class: "dex-bot-spinner", aria_hidden: "true" }
                                                     span { { t(language, "dashboard.bot.running") } }
                                                 } else {
-                                                    i { class: "fas fa-chart-line" }
-                                                    span { { t(language, "dashboard.bot.backtest_short") } }
-                                                }
-                                            }
-                                            button {
-                                                r#type: "button",
-                                                class: "dex-bot-action-btn dex-bot-research montecarlo",
-                                                disabled: any_running,
-                                                title: t(language, "dashboard.bot.run_monte_carlo"),
-                                                "aria-label": t(language, "dashboard.bot.run_monte_carlo"),
-                                                onclick: {
-                                                    let bot_id_mc = bot.id.clone();
-                                                    let bot_name_mc = bot.name.clone();
-                                                    let handler = run_saved_bot_research.clone();
-                                                    move |evt: MouseEvent| {
-                                                        evt.stop_propagation();
-                                                        handler((bot_id_mc.clone(), bot_name_mc.clone(), BotResearchKind::MonteCarlo));
-                                                    }
-                                                },
-                                                if mc_running {
-                                                    span { class: "dex-bot-spinner", aria_hidden: "true" }
-                                                    span { { t(language, "dashboard.bot.running") } }
-                                                } else {
-                                                    i { class: "fas fa-dice" }
-                                                    span { { t(language, "dashboard.bot.monte_carlo_short") } }
+                                                    i { class: "fas fa-flask" }
+                                                    span { "Research" }
                                                 }
                                             }
                                         }
@@ -6756,12 +7246,99 @@ pub fn DashboardPage(lang: Language) -> Element {
         }
     };
 
+    // Account-wide P&L breakdown for the period selected on the cockpit's P&L
+    // card. Sits beside the chart, mirroring the reference dashboard's
+    // breakdown panel. The win/loss split is a single ratio, so it renders as a
+    // meter rather than a two-slice donut (a 2-slice pie is a known
+    // anti-pattern — hard to compare and it wastes the space), and every segment
+    // is directly labelled so identity never rests on colour alone.
+    let breakdown_panel = {
+        let act = activity.read().clone();
+        let bd_period = *pnl_period.read();
+        let ps = act.for_period(bd_period).clone();
+        let closed = ps.wins + ps.losses;
+        let win_pct = if closed > 0 {
+            ps.wins as f64 / closed as f64 * 100.0
+        } else {
+            0.0
+        };
+        let loss_pct = if closed > 0 {
+            ps.losses as f64 / closed as f64 * 100.0
+        } else {
+            0.0
+        };
+        let bd_pnl_str = signed_currency(ps.pnl);
+        let pf_str = ps
+            .profit_factor
+            .map(|v| format!("{v:.2}"))
+            .unwrap_or_else(|| "--".to_string());
+        let meter_label = format!(
+            "{} {} / {} {}",
+            ps.wins,
+            t(language, "dashboard.breakdown.winning"),
+            ps.losses,
+            t(language, "dashboard.breakdown.losing")
+        );
+        rsx! {
+            aside { class: "dex-breakdown",
+                div { class: "dex-breakdown-head",
+                    span { class: "dex-breakdown-title", { t(language, "dashboard.breakdown.title") } }
+                    span { class: "dex-breakdown-scope",
+                        { format!("{} · {}", t(language, "dashboard.breakdown.account"), t(language, bd_period.label_key())) }
+                    }
+                }
+                if closed == 0 {
+                    div { class: "dex-breakdown-empty", { t(language, "dashboard.breakdown.no_trades") } }
+                } else {
+                    div { class: "dex-meter", role: "img", "aria-label": "{meter_label}",
+                        div { class: "dex-meter-fill is-win", style: "width: {win_pct:.2}%;" }
+                        div { class: "dex-meter-fill is-loss", style: "width: {loss_pct:.2}%;" }
+                    }
+                    div { class: "dex-breakdown-legend",
+                        div { class: "dex-legend-row",
+                            span { class: "dex-legend-dot is-win" }
+                            span { class: "dex-legend-lbl", { t(language, "dashboard.breakdown.winning") } }
+                            span { class: "dex-legend-val", { format!("{} ({:.1}%)", ps.wins, win_pct) } }
+                        }
+                        div { class: "dex-legend-row",
+                            span { class: "dex-legend-dot is-loss" }
+                            span { class: "dex-legend-lbl", { t(language, "dashboard.breakdown.losing") } }
+                            span { class: "dex-legend-val", { format!("{} ({:.1}%)", ps.losses, loss_pct) } }
+                        }
+                    }
+                    div { class: "dex-breakdown-table",
+                        div { class: "dex-bd-row",
+                            span { class: "dex-bd-key", { t(language, "dashboard.breakdown.total_pnl") } }
+                            span {
+                                class: if ps.pnl >= 0.0 { "dex-bd-val is-pos" } else { "dex-bd-val is-neg" },
+                                "{bd_pnl_str}"
+                            }
+                        }
+                        div { class: "dex-bd-row",
+                            span { class: "dex-bd-key", { t(language, "dashboard.breakdown.avg_win") } }
+                            span { class: "dex-bd-val is-pos", { format!("+${:.2}", ps.avg_win) } }
+                        }
+                        div { class: "dex-bd-row",
+                            span { class: "dex-bd-key", { t(language, "dashboard.breakdown.avg_loss") } }
+                            span { class: "dex-bd-val is-neg", { format!("-${:.2}", ps.avg_loss) } }
+                        }
+                        div { class: "dex-bd-row",
+                            span { class: "dex-bd-key", { t(language, "dashboard.breakdown.profit_factor") } }
+                            span { class: "dex-bd-val", "{pf_str}" }
+                        }
+                    }
+                }
+            }
+        }
+    };
+
     let bot_tab_panel = if bot_tab_key == "chart" {
         rsx! {
+            div { class: "dex-chart-row",
             div { class: "dex-chart-wrap",
                 LiveCandleGraph {
                     source: chart_source,
-                    height: 520,
+                    height: 420,
                     pro: true,
                     max_candles: 1000,
                     on_bot_snapshot: handle_bot_snapshot,
@@ -6813,6 +7390,8 @@ pub fn DashboardPage(lang: Language) -> Element {
                     }
                 }
         }
+            {breakdown_panel}
+            }
         }
     } else if bot_tab_key == "analytics" {
         let analytics = compute_trade_analytics(&trade_history.read());
@@ -7539,6 +8118,11 @@ pub fn DashboardPage(lang: Language) -> Element {
         } else {
             None
         };
+        let report_value = if let Some((_, BotResearchKind::ResearchReport, v)) = &fresh {
+            Some(v.clone())
+        } else {
+            None
+        };
         let backtest_loading = matches!(
             &in_flight_here,
             Some((_, BotResearchKind::Backtest))
@@ -7550,6 +8134,10 @@ pub fn DashboardPage(lang: Language) -> Element {
         let wf_loading = matches!(
             &in_flight_here,
             Some((_, BotResearchKind::WalkForward))
+        );
+        let report_loading = matches!(
+            &in_flight_here,
+            Some((_, BotResearchKind::ResearchReport))
         );
         rsx! {
             div { class: "dex-indicator-panel",
@@ -7592,6 +8180,9 @@ pub fn DashboardPage(lang: Language) -> Element {
                             div { style: "color: rgba(148,163,184,0.55); font-size: 0.72rem; margin-top: 0.22rem;", { t(language, "dashboard.research.backtest_end_help") } }
                         }
                     }
+                    // Unified data layer: dataset catalog, IC feature screen,
+                    // and user CSV uploads (ext: features).
+                    crate::components::research_panel::ResearchDataPanel {}
                     if research_mode.read().as_str() == "simple" {
                         div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.75rem; margin-top: 0.95rem;" ,
                             div {
@@ -7667,7 +8258,27 @@ pub fn DashboardPage(lang: Language) -> Element {
                             div { style: "color: rgba(148,163,184,0.55); font-size: 0.72rem; margin-top: 0.22rem;", { t(language, "dashboard.research.advanced_config_help") } }
                         }
                     }
+                    // All research tools, most important first, left to right:
+                    // the full report (causal permutation + walk-forward +
+                    // statistics), then walk-forward alone, then the
+                    // supporting diagnostics.
                     div { style: "display: flex; gap: 0.75rem; flex-wrap: wrap; margin-top: 1.1rem; justify-content: center;" ,
+                        button {
+                            r#type: "button",
+                            class: "dex-research-action backtest",
+                            title: "The complete evidence file: backtest, causal timing permutation, walk-forward with significance statistics, Monte Carlo tail risk and costs — one APPROVED / REJECTED / NEEDS MORE DATA decision that explains itself. (~1-3 min)",
+                            onclick: run_research_report_tab,
+                            i { class: "fas fa-clipboard-check" }
+                            span { "Research Report" }
+                        }
+                        button {
+                            r#type: "button",
+                            class: "dex-research-action montecarlo",
+                            title: "The honest test: re-runs the config across 6 separate time slices to check the edge survives unseen data. Catches overfitting a single backtest can't.",
+                            onclick: run_research_walk_forward,
+                            i { class: "fas fa-check-double" }
+                            span { "Walk-Forward" }
+                        }
                         button {
                             r#type: "button",
                             class: "dex-research-action backtest",
@@ -7701,6 +8312,19 @@ pub fn DashboardPage(lang: Language) -> Element {
                     }
                 } else {
                     div { class: "dex-research-pair",
+                        // Most important evidence first, left to right: the
+                        // full research report, then walk-forward, then the
+                        // supporting diagnostics.
+                        if report_loading {
+                            { research_loading_skeleton("Research Report") }
+                        } else if let Some(v) = report_value {
+                            { crate::components::bot_form::render_research_report_card(&v) }
+                        }
+                        if wf_loading {
+                            { research_loading_skeleton("Robustness") }
+                        } else if let Some(v) = wf_value {
+                            { crate::components::bot_form::render_walk_forward_result_card(&v) }
+                        }
                         if backtest_loading {
                             { research_loading_skeleton("Backtest") }
                         } else if let Some(v) = backtest_value {
@@ -7710,11 +8334,6 @@ pub fn DashboardPage(lang: Language) -> Element {
                             { research_loading_skeleton("Monte Carlo") }
                         } else if let Some(v) = mc_value {
                             { crate::components::bot_form::render_monte_carlo_result_card(&v) }
-                        }
-                        if wf_loading {
-                            { research_loading_skeleton("Robustness") }
-                        } else if let Some(v) = wf_value {
-                            { crate::components::bot_form::render_walk_forward_result_card(&v) }
                         }
                     }
                     if !backtests.read().is_empty() {
@@ -8273,7 +8892,14 @@ pub fn DashboardPage(lang: Language) -> Element {
                             }
                         }
                     }
-                    button { r#type: "button", class: "dex-trade-btn buy", onclick: execute_buy, { t(language, "dashboard.trade.place_buy_order") } }
+                    button { r#type: "button", class: "dex-trade-btn buy", disabled: *buy_busy.read(), onclick: execute_buy,
+                        if *buy_busy.read() {
+                            span { class: "dex-bot-spinner" }
+                            { t(language, "dashboard.trade.placing") }
+                        } else {
+                            { t(language, "dashboard.trade.place_buy_order") }
+                        }
+                    }
                     if let Some(status) = buy_status.read().clone() {
                         div { class: "dex-trade-status", "{status}" }
                     }
@@ -8302,7 +8928,14 @@ pub fn DashboardPage(lang: Language) -> Element {
                             }
                         }
                     }
-                    button { r#type: "button", class: "dex-trade-btn sell", onclick: execute_sell, { t(language, "dashboard.trade.place_sell_order") } }
+                    button { r#type: "button", class: "dex-trade-btn sell", disabled: *sell_busy.read(), onclick: execute_sell,
+                        if *sell_busy.read() {
+                            span { class: "dex-bot-spinner" }
+                            { t(language, "dashboard.trade.placing") }
+                        } else {
+                            { t(language, "dashboard.trade.place_sell_order") }
+                        }
+                    }
                     if let Some(status) = sell_status.read().clone() {
                         div { class: "dex-trade-status", "{status}" }
                     }
@@ -8496,7 +9129,24 @@ pub fn DashboardPage(lang: Language) -> Element {
                     let tier_label = tier_name(language, *user_tier.read());
                     let is_admin = *is_admin_user.read();
                     let active_bots = stats_snapshot.active_bots;
-                    let pnl = stats_snapshot.total_profit;
+                    // Realized P&L for the selected window (Today / 7D / 30D / All)
+                    // from the account-wide activity summary, replacing the old
+                    // lifetime-only figure.
+                    let activity_snapshot = activity.read().clone();
+                    let period = *pnl_period.read();
+                    let period_stats = activity_snapshot.for_period(period).clone();
+                    let pnl = period_stats.pnl;
+                    let period_trades = period_stats.trades;
+                    // Real 30-day series behind the stat-card sparklines. Cards
+                    // with no honest history (bot counts, open positions) get no
+                    // sparkline rather than a fabricated one.
+                    let cum_series = activity_snapshot.cum_series();
+                    let trades_series = activity_snapshot.trades_series();
+                    let cum_rising = cum_series
+                        .last()
+                        .zip(cum_series.first())
+                        .map(|(last, first)| last >= first)
+                        .unwrap_or(true);
                     let pnl_class = if pnl > 0.0 {
                         "dex-kpi-value is-positive"
                     } else if pnl < 0.0 {
@@ -8508,6 +9158,54 @@ pub fn DashboardPage(lang: Language) -> Element {
                         format!("+${:.2}", pnl)
                     } else {
                         format!("-${:.2}", pnl.abs())
+                    };
+                    // Trend pill styling for the KPI strip (derived from the
+                    // metrics we actually have — direction only, not a % delta).
+                    let (pnl_trend_class, pnl_trend_icon) = if pnl > 0.0 {
+                        ("dex-kpi-trend up", "fas fa-arrow-trend-up")
+                    } else if pnl < 0.0 {
+                        ("dex-kpi-trend down", "fas fa-arrow-trend-down")
+                    } else {
+                        ("dex-kpi-trend", "fas fa-minus")
+                    };
+                    // Open positions & exposure card.
+                    let open_positions = activity_snapshot.open_positions;
+                    let exposure_str = format!("${:.2}", activity_snapshot.exposure_usd);
+                    let (pos_trend_class, pos_trend_icon) = if open_positions > 0 {
+                        ("dex-kpi-trend up", "fas fa-layer-group")
+                    } else {
+                        ("dex-kpi-trend", "fas fa-minus")
+                    };
+                    let mut set_period = pnl_period.clone();
+                    let (bots_trend_class, bots_trend_icon) = if active_bots > 0 {
+                        ("dex-kpi-trend up", "fas fa-arrow-trend-up")
+                    } else {
+                        ("dex-kpi-trend", "fas fa-minus")
+                    };
+                    // Win rate follows the same window as the rest of the strip.
+                    // With no closed trades in the window the rate is undefined,
+                    // so show "--" rather than a 0.0% that reads as "you lost
+                    // every trade".
+                    let win_has_data = period_stats.trades > 0;
+                    let win_rate_val = period_stats.win_rate;
+                    let win_rate_str = if win_has_data {
+                        format!("{win_rate_val:.1}%")
+                    } else {
+                        "--".to_string()
+                    };
+                    let (win_trend_class, win_trend_icon) = if !win_has_data {
+                        ("dex-kpi-trend", "fas fa-minus")
+                    } else if win_rate_val >= 50.0 {
+                        ("dex-kpi-trend up", "fas fa-arrow-trend-up")
+                    } else {
+                        ("dex-kpi-trend down", "fas fa-arrow-trend-down")
+                    };
+                    let win_trend_text = if !win_has_data {
+                        t(language, "dashboard.cockpit.no_closed")
+                    } else if win_rate_val >= 50.0 {
+                        t(language, "dashboard.cockpit.edge")
+                    } else {
+                        t(language, "dashboard.cockpit.below_median")
                     };
                     let live_class = if signed_in && active_bots > 0 {
                         "dex-cockpit-live"
@@ -8575,35 +9273,111 @@ pub fn DashboardPage(lang: Language) -> Element {
                                 }
                             }
 
+                            if !*stats_loaded.read() {
+                                div { class: "dex-cockpit-kpis",
+                                    for _ in 0..5 {
+                                        div { class: "dex-kpi dex-kpi--loading",
+                                            span { class: "dex-kpi-skel dex-kpi-skel--label" }
+                                            span { class: "dex-kpi-skel dex-kpi-skel--value" }
+                                            span { class: "dex-kpi-skel dex-kpi-skel--trend" }
+                                        }
+                                    }
+                                }
+                            } else {
+                            // Period filter for the whole strip. It governs the
+                            // realized-P&L card, the trades card and the
+                            // breakdown panel beside the chart, so it lives in a
+                            // toolbar above the cards rather than inside one of
+                            // them (where four buttons + a label would overflow
+                            // a ~200px card at six columns).
+                            div { class: "dex-cockpit-toolbar",
+                                div { class: "dex-kpi-period", role: "tablist",
+                                    for p in PnlPeriod::ALL {
+                                        {
+                                            let mut sp = set_period.clone();
+                                            rsx! {
+                                                button {
+                                                    r#type: "button",
+                                                    role: "tab",
+                                                    "aria-selected": period == p,
+                                                    class: if period == p { "dex-period-btn active" } else { "dex-period-btn" },
+                                                    onclick: move |_| sp.set(p),
+                                                    { t(language, p.label_key()) }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                span { class: "dex-toolbar-note", { t(language, "dashboard.cockpit.period_scope") } }
+                            }
+
                             div { class: "dex-cockpit-kpis",
                                 div { class: "dex-kpi",
                                     span { class: "dex-kpi-label", { t(language, "dashboard.cockpit.bots_active") } }
                                     span { class: "dex-kpi-value", "{active_bots}/{stats_snapshot.total_bots}" }
-                                    span { class: "dex-kpi-meta",
+                                    span { class: "{bots_trend_class}",
+                                        i { class: "{bots_trend_icon}" }
                                         { if active_bots > 0 { t(language, "dashboard.cockpit.running") } else { t(language, "dashboard.cockpit.all_idle") } }
                                     }
                                 }
                                 div { class: "dex-kpi",
-                                    span { class: "dex-kpi-label", { t(language, "dashboard.cockpit.total_pnl") } }
+                                    span { class: "dex-kpi-label", { t(language, "dashboard.cockpit.realized_pnl") } }
                                     span { class: "{pnl_class}", "{pnl_str}" }
-                                    span { class: "dex-kpi-meta", { t(language, "dashboard.cockpit.lifetime") } }
+                                    span { class: "{pnl_trend_class}",
+                                        i { class: "{pnl_trend_icon}" }
+                                        { format!("{} · {}", t(language, period.meta_key()), period_trades) }
+                                    }
+                                    { stat_sparkline(&cum_series, cum_rising, "Cumulative realized P&L, last 30 days") }
+                                }
+                                div { class: "dex-kpi",
+                                    span { class: "dex-kpi-label", { t(language, "dashboard.cockpit.trades") } }
+                                    span { class: "dex-kpi-value", "{period_trades}" }
+                                    span { class: "dex-kpi-trend",
+                                        i { class: "fas fa-right-left" }
+                                        { t(language, period.meta_key()) }
+                                    }
+                                    { stat_sparkline(&trades_series, true, "Trades per day, last 30 days") }
+                                }
+                                div { class: "dex-kpi",
+                                    span { class: "dex-kpi-label", { t(language, "dashboard.cockpit.open_positions") } }
+                                    span { class: "dex-kpi-value", "{open_positions}" }
+                                    span { class: "{pos_trend_class}",
+                                        i { class: "{pos_trend_icon}" }
+                                        {
+                                            if open_positions > 0 {
+                                                format!("{} {}", t(language, "dashboard.cockpit.exposure"), exposure_str)
+                                            } else {
+                                                t(language, "dashboard.cockpit.flat").to_string()
+                                            }
+                                        }
+                                    }
                                 }
                                 div { class: "dex-kpi",
                                     span { class: "dex-kpi-label", { t(language, "dashboard.stat.win_rate") } }
-                                    span { class: "dex-kpi-value", { format!("{:.1}%", stats_snapshot.win_rate) } }
-                                    span { class: "dex-kpi-meta",
-                                        { if stats_snapshot.win_rate >= 50.0 { t(language, "dashboard.cockpit.edge") } else { t(language, "dashboard.cockpit.below_median") } }
+                                    span { class: "dex-kpi-value", "{win_rate_str}" }
+                                    span { class: "{win_trend_class}",
+                                        i { class: "{win_trend_icon}" }
+                                        "{win_trend_text}"
                                     }
                                 }
                                 div { class: "dex-kpi",
                                     span { class: "dex-kpi-label", { t(language, "dashboard.stat.total_bots") } }
                                     span { class: "dex-kpi-value", "{stats_snapshot.total_bots}" }
-                                    span { class: "dex-kpi-meta", { t(language, "dashboard.cockpit.configured") } }
+                                    span { class: "dex-kpi-trend",
+                                        i { class: "fas fa-layer-group" }
+                                        { t(language, "dashboard.cockpit.configured") }
+                                    }
                                 }
+                            }
                             }
                         }
                     }
                 }
+
+                // The site banner is marketing-only, so this card is how a signed-in user finds
+                // out anything was announced. Renders nothing when there is no news.
+                // `signed_in` is scoped to the cockpit block above; same derivation.
+                { whats_new_slot(language, !username.read().is_empty()) }
 
                 if let Some(msg) = create_notice.read().clone() {
                     div { class: "dex-alert", "{msg}" }
@@ -8967,6 +9741,22 @@ async fn fetch_public_leaders() -> Result<Vec<PublicLeader>, String> {
 /// Accept null, number, or string so the dashboard fetch doesn't fail
 /// with "invalid type: string '0', expected f64". Mirrors the helper
 /// already used by /copy-trading.
+/// The "What's new" card links to Route::NewsRoute, which the mobile app doesn't have — the
+/// dashboard itself builds for every target, so the card needs a per-target slot.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn whats_new_slot(language: Language, signed_in: bool) -> Element {
+    if signed_in {
+        rsx! { WhatsNewCard { lang: language } }
+    } else {
+        rsx!()
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn whats_new_slot(_language: Language, _signed_in: bool) -> Element {
+    rsx!()
+}
+
 fn deserialize_decimal_to_f64<'de, D>(deserializer: D) -> Result<f64, D::Error>
 where
     D: serde::Deserializer<'de>,
@@ -9455,6 +10245,69 @@ fn symbol_to_strategy_pair(symbol: &str) -> String {
         }
     }
     s
+}
+
+/// Accent used for a positive / winning series. Chosen over the dashboard's
+/// legacy `#00c896`+`#ff7070` pair because that pair sits at ΔE 5.7 under
+/// deuteranopia — effectively one colour to a red-green colourblind reader.
+/// This pair separates at ΔE 19.1 while staying in the same green/red idiom.
+const SPARK_POSITIVE: &str = "#6ee7b7";
+/// Accent used for a negative / losing series. See [`SPARK_POSITIVE`].
+const SPARK_NEGATIVE: &str = "#f43f5e";
+
+/// A compact trend sparkline for a stat card: a 2px line over a faint fill, no
+/// axes or grid. Colour is never the only cue — every card that carries one also
+/// shows the value and a labelled trend pill, so the shape is reinforcement.
+///
+/// `series` is plotted oldest→newest and normalized to its own min/max. Fewer
+/// than two points renders nothing rather than a misleading flat line.
+fn stat_sparkline(series: &[f64], positive: bool, label: &str) -> Element {
+    if series.len() < 2 {
+        return rsx! {};
+    }
+    let min = series.iter().copied().fold(f64::INFINITY, f64::min);
+    let max = series.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    if !min.is_finite() || !max.is_finite() {
+        return rsx! {};
+    }
+    // A flat series would divide by zero; draw it down the middle instead.
+    let span = max - min;
+    let span = if span.abs() < f64::EPSILON { 1.0 } else { span };
+    let last = series.len() - 1;
+    let points = series
+        .iter()
+        .enumerate()
+        .map(|(i, v)| {
+            let x = i as f64 / last as f64 * 100.0;
+            // 2px inset top and bottom so the stroke isn't clipped at extremes.
+            let y = 26.0 - ((v - min) / span) * 24.0;
+            format!("{x:.2},{y:.2}")
+        })
+        .collect::<Vec<_>>()
+        .join(" ");
+    // Close the polygon along the baseline for the fill.
+    let area = format!("0,28 {points} 100,28");
+    let color = if positive { SPARK_POSITIVE } else { SPARK_NEGATIVE };
+    rsx! {
+        svg {
+            class: "dex-kpi-spark",
+            view_box: "0 0 100 28",
+            preserve_aspect_ratio: "none",
+            role: "img",
+            "aria-label": "{label}",
+            polygon { points: "{area}", fill: "{color}", fill_opacity: "0.12", stroke: "none" }
+            polyline {
+                points: "{points}",
+                fill: "none",
+                stroke: "{color}",
+                stroke_width: "2",
+                stroke_linecap: "round",
+                stroke_linejoin: "round",
+                // Keep the 2px stroke true despite the non-uniform viewBox scale.
+                vector_effect: "non-scaling-stroke",
+            }
+        }
+    }
 }
 
 fn compute_stats(bots: &[Bot]) -> Stats {
@@ -10579,6 +11432,21 @@ async fn run_walk_forward_with_result(_payload: WalkForwardCreatePayload) -> Res
     Err("REST requests are only supported in web builds.".into())
 }
 
+#[cfg(target_arch = "wasm32")]
+async fn run_research_report_with_result(
+    payload: ResearchReportCreatePayload,
+) -> Result<serde_json::Value, String> {
+    let body = serde_json::to_string(&payload).map_err(|err| err.to_string())?;
+    rest_json::<serde_json::Value>("POST", "/api/research-report", Some(body)).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn run_research_report_with_result(
+    _payload: ResearchReportCreatePayload,
+) -> Result<serde_json::Value, String> {
+    Err("REST requests are only supported in web builds.".into())
+}
+
 /// Wrap the flat bot-creation payload produced by `bot_payload_from_form` into
 /// the runner-config envelope the research engine consumes. Without this, the
 /// backtest backend would treat the strategy as missing and fall through to a
@@ -10716,12 +11584,15 @@ fn format_monte_carlo_summary(value: &serde_json::Value, preview: bool) -> Strin
     let win = value.get("win_rate").and_then(|v| v.as_f64()).unwrap_or(0.0) * 100.0;
     let max_dd = value.get("max_drawdown").and_then(|v| v.as_f64()).unwrap_or(0.0) * 100.0;
     let iters = value.get("iterations").and_then(|v| v.as_u64()).unwrap_or(0);
-    // Prefer the explicit `horizon_months` field if the API surfaces it.
-    // Otherwise infer from horizon_steps × days_per_step (or fall back to
-    // assuming 1h candles, which is what the catalog presets use).
+    // Prefer the real elapsed `horizon_days` the API now surfaces, then the
+    // explicit `horizon_months` field, and only then fall back to inferring
+    // from horizon_steps × days_per_step (assuming 1h candles, the catalog
+    // preset default).
     let horizon_months = value
-        .get("horizon_months")
+        .get("horizon_days")
         .and_then(|v| v.as_f64())
+        .map(|days| days / 30.4)
+        .or_else(|| value.get("horizon_months").and_then(|v| v.as_f64()))
         .or_else(|| {
             let horizon_steps = value.get("horizon_steps").and_then(|v| v.as_u64())?;
             let days_per_step = value
@@ -10766,6 +11637,16 @@ async fn fetch_tier_usage(lang: Language) -> Result<UsageSnapshot, String> {
 #[cfg(not(target_arch = "wasm32"))]
 async fn fetch_tier_usage(_lang: Language) -> Result<UsageSnapshot, String> {
     Ok(UsageSnapshot::default())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_account_activity() -> Result<AccountActivity, String> {
+    grpc_json("GET", "/api/account/activity", None).await
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_account_activity() -> Result<AccountActivity, String> {
+    Ok(AccountActivity::default())
 }
 
 #[cfg(target_arch = "wasm32")]

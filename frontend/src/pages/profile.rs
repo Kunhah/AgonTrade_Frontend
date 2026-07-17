@@ -409,8 +409,13 @@ struct NotificationSettingsState {
     incident_notifications: bool,
     support_notifications: bool,
     bot_alert_notifications: bool,
+    bot_lifecycle_notifications: bool,
+    drawdown_notifications: bool,
+    price_alert_notifications: bool,
     pnl_gain_threshold_pct: String,
     pnl_loss_threshold_pct: String,
+    drawdown_threshold_pct: String,
+    report_frequency: String,
 }
 
 impl Default for NotificationSettingsState {
@@ -426,8 +431,13 @@ impl Default for NotificationSettingsState {
             incident_notifications: true,
             support_notifications: true,
             bot_alert_notifications: true,
+            bot_lifecycle_notifications: true,
+            drawdown_notifications: true,
+            price_alert_notifications: true,
             pnl_gain_threshold_pct: String::new(),
             pnl_loss_threshold_pct: String::new(),
+            drawdown_threshold_pct: String::new(),
+            report_frequency: "off".to_string(),
         }
     }
 }
@@ -515,6 +525,9 @@ pub fn ProfilePage(lang: Language) -> Element {
     let mut notification_settings = use_signal(NotificationSettingsState::default);
     let notification_status = use_signal(|| Option::<String>::None);
     let notification_loading = use_signal(|| false);
+    let mut price_alerts = use_signal(Vec::<PriceAlertRow>::new);
+    let mut price_alert_form = use_signal(PriceAlertFormState::default);
+    let price_alert_status = use_signal(|| Option::<String>::None);
     let incidents = use_signal(Vec::<IncidentSummary>::new);
     let broker_options = use_signal(Vec::<BrokerOption>::new);
     let credentials = use_signal(Vec::<CredentialRow>::new);
@@ -670,6 +683,9 @@ pub fn ProfilePage(lang: Language) -> Element {
                             }
                             if let Ok(items) = fetch_notification_incidents().await {
                                 incidents.set(items);
+                            }
+                            if let Ok(items) = fetch_price_alerts().await {
+                                price_alerts.set(items);
                             }
                             usage_loading.set(false);
                             recent_invoices.set(load_recent_invoices());
@@ -1082,6 +1098,18 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                 input { r#type: "checkbox", checked: notification_settings.read().bot_alert_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.bot_alert_notifications = event_checked(&evt)) }
                                                 { t(language, "profile.section.notifications.bot_alerts") }
                                             }
+                                            label { class: "profile-toggle-row",
+                                                input { r#type: "checkbox", checked: notification_settings.read().bot_lifecycle_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.bot_lifecycle_notifications = event_checked(&evt)) }
+                                                "Bot lifecycle (start/stop)"
+                                            }
+                                            label { class: "profile-toggle-row",
+                                                input { r#type: "checkbox", checked: notification_settings.read().drawdown_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.drawdown_notifications = event_checked(&evt)) }
+                                                "Drawdown warnings"
+                                            }
+                                            label { class: "profile-toggle-row",
+                                                input { r#type: "checkbox", checked: notification_settings.read().price_alert_notifications, onchange: move |evt| notification_settings.with_mut(|s| s.price_alert_notifications = event_checked(&evt)) }
+                                                "Price alerts"
+                                            }
                                         }
                                         div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.8rem; margin-bottom: 0.9rem;",
                                             div {
@@ -1118,6 +1146,27 @@ pub fn ProfilePage(lang: Language) -> Element {
                                                     value: "{notification_settings.read().pnl_loss_threshold_pct}",
                                                     placeholder: t(language, "profile.section.notifications.loss_placeholder"),
                                                     oninput: move |evt| notification_settings.with_mut(|s| s.pnl_loss_threshold_pct = evt.value()),
+                                                }
+                                            }
+                                            div {
+                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", "Drawdown warning threshold (%)" }
+                                                input {
+                                                    class: "form-control",
+                                                    r#type: "number",
+                                                    value: "{notification_settings.read().drawdown_threshold_pct}",
+                                                    placeholder: "20",
+                                                    oninput: move |evt| notification_settings.with_mut(|s| s.drawdown_threshold_pct = evt.value()),
+                                                }
+                                            }
+                                            div {
+                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", "Scheduled performance report" }
+                                                select {
+                                                    class: "form-control",
+                                                    value: "{notification_settings.read().report_frequency}",
+                                                    onchange: move |evt| notification_settings.with_mut(|s| s.report_frequency = evt.value()),
+                                                    option { value: "off", "Off" }
+                                                    option { value: "daily", "Daily" }
+                                                    option { value: "weekly", "Weekly" }
                                                 }
                                             }
                                         }
@@ -1161,6 +1210,86 @@ pub fn ProfilePage(lang: Language) -> Element {
                                     }
                                     div {
                                         class: "card profile-section",
+                                        h4 { class: "profile-section-title", "Price alerts" }
+                                        p { class: "profile-section-body", "Get notified across your enabled channels when a symbol crosses a target price." }
+                                        if let Some(msg) = price_alert_status.read().clone() {
+                                            div { class: "alert alert-info", style: "margin: 0 0 0.9rem;", "{msg}" }
+                                        }
+                                        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.6rem; align-items: end; margin-bottom: 0.9rem;",
+                                            div {
+                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", "Symbol" }
+                                                input {
+                                                    class: "form-control",
+                                                    value: "{price_alert_form.read().symbol}",
+                                                    placeholder: "BTCUSDT",
+                                                    oninput: move |evt| price_alert_form.with_mut(|f| f.symbol = evt.value()),
+                                                }
+                                            }
+                                            div {
+                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", "Direction" }
+                                                select {
+                                                    class: "form-control",
+                                                    value: "{price_alert_form.read().direction}",
+                                                    onchange: move |evt| price_alert_form.with_mut(|f| f.direction = evt.value()),
+                                                    option { value: "above", "Rises above" }
+                                                    option { value: "below", "Falls below" }
+                                                }
+                                            }
+                                            div {
+                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", "Target price" }
+                                                input {
+                                                    class: "form-control",
+                                                    r#type: "number",
+                                                    value: "{price_alert_form.read().target_price}",
+                                                    placeholder: "65000",
+                                                    oninput: move |evt| price_alert_form.with_mut(|f| f.target_price = evt.value()),
+                                                }
+                                            }
+                                            div {
+                                                label { style: "display: block; font-size: 0.8rem; color: var(--text-muted); margin-bottom: 0.35rem;", "Note (optional)" }
+                                                input {
+                                                    class: "form-control",
+                                                    value: "{price_alert_form.read().note}",
+                                                    placeholder: "Take profit",
+                                                    oninput: move |evt| price_alert_form.with_mut(|f| f.note = evt.value()),
+                                                }
+                                            }
+                                            button {
+                                                class: "btn btn-outline-custom",
+                                                onclick: move |_| launch_price_alert_create(price_alert_form, price_alerts, price_alert_status, price_alert_form),
+                                                "Add alert"
+                                            }
+                                        }
+                                        if price_alerts.read().is_empty() {
+                                            p { style: "margin: 0; color: var(--text-muted);", "No price alerts yet." }
+                                        } else {
+                                            div { style: "display: grid; gap: 0.5rem;",
+                                                for alert in price_alerts.read().iter().cloned() {
+                                                    div { style: "display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; padding: 0.7rem 0.85rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.02);",
+                                                        div {
+                                                            div { style: "color: var(--text-light); font-weight: 700;",
+                                                                "{alert.symbol} {alert.direction} {alert.target_price}"
+                                                                if !alert.active { span { style: "color: var(--text-muted); font-weight: 400;", " · triggered" } }
+                                                            }
+                                                            if let Some(note) = alert.note.clone().filter(|n| !n.trim().is_empty()) {
+                                                                div { style: "color: var(--text-muted); font-size: 0.82rem;", "{note}" }
+                                                            }
+                                                        }
+                                                        button {
+                                                            class: "btn btn-outline-custom",
+                                                            onclick: {
+                                                                let id = alert.id.clone();
+                                                                move |_| launch_price_alert_delete(id.clone(), price_alerts, price_alert_status)
+                                                            },
+                                                            "Remove"
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    div {
+                                        class: "card profile-section",
                                         h4 { class: "profile-section-title", { t(language, "profile.section.usage.title") } }
                                         p { class: "profile-section-body", { t(language, "profile.section.usage.body") } }
                                         if *usage_loading.read() {
@@ -1183,6 +1312,10 @@ pub fn ProfilePage(lang: Language) -> Element {
                                             }
                                         }
                                     }
+                                    // Rendered for every tier, not just paid: a
+                                    // free user is exactly who the promo is for.
+                                    // The panel self-hides when the promo is off.
+                                    crate::components::blofin_promo_panel::BlofinPromoPanel { lang: language }
                                     if profile.read().tier > 0 {
                                         div {
                                             class: "card profile-section",
@@ -1989,10 +2122,24 @@ struct TotpSetupResponse {
     otpauth_url: String,
 }
 
+/// Default for opt-OUT notification toggles. These are ON by default (see
+/// `NotificationSettingsState::default`), so a MISSING field — e.g. during a
+/// rolling deploy where an older gateway omits a newly-added key — must
+/// deserialize to `true`, not `false`. With a plain `#[serde(default)]` the
+/// UI would render the toggle unchecked and a subsequent Save would persist
+/// `false`, silently disabling a notification the user never turned off. An
+/// explicit `false` from the gateway is still honored (default only fills the
+/// absent case).
+fn default_true() -> bool {
+    true
+}
+
 #[derive(Debug, Deserialize, Serialize)]
 struct NotificationPreferencesResponse {
-    #[serde(default)]
+    #[serde(default = "default_true")]
     email_enabled: bool,
+    // Channel opt-ins stay default-false: never enable a channel the user
+    // hasn't configured just because the field was absent.
     #[serde(default)]
     telegram_enabled: bool,
     #[serde(default)]
@@ -2001,20 +2148,30 @@ struct NotificationPreferencesResponse {
     discord_enabled: bool,
     #[serde(default)]
     discord_webhook_url: Option<String>,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     trial_notifications: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     upgrade_notifications: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     incident_notifications: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     support_notifications: bool,
-    #[serde(default)]
+    #[serde(default = "default_true")]
     bot_alert_notifications: bool,
+    #[serde(default = "default_true")]
+    bot_lifecycle_notifications: bool,
+    #[serde(default = "default_true")]
+    drawdown_notifications: bool,
+    #[serde(default = "default_true")]
+    price_alert_notifications: bool,
     #[serde(default)]
     pnl_gain_threshold_pct: Option<f64>,
     #[serde(default)]
     pnl_loss_threshold_pct: Option<f64>,
+    #[serde(default)]
+    drawdown_threshold_pct: Option<f64>,
+    #[serde(default)]
+    report_frequency: Option<String>,
 }
 
 impl From<NotificationPreferencesResponse> for NotificationSettingsState {
@@ -2030,6 +2187,9 @@ impl From<NotificationPreferencesResponse> for NotificationSettingsState {
             incident_notifications: value.incident_notifications,
             support_notifications: value.support_notifications,
             bot_alert_notifications: value.bot_alert_notifications,
+            bot_lifecycle_notifications: value.bot_lifecycle_notifications,
+            drawdown_notifications: value.drawdown_notifications,
+            price_alert_notifications: value.price_alert_notifications,
             pnl_gain_threshold_pct: value
                 .pnl_gain_threshold_pct
                 .map(|value| value.to_string())
@@ -2038,6 +2198,11 @@ impl From<NotificationPreferencesResponse> for NotificationSettingsState {
                 .pnl_loss_threshold_pct
                 .map(|value| value.to_string())
                 .unwrap_or_default(),
+            drawdown_threshold_pct: value
+                .drawdown_threshold_pct
+                .map(|value| value.to_string())
+                .unwrap_or_default(),
+            report_frequency: value.report_frequency.unwrap_or_else(|| "off".to_string()),
         }
     }
 }
@@ -2063,8 +2228,13 @@ impl NotificationSettingsState {
             incident_notifications: self.incident_notifications,
             support_notifications: self.support_notifications,
             bot_alert_notifications: self.bot_alert_notifications,
+            bot_lifecycle_notifications: self.bot_lifecycle_notifications,
+            drawdown_notifications: self.drawdown_notifications,
+            price_alert_notifications: self.price_alert_notifications,
             pnl_gain_threshold_pct: parse_optional_threshold(&self.pnl_gain_threshold_pct),
             pnl_loss_threshold_pct: parse_optional_threshold(&self.pnl_loss_threshold_pct),
+            drawdown_threshold_pct: parse_optional_threshold(&self.drawdown_threshold_pct),
+            report_frequency: Some(self.report_frequency.clone()),
         }
     }
 }
@@ -3090,8 +3260,13 @@ async fn fetch_notification_preferences() -> Result<NotificationPreferencesRespo
         incident_notifications: true,
         support_notifications: true,
         bot_alert_notifications: true,
+        bot_lifecycle_notifications: true,
+        drawdown_notifications: true,
+        price_alert_notifications: true,
         pnl_gain_threshold_pct: None,
         pnl_loss_threshold_pct: None,
+        drawdown_threshold_pct: None,
+        report_frequency: Some("off".to_string()),
     })
 }
 
@@ -3207,6 +3382,151 @@ fn launch_notification_test(_language: Language, mut loading: Signal<bool>, mut 
     loading.set(false);
     status.set(Some(
         "Notification testing is only available in the web build.".to_string(),
+    ));
+}
+
+#[derive(Clone, Debug, Deserialize)]
+struct PriceAlertRow {
+    id: String,
+    #[serde(default)]
+    symbol: String,
+    #[serde(default)]
+    direction: String,
+    #[serde(default)]
+    target_price: f64,
+    #[serde(default)]
+    note: Option<String>,
+    #[serde(default)]
+    active: bool,
+}
+
+#[derive(Clone, Debug)]
+struct PriceAlertFormState {
+    symbol: String,
+    direction: String,
+    target_price: String,
+    note: String,
+}
+
+impl Default for PriceAlertFormState {
+    fn default() -> Self {
+        Self {
+            symbol: String::new(),
+            direction: "above".to_string(),
+            target_price: String::new(),
+            note: String::new(),
+        }
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn fetch_price_alerts() -> Result<Vec<PriceAlertRow>, String> {
+    grpc_json("GET", "/api/notifications/price-alerts", None)
+        .await
+        .map_err(|_| "Failed to fetch price alerts".to_string())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn fetch_price_alerts() -> Result<Vec<PriceAlertRow>, String> {
+    Ok(Vec::new())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_price_alert(form: &PriceAlertFormState) -> Result<PriceAlertRow, String> {
+    let target: f64 = form
+        .target_price
+        .trim()
+        .parse()
+        .map_err(|_| "Target price must be a number".to_string())?;
+    let body = serde_json::json!({
+        "symbol": form.symbol.trim(),
+        "direction": form.direction,
+        "target_price": target,
+        "note": if form.note.trim().is_empty() { serde_json::Value::Null } else { serde_json::Value::String(form.note.trim().to_string()) },
+    });
+    grpc_json("POST", "/api/notifications/price-alerts", Some(body.to_string()))
+        .await
+        .map_err(|err| format!("Failed to create price alert: {err}"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn create_price_alert(_form: &PriceAlertFormState) -> Result<PriceAlertRow, String> {
+    Err("Price alerts are only available in the web build.".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn delete_price_alert(id: &str) -> Result<(), String> {
+    let _: serde_json::Value =
+        grpc_json("DELETE", &format!("/api/notifications/price-alerts/{id}"), None).await?;
+    Ok(())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+async fn delete_price_alert(_id: &str) -> Result<(), String> {
+    Err("Price alerts are only available in the web build.".to_string())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn launch_price_alert_create(
+    form: Signal<PriceAlertFormState>,
+    mut alerts: Signal<Vec<PriceAlertRow>>,
+    mut status: Signal<Option<String>>,
+    mut form_reset: Signal<PriceAlertFormState>,
+) {
+    let payload = form.read().clone();
+    spawn_local(async move {
+        match create_price_alert(&payload).await {
+            Ok(_) => {
+                status.set(Some("Price alert created.".to_string()));
+                form_reset.set(PriceAlertFormState::default());
+                if let Ok(items) = fetch_price_alerts().await {
+                    alerts.set(items);
+                }
+            }
+            Err(err) => status.set(Some(err)),
+        }
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn launch_price_alert_create(
+    _form: Signal<PriceAlertFormState>,
+    _alerts: Signal<Vec<PriceAlertRow>>,
+    mut status: Signal<Option<String>>,
+    _form_reset: Signal<PriceAlertFormState>,
+) {
+    status.set(Some(
+        "Price alerts are only available in the web build.".to_string(),
+    ));
+}
+
+#[cfg(target_arch = "wasm32")]
+fn launch_price_alert_delete(
+    id: String,
+    mut alerts: Signal<Vec<PriceAlertRow>>,
+    mut status: Signal<Option<String>>,
+) {
+    spawn_local(async move {
+        match delete_price_alert(&id).await {
+            Ok(()) => {
+                status.set(Some("Price alert removed.".to_string()));
+                if let Ok(items) = fetch_price_alerts().await {
+                    alerts.set(items);
+                }
+            }
+            Err(err) => status.set(Some(err)),
+        }
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn launch_price_alert_delete(
+    _id: String,
+    _alerts: Signal<Vec<PriceAlertRow>>,
+    mut status: Signal<Option<String>>,
+) {
+    status.set(Some(
+        "Price alerts are only available in the web build.".to_string(),
     ));
 }
 
@@ -3488,13 +3808,13 @@ fn display_upgrade_price(
         ("basic", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
             format!("{}/mo", format_region_amount(219.70 / 12.0, pricing_region))
         }
-        ("pro", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 499.70/yr".to_string(),
+        ("pro", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 509.70/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
-            format!("{}/mo", format_region_amount(499.70 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(509.70 / 12.0, pricing_region))
         }
-        ("advanced", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 999.70/yr".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 1,019.70/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
-            format!("{}/mo", format_region_amount(999.70 / 12.0, pricing_region))
+            format!("{}/mo", format_region_amount(1019.70 / 12.0, pricing_region))
         }
         ("vip", "annual", DisplayPricingRegion::AustraliaAud) => "A$ 1,469.70/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::AustraliaAud) => {
@@ -3506,9 +3826,9 @@ fn display_upgrade_price(
         }
         ("pro", "annual", DisplayPricingRegion::GlobalUsd) => "$349.70/yr".to_string(),
         ("pro", "annual_installments", DisplayPricingRegion::GlobalUsd) => "$29.14/mo".to_string(),
-        ("advanced", "annual", DisplayPricingRegion::GlobalUsd) => "$699.70/yr".to_string(),
+        ("advanced", "annual", DisplayPricingRegion::GlobalUsd) => "$709.70/yr".to_string(),
         ("advanced", "annual_installments", DisplayPricingRegion::GlobalUsd) => {
-            "$58.31/mo".to_string()
+            "$59.14/mo".to_string()
         }
         ("vip", "annual", DisplayPricingRegion::GlobalUsd) => "$999.70/yr".to_string(),
         ("vip", "annual_installments", DisplayPricingRegion::GlobalUsd) => "$83.31/mo".to_string(),

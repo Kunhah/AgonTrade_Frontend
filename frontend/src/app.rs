@@ -60,10 +60,13 @@ use crate::{
 // Web/desktop-only imports: landing pages, blog, content guides, mobile-app
 // download page. Each maps to a Route variant that is also cfg-gated below.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+use crate::components::{news_nav_item::NewsNavItem, site_banner::SiteBanner};
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 use crate::pages::{
     affiliate::AffiliatePage,
     blog::{BlogPage, BlogPostPage},
     business::BusinessPage,
+    news::NewsPage,
     business_request::BusinessRequestPage,
     freebies::FreebiesPage,
     reseller::ResellerPage,
@@ -101,6 +104,18 @@ fn blog_nav_item(language: Language) -> Element {
 
 #[cfg(any(target_os = "android", target_os = "ios"))]
 fn blog_nav_item(_language: Language) -> Element { rsx!() }
+
+// Wraps the component rather than inlining the markup: NewsNavItem owns hooks (fetch + unread
+// state), so it needs its own scope instead of registering them on AppShell.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn news_nav_item(language: Language) -> Element {
+    rsx! {
+        NewsNavItem { lang: language }
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn news_nav_item(_language: Language) -> Element { rsx!() }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 fn web_only_more_links_a(language: Language) -> Element {
@@ -566,6 +581,10 @@ pub enum Route {
     #[route("/blog/:slug")]
     BlogPostAuto { slug: String },
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/news")]
+    NewsAuto {},
+
     #[route("/dashboard")]
     DashboardAuto {},
 
@@ -766,6 +785,10 @@ pub enum Route {
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/blog/:slug")]
     BlogPostRoute { lang: Language, slug: String },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/news")]
+    NewsRoute { lang: Language },
 
     #[route("/:lang/marketplace")]
     MarketplaceRoute { lang: Language },
@@ -1052,6 +1075,12 @@ fn BlogPostRoute(lang: Language, slug: String) -> Element {
     rsx!( BlogPostPage { lang, slug } )
 }
 
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn NewsRoute(lang: Language) -> Element {
+    rsx!( NewsPage { lang } )
+}
+
 #[component]
 fn HomeRoute(lang: Language) -> Element {
     rsx!( HomePage { lang } )
@@ -1273,6 +1302,7 @@ fn AppShell() -> Element {
                                 li { class: "nav-item", Link { class: "nav-link", to: Route::HomeRoute { lang: language }, { t(language, "nav.home") } } }
                             }
                             { blog_nav_item(language) }
+                            { news_nav_item(language) }
                             li { class: "nav-item",
                                 if header_user.read().is_some() {
                                     Link { class: "nav-link", to: Route::DashboardRoute { lang: language }, { t(language, "dashboard.title") } }
@@ -1405,6 +1435,7 @@ fn AppShell() -> Element {
             MobileAppPrompt { lang: language }
             CookieConsentBanner { lang: language }
             AgentChatWidget { lang: language }
+            { site_banner_slot(language, &route) }
         }
     }
 }
@@ -1625,6 +1656,19 @@ fn BlogPostAuto(slug: String) -> Element {
 
     use_effect(move || {
         navigator.replace(Route::BlogPostRoute { lang: preferred, slug: slug.clone() });
+    });
+
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn NewsAuto() -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+
+    use_effect(move || {
+        navigator.replace(Route::NewsRoute { lang: preferred });
     });
 
     rsx!( div {} )
@@ -2351,6 +2395,7 @@ fn current_language(route: &Route) -> Language {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::BlogRoute { lang }
         | Route::BlogPostRoute { lang, .. }
+        | Route::NewsRoute { lang }
         | Route::FreebiesRoute { lang }
         | Route::AffiliateRoute { lang }
         | Route::ResellerRoute { lang }
@@ -2391,6 +2436,7 @@ fn current_language(route: &Route) -> Language {
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::BlogAuto {}
         | Route::BlogPostAuto { .. }
+        | Route::NewsAuto {}
         | Route::FreebiesAuto {}
         | Route::AffiliateAuto {}
         | Route::ResellerAuto {}
@@ -2414,6 +2460,51 @@ fn current_language(route: &Route) -> Language {
     }
 }
 
+/// Renders the banner on marketing routes only. The mobile app has no marketing routes (and no
+/// `NewsRoute` for the strip to link at), so it gets an empty slot.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn site_banner_slot(language: Language, route: &Route) -> Element {
+    if shows_site_banner(route) {
+        rsx! { SiteBanner { lang: language } }
+    } else {
+        rsx!()
+    }
+}
+
+#[cfg(any(target_os = "android", target_os = "ios"))]
+fn site_banner_slot(_language: Language, _route: &Route) -> Element {
+    rsx!()
+}
+
+/// The site banner is a marketing-site surface only.
+///
+/// Signed-in product pages are excluded on purpose: they already have the notification bell, and
+/// a banner there would compete with it. Listed here are the product routes; anything else
+/// (landing, pricing, blog, news, guides, legal) is treated as marketing.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+fn shows_site_banner(route: &Route) -> bool {
+    // The banner shows almost everywhere, INCLUDING the logged-in product pages
+    // (dashboard, profile, vault, …). It used to be marketing-only, but a promo
+    // whose call-to-action lives on the Profile page is useless if the strip is
+    // hidden on every page a signed-in user actually visits.
+    //
+    // Only auth and checkout flows are excluded: a promo strip over the login,
+    // register, password-reset, or crypto-checkout screens is a distraction at
+    // the exact moment the user is trying to complete a focused task.
+    !matches!(
+        route,
+        Route::LoginAuto {}
+            | Route::LoginRoute { .. }
+            | Route::RegisterAuto {}
+            | Route::RegisterRoute { .. }
+            | Route::RegisterSuccessAuto {}
+            | Route::RegisterSuccessRoute { .. }
+            | Route::ResetPasswordAuto {}
+            | Route::ResetPasswordRoute { .. }
+            | Route::CryptoCheckoutRoute { .. }
+    )
+}
+
 fn route_for_language(route: &Route, language: Language) -> Route {
     match route {
         Route::HomeRoute { .. } | Route::RootRedirect {} => Route::HomeRoute { lang: language },
@@ -2423,6 +2514,8 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::BlogPostAuto { slug } | Route::BlogPostRoute { slug, .. } => {
             Route::BlogPostRoute { lang: language, slug: slug.clone() }
         }
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::NewsAuto {} | Route::NewsRoute { .. } => Route::NewsRoute { lang: language },
         Route::DashboardAuto {} | Route::DashboardRoute { .. } => Route::DashboardRoute { lang: language },
         Route::FundsManagerAuto {} | Route::FundsManagerRoute { .. } => Route::FundsManagerRoute { lang: language },
         Route::SolanaDashboardAuto {} | Route::SolanaDashboardRoute { .. } => Route::SolanaDashboardRoute { lang: language },

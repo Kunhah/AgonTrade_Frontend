@@ -90,10 +90,14 @@ pub async fn rest_request_bytes(
 #[cfg(target_arch = "wasm32")]
 pub fn friendly_error_message(raw: &str) -> String {
     if let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) {
+        // When a body carries BOTH fields, `message` is the human sentence
+        // and `error` is a machine code (e.g. the lifecycle endpoints send
+        // {"error":"lifecycle_violation","message":"A strategy cannot…"}) —
+        // show the sentence. Bodies with only `error` still use it verbatim.
         if let Some(msg) = value
-            .get("error")
+            .get("message")
             .and_then(|v| v.as_str())
-            .or_else(|| value.get("message").and_then(|v| v.as_str()))
+            .or_else(|| value.get("error").and_then(|v| v.as_str()))
         {
             return msg.to_string();
         }
@@ -115,6 +119,72 @@ pub async fn rest_json<T: DeserializeOwned>(
 ) -> Result<T, String> {
     let bytes = rest_request_bytes(method, url, body).await?;
     serde_json::from_slice(&bytes).map_err(|e| format!("{e}"))
+}
+
+/// Raw CSV upload for research datasets (`POST /api/datasets`): text/csv body,
+/// metadata via `x-dataset-*` headers. Separate from `rest_request_bytes`
+/// because that helper hardcodes a JSON content type.
+#[cfg(target_arch = "wasm32")]
+pub async fn rest_upload_csv(
+    url: &str,
+    csv: String,
+    name: &str,
+    mapping_json: Option<String>,
+) -> Result<Vec<u8>, String> {
+    let mut opts = RequestInit::new();
+    opts.set_method("POST");
+    set_credentials(&mut opts);
+    opts.set_body(&wasm_bindgen::JsValue::from_str(&csv));
+    let headers = Headers::new().map_err(|_| "Failed to build headers")?;
+    headers
+        .set("Content-Type", "text/csv")
+        .map_err(|_| "Failed to set content-type header")?;
+    headers
+        .set("x-dataset-name", name)
+        .map_err(|_| "Failed to set dataset name header")?;
+    if let Some(mapping) = mapping_json {
+        headers
+            .set("x-dataset-mapping", &mapping)
+            .map_err(|_| "Failed to set mapping header")?;
+    }
+    set_csrf_header(&headers);
+    opts.set_headers(&headers);
+    let request =
+        Request::new_with_str_and_init(url, &opts).map_err(|_| "Failed to build request")?;
+    let window = web_sys::window().ok_or("No window")?;
+    let response_value = JsFuture::from(window.fetch_with_request(&request))
+        .await
+        .map_err(|_| "Request failed")?;
+    let response: Response = response_value
+        .dyn_into()
+        .map_err(|_| "Failed to read response")?;
+    let status = response.status();
+    let buffer = JsFuture::from(
+        response
+            .array_buffer()
+            .map_err(|_| "Failed to read response body")?,
+    )
+    .await
+    .map_err(|_| "Failed to read response body")?;
+    let bytes = Uint8Array::new(&buffer).to_vec();
+    if status >= 400 {
+        let detail = String::from_utf8(bytes).unwrap_or_default();
+        if detail.is_empty() {
+            return Err(format!("HTTP {}", status));
+        }
+        return Err(detail);
+    }
+    Ok(bytes)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn rest_upload_csv(
+    _url: &str,
+    _csv: String,
+    _name: &str,
+    _mapping_json: Option<String>,
+) -> Result<Vec<u8>, String> {
+    Err("REST requests are only supported in web builds.".into())
 }
 
 #[cfg(not(target_arch = "wasm32"))]

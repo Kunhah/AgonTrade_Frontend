@@ -67,6 +67,8 @@ fn connect_slug(broker_slug: &str) -> Option<&'static str> {
         "bybit" | "bybit_spot" | "bybit_perpetuals" | "bybit_futures" => Some("bybit"),
         "mexc" | "mexc_spot" | "mexc_futures" => Some("mexc"),
         "bitget" | "bitget_spot" | "bitget_futures" => Some("bitget"),
+        // BloFin lists perps only, so there is no spot variant to collapse.
+        "blofin" | "blofin_futures" => Some("blofin"),
         _ => None,
     }
 }

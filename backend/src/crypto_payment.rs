@@ -651,16 +651,44 @@ impl CryptoPaymentService {
                     continue;
                 }
             };
-            if downgraded.is_empty() {
+
+            // Release any BloFin promo month that was banked because the user
+            // still had a plan running when they redeemed. This runs after the
+            // sweep, and unconditionally — a user can also reach tier 0 via a
+            // cancellation webhook or dunning, which never touch the sweep. All
+            // those paths converge on tier 0, so this one pass covers them all.
+            let released = match auth.apply_pending_blofin_credits().await {
+                Ok(rows) => rows,
+                Err(err) => {
+                    tracing::error!("blofin promo: credit release failed: {err}");
+                    Vec::new()
+                }
+            };
+
+            if downgraded.is_empty() && released.is_empty() {
                 continue;
             }
             let sync = { self.bot_user_sync.read().await.clone() };
             if let Some(sync) = sync {
+                // Order matters: a user swept to free in this same tick and then
+                // granted their banked month must end up at Pro on the bot, not
+                // free. Mirroring downgrades first and releases second leaves the
+                // later (correct) value in place.
                 for (email, _prev_tier) in &downgraded {
                     if let Err(err) = sync.set_subscription_tier_by_email(email, 0).await {
                         tracing::error!(
                             "crypto tier expiry: bot tier sync failed for {} (downgraded to free, bot mirror out of sync): {}",
                             email,
+                            err
+                        );
+                    }
+                }
+                for (email, tier) in &released {
+                    if let Err(err) = sync.set_subscription_tier_by_email(email, *tier).await {
+                        tracing::error!(
+                            "blofin promo: bot tier sync failed for {} (granted tier {} locally, bot mirror out of sync): {}",
+                            email,
+                            tier,
                             err
                         );
                     }

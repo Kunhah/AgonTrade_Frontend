@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use crate::components::admin_broadcast_panel::AdminBroadcastPanel;
+use crate::components::announcements_panel::AnnouncementsPanel;
 use crate::components::charts::{
     BarChartSvg, BarDatum, DonutChartSvg, DonutSlice, FunnelSvg, FunnelStage, LineChartSvg,
 };
@@ -4307,9 +4308,12 @@ pub fn VaultPage(lang: Language) -> Element {
                 a { href: "#marketing_links", "Marketing links" }
                 a { href: "#newsletter", { t(language, "vault.nav.newsletter") } }
                 a { href: "#compliance-audit", { t(language, "vault.nav.compliance") } }
+                a { href: "#announcements", { t(language, "vault.nav.announcements") } }
             }
 
             AdminBroadcastPanel { lang: language }
+
+            AnnouncementsPanel { lang: language }
 
             ComplianceAuditPanel { lang: language }
 

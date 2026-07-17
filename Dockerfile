@@ -172,16 +172,15 @@ RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/regist
 COPY frontend frontend
 COPY css css
 
-# Build frontend web bundle (wasm) using wasm-pack
+# Build frontend web bundle (wasm) using wasm-pack.
 #
-# `CARGO_PROFILE_RELEASE_PANIC=abort` overrides the panic strategy for THIS cargo
-# invocation only — it does not touch the shared workspace `[profile.release]`, so the
-# backend (built earlier) keeps `panic=unwind` for tokio's per-task panic recovery. We
-# can't put `panic="abort"` in the workspace profile (Cargo forbids per-package panic
-# overrides), but a per-invocation env override is the supported escape hatch. For a
-# wasm32-unknown-unknown web app this drops the unwinding tables, landing pads, and the
-# panic-unwind runtime from the bundle — a pure size win with no behavior change (panics
-# already can't unwind across the JS boundary; `console_error_panic_hook` still logs them).
+# `CARGO_PROFILE_RELEASE_OPT_LEVEL=z` = smaller bundle (safe). DO NOT add
+# `CARGO_PROFILE_RELEASE_PANIC=abort` — it was tried and REVERTED. Under panic=abort the FIRST
+# panic anywhere (e.g. the live chart indexing empty/short kline data) aborts the ENTIRE wasm
+# instance, so the whole UI dies at once (blank graph, dead buttons). Under the default
+# panic=unwind such a panic stays contained — logged by console_error_panic_hook, that one
+# render fails, everything else keeps working. The ~10% size win is not worth turning a
+# survivable panic into a full-app crash (and the CDN now handles delivery anyway).
 #
 # WASM_SPLIT=1 instead builds with `dx build --wasm-split`, which emits content-hashed assets
 # under `web-dist/assets/` (main wasm + glue + one `module_*.wasm` chunk per route). The chunk
@@ -194,7 +193,7 @@ RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/regist
     --mount=type=cache,id=frontend-target,target=/usr/src/app/target,sharing=locked \
     set -eux; \
     if [ "$WASM_SPLIT" = "1" ]; then \
-        CARGO_PROFILE_RELEASE_PANIC=abort CARGO_PROFILE_RELEASE_OPT_LEVEL=z \
+        CARGO_PROFILE_RELEASE_OPT_LEVEL=z \
         dx build --platform web --release --package epochalquant_frontend \
             --no-default-features --features web,wasm-split; \
         DXOUT=/usr/src/app/target/dx/epochalquant_frontend/release/web/public; \
@@ -202,7 +201,7 @@ RUN --mount=type=cache,id=frontend-cargo-registry,target=/usr/local/cargo/regist
         cp -a "$DXOUT/assets/." /usr/src/app/web-dist/assets/; \
         echo "dx split build -> $(ls /usr/src/app/web-dist/assets | wc -l) assets in web-dist/assets/"; \
     else \
-        CARGO_PROFILE_RELEASE_PANIC=abort CARGO_PROFILE_RELEASE_OPT_LEVEL=z \
+        CARGO_PROFILE_RELEASE_OPT_LEVEL=z \
         wasm-pack build --target web --out-dir /usr/src/app/web-dist --release -- --no-default-features --features web; \
     fi
 

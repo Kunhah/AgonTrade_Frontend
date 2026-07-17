@@ -14,8 +14,8 @@ use serde_json::Value;
 use crate::exchange_connect::ConnectionGuide;
 use crate::extract_auth_token;
 use crate::{
-    binance_connect, bitget_connect, bybit_connect, coinbase_connect, kraken_connect,
-    kucoin_connect, mexc_connect, okx_connect,
+    binance_connect, bitget_connect, blofin_connect, bybit_connect, coinbase_connect,
+    kraken_connect, kucoin_connect, mexc_connect, okx_connect,
 };
 
 /// Pre-filled in the suggested label on each guide. Picked once here so the per-exchange
@@ -39,6 +39,7 @@ pub fn guide_for(slug: &str) -> Option<ConnectionGuide> {
         "bybit-testnet" => bybit_connect::guide(APP_NAME, bybit_connect::Environment::Testnet),
         "mexc" => mexc_connect::guide(APP_NAME),
         "bitget" => bitget_connect::guide(APP_NAME),
+        "blofin" => blofin_connect::guide(APP_NAME),
         "coinbase" => coinbase_connect::guide(APP_NAME, COINBASE_AUTHORIZE_PATH),
         _ => return None,
     })
@@ -76,6 +77,7 @@ mod tests {
             "bybit-testnet",
             "mexc",
             "bitget",
+            "blofin",
             "coinbase",
         ] {
             let g = guide_for(slug).unwrap_or_else(|| panic!("slug {slug} did not resolve"));

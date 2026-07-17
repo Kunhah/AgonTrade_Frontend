@@ -750,6 +750,31 @@ impl ApiClient {
         }
     }
 
+    /// Raw text GET (e.g. server-rendered HTML artifacts). HTTP only — the
+    /// gRPC proxy channel is JSON-shaped and these payloads pass through
+    /// verbatim. Returns (status, content_type, body).
+    pub async fn get_text(
+        &self,
+        token: &str,
+        path: &str,
+    ) -> Result<(u16, String, String), String> {
+        let url = format!("{}{}", self.base_url.trim_end_matches('/'), path);
+        let mut request = self.client.get(&url);
+        for (key, value) in self.auth_headers(token) {
+            request = request.header(&key, &value);
+        }
+        let response = request.send().await.map_err(|e| e.to_string())?;
+        let status = response.status().as_u16();
+        let content_type = response
+            .headers()
+            .get(reqwest::header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("text/plain; charset=utf-8")
+            .to_string();
+        let body = response.text().await.map_err(|e| e.to_string())?;
+        Ok((status, content_type, body))
+    }
+
     pub async fn get_admin_json(&self, token: &str, path: &str) -> Result<Value, String> {
         let headers = self.internal_admin_headers(token)?;
         match self.grpc_json("GET", path, None, headers.clone()).await {
@@ -841,6 +866,52 @@ impl ApiClient {
             Ok(value) => Ok(value),
             Err(_) => self.http_json("PUT", path, Some(body), headers).await,
         }
+    }
+
+    /// Raw CSV upload passthrough (research dataset uploads). HTTP only — the
+    /// gRPC bridge is JSON-shaped and a large raw body has no business on it.
+    /// Errors use the same "HTTP {code}: {detail}" format as `http_json` so
+    /// `passthrough_upstream_error` keeps the bot service's status + message.
+    pub async fn post_csv(
+        &self,
+        token: &str,
+        path: &str,
+        body: String,
+        extra_headers: &[(String, String)],
+    ) -> Result<Value, String> {
+        let url = format!("{}{}", self.base_url.trim_end_matches('/'), path);
+        let mut request = self
+            .client
+            .post(&url)
+            .header(reqwest::header::CONTENT_TYPE, "text/csv");
+        if !token.is_empty() {
+            request = request.header("authorization", format!("Bearer {}", token));
+        }
+        for (key, value) in extra_headers {
+            request = request.header(key, value);
+        }
+        let response = request.body(body).send().await.map_err(|e| e.to_string())?;
+        let status = response.status();
+        let text = response.text().await.map_err(|e| e.to_string())?;
+        if !status.is_success() {
+            let detail = serde_json::from_str::<Value>(&text)
+                .ok()
+                .and_then(|value| {
+                    value
+                        .get("message")
+                        .and_then(|msg| msg.as_str())
+                        .map(str::to_string)
+                        .or_else(|| {
+                            value
+                                .get("error")
+                                .and_then(|msg| msg.as_str())
+                                .map(str::to_string)
+                        })
+                })
+                .unwrap_or_else(|| text.clone());
+            return Err(format!("HTTP {}: {}", status.as_u16(), detail));
+        }
+        serde_json::from_str::<Value>(&text).map_err(|e| e.to_string())
     }
 
     pub async fn delete_json(&self, token: &str, path: &str) -> Result<Value, String> {

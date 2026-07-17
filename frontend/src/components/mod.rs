@@ -1,7 +1,7 @@
-pub mod trading_bot;
 pub mod market_data;
 pub mod bot_form;
 pub mod strategy_forms;
+pub mod my_strategies;
 pub mod strategy_presets;
 pub mod strategy_i18n;
 pub mod candle_graph;
@@ -14,6 +14,7 @@ pub mod org_panel;
 pub mod allowance_approval;
 pub mod onchain_connect;
 pub mod billing_cycle_selector;
+pub mod blofin_promo_panel;
 pub mod cookie_consent;
 pub mod risk_disclosure;
 pub mod agent_chat_widget;
@@ -27,10 +28,24 @@ pub mod org_branding_panel;
 pub mod org_webhooks_panel;
 pub mod org_saml_panel;
 pub mod org_desks_panel;
+pub mod risk_management_panel;
 pub mod org_retention_panel;
 pub mod org_caps_panel;
 pub mod org_sla_panel;
+pub mod org_governance_panel;
+pub mod org_research_panel;
+pub mod org_audit_panel;
 pub mod exchange_connect_button;
 pub mod admin_broadcast_panel;
+pub mod announcements_panel;
+// News surfaces link to Route::NewsRoute, which is web/desktop-only (the mobile app ships no
+// marketing/content routes), so these must be gated exactly like the pages they point at.
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod news_nav_item;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod site_banner;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod whats_new_card;
 pub mod compliance_audit_panel;
 pub mod notification_bell;
+pub mod research_panel;

@@ -20,6 +20,10 @@ pub struct BillingCycleSelectorProps {
     pub annual_installments_label: &'static str,
     #[props(default)]
     pub helper_text: Option<&'static str>,
+    /// Whether to render the "yearly upfront" (pay-once) option. Defaults to true.
+    /// The landing page hides it so the default per-month annual price leads.
+    #[props(default = true)]
+    pub show_annual_upfront: bool,
 }
 
 #[component]
@@ -53,12 +57,14 @@ pub fn BillingCycleSelector(props: BillingCycleSelectorProps) -> Element {
                 onclick: on_change_monthly,
                 "{props.monthly_label}"
             }
-            button {
-                r#type: "button",
-                class: format!("btn {}", if matches!(selected, BillingCycle::AnnualUpfront) { "btn-primary-custom" } else { "btn-outline-custom" }),
-                style: "width: 118px; padding: 0.6rem 0.7rem; border-radius: 12px;",
-                onclick: on_change_annual_upfront,
-                "{props.annual_upfront_label}"
+            if props.show_annual_upfront {
+                button {
+                    r#type: "button",
+                    class: format!("btn {}", if matches!(selected, BillingCycle::AnnualUpfront) { "btn-primary-custom" } else { "btn-outline-custom" }),
+                    style: "width: 118px; padding: 0.6rem 0.7rem; border-radius: 12px;",
+                    onclick: on_change_annual_upfront,
+                    "{props.annual_upfront_label}"
+                }
             }
             button {
                 r#type: "button",

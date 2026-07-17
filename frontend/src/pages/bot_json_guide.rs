@@ -190,7 +190,8 @@ fn bot_json_guide_text(lang: Language, key: &'static str) -> &'static str {
             "grid.stop_upper" => "If set, must be strictly above `upper_price`. The grid halts when price breaks through it.",
             // ML field details
             "ml.enabled" => "Master switch. Setting `true` is tier-gated to VIP, Fund, and Enterprise; the backend rejects the create call otherwise.",
-            "ml.feature_keys" => "Indicator keys fed to the ML model (e.g. `rsi`, `macd`, `adx`, `vwap`).",
+            "ml.feature_keys" => "Indicator keys fed to the ML model (e.g. `rsi`, `macd`, `adx`, `vwap`). External data-layer columns use the `ext:` prefix (e.g. `ext:funding_z`, `ext:ofi_z`, `ext:user_mydata_col_chg`) and each must be covered by an entry in `feature_specs` — unknown or uncovered keys are rejected at validation.",
+            "ml.feature_specs" => "Data-layer specs backing the `ext:` feature keys. Each spec is `{\"kind\": ...}` with kind one of `funding`, `taker_flow`, `open_interest`, `basis`, `liquidations`, `macro` (needs `dataset`, e.g. `VIXCLS`), or `custom` (needs `dataset` = your uploaded slug). Training resolves them from history and the live engine resolves the same specs live, so the model sees identical columns both times. Use the dashboard's Research Data panel to discover columns and screen them for signal first.",
             "ml.data_timeframe" => "Kline timeframe used to build the training dataset, e.g. `1h`. Independent of the bot's live `timeframe`.",
             "ml.data_dir" => "Optional path override for cached training data. Most users should omit this.",
             "ml.horizon" => "Number of forward bars the model tries to predict.",
@@ -384,7 +385,8 @@ fn bot_json_guide_text(lang: Language, key: &'static str) -> &'static str {
             "grid.stop_upper" => "Se definido, deve ser estritamente acima de `upper_price`. A grade para quando o preço rompe acima dele.",
             // ML field details
             "ml.enabled" => "Interruptor principal. Definir como `true` é restrito aos planos VIP, Fund e Enterprise; caso contrário, o backend rejeita a chamada de criação.",
-            "ml.feature_keys" => "Chaves de indicadores alimentadas ao modelo de ML (ex.: `rsi`, `macd`, `adx`, `vwap`).",
+            "ml.feature_keys" => "Chaves de indicadores alimentadas ao modelo de ML (ex.: `rsi`, `macd`, `adx`, `vwap`). Colunas externas da camada de dados usam o prefixo `ext:` (ex.: `ext:funding_z`, `ext:ofi_z`, `ext:user_meudado_col_chg`) e cada uma deve ser coberta por uma entrada em `feature_specs` — chaves desconhecidas ou sem cobertura são rejeitadas na validação.",
+            "ml.feature_specs" => "Especificações da camada de dados que respaldam as chaves `ext:`. Cada spec é `{\"kind\": ...}` com kind entre `funding`, `taker_flow`, `open_interest`, `basis`, `liquidations`, `macro` (requer `dataset`, ex.: `VIXCLS`) ou `custom` (requer `dataset` = o slug do seu upload). O treinamento as resolve do histórico e o engine ao vivo resolve as MESMAS specs em tempo real — o modelo vê colunas idênticas nos dois momentos. Use o painel Research Data do dashboard para descobrir colunas e triá-las por sinal antes.",
             "ml.data_timeframe" => "Timeframe de kline usado para construir o conjunto de dados de treinamento, ex.: `1h`. Independente do `timeframe` ao vivo do bot.",
             "ml.data_dir" => "Substituição opcional de caminho para dados de treinamento em cache. A maioria dos usuários deve omitir isto.",
             "ml.horizon" => "Número de barras futuras que o modelo tenta prever.",
@@ -578,7 +580,8 @@ fn bot_json_guide_text(lang: Language, key: &'static str) -> &'static str {
             "grid.stop_upper" => "Si se define, debe estar estrictamente por encima de `upper_price`. La grid se detiene cuando el precio rompe por encima de él.",
             // ML field details
             "ml.enabled" => "Interruptor principal. Definirlo como `true` está restringido a los planes VIP, Fund y Enterprise; de lo contrario, el backend rechaza la llamada de creación.",
-            "ml.feature_keys" => "Claves de indicadores que se alimentan al modelo de ML (ej.: `rsi`, `macd`, `adx`, `vwap`).",
+            "ml.feature_keys" => "Claves de indicadores que se alimentan al modelo de ML (ej.: `rsi`, `macd`, `adx`, `vwap`). Las columnas externas de la capa de datos usan el prefijo `ext:` (ej.: `ext:funding_z`, `ext:ofi_z`, `ext:user_midato_col_chg`) y cada una debe estar cubierta por una entrada en `feature_specs` — las claves desconocidas o sin cobertura se rechazan en la validación.",
+            "ml.feature_specs" => "Especificaciones de la capa de datos que respaldan las claves `ext:`. Cada spec es `{\"kind\": ...}` con kind entre `funding`, `taker_flow`, `open_interest`, `basis`, `liquidations`, `macro` (requiere `dataset`, ej.: `VIXCLS`) o `custom` (requiere `dataset` = el slug de tu subida). El entrenamiento las resuelve del histórico y el engine en vivo resuelve las MISMAS specs en tiempo real — el modelo ve columnas idénticas en ambos momentos. Usa el panel Research Data del dashboard para descubrir columnas y filtrarlas por señal primero.",
             "ml.data_timeframe" => "Timeframe de kline usado para construir el conjunto de datos de entrenamiento, ej.: `1h`. Independiente del `timeframe` en vivo del bot.",
             "ml.data_dir" => "Anulación opcional de ruta para datos de entrenamiento en caché. La mayoría de los usuarios debería omitir esto.",
             "ml.horizon" => "Número de barras futuras que el modelo intenta predecir.",
@@ -725,6 +728,7 @@ const GRID_FIELDS: &[FieldDoc] = &[
 const ML_FIELDS: &[FieldDoc] = &[
     FieldDoc { name: "enabled",            kind: "boolean", details: "ml.enabled" },
     FieldDoc { name: "feature_keys",       kind: "string[]", details: "ml.feature_keys" },
+    FieldDoc { name: "feature_specs",      kind: "object[] (optional)", details: "ml.feature_specs" },
     FieldDoc { name: "data_timeframe",     kind: "string (optional)", details: "ml.data_timeframe" },
     FieldDoc { name: "data_dir",           kind: "string (optional)", details: "ml.data_dir" },
     FieldDoc { name: "horizon",            kind: "integer (optional)", details: "ml.horizon" },
@@ -835,7 +839,8 @@ const ML_JSON: &str = r#"{
       "model_type": "mlp",
       "hidden_layers": [16, 8],
       "activation": "relu",
-      "feature_keys": ["rsi", "macd_hist", "adx", "vwap", "ema_short", "ema_long", "atr", "momentum"],
+      "feature_keys": ["rsi", "macd_hist", "adx", "vwap", "ema_short", "ema_long", "atr", "momentum", "ext:funding_z"],
+      "feature_specs": [{ "kind": "funding" }],
       "data_timeframe": "1h",
       "horizon": 6,
       "epochs": 200,

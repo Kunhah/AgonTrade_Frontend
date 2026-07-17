@@ -463,6 +463,13 @@ pub fn OrgPanel(tier: i32, lang: Language) -> Element {
             // Per-org workspace panels. Rendered inside the same Fund/
             // Enterprise gate as the rest of OrgPanel so retail tiers
             // never see them. Hidden until an org is selected.
+            //
+            // Tier split (mirrors the backend gates): Fund (tier 5) is the
+            // TEAM tier — members/RBAC, API keys, webhooks, desks, caps, SLA.
+            // Enterprise (tier 6) adds the contract features: white-label
+            // branding, SAML SSO, and the audit-retention policy. The backend
+            // enforces the same split via org effective tier, so this is
+            // presentation only.
             if !selected_org_id.read().trim().is_empty() {
                 div { style: "margin-top: 1rem;",
                     crate::components::org_api_keys_panel::OrgApiKeysPanel {
@@ -471,19 +478,7 @@ pub fn OrgPanel(tier: i32, lang: Language) -> Element {
                     }
                 }
                 div { style: "margin-top: 1rem;",
-                    crate::components::org_branding_panel::OrgBrandingPanel {
-                        lang: language,
-                        org_id: selected_org_id.read().clone(),
-                    }
-                }
-                div { style: "margin-top: 1rem;",
                     crate::components::org_webhooks_panel::OrgWebhooksPanel {
-                        lang: language,
-                        org_id: selected_org_id.read().clone(),
-                    }
-                }
-                div { style: "margin-top: 1rem;",
-                    crate::components::org_saml_panel::OrgSamlPanel {
                         lang: language,
                         org_id: selected_org_id.read().clone(),
                     }
@@ -501,15 +496,55 @@ pub fn OrgPanel(tier: i32, lang: Language) -> Element {
                     }
                 }
                 div { style: "margin-top: 1rem;",
-                    crate::components::org_retention_panel::OrgRetentionPanel {
+                    crate::components::org_sla_panel::OrgSlaPanel {
                         lang: language,
                         org_id: selected_org_id.read().clone(),
                     }
                 }
+                // Team research workspace — part of the Fund team tier.
                 div { style: "margin-top: 1rem;",
-                    crate::components::org_sla_panel::OrgSlaPanel {
+                    crate::components::org_research_panel::OrgResearchPanel {
                         lang: language,
                         org_id: selected_org_id.read().clone(),
+                    }
+                }
+                if tier >= 6 {
+                    div { style: "margin-top: 1rem;",
+                        crate::components::org_governance_panel::OrgGovernancePanel {
+                            lang: language,
+                            org_id: selected_org_id.read().clone(),
+                        }
+                    }
+                    div { style: "margin-top: 1rem;",
+                        crate::components::org_branding_panel::OrgBrandingPanel {
+                            lang: language,
+                            org_id: selected_org_id.read().clone(),
+                        }
+                    }
+                    div { style: "margin-top: 1rem;",
+                        crate::components::org_saml_panel::OrgSamlPanel {
+                            lang: language,
+                            org_id: selected_org_id.read().clone(),
+                        }
+                    }
+                    div { style: "margin-top: 1rem;",
+                        crate::components::org_retention_panel::OrgRetentionPanel {
+                            lang: language,
+                            org_id: selected_org_id.read().clone(),
+                        }
+                    }
+                    div { style: "margin-top: 1rem;",
+                        crate::components::org_audit_panel::OrgAuditPanel {
+                            lang: language,
+                            org_id: selected_org_id.read().clone(),
+                        }
+                    }
+                } else {
+                    div { class: "dashboard-panel-copy", style: "margin-top: 1rem;",
+                        strong { "Enterprise features" }
+                        span {
+                            "White-label branding, SAML SSO, governance policy (four-eyes go-live, exchange & leverage rules), org-wide audit exports, custom retention policy, and dedicated execution infrastructure are part of the Enterprise plan. Contact sales to upgrade this workspace."
+                        }
                     }
                 }
             }

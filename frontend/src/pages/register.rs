@@ -390,11 +390,11 @@ pub fn RegisterPage(lang: Language) -> Element {
                         }
                     }
 
-                    if selected_tier_val == "free" {
-                        if let Ok(msg) = activate_trial(language, &email_val).await {
-                            trial_message.set(Some(msg));
-                        }
-                    }
+                    // The Pro trial no longer activates here: it now starts only
+                    // once the user confirms their email (the backend grants it in
+                    // confirm_user). The success page tells free signups to check
+                    // their inbox. Activating pre-confirmation would fail the
+                    // email-verified gate anyway.
 
                     loading.set(false);
                 });
@@ -1151,16 +1151,3 @@ fn perform_register_with_affiliate(
     Err(t(language, "register.error.web_only").to_string())
 }
 
-#[cfg(target_arch = "wasm32")]
-async fn activate_trial(language: Language, email: &str) -> Result<String, String> {
-    let body = serde_json::json!({
-        "email": email,
-    });
-    let _ = grpc_text("POST", "/api/trial/activate", Some(body.to_string())).await?;
-    Ok(t(language, "register.trial.next_step").to_string())
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-async fn activate_trial(language: Language, _email: &str) -> Result<String, String> {
-    Err(t(language, "register.error.web_only").to_string())
-}

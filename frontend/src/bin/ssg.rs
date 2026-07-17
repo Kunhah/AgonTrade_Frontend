@@ -14,7 +14,7 @@ use epochalquant_frontend::{
     seo::{
         affiliate_seo, analytics_seo, beginner_guide_seo, blog_seo, broker_api_guide_seo,
         console_seo, copy_trading_seo, dashboard_seo, download_seo, home_seo, login_seo,
-        trading_presets_seo, profile_seo, register_seo, reset_password_seo, SeoContent,
+        news_seo, trading_presets_seo, profile_seo, register_seo, reset_password_seo, SeoContent,
     },
 };
 use serde_json::json;
@@ -195,6 +195,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     render_root_redirect(&out_dir)?;
     render_blog(default_lang, "blog", &out_dir)?;
+    render_news(default_lang, "news", &out_dir)?;
     for post in &blog_posts {
         render_blog_post(default_lang, &post.slug, &format!("blog/{}", post.slug), &out_dir)?;
     }
@@ -220,6 +221,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         let lang_path = lang.as_path();
         render_home(*lang, lang_path, &out_dir)?;
         render_blog(*lang, &format!("{}/blog", lang_path), &out_dir)?;
+        render_news(*lang, &format!("{}/news", lang_path), &out_dir)?;
         for post in &blog_posts {
             render_blog_post(
                 *lang,
@@ -285,6 +287,18 @@ fn render_blog_post(
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
     let seo = blog_seo(lang);
+    let doc = render_document(lang, &seo, &body, None);
+    write_page(out_dir, relative_path, &doc)
+}
+
+/// The feed itself is fetched client-side, so the prerendered shell is intentionally empty of
+/// items — it exists so `/news` is a real URL with real meta tags rather than a 404.
+fn render_news(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}", format!("{}/news", lang.as_path()));
+    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
+    dom.rebuild_in_place();
+    let body = render_ssg(&mut dom);
+    let seo = news_seo(lang);
     let doc = render_document(lang, &seo, &body, None);
     write_page(out_dir, relative_path, &doc)
 }
@@ -800,6 +814,7 @@ fn write_sitemap(out_dir: &Path, posts: &[epochalquant_frontend::pages::blog::Bl
     let slugs = [
         "",
         "blog",
+        "news",
         "dashboard",
         "analytics",
         "login",

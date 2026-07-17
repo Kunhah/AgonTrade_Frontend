@@ -5069,3 +5069,58 @@ h1, h2, h3, h4, h5 {
   font-weight: 800;
   font-size: 0.8rem;
 }
+
+/* -- Founder contact ------------------------------------------------- */
+.founder-contact {
+  text-align: center;
+  max-width: 860px;
+  margin: 0 auto;
+}
+
+.founder-contact__links {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 1rem;
+}
+
+.founder-contact__link {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.4rem;
+  flex: 1 1 200px;
+  max-width: 260px;
+  padding: 1.5rem 1.25rem;
+  border-radius: var(--radius-lg);
+  background: var(--glass-bg);
+  border: 1px solid var(--glass-border);
+  color: var(--text-light);
+  text-decoration: none;
+  transition: transform var(--transition-fast), border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.founder-contact__link:hover {
+  transform: translateY(-4px);
+  background: var(--glass-bg-hover);
+  border-color: var(--accent-green);
+  color: var(--text-light);
+  text-decoration: none;
+}
+
+.founder-contact__link i {
+  font-size: 2rem;
+  color: var(--accent-green);
+}
+
+.founder-contact__label {
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.founder-contact__value {
+  font-weight: 700;
+  font-size: 1rem;
+}

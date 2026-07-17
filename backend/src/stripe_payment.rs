@@ -618,7 +618,7 @@ fn local_price_cents(region: PricingRegion, tier: &str, annual: bool) -> Option<
         // USD (global) — 14.70 / 34.70 / 69.70 / 99.70 / 169.70 monthly
         (GlobalUsd, "basic") => (1_470, 14_970),
         (GlobalUsd, "pro") => (3_470, 34_970),
-        (GlobalUsd, "advanced") => (6_970, 69_970),
+        (GlobalUsd, "advanced") => (6_970, 70_970),
         (GlobalUsd, "vip") => (9_970, 99_970),
         (GlobalUsd, "fund") => (16_970, 172_970),
         // Brazil (BRL)
@@ -671,8 +671,8 @@ fn local_price_cents(region: PricingRegion, tier: &str, annual: bool) -> Option<
         (EurozoneEur, "fund") => (15_570, 158_970),
         // Australia (AUD)
         (AustraliaAud, "basic") => (2_170, 21_970),
-        (AustraliaAud, "pro") => (4_970, 49_970),
-        (AustraliaAud, "advanced") => (9_970, 99_970),
+        (AustraliaAud, "pro") => (4_970, 50_970),
+        (AustraliaAud, "advanced") => (9_970, 101_970),
         (AustraliaAud, "vip") => (14_370, 146_970),
         (AustraliaAud, "fund") => (24_470, 249_970),
         _ => return None,
@@ -1793,20 +1793,20 @@ pub fn get_tier_price(tier: &str, billing_period: &str) -> (i64, &'static str, i
     match (tier, billing_period) {
         ("free", _) | ("starter", _) => (0, "Starter", 0),
         ("basic", "monthly") => (1470, "Basic", 1),
-        ("basic", "annual") => (14994, "Basic Annual", 1), // $14.70 * 12 * 0.85 = $149.94
-        ("basic", "annual_installments") => (14994, "Basic Annual Installments", 1),
+        ("basic", "annual") => (14970, "Basic Annual", 1), // $14.70 x 10.2 charm-rounded = $149.70
+        ("basic", "annual_installments") => (14970, "Basic Annual Installments", 1),
         ("pro", "monthly") => (3470, "Pro", 2),
-        ("pro", "annual") => (35394, "Pro Annual", 2), // $34.70 * 12 * 0.85 = $353.94
-        ("pro", "annual_installments") => (35394, "Pro Annual Installments", 2),
+        ("pro", "annual") => (34970, "Pro Annual", 2), // $34.70 x 10.2 charm-rounded = $349.70
+        ("pro", "annual_installments") => (34970, "Pro Annual Installments", 2),
         ("advanced", "monthly") => (6970, "Advanced", 3),
-        ("advanced", "annual") => (71094, "Advanced Annual", 3), // $69.70 * 12 * 0.85 = $710.94
-        ("advanced", "annual_installments") => (71094, "Advanced Annual Installments", 3),
+        ("advanced", "annual") => (70970, "Advanced Annual", 3), // $69.70 x 10.2 charm-rounded = $709.70
+        ("advanced", "annual_installments") => (70970, "Advanced Annual Installments", 3),
         ("vip", "monthly") => (9970, "VIP", 4),
-        ("vip", "annual") => (101694, "VIP Annual", 4), // $99.70 * 12 * 0.85 = $1,016.94
-        ("vip", "annual_installments") => (101694, "VIP Annual Installments", 4),
+        ("vip", "annual") => (99970, "VIP Annual", 4), // $99.70 x 10.2 charm-rounded = $999.70
+        ("vip", "annual_installments") => (99970, "VIP Annual Installments", 4),
         ("fund", "monthly") => (16970, "Fund", 5),
-        ("fund", "annual") => (173094, "Fund Annual", 5), // $169.70 * 12 * 0.85 = $1,730.94
-        ("fund", "annual_installments") => (173094, "Fund Annual Installments", 5),
+        ("fund", "annual") => (172970, "Fund Annual", 5), // $169.70 x 10.2 charm-rounded = $1,729.70
+        ("fund", "annual_installments") => (172970, "Fund Annual Installments", 5),
         ("enterprise", _) => (0, "Enterprise", 6), // Custom pricing, handled separately
         _ => (0, "Starter", 0),
     }

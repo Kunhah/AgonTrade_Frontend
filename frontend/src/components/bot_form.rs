@@ -2,6 +2,12 @@ use dioxus::prelude::*;
 use crate::components::risk_disclosure::{
     persist_risk_disclosure, risk_disclosure_acknowledged, RiskDisclosureModal,
 };
+// The risk-limit field set is owned by the risk-management panel; the bot form
+// renders the exact same component so a limit configured at creation time and
+// one edited later in the dashboard can never drift apart.
+use crate::components::risk_management_panel::{RiskFieldsSections, RiskForm};
+#[cfg(target_arch = "wasm32")]
+use crate::components::risk_management_panel::build_body as build_risk_body;
 use crate::i18n::{t, Language};
 use serde::{Serialize, Deserialize};
 use serde_json::Value;
@@ -1234,6 +1240,134 @@ const BOT_FORM_CSS: &str = r#"
             max-width: none;
         }
     }
+
+    /* ── Wizard: step navigation ──────────────────────────────────────── */
+    /* Steps stay mounted; the inactive ones are hidden by class (a non-empty
+       class string diffs reliably, unlike toggling inline style to ""). */
+    .bot-form-step.is-hidden { display: none; }
+
+    .bot-form-stepper {
+        display: flex;
+        align-items: stretch;
+        gap: 0.4rem;
+        margin: 1.5rem 0 0.4rem;
+        padding: 0.45rem;
+        border-radius: 16px;
+        border: 1px solid rgba(255, 255, 255, 0.06);
+        background: rgba(8, 16, 24, 0.5);
+        overflow-x: auto;
+    }
+    .bot-form-step-tab {
+        flex: 1 1 0;
+        min-width: 130px;
+        display: flex;
+        align-items: center;
+        gap: 0.6rem;
+        padding: 0.6rem 0.75rem;
+        border: 1px solid transparent;
+        border-radius: 12px;
+        background: transparent;
+        color: var(--text-muted);
+        cursor: pointer;
+        text-align: left;
+        font-family: inherit;
+        transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+    }
+    .bot-form-step-tab:hover { background: rgba(255, 255, 255, 0.04); }
+    .bot-form-step-tab.is-active {
+        border-color: rgba(63, 207, 155, 0.4);
+        background: rgba(63, 207, 155, 0.08);
+        color: var(--text-light);
+    }
+    .bot-form-step-tab__marker {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 1.7rem;
+        height: 1.7rem;
+        flex: 0 0 auto;
+        border-radius: 999px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        font-family: "IBM Plex Mono", "SFMono-Regular", Consolas, monospace;
+        font-size: 0.82rem;
+        font-weight: 700;
+        color: var(--text-muted);
+        background: rgba(0, 0, 0, 0.2);
+    }
+    .bot-form-step-tab.is-active .bot-form-step-tab__marker {
+        border-color: var(--accent-green);
+        color: #04121a;
+        background: var(--accent-green);
+    }
+    .bot-form-step-tab.is-done .bot-form-step-tab__marker {
+        border-color: rgba(63, 207, 155, 0.5);
+        color: var(--accent-green);
+        background: rgba(63, 207, 155, 0.12);
+    }
+    .bot-form-step-tab.has-error .bot-form-step-tab__marker {
+        border-color: rgba(248, 113, 113, 0.7);
+        color: #fca5a5;
+        background: rgba(248, 113, 113, 0.14);
+    }
+    .bot-form-step-tab__text {
+        display: flex;
+        flex-direction: column;
+        line-height: 1.15;
+        min-width: 0;
+    }
+    .bot-form-step-tab__title {
+        font-size: 0.9rem;
+        font-weight: 700;
+        color: inherit;
+        white-space: nowrap;
+    }
+    .bot-form-step-tab__sub {
+        font-size: 0.72rem;
+        color: var(--text-muted);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    /* ── Wizard: Back / Next bar ──────────────────────────────────────── */
+    .bot-form-stepnav {
+        display: flex;
+        align-items: center;
+        gap: 0.75rem;
+        margin-top: 1.6rem;
+        padding-top: 1.2rem;
+        border-top: 1px solid rgba(255, 255, 255, 0.07);
+    }
+    .bot-form-stepnav__spacer { flex: 1 1 auto; }
+    .bot-form-nav-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        padding: 0.72rem 1.35rem;
+        border-radius: 12px;
+        border: 1px solid rgba(255, 255, 255, 0.16);
+        background: rgba(255, 255, 255, 0.03);
+        color: var(--text-light);
+        font-family: inherit;
+        font-size: 0.95rem;
+        font-weight: 600;
+        cursor: pointer;
+        transition: background 0.15s ease, border-color 0.15s ease, filter 0.15s ease;
+    }
+    .bot-form-nav-btn:hover { background: rgba(255, 255, 255, 0.07); }
+    .bot-form-nav-btn--primary {
+        border-color: var(--accent-green);
+        background: var(--accent-green);
+        color: #04121a;
+        font-weight: 700;
+    }
+    .bot-form-nav-btn--primary:hover { filter: brightness(1.06); }
+
+    @media (max-width: 640px) {
+        .bot-form-step-tab { min-width: 0; padding: 0.5rem; justify-content: center; }
+        .bot-form-step-tab__sub { display: none; }
+        .bot-form-step-tab__title { font-size: 0.78rem; }
+    }
 "#;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1279,6 +1413,24 @@ impl QuickLaunchRisk {
             Self::Aggressive => "bot_form.risk.aggressive.summary",
         }
     }
+
+    /// Plain-language "what this does to trading" phrase for the live preview.
+    fn effect_phrase(self) -> &'static str {
+        match self {
+            Self::Conservative => "waits for stronger signals and trades less often",
+            Self::Balanced => "a middle ground between patience and activity",
+            Self::Aggressive => "acts on weaker signals and trades more often",
+        }
+    }
+}
+
+/// Which of the two mutually-exclusive strategy setup paths the user is on.
+/// `Proven` = pick a validated library strategy (sets everything, recommended).
+/// `Custom` = choose the trading method + speed + aggressiveness by hand.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum StrategySetup {
+    Proven,
+    Custom,
 }
 
 impl QuickLaunchStyle {
@@ -1287,6 +1439,15 @@ impl QuickLaunchStyle {
             Self::Trend => "bot_form.style.trend.label",
             Self::Swing => "bot_form.style.swing.label",
             Self::Scalping => "bot_form.style.scalping.label",
+        }
+    }
+
+    /// One-word "how fast it trades" tag shown in the custom builder preview.
+    fn speed_word(self) -> &'static str {
+        match self {
+            Self::Trend => "slow",
+            Self::Swing => "medium",
+            Self::Scalping => "fast",
         }
     }
 
@@ -1304,6 +1465,10 @@ pub enum BotResearchKind {
     Backtest,
     MonteCarlo,
     WalkForward,
+    /// The full validation battery composed into one artifact: backtest,
+    /// causal timing permutation, walk-forward + significance, Monte Carlo,
+    /// costs — with an APPROVED / REJECTED / NEEDS_MORE_DATA decision.
+    ResearchReport,
 }
 
 /// Visual category for the form's status panel. Drives the panel's color so
@@ -1471,6 +1636,48 @@ pub struct BotFormState {
     #[serde(default)]
     pub regime_trade_choppy_high_vol: bool,
 
+    // ── Stop-loss & protective exits (NEW) ─────────────────────────────
+    // Bot-type agnostic protective exits. When `pe_enabled` is false
+    // (default), no `protective_exit` object is emitted and the bot's exits
+    // are driven only by its strategy. When true, the non-empty triggers
+    // below are serialized into a top-level `protective_exit` object (the
+    // server splices it into `indicator_config.protective_exit`, exactly
+    // like `regime_filter`). All percent fields are entered as PERCENT in the
+    // UI (5 = 5%) and converted to FRACTIONS (0.05) at submit time.
+    #[serde(default)]
+    pub pe_enabled: bool,
+    #[serde(default)]
+    pub pe_stop_loss_pct: String,
+    #[serde(default)]
+    pub pe_stop_close_fraction: String,
+    #[serde(default)]
+    pub pe_take_profit_pct: String,
+    #[serde(default)]
+    pub pe_trailing_activate_pct: String,
+    #[serde(default)]
+    pub pe_trailing_distance_pct: String,
+    #[serde(default)]
+    pub pe_break_even_after_pct: String,
+    #[serde(default)]
+    pub pe_max_hold_bars: String,
+    #[serde(default)]
+    pub pe_max_hold_secs: String,
+    // Take-profit ladder — up to 3 scale-out rungs. A rung is active when its
+    // `pct` is non-empty; `close` (percent of remaining position) defaults to
+    // 100% (full close) when blank.
+    #[serde(default)]
+    pub pe_tp1_pct: String,
+    #[serde(default)]
+    pub pe_tp1_close: String,
+    #[serde(default)]
+    pub pe_tp2_pct: String,
+    #[serde(default)]
+    pub pe_tp2_close: String,
+    #[serde(default)]
+    pub pe_tp3_pct: String,
+    #[serde(default)]
+    pub pe_tp3_close: String,
+
     pub indicator_config: String,
     /// `"signal"` (default) or `"grid"`. When `"grid"`, the grid_* fields below are
     /// merged into `indicator_config` at submit time.
@@ -1515,6 +1722,53 @@ pub struct BotFormState {
     /// Order-flow divergence filter: only fade when live flow opposes the crowd.
     #[serde(default)]
     pub fd_ofi_divergence_filter: bool,
+    /// Persistence filter: skip when funding is sustained-crowded (a trend).
+    #[serde(default)]
+    pub fd_persistence_filter: bool,
+    // Market-making fields; used when bot_type == "market_making". EXPERIMENTAL —
+    // not a validated return edge (kept out of the strategy library on purpose).
+    #[serde(default)]
+    pub mm_half_spread_bps: String,
+    #[serde(default)]
+    pub mm_levels: String,
+    #[serde(default)]
+    pub mm_level_spacing_bps: String,
+    #[serde(default)]
+    pub mm_order_size_base: String,
+    #[serde(default)]
+    pub mm_max_inventory_base: String,
+    #[serde(default)]
+    pub mm_inventory_skew_bps: String,
+    #[serde(default)]
+    pub mm_refresh_bps: String,
+    #[serde(default)]
+    pub mm_stop_lower: String,
+    #[serde(default)]
+    pub mm_stop_upper: String,
+    #[serde(default)]
+    pub mm_price_scale: String,
+    #[serde(default)]
+    pub mm_quantity_scale: String,
+    // Donchian breakout fields; used when bot_type == "donchian". EXPERIMENTAL —
+    // not a validated return edge (kept out of the strategy library on purpose).
+    #[serde(default)]
+    pub dn_entry_period: String,
+    #[serde(default)]
+    pub dn_exit_period: String,
+    #[serde(default)]
+    pub dn_order_size_base: String,
+    #[serde(default)]
+    pub dn_allow_short: bool,
+    #[serde(default)]
+    pub dn_trade_dependency: bool,
+    #[serde(default)]
+    pub dn_failsafe_period: String,
+    #[serde(default)]
+    pub dn_atr_period: String,
+    #[serde(default)]
+    pub dn_stop_atr_mult: String,
+    #[serde(default)]
+    pub dn_quantity_scale: String,
     pub only_best_signal: bool,
     pub is_minimal: bool,
     pub simulation_mode: bool,
@@ -1525,6 +1779,18 @@ pub struct BotFormState {
     pub secret_key: String,
     pub passphrase: String,
     pub chain: String,
+    /// Risk limits for the "Risk management" step. These are NOT part of the
+    /// `/api/bots` payload and never touch `indicator_config` — the risk layer
+    /// keeps them in its own table, so the submit flow POSTs them separately to
+    /// `/api/risk/limits` (scope_type="bot") once the bot id is known.
+    /// `RiskForm::default()` means "every field blank" = no limits set, in
+    /// which case no extra request is made at all.
+    ///
+    /// `pub(crate)` to match `RiskForm`'s own visibility — the risk field set is
+    /// an internal detail shared with `risk_management_panel`, not part of this
+    /// crate's public surface.
+    #[serde(default)]
+    pub(crate) risk: RiskForm,
 }
 
 impl Default for BotFormState {
@@ -1600,6 +1866,21 @@ impl Default for BotFormState {
             regime_trade_bear_trending: false,
             regime_trade_choppy_low_vol: false,
             regime_trade_choppy_high_vol: false,
+            pe_enabled: false,
+            pe_stop_loss_pct: String::new(),
+            pe_stop_close_fraction: String::new(),
+            pe_take_profit_pct: String::new(),
+            pe_trailing_activate_pct: String::new(),
+            pe_trailing_distance_pct: String::new(),
+            pe_break_even_after_pct: String::new(),
+            pe_max_hold_bars: String::new(),
+            pe_max_hold_secs: String::new(),
+            pe_tp1_pct: String::new(),
+            pe_tp1_close: String::new(),
+            pe_tp2_pct: String::new(),
+            pe_tp2_close: String::new(),
+            pe_tp3_pct: String::new(),
+            pe_tp3_close: String::new(),
             indicator_config: String::new(),
             bot_type: "signal".to_string(),
             grid_lower_price: String::new(),
@@ -1619,7 +1900,29 @@ impl Default for BotFormState {
             fd_gate_quantile: "0.50".to_string(),
             fd_hold_hours: "24".to_string(),
             fd_z_window: "30".to_string(),
-            fd_ofi_divergence_filter: false,
+            // Recommended funding-fade config: both filters on by default.
+            fd_ofi_divergence_filter: true,
+            fd_persistence_filter: true,
+            mm_half_spread_bps: "10".to_string(),
+            mm_levels: "1".to_string(),
+            mm_level_spacing_bps: "0".to_string(),
+            mm_order_size_base: String::new(),
+            mm_max_inventory_base: String::new(),
+            mm_inventory_skew_bps: "0".to_string(),
+            mm_refresh_bps: "5".to_string(),
+            mm_stop_lower: String::new(),
+            mm_stop_upper: String::new(),
+            mm_price_scale: String::new(),
+            mm_quantity_scale: String::new(),
+            dn_entry_period: "20".to_string(),
+            dn_exit_period: "10".to_string(),
+            dn_order_size_base: String::new(),
+            dn_allow_short: false,
+            dn_trade_dependency: false,
+            dn_failsafe_period: String::new(),
+            dn_atr_period: String::new(),
+            dn_stop_atr_mult: String::new(),
+            dn_quantity_scale: String::new(),
             only_best_signal: false,
             is_minimal: false,
             simulation_mode: true,
@@ -1630,6 +1933,7 @@ impl Default for BotFormState {
             secret_key: String::new(),
             passphrase: String::new(),
             chain: String::new(),
+            risk: RiskForm::default(),
         }
     }
 }
@@ -1672,6 +1976,18 @@ pub fn BotForm(
     let language = *language_ctx.read();
 
     let mut form = use_signal(BotFormState::default);
+    // The shared `RiskFieldsSections` component owns its values through a
+    // `Signal<RiskForm>`, so the risk step edits this signal and an effect
+    // mirrors it into `form.risk`. `form` stays the single source of truth for
+    // everything downstream (submit reads `risk_form` directly as well, so a
+    // value typed and immediately submitted can't be lost to effect timing).
+    let risk_form = use_signal(RiskForm::default);
+    use_effect(move || {
+        let next = risk_form.read().clone();
+        if form.peek().risk != next {
+            form.with_mut(|f| f.risk = next);
+        }
+    });
     let mut quick_risk = use_signal(|| QuickLaunchRisk::Balanced);
     let mut quick_style = use_signal(|| QuickLaunchStyle::Swing);
     // Which "starting point" currently governs the strategy profile: a validated
@@ -1680,11 +1996,22 @@ pub fn BotForm(
     // highlighted control always matches the live config the form will submit,
     // and there is no ambiguity about which selection won.
     let mut quick_active = use_signal(|| false);
+    // Which of the two setup paths the Strategy step shows. Defaults to `Proven`
+    // (the recommended validated-library path). A segmented control lets the user
+    // switch; the effect below keeps it on `Proven` whenever a template governs
+    // (e.g. applied via deep-link) so the visible tab always matches the config.
+    let mut strategy_setup = use_signal(|| StrategySetup::Proven);
     // Curated, validated, regime-tagged strategy library (single source of
     // truth = backend /api/strategy-library). None while loading.
     let strategy_library = use_resource(|| async move { fetch_strategy_library().await });
     // The id of the template the user applied (for the active-card highlight).
     let mut applied_template = use_signal(String::new);
+    // A governing template always means the Proven path is the active one.
+    use_effect(move || {
+        if !applied_template.read().is_empty() {
+            strategy_setup.set(StrategySetup::Proven);
+        }
+    });
     // Deep-link: when arriving from the Trading Presets page as
     // `/dashboard?strategy=<id>`, auto-apply that template once the catalog
     // loads. Runs again when the resource resolves; the applied_template guard
@@ -1786,6 +2113,7 @@ pub fn BotForm(
     let last_backtest_result = use_signal(|| Option::<Value>::None);
     let last_simulation_result = use_signal(|| Option::<Value>::None);
     let last_walk_forward_result = use_signal(|| Option::<Value>::None);
+    let last_research_report_result = use_signal(|| Option::<Value>::None);
     let is_submitting = use_signal(|| false);
     // Per-button "in flight" flags. Set on click, cleared when the parent's
     // set_form_status callback fires with a non-Info kind (Success/Error =
@@ -1793,9 +2121,33 @@ pub fn BotForm(
     let is_running_backtest = use_signal(|| false);
     let is_running_monte_carlo = use_signal(|| false);
     let is_running_walk_forward = use_signal(|| false);
+    let is_running_research_report = use_signal(|| false);
     // Errors render only after the user attempts to create. Prevents the
     // empty-form-on-first-render from flashing a wall of red text.
     let mut submitted = use_signal(|| false);
+    // Which wizard step is showing: 0 = Basics, 1 = Strategy, 2 = Sizing & Risk,
+    // 3 = Review & Launch. Every section stays mounted (hidden via `display`) so
+    // form state, effects and submit-time validation are unaffected by stepping.
+    let mut wizard_step = use_signal(|| 0usize);
+    // Bring the top of the form into view whenever the step changes, so each step
+    // starts at its heading rather than wherever the last one was scrolled to.
+    // Skips the initial mount so simply loading the page never yanks the scroll.
+    #[cfg(target_arch = "wasm32")]
+    let mut wizard_scrolled_once = use_signal(|| false);
+    #[cfg(target_arch = "wasm32")]
+    use_effect(move || {
+        let _ = wizard_step.read();
+        if !*wizard_scrolled_once.peek() {
+            wizard_scrolled_once.set(true);
+            return;
+        }
+        if let Some(el) = web_sys::window()
+            .and_then(|w| w.document())
+            .and_then(|d| d.get_element_by_id("bot-form-wizard-top"))
+        {
+            el.scroll_into_view_with_bool(true);
+        }
+    });
 
     // Read the form snapshot once per render so all derived strings stay coherent.
     let form_state = form.read().clone();
@@ -1902,6 +2254,120 @@ pub fn BotForm(
         field_errors.insert("indicator_config", msg);
     }
 
+    // ── typed sub-config gating for market_making / donchian (step 1) ─────────
+    // These mirror the bounds enforced in bot_payload_from_form so the wizard can
+    // block Next/Submit on invalid input instead of only erroring at submit time.
+    // Blank required fields are flagged so the step can't be skipped empty.
+    {
+        // Positive-required numeric field: present, parses, strictly > 0.
+        // Takes the error sinks as params (not captured) so the inline checks
+        // below can borrow them freely.
+        fn req_pos(
+            key: &'static str,
+            label: &str,
+            raw: &str,
+            errors: &mut Vec<String>,
+            fe: &mut BTreeMap<&'static str, String>,
+        ) {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                let msg = format!("{label} is required.");
+                errors.push(msg.clone());
+                fe.insert(key, msg);
+            } else if !matches!(trimmed.parse::<f64>(), Ok(v) if v > 0.0) {
+                let msg = format!("{label} must be a number greater than 0.");
+                errors.push(msg.clone());
+                fe.insert(key, msg);
+            }
+        }
+        if form_state.bot_type == "market_making" {
+            // half_spread_bps: > 0 and <= 5000.
+            {
+                let trimmed = form_state.mm_half_spread_bps.trim();
+                if trimmed.is_empty() {
+                    let msg = "Half-spread (bps) is required.".to_string();
+                    validation_errors.push(msg.clone());
+                    field_errors.insert("mm_half_spread_bps", msg);
+                } else if !matches!(trimmed.parse::<f64>(), Ok(v) if v > 0.0 && v <= 5000.0) {
+                    let msg = "Half-spread (bps) must be > 0 and <= 5000.".to_string();
+                    validation_errors.push(msg.clone());
+                    field_errors.insert("mm_half_spread_bps", msg);
+                }
+            }
+            // levels: integer in [1, 50].
+            {
+                let trimmed = form_state.mm_levels.trim();
+                if trimmed.is_empty() {
+                    let msg = "Levels is required.".to_string();
+                    validation_errors.push(msg.clone());
+                    field_errors.insert("mm_levels", msg);
+                } else if !matches!(trimmed.parse::<i64>(), Ok(v) if (1..=50).contains(&v)) {
+                    let msg = "Levels must be a whole number between 1 and 50.".to_string();
+                    validation_errors.push(msg.clone());
+                    field_errors.insert("mm_levels", msg);
+                }
+            }
+            req_pos("mm_order_size_base", "Order size (base)", &form_state.mm_order_size_base, &mut validation_errors, &mut field_errors);
+            req_pos("mm_max_inventory_base", "Max inventory (base)", &form_state.mm_max_inventory_base, &mut validation_errors, &mut field_errors);
+            req_pos("mm_refresh_bps", "Refresh (bps)", &form_state.mm_refresh_bps, &mut validation_errors, &mut field_errors);
+            // stop_upper must exceed stop_lower when both are set.
+            if let (Ok(lo), Ok(hi)) = (
+                form_state.mm_stop_lower.trim().parse::<f64>(),
+                form_state.mm_stop_upper.trim().parse::<f64>(),
+            ) {
+                if hi <= lo {
+                    let msg = "Stop upper must be strictly greater than stop lower.".to_string();
+                    validation_errors.push(msg.clone());
+                    field_errors.insert("mm_stop_upper", msg);
+                }
+            }
+        }
+        if form_state.bot_type == "donchian" {
+            // entry_period: integer in [2, 1000].
+            let entry_val = form_state.dn_entry_period.trim().parse::<i64>().ok();
+            {
+                let trimmed = form_state.dn_entry_period.trim();
+                if trimmed.is_empty() {
+                    let msg = "Entry period is required.".to_string();
+                    validation_errors.push(msg.clone());
+                    field_errors.insert("dn_entry_period", msg);
+                } else if !matches!(entry_val, Some(v) if (2..=1000).contains(&v)) {
+                    let msg = "Entry period must be a whole number between 2 and 1000.".to_string();
+                    validation_errors.push(msg.clone());
+                    field_errors.insert("dn_entry_period", msg);
+                }
+            }
+            // exit_period: integer >= 1 and <= entry_period.
+            {
+                let trimmed = form_state.dn_exit_period.trim();
+                let exit_val = trimmed.parse::<i64>().ok();
+                if trimmed.is_empty() {
+                    let msg = "Exit period is required.".to_string();
+                    validation_errors.push(msg.clone());
+                    field_errors.insert("dn_exit_period", msg);
+                } else if !matches!(exit_val, Some(v) if v >= 1)
+                    || matches!((exit_val, entry_val), (Some(x), Some(e)) if x > e)
+                {
+                    let msg = "Exit period must be >= 1 and <= entry period.".to_string();
+                    validation_errors.push(msg.clone());
+                    field_errors.insert("dn_exit_period", msg);
+                }
+            }
+            req_pos("dn_order_size_base", "Order size (base)", &form_state.dn_order_size_base, &mut validation_errors, &mut field_errors);
+            // failsafe_period: when set, > entry_period and <= 1000.
+            if !form_state.dn_failsafe_period.trim().is_empty() {
+                let fs = form_state.dn_failsafe_period.trim().parse::<i64>().ok();
+                let ok = matches!((fs, entry_val), (Some(f), Some(e)) if f > e && f <= 1000)
+                    || matches!(fs, Some(f) if entry_val.is_none() && (1..=1000).contains(&f));
+                if !ok {
+                    let msg = "Failsafe period must be > entry period and <= 1000.".to_string();
+                    validation_errors.push(msg.clone());
+                    field_errors.insert("dn_failsafe_period", msg);
+                }
+            }
+        }
+    }
+
     let non_neg_suffix = t(language, "bot_form.error.non_negative_suffix");
     let min_suffix = t(language, "bot_form.error.min_suffix");
     let mut validate_non_negative = |key: &'static str,
@@ -1990,6 +2456,23 @@ pub fn BotForm(
         let msg = t(language, "bot_form.error.passphrase_required").to_string();
         validation_errors.push(msg.clone());
         field_errors.insert("passphrase", msg);
+    }
+
+    // Map each active field error to the wizard step that owns its input, so the
+    // stepper can flag which step still needs attention (surfaced once the user
+    // has attempted a step advance or launch). Computed from the full error map
+    // before it is shadowed to empty for the "don't flash red on load" rule.
+    let mut step_blocking = [false; 4];
+    for key in field_errors.keys() {
+        let step = match *key {
+            "name" | "broker" | "symbol" | "chain" => 0,
+            // Typed sub-config for grid/market_making/donchian renders in step 1.
+            k if k.starts_with("mm_") || k.starts_with("dn_") => 1,
+            "sizing_mode" | "quantity" | "balance_pct" | "risk_pct"
+            | "order_notional_usd" | "leverage" => 2,
+            _ => 3,
+        };
+        step_blocking[step] = true;
     }
 
     let can_submit = validation_errors.is_empty();
@@ -2095,6 +2578,25 @@ pub fn BotForm(
 
     let show_credentials_section = !form_state.simulation_mode && broker_requires_keys;
 
+    // Strategy step: which setup path is active, and whether to show the manual
+    // "trading method" picker. The method block is hidden on the Proven path
+    // (the template sets it) but always shown for grid bots so its price-range
+    // config stays reachable.
+    let current_setup = *strategy_setup.read();
+    let show_method_section = current_setup == StrategySetup::Custom
+        || form_state.bot_type == "grid"
+        || form_state.bot_type == "market_making"
+        || form_state.bot_type == "donchian";
+
+    // Wizard step labels (title, subtitle) and the currently-showing step.
+    let current_step = *wizard_step.read();
+    let step_meta: [(&str, &str); 4] = [
+        ("Basics", "Name · market · mode"),
+        ("Strategy", "How it decides to trade"),
+        ("Sizing & Risk", "Size · limits · exits"),
+        ("Review", "Connect · confirm · launch"),
+    ];
+
     // Risk-acknowledgement gate. A first-time launcher must explicitly accept
     // the automated-trading risk disclosure before any bot is created; the
     // choice is remembered so returning users aren't re-prompted.
@@ -2107,7 +2609,12 @@ pub fn BotForm(
     let submit_bot = move || {
         #[cfg(target_arch = "wasm32")]
         {
-            let payload = form.read().clone();
+            let mut payload = form.read().clone();
+            // Read the risk step straight from its own signal rather than
+            // relying on the mirror effect having run — a limit typed and
+            // immediately submitted must not be lost.
+            let risk = risk_form.read().clone();
+            payload.risk = risk.clone();
             let advanced = advanced_payload.read().clone();
             // `/api/bots` only accepts the FLAT shape (name/broker/symbol at the
             // root). A preset loads the richer "envelope" shape (bot fields under
@@ -2128,14 +2635,17 @@ pub fn BotForm(
             let mut quick_style = quick_style;
             let mut quick_active = quick_active;
             let mut applied_template = applied_template;
+            let mut strategy_setup = strategy_setup;
+            let mut wizard_step = wizard_step;
             let mut risk_acked = risk_acked;
             let mut show_risk_modal = show_risk_modal;
+            let mut risk_form = risk_form;
             let on_created = on_created;
             is_submitting.set(true);
             status.set(None);
             spawn_local(async move {
                 let result = if use_advanced {
-                    create_bot_from_json(&advanced).await
+                    create_bot_from_json(&advanced, &risk).await
                 } else {
                     // For an envelope payload the form is the source of truth;
                     // skip the merge so nested `bot`/`backtest` keys don't leak
@@ -2144,9 +2654,15 @@ pub fn BotForm(
                     create_bot(&payload, &merge_src).await
                 };
                 match result {
-                    Ok(message) => {
-                        status.set(Some((message.clone(), StatusKind::Success)));
+                    // The bot was created either way. `risk_ok == false` means
+                    // the limits the user configured did NOT make it to the
+                    // server, so the message carries a warning and is shown as
+                    // such instead of a plain success.
+                    Ok((message, risk_ok)) => {
+                        let kind = if risk_ok { StatusKind::Success } else { StatusKind::Error };
+                        status.set(Some((message.clone(), kind)));
                         form.set(BotFormState::default());
+                        risk_form.set(RiskForm::default());
                         // Fully clean the form for the next bot — including
                         // emptying the Raw JSON box rather than re-seeding it.
                         advanced_payload.set(String::new());
@@ -2154,7 +2670,9 @@ pub fn BotForm(
                         quick_style.set(QuickLaunchStyle::Swing);
                         quick_active.set(false);
                         applied_template.set(String::new());
+                        strategy_setup.set(StrategySetup::Proven);
                         submitted.set(false);
+                        wizard_step.set(0);
                         on_created.call(message);
                     }
                     Err(err) => {
@@ -2193,14 +2711,40 @@ pub fn BotForm(
             }
             p { class: "bot-form-subheading", {t(language, "bot_form.subtitle")} }
 
-            // Visual grouping only — wraps every section a beginner needs to
-            // launch. The advanced details below sit in their own container so
-            // it's obvious where the must-fill area ends.
-            div { class: "bot-form-stage bot-form-stage--basics",
-                div { class: "bot-form-stage__label",
-                    span { class: "bot-form-stage__kicker", {t(language, "bot_form.stage.basics.kicker")} }
-                    span { class: "bot-form-stage__title", {t(language, "bot_form.stage.basics.title")} }
-                }
+            // ── Wizard progress: four clickable steps ───────────────────────
+            div { id: "bot-form-wizard-top", class: "bot-form-stepper", role: "tablist",
+                {(0..4usize).map(|i| {
+                    let is_active = i == current_step;
+                    let is_done = i < current_step;
+                    let has_err = show_errors && step_blocking[i];
+                    let marker = if has_err { "!".to_string() }
+                        else if is_done { "✓".to_string() }
+                        else { format!("{}", i + 1) };
+                    let mut tab_class = String::from("bot-form-step-tab");
+                    if is_active { tab_class.push_str(" is-active"); }
+                    else if is_done { tab_class.push_str(" is-done"); }
+                    if has_err { tab_class.push_str(" has-error"); }
+                    let (title, sub) = step_meta[i];
+                    rsx! {
+                        button {
+                            key: "{i}",
+                            r#type: "button",
+                            class: "{tab_class}",
+                            onclick: move |_| wizard_step.set(i),
+                            span { class: "bot-form-step-tab__marker", "{marker}" }
+                            span { class: "bot-form-step-tab__text",
+                                span { class: "bot-form-step-tab__title", "{title}" }
+                                span { class: "bot-form-step-tab__sub", "{sub}" }
+                            }
+                        }
+                    }
+                })}
+            }
+
+            div { class: "bot-form-wizard",
+
+            // ── Step 1 · Basics ─────────────────────────────────────────────
+            div { class: if current_step == 0 { "bot-form-step" } else { "bot-form-step is-hidden" },
 
             // ── 1. Identity ─────────────────────────────────────────────────
             section { class: "bot-form-section",
@@ -2315,7 +2859,7 @@ pub fn BotForm(
                                     }
                                 }
                             },
-                            option { value: "", {t(language, "bot_form.field.broker.placeholder")} }
+                            option { value: "", disabled: true, {t(language, "bot_form.field.broker.placeholder")} }
                             if !creds_ref.is_empty() {
                                 optgroup { label: "{t(language, \"bot_form.field.broker.your_brokers\")}",
                                     for cred in creds_ref.iter() {
@@ -2491,16 +3035,53 @@ pub fn BotForm(
                 }
             }
 
-            // ── 2b. Bot type (signal vs grid) ──────────────────────────────
+            } // ── end Step 1 · Basics ──
+
+            // ── Step 2 · Strategy ───────────────────────────────────────────
+            div { class: if current_step == 1 { "bot-form-step" } else { "bot-form-step is-hidden" },
+
+            // ── 03. Strategy setup: proven vs build-your-own ───────────────
             section { class: "bot-form-section",
                 div { class: "bot-form-section__head",
                     div { class: "bot-form-section__num", "03" }
                     div { class: "bot-form-section__head-text",
-                        div { class: "bot-form-section__title", "Choose how this bot decides to trade" }
+                        div { class: "bot-form-section__title", "Choose your strategy" }
                         p { class: "bot-form-section__desc",
-                            "Signal bots react to indicator-driven buy/sell signals. Grid bots place a ladder of buy/sell limit orders inside a price range and profit from oscillations." }
+                            "Two ways to start. Most people should begin from a proven strategy — you can always switch and fine-tune afterwards." }
                     }
                 }
+                // Segmented control: the two setup paths made explicit, so it is
+                // clear only one is active at a time (no more disappearing chips).
+                div { class: "bot-form-chip-row",
+                    button {
+                        r#type: "button",
+                        class: if current_setup == StrategySetup::Proven { "bot-form-chip is-active" } else { "bot-form-chip" },
+                        onclick: move |_| strategy_setup.set(StrategySetup::Proven),
+                        span { class: "bot-form-chip__title", "⭐ Start from a proven strategy" }
+                        span { class: "bot-form-chip__sub", "Pick a validated, backtested setup. Recommended." }
+                    }
+                    button {
+                        r#type: "button",
+                        class: if current_setup == StrategySetup::Custom { "bot-form-chip is-active" } else { "bot-form-chip" },
+                        onclick: move |_| {
+                            strategy_setup.set(StrategySetup::Custom);
+                            // Hand control to the manual presets and apply the current
+                            // defaults so the live config matches the selectors that
+                            // are about to appear.
+                            applied_template.set(String::new());
+                            quick_active.set(true);
+                            form.with_mut(|f| apply_quick_launch_preset(f, *quick_risk.read(), *quick_style.read()));
+                        },
+                        span { class: "bot-form-chip__title", "🎛️ Build your own" }
+                        span { class: "bot-form-chip__sub", "Choose the method, speed and how aggressive it trades." }
+                    }
+                }
+
+                // Trading method (the engine). Hidden on the Proven path — the
+                // chosen strategy sets it — but always shown for grid bots so the
+                // price-range config below stays reachable.
+                if show_method_section {
+                label { class: "bot-form-field-label", style: "display: block; margin-top: 1.1rem;", "Trading method" }
                 div { class: "form-group",
                     select {
                         class: "bot-form-field",
@@ -2516,6 +3097,8 @@ pub fn BotForm(
                         option { value: "grid", "Grid — spot grid trading" }
                         option { value: "cash_carry", "Funding Yield — cash & carry (market-neutral)" }
                         option { value: "funding_fade", "Funding Fade — contrarian funding-rate fade" }
+                        option { value: "market_making", "Market Making — resting two-sided quotes (experimental)" }
+                        option { value: "donchian", "Donchian Breakout — Turtle channel breakout (experimental)" }
                     }
                 }
 
@@ -2758,26 +3341,316 @@ pub fn BotForm(
                                      that year from ~−74% to ~−9% while keeping the good years. Recommended. Requires live order-flow data per symbol." }
                             }
                         }
+                        label { class: "form-group", style: "display: flex; align-items: flex-start; gap: 0.5rem; margin-top: 0.5rem; cursor: pointer;",
+                            input {
+                                r#type: "checkbox",
+                                style: "margin-top: 0.2rem;",
+                                checked: form_state.fd_persistence_filter,
+                                onchange: move |evt| form.with_mut(|f| f.fd_persistence_filter = evt.value() == "true"),
+                            }
+                            span {
+                                strong { "Persistence filter" }
+                                br {}
+                                span { style: "opacity: 0.75; font-size: 0.8rem;",
+                                    "Skip the fade when funding has stayed piled up on the crowded side for ~a week — that's a structural \
+                                     trend, not a fresh spike, and fading it gets run over. Stacks with the divergence filter above: in testing \
+                                     it lifted the per-trade edge and improved the worst year further, at the cost of trading a bit less. Recommended." }
+                            }
+                        }
                         small { style: "display: block; opacity: 0.7; margin-top: 0.5rem; font-size: 0.8rem;",
                             "Defaults are the validated config (BTC+ETH, top-50% gate, 24h hold, 30-settlement z-window). Indicator weights below are ignored." }
                     }
                 }
+
+                if form_state.bot_type == "market_making" {
+                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(63, 207, 155, 0.18);",
+                        h4 { style: "margin: 0 0 0.4rem; font-size: 1rem;", "Market-making configuration" }
+                        p { style: "margin: 0 0 0.6rem; font-size: 0.85rem; opacity: 0.75;",
+                            "Posts resting two-sided quotes around the mid, cancels-and-replaces as price moves, and skews quotes by inventory to stay flat. Sizes are in BASE units (e.g. BTC), spreads in basis points (1 bp = 0.01%)." }
+                        div { style: "margin: 0 0 0.85rem; padding: 0.6rem 0.75rem; background: rgba(255,196,0,0.10); border: 1px solid rgba(255,196,0,0.35); border-radius: 6px; font-size: 0.82rem;",
+                            "⚠ Experimental. This is NOT a validated return edge — it is offered as a tool to run and study, not a strategy we claim is profitable. Market making carries real inventory and adverse-selection risk. Paper-test first." }
+                        div { class: "form-grid",
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Half-spread (bps) *" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    min: "0",
+                                    placeholder: "10 = quote ±0.10% around mid",
+                                    value: "{form_state.mm_half_spread_bps}",
+                                    oninput: move |evt| form.with_mut(|f| f.mm_half_spread_bps = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Levels *" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "1",
+                                    min: "1",
+                                    placeholder: "1 = one quote per side",
+                                    value: "{form_state.mm_levels}",
+                                    oninput: move |evt| form.with_mut(|f| f.mm_levels = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Level spacing (bps)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    min: "0",
+                                    placeholder: "0 = stack at the same spread",
+                                    value: "{form_state.mm_level_spacing_bps}",
+                                    oninput: move |evt| form.with_mut(|f| f.mm_level_spacing_bps = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Order size (base) *" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    placeholder: "Base units per quote (e.g. 0.001 BTC)",
+                                    value: "{form_state.mm_order_size_base}",
+                                    oninput: move |evt| form.with_mut(|f| f.mm_order_size_base = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Max inventory (base) *" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    placeholder: "Cap on net base position",
+                                    value: "{form_state.mm_max_inventory_base}",
+                                    oninput: move |evt| form.with_mut(|f| f.mm_max_inventory_base = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Inventory skew (bps)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    min: "0",
+                                    placeholder: "0 = symmetric quotes",
+                                    value: "{form_state.mm_inventory_skew_bps}",
+                                    oninput: move |evt| form.with_mut(|f| f.mm_inventory_skew_bps = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Refresh (bps) *" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    placeholder: "Cancel-replace when mid moves this far",
+                                    value: "{form_state.mm_refresh_bps}",
+                                    oninput: move |evt| form.with_mut(|f| f.mm_refresh_bps = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Stop lower (optional)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    placeholder: "Halt if price falls below this",
+                                    value: "{form_state.mm_stop_lower}",
+                                    oninput: move |evt| form.with_mut(|f| f.mm_stop_lower = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Stop upper (optional)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    placeholder: "Halt if price rises above this",
+                                    value: "{form_state.mm_stop_upper}",
+                                    oninput: move |evt| form.with_mut(|f| f.mm_stop_upper = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Price scale (decimals, optional)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "1",
+                                    min: "0",
+                                    placeholder: "Venue price tick decimals",
+                                    value: "{form_state.mm_price_scale}",
+                                    oninput: move |evt| form.with_mut(|f| f.mm_price_scale = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Quantity scale (decimals, optional)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "1",
+                                    min: "0",
+                                    placeholder: "Venue lot decimals",
+                                    value: "{form_state.mm_quantity_scale}",
+                                    oninput: move |evt| form.with_mut(|f| f.mm_quantity_scale = evt.value()),
+                                }
+                            }
+                        }
+                        small { style: "display: block; opacity: 0.7; margin-top: 0.5rem; font-size: 0.8rem;",
+                            "Indicator weights below are ignored for market-making bots." }
+                    }
+                }
+
+                if form_state.bot_type == "donchian" {
+                    div { style: "margin-top: 1rem; padding: 1rem; background: rgba(255,255,255,0.03); border-radius: 8px; border: 1px solid rgba(63, 207, 155, 0.18);",
+                        h4 { style: "margin: 0 0 0.4rem; font-size: 1rem;", "Donchian breakout configuration" }
+                        p { style: "margin: 0 0 0.6rem; font-size: 0.85rem; opacity: 0.75;",
+                            "Classic Turtle-style channel breakout: enters on a new N-bar high (or low, if shorts are allowed) and exits on the opposite M-bar extreme. Order size is in BASE units." }
+                        div { style: "margin: 0 0 0.85rem; padding: 0.6rem 0.75rem; background: rgba(255,196,0,0.10); border: 1px solid rgba(255,196,0,0.35); border-radius: 6px; font-size: 0.82rem;",
+                            "⚠ Experimental. This is NOT a validated return edge — trend-breakout rules failed our walk-forward haircut. It is offered as a tool to run and study, not a strategy we claim is profitable. Paper-test first." }
+                        div { class: "form-grid",
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Entry period *" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "1",
+                                    min: "2",
+                                    placeholder: "20 = breakout of the 20-bar channel",
+                                    value: "{form_state.dn_entry_period}",
+                                    oninput: move |evt| form.with_mut(|f| f.dn_entry_period = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Exit period *" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "1",
+                                    min: "1",
+                                    placeholder: "10 = exit on the 10-bar opposite extreme",
+                                    value: "{form_state.dn_exit_period}",
+                                    oninput: move |evt| form.with_mut(|f| f.dn_exit_period = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Order size (base) *" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    placeholder: "Base units per entry (e.g. 0.01 BTC)",
+                                    value: "{form_state.dn_order_size_base}",
+                                    oninput: move |evt| form.with_mut(|f| f.dn_order_size_base = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Failsafe period (optional)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "1",
+                                    min: "1",
+                                    placeholder: "Wider channel that always trades",
+                                    value: "{form_state.dn_failsafe_period}",
+                                    oninput: move |evt| form.with_mut(|f| f.dn_failsafe_period = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "ATR period (optional)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "1",
+                                    min: "1",
+                                    placeholder: "For the ATR stop",
+                                    value: "{form_state.dn_atr_period}",
+                                    oninput: move |evt| form.with_mut(|f| f.dn_atr_period = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Stop (ATR mult, optional)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "any",
+                                    placeholder: "e.g. 2 = 2×ATR stop",
+                                    value: "{form_state.dn_stop_atr_mult}",
+                                    oninput: move |evt| form.with_mut(|f| f.dn_stop_atr_mult = evt.value()),
+                                }
+                            }
+                            div { class: "form-group",
+                                label { class: "bot-form-field-label", "Quantity scale (decimals, optional)" }
+                                input {
+                                    class: "bot-form-field",
+                                    r#type: "number",
+                                    step: "1",
+                                    min: "0",
+                                    placeholder: "Venue lot decimals",
+                                    value: "{form_state.dn_quantity_scale}",
+                                    oninput: move |evt| form.with_mut(|f| f.dn_quantity_scale = evt.value()),
+                                }
+                            }
+                        }
+                        label { class: "form-group", style: "display: flex; align-items: flex-start; gap: 0.5rem; margin-top: 0.75rem; cursor: pointer;",
+                            input {
+                                r#type: "checkbox",
+                                style: "margin-top: 0.2rem;",
+                                checked: form_state.dn_allow_short,
+                                onchange: move |evt| form.with_mut(|f| f.dn_allow_short = evt.value() == "true"),
+                            }
+                            span {
+                                strong { "Allow shorts" }
+                                br {}
+                                span { style: "opacity: 0.75; font-size: 0.8rem;",
+                                    "Also enter on N-bar lows (symmetric breakout). Off = long-only." }
+                            }
+                        }
+                        label { class: "form-group", style: "display: flex; align-items: flex-start; gap: 0.5rem; margin-top: 0.5rem; cursor: pointer;",
+                            input {
+                                r#type: "checkbox",
+                                style: "margin-top: 0.2rem;",
+                                checked: form_state.dn_trade_dependency,
+                                onchange: move |evt| form.with_mut(|f| f.dn_trade_dependency = evt.value() == "true"),
+                            }
+                            span {
+                                strong { "Turtle trade-dependency filter" }
+                                br {}
+                                span { style: "opacity: 0.75; font-size: 0.8rem;",
+                                    "Skip the entry channel after a winning trade (the classic Turtle last-trade filter); the failsafe channel still trades." }
+                            }
+                        }
+                        small { style: "display: block; opacity: 0.7; margin-top: 0.5rem; font-size: 0.8rem;",
+                            "Indicator weights below are ignored for Donchian bots." }
+                    }
+                }
+                } // end if show_method_section
             }
 
-            // ── 3. Strategy preset ─────────────────────────────────────────
+            // ── 04. Strategy details (proven library OR manual dials) ──────
             section { class: "bot-form-section",
                 div { class: "bot-form-section__head",
                     div { class: "bot-form-section__num", "04" }
                     div { class: "bot-form-section__head-text",
-                        div { class: "bot-form-section__title", {t(language, "bot_form.section.strategy.title")} }
-                        p { class: "bot-form-section__desc", {t(language, "bot_form.section.strategy.desc")} }
+                        div { class: "bot-form-section__title",
+                            if current_setup == StrategySetup::Proven { "Pick a proven strategy" } else { "Set speed & aggressiveness" }
+                        }
+                        p { class: "bot-form-section__desc",
+                            if current_setup == StrategySetup::Proven {
+                                "Choose a validated setup by the market you're trading. It fills in the whole config — tweak anything afterwards."
+                            } else {
+                                "Two quick dials set sensible defaults for signal periods, sensitivity and exits. Fine-tune later in the advanced section."
+                            }
+                        }
                     }
                 }
                 // How the three config sources layer, so the user knows what
                 // wins while they fill the form. Each later layer overrides the
                 // matching values from the layer above it.
-                div { class: "bot-form-hint-panel", style: "margin-bottom: 1rem;",
-                    strong { {t(language, "bot_form.settings_combine.title")} }
+                details { class: "bot-form-hint-panel", style: "margin-bottom: 1rem;",
+                    summary { style: "cursor: pointer; font-weight: 600; list-style: revert;", {t(language, "bot_form.settings_combine.title")} }
                     ol { style: "margin: 0.5rem 0 0; padding-left: 1.2rem; display: flex; flex-direction: column; gap: 0.3rem; font-size: 0.85rem; line-height: 1.5;",
                         li {
                             strong { {t(language, "bot_form.settings_combine.preset_label")} }
@@ -2794,7 +3667,8 @@ pub fn BotForm(
                     }
                 }
                 div { style: "display: grid; gap: 1rem;",
-                    // ── Validated strategy library (regime-tagged) ──────────
+                    // ── Proven path: pick one validated strategy ────────────
+                    if current_setup == StrategySetup::Proven {
                     div {
                         label { class: "bot-form-field-label",
                             {t(language, "bot_form.strategy.start_from_label")}
@@ -2877,24 +3751,23 @@ pub fn BotForm(
                             }
                         }
                     }
-                    // The quick style/risk presets are an ALTERNATIVE starting point
-                    // to the validated library above — picking one clears the template
-                    // (and vice-versa). While a validated strategy governs, these
-                    // selectors describe a different, conflicting config, so we hide
-                    // them and offer a single explicit "switch" instead of showing two
-                    // contradictory sets of controls.
-                    if applied_template.read().is_empty() {
+                    } // ── end Proven path ──
+
+                    // ── Build-your-own path: two labelled dials ─────────────
+                    if current_setup == StrategySetup::Custom {
                         div {
-                            label { class: "bot-form-field-label", {t(language, "bot_form.style.label")} }
+                            label { class: "bot-form-field-label",
+                                "1 · Trading speed"
+                                span { style: "font-weight: 400; color: var(--text-muted);", " — how often it looks to trade" }
+                            }
                             div { class: "bot-form-preset-row",
                                 for style in [QuickLaunchStyle::Trend, QuickLaunchStyle::Swing, QuickLaunchStyle::Scalping] {
                                     button {
                                         r#type: "button",
-                                        class: if *quick_active.read() && *quick_style.read() == style { "bot-form-chip is-active" } else { "bot-form-chip" },
+                                        class: if *quick_style.read() == style { "bot-form-chip is-active" } else { "bot-form-chip" },
                                         onclick: move |_| {
                                             quick_style.set(style);
                                             quick_active.set(true);
-                                            // Quick presets now govern — clear any validated-template selection.
                                             applied_template.set(String::new());
                                             form.with_mut(|f| apply_quick_launch_preset(f, *quick_risk.read(), style));
                                         },
@@ -2904,48 +3777,50 @@ pub fn BotForm(
                                 }
                             }
                         }
-                        div {
-                            label { class: "bot-form-field-label", {t(language, "bot_form.risk.label")} }
+                        div { style: "margin-top: 0.9rem;",
+                            label { class: "bot-form-field-label",
+                                "2 · Aggressiveness"
+                                span { style: "font-weight: 400; color: var(--text-muted);", " — how sure it must be before trading" }
+                            }
                             div { class: "bot-form-preset-row",
                                 for risk in [QuickLaunchRisk::Conservative, QuickLaunchRisk::Balanced, QuickLaunchRisk::Aggressive] {
                                     button {
                                         r#type: "button",
-                                        class: if *quick_active.read() && *quick_risk.read() == risk { "bot-form-chip is-active" } else { "bot-form-chip" },
+                                        class: if *quick_risk.read() == risk { "bot-form-chip is-active" } else { "bot-form-chip" },
                                         onclick: move |_| {
                                             quick_risk.set(risk);
                                             quick_active.set(true);
-                                            // Quick presets now govern — clear any validated-template selection.
                                             applied_template.set(String::new());
                                             form.with_mut(|f| apply_quick_launch_preset(f, risk, *quick_style.read()));
                                         },
-                                        span { class: "bot-form-chip__title", {t(language, risk.label_key())} }
+                                        span { class: "bot-form-chip__title",
+                                            {t(language, risk.label_key())}
+                                            if risk == QuickLaunchRisk::Balanced {
+                                                span { style: "margin-left: 0.4rem; font-size: 0.6rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--accent-green);",
+                                                    "Recommended" }
+                                            }
+                                        }
                                         span { class: "bot-form-chip__sub", {t(language, risk.summary_key())} }
                                     }
                                 }
                             }
                         }
-                    } else {
-                        div { style: "display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; padding: 0.6rem 0.75rem; border-radius: 8px; border: 1px dashed rgba(148,163,184,0.25); background: rgba(148,163,184,0.05);",
-                            span { style: "color: var(--text-muted); font-size: 0.8rem; flex: 1 1 16rem;",
-                                "The validated strategy above sets this bot's style and risk profile. Switch if you'd rather pick those manually." }
-                            button {
-                                r#type: "button",
-                                class: "bot-form-chip",
-                                style: "flex: 0 0 auto;",
-                                onclick: move |_| {
-                                    // Drop the template and hand control back to the quick
-                                    // style/risk presets, applying the current defaults so the
-                                    // form config matches the selectors that just appeared.
-                                    applied_template.set(String::new());
-                                    quick_active.set(true);
-                                    form.with_mut(|f| apply_quick_launch_preset(f, *quick_risk.read(), *quick_style.read()));
-                                },
-                                span { class: "bot-form-chip__title", "Use quick style / risk presets instead" }
-                            }
+                        // Live plain-language recap of the two dials combined.
+                        div { style: "margin-top: 0.9rem; padding: 0.7rem 0.85rem; border-radius: 10px; border: 1px solid rgba(63, 207, 155, 0.22); background: rgba(63, 207, 155, 0.06); font-size: 0.85rem; line-height: 1.5;",
+                            span { style: "color: var(--text-muted);", "This bot: " }
+                            span { style: "color: var(--text-light); font-weight: 600;",
+                                {format!("{} speed · {} aggressiveness", quick_style.read().speed_word(), t(language, quick_risk.read().label_key()).to_lowercase())} }
+                            span { style: "color: var(--text-muted);",
+                                {format!(" — {}.", quick_risk.read().effect_phrase())} }
                         }
                     }
                 }
             }
+
+            } // ── end Step 2 · Strategy ──
+
+            // ── Step 3 · Sizing & Risk ──────────────────────────────────────
+            div { class: if current_step == 2 { "bot-form-step" } else { "bot-form-step is-hidden" },
 
             // ── 4. Position sizing ─────────────────────────────────────────
             section { class: "bot-form-section",
@@ -3134,11 +4009,291 @@ pub fn BotForm(
                 }
             }
 
-            // ── 5. Credentials (only when Live + broker needs keys) ────────
+            // ── 5. Risk management ─────────────────────────────────────────
+            // Deliberately a plain sibling section, NOT nested under any
+            // `bot_type` conditional: the risk layer enforces these caps for
+            // every bot type, so every bot type must be able to set them here.
+            section { class: "bot-form-section",
+                div { class: "bot-form-section__head",
+                    div { class: "bot-form-section__num", "06" }
+                    div { class: "bot-form-section__head-text",
+                        div { class: "bot-form-section__title", {t(language, "bot_form.section.risk.title")} }
+                        p { class: "bot-form-section__desc", {t(language, "bot_form.section.risk.desc")} }
+                    }
+                }
+                p { class: "bot-form-section__desc", style: "margin-top: 0.4rem;",
+                    {t(language, "bot_form.section.risk.hint")}
+                }
+                RiskFieldsSections { form: risk_form, lang: language }
+                p { class: "bot-form-section__desc", style: "margin-top: 0.7rem; opacity: 0.8;",
+                    {t(language, "risk_mgmt.pct_hint")}
+                }
+            }
+
+            // ── 7. Stop-loss & protective exits ────────────────────────────
+            // Deliberately a plain sibling section, NOT nested under any
+            // `bot_type` conditional: protective exits apply to EVERY bot type,
+            // so every bot type must be able to set them here. Emitted as a
+            // top-level `protective_exit` object (see `bot_payload_from_form`).
+            section { class: "bot-form-section",
+                div { class: "bot-form-section__head",
+                    div { class: "bot-form-section__num", "07" }
+                    div { class: "bot-form-section__head-text",
+                        div { class: "bot-form-section__title", {t(language, "bot_form.section.protective.title")} }
+                        p { class: "bot-form-section__desc", {t(language, "bot_form.section.protective.desc")} }
+                    }
+                }
+                p { class: "bot-form-section__desc", style: "margin-top: 0.4rem;",
+                    {t(language, "bot_form.section.protective.hint")}
+                }
+                {
+                    let pe_enabled = form_state.pe_enabled;
+                    let mut form_toggle = form.clone();
+                    let mut f_sl = form.clone();
+                    let mut f_slc = form.clone();
+                    let mut f_tp = form.clone();
+                    let mut f_tp1p = form.clone();
+                    let mut f_tp1c = form.clone();
+                    let mut f_tp2p = form.clone();
+                    let mut f_tp2c = form.clone();
+                    let mut f_tp3p = form.clone();
+                    let mut f_tp3c = form.clone();
+                    let mut f_ta = form.clone();
+                    let mut f_td = form.clone();
+                    let mut f_be = form.clone();
+                    let mut f_bars = form.clone();
+                    let mut f_secs = form.clone();
+                    rsx! {
+                        div { class: "bot-form-indicator-group",
+                            style: if pe_enabled {
+                                "border: 1px solid rgba(34, 197, 94, 0.4); border-radius: 12px; padding: 1rem; background: rgba(34, 197, 94, 0.05); margin-top: 0.75rem;"
+                            } else {
+                                "border: 1px dashed rgba(148, 163, 184, 0.3); border-radius: 12px; padding: 1rem; margin-top: 0.75rem;"
+                            },
+                            div { style: "display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;",
+                                div {
+                                    div { style: "color: #f8fafc; font-weight: 700; font-size: 0.95rem;",
+                                        {t(language, "bot_form.protective.toggle_label")}
+                                    }
+                                    div { style: "color: var(--text-muted); font-size: 0.8rem; margin-top: 0.2rem; line-height: 1.45;",
+                                        {t(language, "bot_form.protective.toggle_desc")}
+                                    }
+                                }
+                                label { class: "bot-form-switch",
+                                    style: "display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer;",
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: pe_enabled,
+                                        onchange: move |evt| form_toggle.with_mut(|f| f.pe_enabled = evt.value() == "true"),
+                                    }
+                                    span { style: "font-size: 0.85rem; color: #f8fafc;",
+                                        if pe_enabled { {t(language, "common.enabled")} } else { {t(language, "common.disabled")} }
+                                    }
+                                }
+                            }
+                            if pe_enabled {
+                                // ── Stop-loss ──────────────────────────────
+                                div { style: "margin-top: 1rem; color: #f8fafc; font-size: 0.88rem; font-weight: 600;",
+                                    {t(language, "bot_form.protective.stop.group")}
+                                }
+                                div { class: "form-grid", style: "margin-top: 0.5rem;",
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.stop_loss_pct")} }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "0.1", min: "0",
+                                            placeholder: "5",
+                                            value: "{form_state.pe_stop_loss_pct}",
+                                            oninput: move |evt| f_sl.with_mut(|f| f.pe_stop_loss_pct = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            {t(language, "bot_form.protective.stop_loss_pct.hint")}
+                                        }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.stop_close_fraction")} }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "1", min: "0", max: "100",
+                                            placeholder: "100",
+                                            value: "{form_state.pe_stop_close_fraction}",
+                                            oninput: move |evt| f_slc.with_mut(|f| f.pe_stop_close_fraction = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            {t(language, "bot_form.protective.stop_close_fraction.hint")}
+                                        }
+                                    }
+                                }
+                                // ── Take-profit ────────────────────────────
+                                div { style: "margin-top: 1rem; color: #f8fafc; font-size: 0.88rem; font-weight: 600;",
+                                    {t(language, "bot_form.protective.tp.group")}
+                                }
+                                div { class: "form-grid", style: "margin-top: 0.5rem;",
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.take_profit_pct")} }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "0.1", min: "0",
+                                            placeholder: "10",
+                                            value: "{form_state.pe_take_profit_pct}",
+                                            oninput: move |evt| f_tp.with_mut(|f| f.pe_take_profit_pct = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            {t(language, "bot_form.protective.take_profit_pct.hint")}
+                                        }
+                                    }
+                                }
+                                // Scale-out ladder (up to 3 rungs).
+                                div { style: "margin-top: 0.75rem; color: #f8fafc; font-size: 0.82rem; font-weight: 600;",
+                                    {t(language, "bot_form.protective.ladder.title")}
+                                }
+                                div { style: "color: var(--text-muted); font-size: 0.78rem; margin: 0.2rem 0 0.5rem 0; line-height: 1.45;",
+                                    {t(language, "bot_form.protective.ladder.hint")}
+                                }
+                                div { style: "display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem 0.75rem;",
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.ladder.rung_pct")} " 1" }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "0.1", min: "0", placeholder: "2",
+                                            value: "{form_state.pe_tp1_pct}",
+                                            oninput: move |evt| f_tp1p.with_mut(|f| f.pe_tp1_pct = evt.value()),
+                                        }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.ladder.rung_close")} " 1" }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "1", min: "0", max: "100", placeholder: "50",
+                                            value: "{form_state.pe_tp1_close}",
+                                            oninput: move |evt| f_tp1c.with_mut(|f| f.pe_tp1_close = evt.value()),
+                                        }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.ladder.rung_pct")} " 2" }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "0.1", min: "0", placeholder: "5",
+                                            value: "{form_state.pe_tp2_pct}",
+                                            oninput: move |evt| f_tp2p.with_mut(|f| f.pe_tp2_pct = evt.value()),
+                                        }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.ladder.rung_close")} " 2" }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "1", min: "0", max: "100", placeholder: "100",
+                                            value: "{form_state.pe_tp2_close}",
+                                            oninput: move |evt| f_tp2c.with_mut(|f| f.pe_tp2_close = evt.value()),
+                                        }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.ladder.rung_pct")} " 3" }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "0.1", min: "0", placeholder: "",
+                                            value: "{form_state.pe_tp3_pct}",
+                                            oninput: move |evt| f_tp3p.with_mut(|f| f.pe_tp3_pct = evt.value()),
+                                        }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.ladder.rung_close")} " 3" }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "1", min: "0", max: "100", placeholder: "100",
+                                            value: "{form_state.pe_tp3_close}",
+                                            oninput: move |evt| f_tp3c.with_mut(|f| f.pe_tp3_close = evt.value()),
+                                        }
+                                    }
+                                }
+                                // ── Trailing ───────────────────────────────
+                                div { style: "margin-top: 1rem; color: #f8fafc; font-size: 0.88rem; font-weight: 600;",
+                                    {t(language, "bot_form.protective.trailing.group")}
+                                }
+                                div { class: "form-grid", style: "margin-top: 0.5rem;",
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.trailing_activate_pct")} }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "0.1", min: "0", placeholder: "3",
+                                            value: "{form_state.pe_trailing_activate_pct}",
+                                            oninput: move |evt| f_ta.with_mut(|f| f.pe_trailing_activate_pct = evt.value()),
+                                        }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.trailing_distance_pct")} }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "0.1", min: "0", placeholder: "2",
+                                            value: "{form_state.pe_trailing_distance_pct}",
+                                            oninput: move |evt| f_td.with_mut(|f| f.pe_trailing_distance_pct = evt.value()),
+                                        }
+                                    }
+                                }
+                                div { style: "color: var(--text-muted); font-size: 0.78rem; margin-top: 0.3rem; line-height: 1.45;",
+                                    {t(language, "bot_form.protective.trailing.hint")}
+                                }
+                                // ── Break-even + time stop ─────────────────
+                                div { style: "margin-top: 1rem; color: #f8fafc; font-size: 0.88rem; font-weight: 600;",
+                                    {t(language, "bot_form.protective.other.group")}
+                                }
+                                div { class: "form-grid", style: "margin-top: 0.5rem;",
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.break_even_after_pct")} }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "0.1", min: "0", placeholder: "3",
+                                            value: "{form_state.pe_break_even_after_pct}",
+                                            oninput: move |evt| f_be.with_mut(|f| f.pe_break_even_after_pct = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            {t(language, "bot_form.protective.break_even_after_pct.hint")}
+                                        }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.max_hold_bars")} }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "1", min: "0", placeholder: "100",
+                                            value: "{form_state.pe_max_hold_bars}",
+                                            oninput: move |evt| f_bars.with_mut(|f| f.pe_max_hold_bars = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            {t(language, "bot_form.protective.max_hold_bars.hint")}
+                                        }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.max_hold_secs")} }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "1", min: "0", placeholder: "86400",
+                                            value: "{form_state.pe_max_hold_secs}",
+                                            oninput: move |evt| f_secs.with_mut(|f| f.pe_max_hold_secs = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            {t(language, "bot_form.protective.max_hold_secs.hint")}
+                                        }
+                                    }
+                                }
+                                div { style: "margin-top: 0.7rem; color: var(--text-muted); font-size: 0.78rem; line-height: 1.5;",
+                                    {t(language, "bot_form.protective.perp_note")}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            } // ── end Step 3 · Sizing & Risk ──
+
+            // ── Step 4 · Review & Launch ────────────────────────────────────
+            div { class: if current_step == 3 { "bot-form-step" } else { "bot-form-step is-hidden" },
+
+            // ── 8. Credentials (only when Live + broker needs keys) ────────
             if show_credentials_section {
                 section { class: "bot-form-section",
                     div { class: "bot-form-section__head",
-                        div { class: "bot-form-section__num", "06" }
+                        div { class: "bot-form-section__num", "08" }
                         div { class: "bot-form-section__head-text",
                             div { class: "bot-form-section__title", {t(language, "bot_form.section.connect.title")} }
                             p { class: "bot-form-section__desc", {t(language, "bot_form.section.connect.desc")} }
@@ -3243,8 +4398,6 @@ pub fn BotForm(
                     }
                 }
             }
-
-            } // ─── end bot-form-stage--basics ───────────────────────────────
 
             div { class: "bot-form-stage bot-form-stage--advanced",
                 div { class: "bot-form-stage__label",
@@ -3483,7 +4636,7 @@ pub fn BotForm(
                                         }
                                     }
                                     div { style: "margin-top: 0.6rem; color: var(--text-muted); font-size: 0.78rem; line-height: 1.5;",
-                                        "Unchecked regimes = the bot holds cash. The default (bull-only) gave +33% portfolio average over 4 years vs −14% for always-on trading. See saved_results/meta_bot_phase2_iterB.log."
+                                        "Unchecked regimes = the bot holds cash. The default (bull-only) gave +33% portfolio average over 4 years vs −14% for always-on trading in our walk-forward tests."
                                     }
                                 }
                             }
@@ -3807,6 +4960,9 @@ pub fn BotForm(
             if let Some((msg, kind)) = &status.read().clone() {
                 div { class: kind.css_class(), style: "margin-top: 0.75rem;", "{msg}" }
             }
+            if let Some(value) = last_research_report_result.read().clone() {
+                { render_research_report_card(&value) }
+            }
             if let Some(value) = last_backtest_result.read().clone() {
                 { render_backtest_result_card(&value) }
             }
@@ -3882,7 +5038,12 @@ pub fn BotForm(
                             submit_bot();
                         }
                     },
-                    { if *is_submitting.read() { t(language, "bot_form.action.creating") } else { t(language, "bot_form.action.create") } }
+                    if *is_submitting.read() {
+                        span { class: "bot-form-spinner" }
+                        { t(language, "bot_form.action.creating") }
+                    } else {
+                        { t(language, "bot_form.action.create") }
+                    }
                 }
                 if let Some(handler) = on_publish.as_ref() {
                     {
@@ -3917,35 +5078,139 @@ pub fn BotForm(
                         let handler_bt = handler.clone();
                         let handler_mc = handler.clone();
                         let handler_wf = handler.clone();
+                        let handler_rr = handler.clone();
                         let advanced_for_bt = advanced_payload.clone();
                         let advanced_for_mc = advanced_payload.clone();
                         let advanced_for_wf = advanced_payload.clone();
+                        let advanced_for_rr = advanced_payload.clone();
                         let form_for_bt = form.clone();
                         let form_for_mc = form.clone();
                         let form_for_wf = form.clone();
+                        let form_for_rr = form.clone();
                         let mut status_for_bt = status.clone();
                         let mut status_for_mc = status.clone();
                         let mut status_for_wf = status.clone();
+                        let mut status_for_rr = status.clone();
                         let status_setter_bt = status.clone();
                         let status_setter_mc = status.clone();
                         let status_setter_wf = status.clone();
+                        let status_setter_rr = status.clone();
                         let result_setter_bt = last_backtest_result.clone();
                         let result_setter_mc = last_simulation_result.clone();
                         let result_setter_wf = last_walk_forward_result.clone();
+                        let result_setter_rr = last_research_report_result.clone();
                         let mut running_bt_click = is_running_backtest.clone();
                         let mut running_mc_click = is_running_monte_carlo.clone();
                         let mut running_wf_click = is_running_walk_forward.clone();
+                        let mut running_rr_click = is_running_research_report.clone();
                         let running_bt_status = is_running_backtest.clone();
                         let running_mc_status = is_running_monte_carlo.clone();
                         let running_wf_status = is_running_walk_forward.clone();
+                        let running_rr_status = is_running_research_report.clone();
                         let bt_in_flight = *is_running_backtest.read();
                         let mc_in_flight = *is_running_monte_carlo.read();
                         let wf_in_flight = *is_running_walk_forward.read();
-                        let any_in_flight = bt_in_flight || mc_in_flight || wf_in_flight;
+                        let rr_in_flight = *is_running_research_report.read();
+                        let any_in_flight =
+                            bt_in_flight || mc_in_flight || wf_in_flight || rr_in_flight;
                         let bt_disabled = research_disabled || any_in_flight;
                         let mc_disabled = research_disabled || any_in_flight;
                         let wf_disabled = research_disabled || any_in_flight;
+                        let rr_disabled = research_disabled || any_in_flight;
+                        // Button order is deliberate: most important test
+                        // first, left to right — the full research report
+                        // (causal permutation + walk-forward + statistics),
+                        // then walk-forward alone, then the supporting
+                        // diagnostics (backtest, Monte Carlo).
                         rsx! {
+                            button {
+                                r#type: "button",
+                                class: "bot-form-primary-btn",
+                                disabled: rr_disabled,
+                                title: "The complete evidence file: backtest, causal timing permutation test, walk-forward validation with significance statistics, Monte Carlo tail risk and full costs — composed into one report with an APPROVED / REJECTED / NEEDS MORE DATA decision that explains itself.",
+                                onclick: move |_| {
+                                    if research_disabled || *running_rr_click.read() { return; }
+                                    let payload = form_for_rr.read().clone();
+                                    let advanced_raw = advanced_for_rr.read().clone();
+                                    let advanced = if should_use_advanced_payload(&advanced_raw) {
+                                        Some(advanced_raw)
+                                    } else {
+                                        None
+                                    };
+                                    status_for_rr.set(Some((
+                                        t(language, "bot_form.action.research_dispatched").to_string(),
+                                        StatusKind::Info,
+                                    )));
+                                    running_rr_click.set(true);
+                                    let mut setter = status_setter_rr.clone();
+                                    let mut result_setter = result_setter_rr.clone();
+                                    let mut running_done = running_rr_status.clone();
+                                    handler_rr.call(BotResearchRequest {
+                                        kind: BotResearchKind::ResearchReport,
+                                        form: payload,
+                                        advanced_payload: advanced,
+                                        set_form_status: EventHandler::new(move |entry: (String, StatusKind)| {
+                                            if !matches!(entry.1, StatusKind::Info) {
+                                                running_done.set(false);
+                                            }
+                                            setter.set(Some(entry));
+                                        }),
+                                        set_form_result: EventHandler::new(move |value: Value| {
+                                            result_setter.set(Some(value));
+                                        }),
+                                    });
+                                },
+                                if rr_in_flight {
+                                    span { class: "bot-form-spinner", aria_hidden: "true" }
+                                    "Compiling report…"
+                                } else {
+                                    "📋 Research Report (full battery)"
+                                }
+                            }
+                            button {
+                                r#type: "button",
+                                class: "bot-form-secondary-btn",
+                                disabled: wf_disabled,
+                                title: "The honest test: runs your strategy across multiple separate time periods to check the edge survives data the optimizer never saw. A single backtest can look great purely by luck — this catches overfitting before you risk money.",
+                                onclick: move |_| {
+                                    if research_disabled || *running_wf_click.read() { return; }
+                                    let payload = form_for_wf.read().clone();
+                                    let advanced_raw = advanced_for_wf.read().clone();
+                                    let advanced = if should_use_advanced_payload(&advanced_raw) {
+                                        Some(advanced_raw)
+                                    } else {
+                                        None
+                                    };
+                                    status_for_wf.set(Some((
+                                        t(language, "bot_form.action.research_dispatched").to_string(),
+                                        StatusKind::Info,
+                                    )));
+                                    running_wf_click.set(true);
+                                    let mut setter = status_setter_wf.clone();
+                                    let mut result_setter = result_setter_wf.clone();
+                                    let mut running_done = running_wf_status.clone();
+                                    handler_wf.call(BotResearchRequest {
+                                        kind: BotResearchKind::WalkForward,
+                                        form: payload,
+                                        advanced_payload: advanced,
+                                        set_form_status: EventHandler::new(move |entry: (String, StatusKind)| {
+                                            if !matches!(entry.1, StatusKind::Info) {
+                                                running_done.set(false);
+                                            }
+                                            setter.set(Some(entry));
+                                        }),
+                                        set_form_result: EventHandler::new(move |value: Value| {
+                                            result_setter.set(Some(value));
+                                        }),
+                                    });
+                                },
+                                if wf_in_flight {
+                                    span { class: "bot-form-spinner", aria_hidden: "true" }
+                                    "Validating…"
+                                } else {
+                                    "✓ Validate (Walk-Forward)"
+                                }
+                            }
                             button {
                                 r#type: "button",
                                 class: "bot-form-secondary-btn",
@@ -4041,56 +5306,6 @@ pub fn BotForm(
                                     {t(language, "bot_form.action.montecarlo")}
                                 }
                             }
-                            button {
-                                r#type: "button",
-                                // Validation-first: walk-forward is the PRIMARY,
-                                // recommended action — it's the honest test that
-                                // shows whether an edge survives unseen data,
-                                // which a single backtest cannot. Styled as the
-                                // hero button; backtest/MC sit beside it as
-                                // secondary diagnostics.
-                                class: "bot-form-primary-btn",
-                                disabled: wf_disabled,
-                                title: "The honest test: runs your strategy across multiple separate time periods to check the edge survives data the optimizer never saw. A single backtest can look great purely by luck — this catches overfitting before you risk money.",
-                                onclick: move |_| {
-                                    if research_disabled || *running_wf_click.read() { return; }
-                                    let payload = form_for_wf.read().clone();
-                                    let advanced_raw = advanced_for_wf.read().clone();
-                                    let advanced = if should_use_advanced_payload(&advanced_raw) {
-                                        Some(advanced_raw)
-                                    } else {
-                                        None
-                                    };
-                                    status_for_wf.set(Some((
-                                        t(language, "bot_form.action.research_dispatched").to_string(),
-                                        StatusKind::Info,
-                                    )));
-                                    running_wf_click.set(true);
-                                    let mut setter = status_setter_wf.clone();
-                                    let mut result_setter = result_setter_wf.clone();
-                                    let mut running_done = running_wf_status.clone();
-                                    handler_wf.call(BotResearchRequest {
-                                        kind: BotResearchKind::WalkForward,
-                                        form: payload,
-                                        advanced_payload: advanced,
-                                        set_form_status: EventHandler::new(move |entry: (String, StatusKind)| {
-                                            if !matches!(entry.1, StatusKind::Info) {
-                                                running_done.set(false);
-                                            }
-                                            setter.set(Some(entry));
-                                        }),
-                                        set_form_result: EventHandler::new(move |value: Value| {
-                                            result_setter.set(Some(value));
-                                        }),
-                                    });
-                                },
-                                if wf_in_flight {
-                                    span { class: "bot-form-spinner", aria_hidden: "true" }
-                                    "Validating…"
-                                } else {
-                                    "✓ Validate (Walk-Forward)"
-                                }
-                            }
                         }
                     }
                 }
@@ -4102,6 +5317,43 @@ pub fn BotForm(
                     "Walk-forward re-tests your strategy across multiple separate time periods — including data the optimizer never saw — so you find out if the edge is real "
                     em { "before" }
                     " you risk money. Backtest and Monte Carlo are supporting diagnostics, not proof. We don't promise profits; we help you find out what actually holds up."
+                }
+            }
+
+            } // ── end Step 4 · Review & Launch ──
+            } // ── end .bot-form-wizard ──
+
+            // ── Wizard: Back / Next ─────────────────────────────────────────
+            div { class: "bot-form-stepnav",
+                if current_step > 0 {
+                    button {
+                        r#type: "button",
+                        class: "bot-form-nav-btn",
+                        onclick: move |_| {
+                            let s = *wizard_step.read();
+                            if s > 0 { wizard_step.set(s - 1); }
+                        },
+                        "← Back"
+                    }
+                }
+                div { class: "bot-form-stepnav__spacer" }
+                if current_step < 3 {
+                    button {
+                        r#type: "button",
+                        class: "bot-form-nav-btn bot-form-nav-btn--primary",
+                        onclick: move |_| {
+                            let s = *wizard_step.read();
+                            // Advance only when the current step has no blocking
+                            // error; otherwise reveal the field-level errors so the
+                            // user sees exactly what to fix before moving on.
+                            if step_blocking[s] {
+                                submitted.set(true);
+                            } else if s < 3 {
+                                wizard_step.set(s + 1);
+                            }
+                        },
+                        "Next →"
+                    }
                 }
             }
         }
@@ -4272,9 +5524,30 @@ pub struct StrategyStatDto {
 pub struct StrategyTemplateDto {
     pub id: String,
     pub name: String,
+    /// Family grouping header ("Trend-following", "Mean-reversion", …). Empty on
+    /// older backends → card falls back to ungrouped.
+    #[serde(default)]
+    pub family: String,
     pub category: String,
     pub summary: String,
     pub honest_caveat: String,
+    /// When to TURN IT ON — the regime this situational tool is built for. The
+    /// card LEADS with this pair instead of an average-gain number. Empty on
+    /// older backends → the block is skipped.
+    #[serde(default)]
+    pub best_when: String,
+    /// When to TURN IT OFF — the regime where leaving it on hurts.
+    #[serde(default)]
+    pub avoid_when: String,
+    /// What it does while its intended regime is present.
+    #[serde(default)]
+    pub in_regime: String,
+    /// The cost of leaving it on through the WRONG regime.
+    #[serde(default)]
+    pub out_of_regime: String,
+    /// True for a flagged parameter variant not separately validated.
+    #[serde(default)]
+    pub is_variant: bool,
     pub validation: String,
     /// Labelled walk-forward performance stats, shown on the card so users see
     /// how each strategy did in testing before choosing it.
@@ -4285,17 +5558,74 @@ pub struct StrategyTemplateDto {
     /// Resolved validated IndicatorConfig (raw JSON; fields read on apply).
     #[serde(default)]
     pub config: Value,
+    /// Evidence badges derived server-side from stored validation runs (with
+    /// the registry study as labelled fallback). Empty on older backends.
+    #[serde(default)]
+    pub badges: Vec<StrategyBadgeDto>,
+    /// Newest stored engine revalidation (run id, verdict, date…); raw JSON.
+    #[serde(default)]
+    pub last_validated: Option<Value>,
+}
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct StrategyBadgeDto {
+    pub key: String,
+    pub label: String,
+    pub earned: bool,
+    #[serde(default)]
+    pub detail: String,
+}
+
+/// One entry of the public rejection log — research we ran and killed,
+/// published with the evidence.
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct RejectedStrategyDto {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub what_was_tested: String,
+    #[serde(default)]
+    pub verdict: String,
+    #[serde(default)]
+    pub reason: String,
+    #[serde(default)]
+    pub evidence: String,
+    #[serde(default)]
+    pub tested_at: String,
+    #[serde(default)]
+    pub pivot: Option<String>,
+}
+
+/// The two honest framing notes shown above the preset grid: presets are
+/// situational (not always-on), and the automatic regime filter lags / often
+/// switches too late. Empty strings on older backends → the banner is skipped.
+#[derive(Clone, Debug, Default, PartialEq, serde::Deserialize)]
+pub struct LibraryNotesDto {
+    #[serde(default)]
+    pub situational: String,
+    #[serde(default)]
+    pub regime_filter: String,
 }
 
 #[derive(serde::Deserialize)]
 struct StrategyLibraryResponse {
     #[serde(default)]
     templates: Vec<StrategyTemplateDto>,
+    #[serde(default)]
+    rejected: Vec<RejectedStrategyDto>,
+    #[serde(default)]
+    notes: LibraryNotesDto,
 }
 
 /// Fetch the curated catalog. Empty on non-wasm (SSG) or transient error —
 /// the picker simply doesn't render, leaving the raw form fully usable.
 pub async fn fetch_strategy_library() -> Vec<StrategyTemplateDto> {
+    fetch_strategy_library_full().await.0
+}
+
+/// Catalog + rejection log + framing notes in one fetch (same envelope).
+pub async fn fetch_strategy_library_full()
+-> (Vec<StrategyTemplateDto>, Vec<RejectedStrategyDto>, LibraryNotesDto) {
     #[cfg(target_arch = "wasm32")]
     {
         crate::utils::grpc_proxy::grpc_json::<StrategyLibraryResponse>(
@@ -4304,12 +5634,12 @@ pub async fn fetch_strategy_library() -> Vec<StrategyTemplateDto> {
             None,
         )
         .await
-        .map(|r| r.templates)
+        .map(|r| (r.templates, r.rejected, r.notes))
         .unwrap_or_default()
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        Vec::new()
+        (Vec::new(), Vec::new(), LibraryNotesDto::default())
     }
 }
 
@@ -4423,6 +5753,8 @@ pub fn apply_strategy_template(form: &mut BotFormState, tpl: &StrategyTemplateDt
                 }
                 form.fd_ofi_divergence_filter =
                     ff.get("ofi_divergence_filter").and_then(|v| v.as_bool()).unwrap_or(false);
+                form.fd_persistence_filter =
+                    ff.get("persistence_filter").and_then(|v| v.as_bool()).unwrap_or(false);
             }
         }
     }
@@ -4598,6 +5930,40 @@ pub fn apply_payload_to_form(form: &mut BotFormState, payload: &Value) {
         form.fd_z_window = num_from(&fd, "z_window");
         form.fd_ofi_divergence_filter =
             fd.get("ofi_divergence_filter").and_then(|v| v.as_bool()).unwrap_or(false);
+        form.fd_persistence_filter =
+            fd.get("persistence_filter").and_then(|v| v.as_bool()).unwrap_or(false);
+    }
+    if let Some(mm) = blob.remove("market_making_config").and_then(|v| match v {
+        Value::Object(m) => Some(m),
+        _ => None,
+    }) {
+        form.mm_half_spread_bps = num_from(&mm, "half_spread_bps");
+        form.mm_levels = num_from(&mm, "levels");
+        form.mm_level_spacing_bps = num_from(&mm, "level_spacing_bps");
+        form.mm_order_size_base = num_from(&mm, "order_size_base");
+        form.mm_max_inventory_base = num_from(&mm, "max_inventory_base");
+        form.mm_inventory_skew_bps = num_from(&mm, "inventory_skew_bps");
+        form.mm_refresh_bps = num_from(&mm, "refresh_bps");
+        form.mm_stop_lower = num_from(&mm, "stop_lower");
+        form.mm_stop_upper = num_from(&mm, "stop_upper");
+        form.mm_price_scale = num_from(&mm, "price_scale");
+        form.mm_quantity_scale = num_from(&mm, "quantity_scale");
+    }
+    if let Some(dn) = blob.remove("donchian_config").and_then(|v| match v {
+        Value::Object(m) => Some(m),
+        _ => None,
+    }) {
+        form.dn_entry_period = num_from(&dn, "entry_period");
+        form.dn_exit_period = num_from(&dn, "exit_period");
+        form.dn_order_size_base = num_from(&dn, "order_size_base");
+        form.dn_allow_short =
+            dn.get("allow_short").and_then(|v| v.as_bool()).unwrap_or(false);
+        form.dn_trade_dependency =
+            dn.get("trade_dependency").and_then(|v| v.as_bool()).unwrap_or(false);
+        form.dn_failsafe_period = num_from(&dn, "failsafe_period");
+        form.dn_atr_period = num_from(&dn, "atr_period");
+        form.dn_stop_atr_mult = num_from(&dn, "stop_atr_mult");
+        form.dn_quantity_scale = num_from(&dn, "quantity_scale");
     }
     // Automatic risk distributor: lift `risk_distribution` into its dedicated
     // form fields so editing a multi-pair bot shows the saved settings.
@@ -4667,6 +6033,78 @@ pub fn apply_payload_to_form(form: &mut BotFormState, payload: &Value) {
         }
         None => {
             form.regime_enabled = false;
+        }
+    }
+
+    // ── protective exits (bot-root block, mirror of emit) ─────────────────
+    // The form emits `protective_exit` at the payload root; the server stores
+    // it under `indicator_config.protective_exit`. Read the root first (round-
+    // trips the create payload faithfully), then fall back to the nested copy
+    // so an edited-bot config populates the fields too. All fractions → percent.
+    let pe_src = bot
+        .get("protective_exit")
+        .filter(|v| !v.is_null())
+        .or_else(|| {
+            bot.get("indicator_config")
+                .and_then(|v| v.as_object())
+                .and_then(|ic| ic.get("protective_exit"))
+                .filter(|v| !v.is_null())
+        });
+    match pe_src {
+        Some(pe) => {
+            // fraction f64 → percent string ("0.05" → "5").
+            let pct = |k: &str| -> String {
+                pe.get(k)
+                    .and_then(|v| v.as_f64())
+                    .map(|v| fmt_num(v * 100.0))
+                    .unwrap_or_default()
+            };
+            let uint = |k: &str| -> String {
+                pe.get(k)
+                    .and_then(|v| v.as_u64())
+                    .map(|v| v.to_string())
+                    .unwrap_or_default()
+            };
+            form.pe_enabled = pe.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+            form.pe_stop_loss_pct = pct("stop_loss_pct");
+            form.pe_stop_close_fraction = pct("stop_close_fraction");
+            form.pe_take_profit_pct = pct("take_profit_pct");
+            form.pe_trailing_activate_pct = pct("trailing_activate_pct");
+            form.pe_trailing_distance_pct = pct("trailing_distance_pct");
+            form.pe_break_even_after_pct = pct("break_even_after_pct");
+            form.pe_max_hold_bars = uint("max_hold_bars");
+            form.pe_max_hold_secs = uint("max_hold_secs");
+            // Ladder → up to 3 rung rows.
+            let rungs = pe
+                .get("take_profit_ladder")
+                .and_then(|v| v.as_array())
+                .cloned()
+                .unwrap_or_default();
+            let rung_pct = |i: usize| -> String {
+                rungs
+                    .get(i)
+                    .and_then(|r| r.get("pct"))
+                    .and_then(|v| v.as_f64())
+                    .map(|v| fmt_num(v * 100.0))
+                    .unwrap_or_default()
+            };
+            let rung_close = |i: usize| -> String {
+                rungs
+                    .get(i)
+                    .and_then(|r| r.get("close_fraction"))
+                    .and_then(|v| v.as_f64())
+                    .map(|v| fmt_num(v * 100.0))
+                    .unwrap_or_default()
+            };
+            form.pe_tp1_pct = rung_pct(0);
+            form.pe_tp1_close = rung_close(0);
+            form.pe_tp2_pct = rung_pct(1);
+            form.pe_tp2_close = rung_close(1);
+            form.pe_tp3_pct = rung_pct(2);
+            form.pe_tp3_close = rung_close(2);
+        }
+        None => {
+            form.pe_enabled = false;
         }
     }
 
@@ -5358,6 +6796,9 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
         if form.fd_ofi_divergence_filter {
             fd.insert("ofi_divergence_filter".to_string(), Value::Bool(true));
         }
+        if form.fd_persistence_filter {
+            fd.insert("persistence_filter".to_string(), Value::Bool(true));
+        }
 
         let mut cfg_map = match indicator_config.take() {
             Some(Value::Object(m)) => m,
@@ -5371,6 +6812,181 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
         };
         cfg_map.insert("bot_type".to_string(), Value::String("funding_fade".to_string()));
         cfg_map.insert("funding_fade_config".to_string(), Value::Object(fd));
+        indicator_config = Some(Value::Object(cfg_map));
+    }
+
+    // Market-making bots merge a typed `market_making_config` block (field names
+    // match the Rust struct). Backend validation owns the deeper sanity checks;
+    // the frontend enforces the documented bounds so the wizard can gate early.
+    if form.bot_type.trim() == "market_making" {
+        let half_spread_bps = parse_f64("Market making half-spread", &form.mm_half_spread_bps)?;
+        if !(half_spread_bps > 0.0 && half_spread_bps <= 5000.0) {
+            return Err("Market making half-spread (bps) must be > 0 and <= 5000.".to_string());
+        }
+        let levels = optional_i32("Market making levels", &form.mm_levels)?
+            .ok_or_else(|| "Market making levels is required.".to_string())?;
+        if !(1..=50).contains(&levels) {
+            return Err("Market making levels must be between 1 and 50.".to_string());
+        }
+        let level_spacing_bps =
+            optional_f64("Market making level spacing", &form.mm_level_spacing_bps)?;
+        if let Some(v) = level_spacing_bps {
+            if v < 0.0 {
+                return Err("Market making level spacing (bps) must be >= 0.".to_string());
+            }
+        }
+        let order_size_base = parse_f64("Market making order size", &form.mm_order_size_base)?;
+        if !(order_size_base > 0.0) {
+            return Err("Market making order size (base) must be > 0.".to_string());
+        }
+        let max_inventory_base =
+            parse_f64("Market making max inventory", &form.mm_max_inventory_base)?;
+        if !(max_inventory_base > 0.0) {
+            return Err("Market making max inventory (base) must be > 0.".to_string());
+        }
+        let inventory_skew_bps =
+            optional_f64("Market making inventory skew", &form.mm_inventory_skew_bps)?;
+        if let Some(v) = inventory_skew_bps {
+            if v < 0.0 {
+                return Err("Market making inventory skew (bps) must be >= 0.".to_string());
+            }
+        }
+        let refresh_bps = parse_f64("Market making refresh", &form.mm_refresh_bps)?;
+        if !(refresh_bps > 0.0) {
+            return Err("Market making refresh (bps) must be > 0.".to_string());
+        }
+        let stop_lower = optional_f64("Market making stop lower", &form.mm_stop_lower)?;
+        if let Some(v) = stop_lower {
+            if !(v > 0.0) {
+                return Err("Market making stop lower must be > 0 when set.".to_string());
+            }
+        }
+        let stop_upper = optional_f64("Market making stop upper", &form.mm_stop_upper)?;
+        if let Some(v) = stop_upper {
+            if !(v > 0.0) {
+                return Err("Market making stop upper must be > 0 when set.".to_string());
+            }
+        }
+        if let (Some(lo), Some(hi)) = (stop_lower, stop_upper) {
+            if hi <= lo {
+                return Err("Market making stop upper must be strictly greater than stop lower.".to_string());
+            }
+        }
+        let price_scale = optional_i32("Market making price scale", &form.mm_price_scale)?;
+        let quantity_scale = optional_i32("Market making quantity scale", &form.mm_quantity_scale)?;
+
+        let mut mm = serde_json::Map::new();
+        mm.insert("half_spread_bps".to_string(), serde_json::to_value(half_spread_bps).unwrap());
+        mm.insert("levels".to_string(), serde_json::to_value(levels).unwrap());
+        if let Some(v) = level_spacing_bps {
+            mm.insert("level_spacing_bps".to_string(), serde_json::to_value(v).unwrap());
+        }
+        mm.insert("order_size_base".to_string(), serde_json::to_value(order_size_base).unwrap());
+        mm.insert("max_inventory_base".to_string(), serde_json::to_value(max_inventory_base).unwrap());
+        if let Some(v) = inventory_skew_bps {
+            mm.insert("inventory_skew_bps".to_string(), serde_json::to_value(v).unwrap());
+        }
+        mm.insert("refresh_bps".to_string(), serde_json::to_value(refresh_bps).unwrap());
+        if let Some(v) = stop_lower {
+            mm.insert("stop_lower".to_string(), serde_json::to_value(v).unwrap());
+        }
+        if let Some(v) = stop_upper {
+            mm.insert("stop_upper".to_string(), serde_json::to_value(v).unwrap());
+        }
+        if let Some(v) = price_scale {
+            mm.insert("price_scale".to_string(), serde_json::to_value(v).unwrap());
+        }
+        if let Some(v) = quantity_scale {
+            mm.insert("quantity_scale".to_string(), serde_json::to_value(v).unwrap());
+        }
+
+        let mut cfg_map = match indicator_config.take() {
+            Some(Value::Object(m)) => m,
+            Some(_) => {
+                return Err(
+                    "Indicator config JSON must be an object when bot_type is 'market_making'."
+                        .to_string(),
+                )
+            }
+            None => serde_json::Map::new(),
+        };
+        cfg_map.insert("bot_type".to_string(), Value::String("market_making".to_string()));
+        cfg_map.insert("market_making_config".to_string(), Value::Object(mm));
+        indicator_config = Some(Value::Object(cfg_map));
+    }
+
+    // Donchian breakout bots merge a typed `donchian_config` block (field names
+    // match the Rust struct). Backend validation owns the deeper sanity checks.
+    if form.bot_type.trim() == "donchian" {
+        let entry_period = optional_i32("Donchian entry period", &form.dn_entry_period)?
+            .ok_or_else(|| "Donchian entry period is required.".to_string())?;
+        if !(2..=1000).contains(&entry_period) {
+            return Err("Donchian entry period must be between 2 and 1000.".to_string());
+        }
+        let exit_period = optional_i32("Donchian exit period", &form.dn_exit_period)?
+            .ok_or_else(|| "Donchian exit period is required.".to_string())?;
+        if exit_period < 1 || exit_period > entry_period {
+            return Err("Donchian exit period must be >= 1 and <= entry period.".to_string());
+        }
+        let order_size_base = parse_f64("Donchian order size", &form.dn_order_size_base)?;
+        if !(order_size_base > 0.0) {
+            return Err("Donchian order size (base) must be > 0.".to_string());
+        }
+        let failsafe_period = optional_i32("Donchian failsafe period", &form.dn_failsafe_period)?;
+        if let Some(v) = failsafe_period {
+            if v <= entry_period || v > 1000 {
+                return Err("Donchian failsafe period must be > entry period and <= 1000.".to_string());
+            }
+        }
+        let atr_period = optional_i32("Donchian ATR period", &form.dn_atr_period)?;
+        if let Some(v) = atr_period {
+            if !(1..=1000).contains(&v) {
+                return Err("Donchian ATR period must be between 1 and 1000.".to_string());
+            }
+        }
+        let stop_atr_mult = optional_f64("Donchian stop ATR mult", &form.dn_stop_atr_mult)?;
+        if let Some(v) = stop_atr_mult {
+            if !(v > 0.0) {
+                return Err("Donchian stop ATR multiple must be > 0 when set.".to_string());
+            }
+        }
+        let quantity_scale = optional_i32("Donchian quantity scale", &form.dn_quantity_scale)?;
+
+        let mut dn = serde_json::Map::new();
+        dn.insert("entry_period".to_string(), serde_json::to_value(entry_period).unwrap());
+        dn.insert("exit_period".to_string(), serde_json::to_value(exit_period).unwrap());
+        dn.insert("order_size_base".to_string(), serde_json::to_value(order_size_base).unwrap());
+        if form.dn_allow_short {
+            dn.insert("allow_short".to_string(), Value::Bool(true));
+        }
+        if form.dn_trade_dependency {
+            dn.insert("trade_dependency".to_string(), Value::Bool(true));
+        }
+        if let Some(v) = failsafe_period {
+            dn.insert("failsafe_period".to_string(), serde_json::to_value(v).unwrap());
+        }
+        if let Some(v) = atr_period {
+            dn.insert("atr_period".to_string(), serde_json::to_value(v).unwrap());
+        }
+        if let Some(v) = stop_atr_mult {
+            dn.insert("stop_atr_mult".to_string(), serde_json::to_value(v).unwrap());
+        }
+        if let Some(v) = quantity_scale {
+            dn.insert("quantity_scale".to_string(), serde_json::to_value(v).unwrap());
+        }
+
+        let mut cfg_map = match indicator_config.take() {
+            Some(Value::Object(m)) => m,
+            Some(_) => {
+                return Err(
+                    "Indicator config JSON must be an object when bot_type is 'donchian'."
+                        .to_string(),
+                )
+            }
+            None => serde_json::Map::new(),
+        };
+        cfg_map.insert("bot_type".to_string(), Value::String("donchian".to_string()));
+        cfg_map.insert("donchian_config".to_string(), Value::Object(dn));
         indicator_config = Some(Value::Object(cfg_map));
     }
 
@@ -5498,6 +7114,102 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
         body.insert("regime_filter".to_string(), regime_filter);
     }
 
+    // Protective exits — bot-type agnostic stop-loss / take-profit / trailing /
+    // break-even / time-stop layer. Emitted as a top-level `protective_exit`
+    // object ONLY when the user enabled it AND set at least one trigger; the
+    // server splices it into `indicator_config.protective_exit`, exactly like
+    // `regime_filter` above. Every percent field is entered as PERCENT in the
+    // UI and converted to a FRACTION here (5 → 0.05).
+    if form.pe_enabled {
+        // A percent-string → fraction, only when present.
+        let frac = |s: &str| -> Option<f64> {
+            let t = s.trim();
+            if t.is_empty() {
+                None
+            } else {
+                t.parse::<f64>().ok().map(|v| v / 100.0)
+            }
+        };
+        let uint = |s: &str| -> Option<u64> {
+            let t = s.trim();
+            if t.is_empty() {
+                None
+            } else {
+                t.parse::<u64>().ok()
+            }
+        };
+
+        // Build the scale-out ladder from whichever rung rows have a pct set.
+        // `close_fraction` defaults to 1.0 (full close of the remaining
+        // position) when that rung's close% is blank.
+        let mut ladder: Vec<Value> = Vec::new();
+        for (pct_s, close_s) in [
+            (&form.pe_tp1_pct, &form.pe_tp1_close),
+            (&form.pe_tp2_pct, &form.pe_tp2_close),
+            (&form.pe_tp3_pct, &form.pe_tp3_close),
+        ] {
+            if let Some(pct) = frac(pct_s) {
+                let close_fraction = frac(close_s).unwrap_or(1.0);
+                ladder.push(serde_json::json!({
+                    "pct": pct,
+                    "close_fraction": close_fraction,
+                }));
+            }
+        }
+
+        let stop_loss_pct = frac(&form.pe_stop_loss_pct);
+        let stop_close_fraction = frac(&form.pe_stop_close_fraction);
+        let take_profit_pct = frac(&form.pe_take_profit_pct);
+        let trailing_activate_pct = frac(&form.pe_trailing_activate_pct);
+        let trailing_distance_pct = frac(&form.pe_trailing_distance_pct);
+        let break_even_after_pct = frac(&form.pe_break_even_after_pct);
+        let max_hold_bars = uint(&form.pe_max_hold_bars);
+        let max_hold_secs = uint(&form.pe_max_hold_secs);
+
+        // Only emit the object when at least one actual trigger is present —
+        // an enabled-but-empty section must not ride on the payload.
+        let has_trigger = stop_loss_pct.is_some()
+            || take_profit_pct.is_some()
+            || !ladder.is_empty()
+            || (trailing_activate_pct.is_some() && trailing_distance_pct.is_some())
+            || break_even_after_pct.is_some()
+            || max_hold_bars.is_some()
+            || max_hold_secs.is_some();
+
+        if has_trigger {
+            let mut pe = serde_json::Map::new();
+            pe.insert("enabled".to_string(), Value::Bool(true));
+            if let Some(v) = stop_loss_pct {
+                pe.insert("stop_loss_pct".to_string(), serde_json::json!(v));
+                // Only meaningful alongside a stop; omit otherwise.
+                if let Some(cf) = stop_close_fraction {
+                    pe.insert("stop_close_fraction".to_string(), serde_json::json!(cf));
+                }
+            }
+            if let Some(v) = take_profit_pct {
+                pe.insert("take_profit_pct".to_string(), serde_json::json!(v));
+            }
+            if !ladder.is_empty() {
+                pe.insert("take_profit_ladder".to_string(), Value::Array(ladder));
+            }
+            // Trailing needs BOTH activate + distance to be meaningful.
+            if let (Some(a), Some(d)) = (trailing_activate_pct, trailing_distance_pct) {
+                pe.insert("trailing_activate_pct".to_string(), serde_json::json!(a));
+                pe.insert("trailing_distance_pct".to_string(), serde_json::json!(d));
+            }
+            if let Some(v) = break_even_after_pct {
+                pe.insert("break_even_after_pct".to_string(), serde_json::json!(v));
+            }
+            if let Some(v) = max_hold_bars {
+                pe.insert("max_hold_bars".to_string(), serde_json::json!(v));
+            }
+            if let Some(v) = max_hold_secs {
+                pe.insert("max_hold_secs".to_string(), serde_json::json!(v));
+            }
+            body.insert("protective_exit".to_string(), Value::Object(pe));
+        }
+    }
+
     body.insert(
         "chain".to_string(),
         serde_json::to_value(optional_string(&form.chain)).unwrap(),
@@ -5571,24 +7283,74 @@ fn map_create_error(raw: String) -> String {
     }
 }
 
+/// Persist the "Risk management" step for a freshly-created bot.
+///
+/// Runs only when the user actually set something (`risk != RiskForm::default()`)
+/// — an untouched step means "no limits", which is already the server's state,
+/// so we skip the request entirely rather than POST an empty body.
+///
+/// Returns the message to show. The bot exists either way at this point, so a
+/// failure here is reported as a *warning* on top of the success message: the
+/// limits are never silently dropped, and the user is told to set them from
+/// Dashboard → Risk management instead of believing they are active.
 #[cfg(target_arch = "wasm32")]
-async fn create_bot(form: &BotFormState, advanced_raw: &str) -> Result<String, String> {
+async fn apply_risk_limits(message: String, bot_id: Option<String>, risk: &RiskForm) -> String {
+    if *risk == RiskForm::default() {
+        return message;
+    }
+    let Some(bot_id) = bot_id else {
+        return format!(
+            "{message} — but the risk limits could not be saved: the server did not return \
+             the new bot's id. Set them from Dashboard → Risk management."
+        );
+    };
+    let body = match build_risk_body("bot", &bot_id, risk) {
+        Ok(b) => b,
+        Err(err) => {
+            return format!(
+                "{message} — but the risk limits could not be saved: {err}. \
+                 Set them from Dashboard → Risk management."
+            )
+        }
+    };
+    match grpc_text("POST", "/api/risk/limits", Some(body.to_string())).await {
+        Ok(_) => message,
+        Err(err) => format!(
+            "{} — but the risk limits could not be saved: {}. \
+             Set them from Dashboard → Risk management.",
+            message,
+            friendly_error_message(&err)
+        ),
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+async fn create_bot(form: &BotFormState, advanced_raw: &str) -> Result<(String, bool), String> {
     let body = bot_payload_from_form(form)?;
     let merged = merge_form_with_advanced(body, advanced_raw);
     let text = grpc_text("POST", "/api/bots", Some(merged.to_string()))
         .await
         .map_err(map_create_error)?;
-    parse_bot_create_response(&text)
+    let (message, bot_id) = parse_bot_create_response(&text)?;
+    let final_message = apply_risk_limits(message.clone(), bot_id, &form.risk).await;
+    let risk_ok = final_message == message;
+    Ok((final_message, risk_ok))
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn create_bot_from_json(raw: &str) -> Result<String, String> {
+async fn create_bot_from_json(raw: &str, risk: &RiskForm) -> Result<(String, bool), String> {
     let body: Value =
         serde_json::from_str(raw).map_err(|err| format!("Advanced bot payload is invalid JSON: {err}"))?;
     let text = grpc_text("POST", "/api/bots", Some(body.to_string()))
         .await
         .map_err(map_create_error)?;
-    parse_bot_create_response(&text)
+    let (message, bot_id) = parse_bot_create_response(&text)?;
+    // The advanced/raw-JSON path still honours the Risk management step: the
+    // limits live outside the `/api/bots` payload, so a power user pasting JSON
+    // doesn't lose them.
+    let final_message = apply_risk_limits(message.clone(), bot_id, risk).await;
+    let risk_ok = final_message == message;
+    Ok((final_message, risk_ok))
 }
 
 /// Fill in any field on the form payload that the user left blank by copying
@@ -5661,6 +7423,239 @@ fn pl_class(v: f64) -> &'static str {
     if v > 0.0 { "positive" } else if v < 0.0 { "negative" } else { "neutral" }
 }
 
+/// Unified research report card: verdict banner, the ordered evidence checks
+/// (most important first), key performance/cost/risk numbers, the causality
+/// (permutation) result, and the embedded walk-forward card. Reads the raw
+/// `/api/research-report` response Value.
+pub fn render_research_report_card(value: &Value) -> Element {
+    let decision = value.get("decision");
+    let verdict = decision
+        .and_then(|d| d.get("verdict"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let (verdict_color, verdict_label) = match verdict.as_str() {
+        "APPROVED" => ("#22c55e", "APPROVED"),
+        "REJECTED" => ("#ef4444", "REJECTED"),
+        _ => ("#eab308", "NEEDS MORE DATA"),
+    };
+    let reasons: Vec<String> = decision
+        .and_then(|d| d.get("reasons"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|r| r.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default();
+    // Checks arrive already ordered most-important-first from the backend —
+    // rendered in that exact order.
+    let checks: Vec<(String, String, String)> = decision
+        .and_then(|d| d.get("checks"))
+        .and_then(|v| v.as_array())
+        .map(|arr| {
+            arr.iter()
+                .filter_map(|c| {
+                    Some((
+                        c.get("name")?.as_str()?.to_string(),
+                        c.get("status")?.as_str()?.to_string(),
+                        c.get("detail")?.as_str()?.to_string(),
+                    ))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+
+    let overview = value.get("overview");
+    let name = overview
+        .and_then(|o| o.get("name"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("Research report")
+        .to_string();
+    let symbol = overview
+        .and_then(|o| o.get("symbol"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let timeframe = overview
+        .and_then(|o| o.get("timeframe"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+    let window_months = overview
+        .and_then(|o| o.get("window_months"))
+        .and_then(|v| v.as_f64())
+        .unwrap_or(0.0);
+
+    let perf = value.get("performance");
+    let pget = |key: &str| perf.and_then(|p| p.get(key)).and_then(|v| v.as_f64());
+    let return_pct = pget("return_pct").unwrap_or(0.0);
+    let cagr = pget("cagr_pct");
+    let sharpe = pget("sharpe_ratio");
+    let sortino = pget("sortino_ratio");
+    let calmar = pget("calmar_ratio");
+    let profit_factor = pget("profit_factor");
+    let expectancy = pget("expectancy");
+    let max_dd = pget("max_drawdown").unwrap_or(0.0);
+
+    let costs = value.get("costs");
+    let cost_drag = costs
+        .and_then(|c| c.get("cost_drag_pct"))
+        .and_then(|v| v.as_f64());
+    let per_side_bps = costs
+        .and_then(|c| c.get("per_side_cost_bps"))
+        .and_then(|v| v.as_f64());
+
+    let risk = value.get("risk");
+    let cvar95 = risk.and_then(|r| r.get("cvar_95")).and_then(|v| v.as_f64());
+    let var95 = risk.and_then(|r| r.get("var_95")).and_then(|v| v.as_f64());
+
+    let perm = value
+        .get("causality")
+        .and_then(|c| c.get("permutation"));
+    let perm_p = perm
+        .and_then(|p| p.get("p_value"))
+        .and_then(|v| v.as_f64());
+    let perm_note = perm
+        .and_then(|p| p.get("note"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
+
+    let validation = value.get("validation").cloned();
+    let fmt_opt = |v: Option<f64>| v.map(|x| format!("{x:.2}")).unwrap_or_else(|| "—".into());
+
+    rsx! {
+        div { class: "bot-form-result-card",
+            div { class: "bot-form-result-card__head",
+                div { class: "bot-form-result-card__head-left",
+                    div { class: "bot-form-result-card__badges",
+                        span { class: "bot-form-result-card__badge backtest", "Research Report" }
+                    }
+                    div { class: "bot-form-result-card__title", "{name}" }
+                    div { class: "bot-form-result-card__sub",
+                        "{symbol} {timeframe} · {window_months:.1} months · backtest + causal permutation + walk-forward + Monte Carlo"
+                    }
+                }
+            }
+            div { class: "bot-form-result-card__hero",
+                span {
+                    style: "display: inline-flex; align-items: center; padding: 0.35rem 0.9rem; border-radius: 999px; font-size: 0.85rem; font-weight: 800; letter-spacing: 0.06em; color: {verdict_color}; border: 1.5px solid {verdict_color}77; background: {verdict_color}1a;",
+                    "{verdict_label}"
+                }
+                if let Some(first) = reasons.first() {
+                    div {
+                        style: "margin-top: 0.55rem; color: var(--text-muted); font-size: 0.88rem; line-height: 1.5;",
+                        "{first}"
+                    }
+                }
+            }
+            // Evidence checks, most important first (backend order preserved).
+            div { style: "display: flex; flex-direction: column; gap: 0.4rem; margin: 0.6rem 0;",
+                for (cname, status, detail) in checks.iter() {
+                    div {
+                        style: "display: flex; gap: 0.55rem; align-items: baseline; font-size: 0.84rem; line-height: 1.45;",
+                        span {
+                            style: match status.as_str() {
+                                "pass" => "color: #22c55e; font-weight: 800; min-width: 1.1rem;",
+                                "fail" => "color: #ef4444; font-weight: 800; min-width: 1.1rem;",
+                                _ => "color: #eab308; font-weight: 800; min-width: 1.1rem;",
+                            },
+                            { match status.as_str() { "pass" => "✓", "fail" => "✗", _ => "⚠" } }
+                        }
+                        span {
+                            span { style: "color: var(--text); font-weight: 700;",
+                                { friendly_check_label(cname) }
+                            }
+                            span { style: "color: var(--text-muted);", " — {detail}" }
+                        }
+                    }
+                }
+            }
+            div { class: "bot-form-result-card__metrics",
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Total Return" }
+                    div {
+                        class: if return_pct >= 0.0 { "bot-form-result-card__metric-value positive" } else { "bot-form-result-card__metric-value negative" },
+                        "{pct(return_pct)}"
+                    }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "CAGR" }
+                    div { class: "bot-form-result-card__metric-value",
+                        { cagr.map(|c| pct(c)).unwrap_or_else(|| "—".into()) }
+                    }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Sharpe / Sortino / Calmar" }
+                    div { class: "bot-form-result-card__metric-value",
+                        { format!("{} / {} / {}", fmt_opt(sharpe), fmt_opt(sortino), fmt_opt(calmar)) }
+                    }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Profit Factor / Expectancy" }
+                    div { class: "bot-form-result-card__metric-value",
+                        { format!("{} / {}", fmt_opt(profit_factor), expectancy.map(money_signed).unwrap_or_else(|| "—".into())) }
+                    }
+                }
+                div { class: "bot-form-result-card__metric",
+                    div { class: "bot-form-result-card__metric-label", "Max Drawdown" }
+                    div { class: "bot-form-result-card__metric-value negative", "{pct_ratio(max_dd)}" }
+                }
+                if let Some(p) = perm_p {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Timing Permutation p" }
+                        div {
+                            class: if p < 0.05 { "bot-form-result-card__metric-value positive" } else { "bot-form-result-card__metric-value neutral" },
+                            { if p < 0.001 { "< 0.001".to_string() } else { format!("{p:.3}") } }
+                        }
+                    }
+                }
+                if let (Some(v), Some(c)) = (var95, cvar95) {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "MC VaR95 / CVaR95" }
+                        div { class: "bot-form-result-card__metric-value negative",
+                            { format!("{:.1}% / {:.1}%", v * 100.0, c * 100.0) }
+                        }
+                    }
+                }
+                if let Some(d) = cost_drag {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Cost Drag (window)" }
+                        div { class: "bot-form-result-card__metric-value",
+                            { format!("{d:.2}% of balance") }
+                            { per_side_bps.map(|b| format!(" · {b:.1} bps/side")).unwrap_or_default() }
+                        }
+                    }
+                }
+            }
+            if !perm_note.is_empty() {
+                div {
+                    style: "color: var(--text-muted); font-size: 0.76rem; font-style: italic; line-height: 1.45; margin-bottom: 0.5rem;",
+                    "{perm_note}"
+                }
+            }
+            // Full walk-forward evidence (segments table, verdict, significance).
+            if let Some(v) = validation {
+                { render_walk_forward_result_card(&v) }
+            }
+        }
+    }
+}
+
+fn friendly_check_label(name: &str) -> &'static str {
+    match name {
+        "causal_timing_permutation" => "Causal timing (permutation)",
+        "out_of_sample_robustness" => "Walk-forward validation",
+        "statistical_significance" => "Statistical significance",
+        "beats_buy_and_hold" => "Beats buy & hold",
+        "survives_costs" => "Survives costs",
+        "tail_risk" => "Tail risk",
+        "data_sufficiency" => "Data sufficiency",
+        _ => "Check",
+    }
+}
+
 /// Shared rich backtest result card. Used by the create-bot form for inline
 /// previews, and by the dashboard's Research tab for freshly-clicked saved-bot
 /// backtests. Reads from the raw `/api/backtests` POST response Value so both
@@ -5696,6 +7691,14 @@ pub fn render_backtest_result_card(value: &Value) -> Element {
     let stop_loss_hits = value.get("stop_loss_hits").and_then(|v| v.as_u64());
     let take_profit_hits = value.get("take_profit_hits").and_then(|v| v.as_u64());
     let liquidations = value.get("liquidations").and_then(|v| v.as_u64());
+    // Institutional report metrics (backend sends null when a metric can't be
+    // computed honestly — e.g. CAGR on a sub-month window — so absent = "—",
+    // never a fabricated number).
+    let cagr_pct = value.get("cagr_pct").and_then(|v| v.as_f64());
+    let calmar = value.get("calmar_ratio").and_then(|v| v.as_f64());
+    let sortino = value.get("sortino_ratio").and_then(|v| v.as_f64());
+    let profit_factor = value.get("profit_factor").and_then(|v| v.as_f64());
+    let expectancy = value.get("expectancy").and_then(|v| v.as_f64());
     // Period subtitle + monthly return derived from the actual window the
     // backtest covered. `candles` × timeframe → days → months. If the
     // backtest covered N months, compound-monthly = (1+ret/100)^(1/N) - 1.
@@ -5810,6 +7813,45 @@ pub fn render_backtest_result_card(value: &Value) -> Element {
                     div { class: "bot-form-result-card__metric-label", "Sharpe Ratio" }
                     div { class: "bot-form-result-card__metric-value",
                         { sharpe.map(|s| format!("{s:.2}")).unwrap_or_else(|| "—".into()) }
+                    }
+                }
+                if let Some(s) = sortino {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Sortino Ratio" }
+                        div { class: "bot-form-result-card__metric-value", "{s:.2}" }
+                    }
+                }
+                if let Some(c) = cagr_pct {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "CAGR" }
+                        div {
+                            class: if c >= 0.0 { "bot-form-result-card__metric-value positive" } else { "bot-form-result-card__metric-value negative" },
+                            "{pct(c)}"
+                        }
+                    }
+                }
+                if let Some(c) = calmar {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Calmar Ratio" }
+                        div { class: "bot-form-result-card__metric-value", "{c:.2}" }
+                    }
+                }
+                if let Some(pf) = profit_factor {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Profit Factor" }
+                        div {
+                            class: if pf >= 1.0 { "bot-form-result-card__metric-value positive" } else { "bot-form-result-card__metric-value negative" },
+                            "{pf:.2}"
+                        }
+                    }
+                }
+                if let Some(e) = expectancy {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Expectancy / Trade" }
+                        div {
+                            class: if e >= 0.0 { "bot-form-result-card__metric-value positive" } else { "bot-form-result-card__metric-value negative" },
+                            "{money_signed(e)}"
+                        }
                     }
                 }
                 if let Some(bh) = bh_return {
@@ -5940,21 +7982,28 @@ pub fn render_monte_carlo_result_card(value: &Value) -> Element {
 
     let pl = final_balance_avg - initial_balance;
     let headline_class = format!("bot-form-result-card__headline {}", pl_class(pl));
-    // Horizon + monthly expected return derived from MC inputs.
-    let horizon_steps = value.get("horizon_steps").and_then(|v| v.as_u64()).unwrap_or(0);
-    let horizon_months = (horizon_steps as f64 / 30.4).max(1.0 / 30.0);
+    // Horizon + monthly expected return derived from MC inputs. Use the real
+    // elapsed `horizon_days` (steps × days_per_step) — NOT the raw step count,
+    // which is timeframe dependent (8760 1h-steps is 365 days, not 8760).
+    let horizon_days = value
+        .get("horizon_days")
+        .and_then(|v| v.as_f64())
+        // Back-compat: older stored runs only have `horizon_steps` (and it was
+        // effectively a daily step count in that era).
+        .or_else(|| value.get("horizon_steps").and_then(|v| v.as_f64()))
+        .unwrap_or(0.0);
+    let horizon_months = (horizon_days / 30.4).max(1.0 / 30.0);
     let mc_monthly_return = if final_balance_avg > 0.0 && initial_balance > 0.0 && horizon_months > 0.0 {
         ((final_balance_avg / initial_balance).powf(1.0 / horizon_months) - 1.0) * 100.0
     } else {
         0.0
     };
-    let horizon_label = if horizon_steps > 0 {
-        let days = horizon_steps;
-        let years = (days as f64) / 365.25;
+    let horizon_label = if horizon_days > 0.0 {
+        let years = horizon_days / 365.25;
         if years >= 1.0 {
             format!("{} simulated paths · {:.1}-year horizon · ${:.0} starting balance", iterations, years, initial_balance)
         } else {
-            format!("{} simulated paths · {}-day horizon · ${:.0} starting balance", iterations, days, initial_balance)
+            format!("{} simulated paths · {:.0}-day horizon · ${:.0} starting balance", iterations, horizon_days, initial_balance)
         }
     } else {
         format!("{} simulated paths · ${:.0} starting balance", iterations, initial_balance)
@@ -6204,6 +8253,22 @@ pub fn render_walk_forward_result_card(value: &Value) -> Element {
         .and_then(|v| v.as_array())
         .cloned()
         .unwrap_or_default();
+    // Formal statistical evidence block (bootstrap p-value on segment alpha +
+    // probabilistic Sharpe). Backend includes an honest low-power note for
+    // small segment counts — shown verbatim.
+    let significance = value.get("significance");
+    let sig_p_value = significance
+        .and_then(|s| s.get("alpha_bootstrap_p_value"))
+        .and_then(|v| v.as_f64());
+    let sig_psr_pct = significance
+        .and_then(|s| s.get("probabilistic_sharpe"))
+        .and_then(|v| v.as_f64())
+        .map(|p| p * 100.0);
+    let sig_note = significance
+        .and_then(|s| s.get("note"))
+        .and_then(|v| v.as_str())
+        .unwrap_or("")
+        .to_string();
 
     let robustness_class = if robustness >= 70.0 {
         "positive"
@@ -6245,6 +8310,12 @@ pub fn render_walk_forward_result_card(value: &Value) -> Element {
                             div {
                                 style: "margin-top: 0.4rem; color: var(--text-muted); font-size: 0.86rem; line-height: 1.5;",
                                 "{verdict_detail}"
+                            }
+                        }
+                        if !sig_note.is_empty() {
+                            div {
+                                style: "margin-top: 0.35rem; color: var(--text-muted); font-size: 0.78rem; line-height: 1.45; font-style: italic;",
+                                "{sig_note}"
                             }
                         }
                     }
@@ -6302,6 +8373,24 @@ pub fn render_walk_forward_result_card(value: &Value) -> Element {
                 div { class: "bot-form-result-card__metric",
                     div { class: "bot-form-result-card__metric-label", "Worst drawdown" }
                     div { class: "bot-form-result-card__metric-value negative", "{worst_dd:.2}%" }
+                }
+                if let Some(p) = sig_p_value {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Alpha p-value (bootstrap)" }
+                        div {
+                            class: if p < 0.05 { "bot-form-result-card__metric-value positive" } else { "bot-form-result-card__metric-value neutral" },
+                            { if p < 0.001 { "< 0.001".to_string() } else { format!("{p:.3}") } }
+                        }
+                    }
+                }
+                if let Some(psr) = sig_psr_pct {
+                    div { class: "bot-form-result-card__metric",
+                        div { class: "bot-form-result-card__metric-label", "Probabilistic Sharpe" }
+                        div {
+                            class: if psr >= 95.0 { "bot-form-result-card__metric-value positive" } else { "bot-form-result-card__metric-value neutral" },
+                            "{psr:.0}%"
+                        }
+                    }
                 }
                 div { class: "bot-form-result-card__metric",
                     div { class: "bot-form-result-card__metric-label", "Mean Sharpe" }
@@ -7126,21 +9215,34 @@ fn should_use_advanced_payload(raw: &str) -> bool {
     !trimmed.is_empty() && trimmed != "{}"
 }
 
-fn parse_bot_create_response(text: &str) -> Result<String, String> {
+/// Parse `POST /api/bots`'s response into `(message, bot_id)`.
+///
+/// The id is needed to attach the risk limits from the form's "Risk management"
+/// step (`POST /api/risk/limits` is scoped by bot id), so it is returned
+/// alongside the human message rather than discarded. It stays `Option` because
+/// older/edge responses may only carry a message.
+fn parse_bot_create_response(text: &str) -> Result<(String, Option<String>), String> {
     if let Ok(value) = serde_json::from_str::<Value>(&text) {
         if value.get("success").and_then(|v| v.as_bool()) == Some(false) {
             if let Some(error) = value.get("error").and_then(|v| v.as_str()) {
                 return Err(error.to_string());
             }
         }
+        let bot_id = value
+            .get("bot_id")
+            .or_else(|| value.get("id"))
+            .and_then(|v| v.as_str())
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         if let Some(message) = value.get("message").and_then(|v| v.as_str()) {
-            return Ok(message.to_string());
+            return Ok((message.to_string(), bot_id));
         }
         if let Some(name) = value.get("name").and_then(|v| v.as_str()) {
-            return Ok(format!("Bot created: {name}"));
+            return Ok((format!("Bot created: {name}"), bot_id));
         }
+        return Ok(("Bot created.".to_string(), bot_id));
     }
-    Ok("Bot created.".to_string())
+    Ok(("Bot created.".to_string(), None))
 }
 
 fn broker_requires_credentials(broker: &str) -> bool {
@@ -7171,6 +9273,94 @@ mod tests {
     #[test]
     fn advanced_payload_is_used_when_non_empty() {
         assert!(should_use_advanced_payload(r#"{"name":"advanced"}"#));
+    }
+
+    /// The create response's `bot_id` is what scopes the risk-limits POST, so
+    /// it must survive parsing rather than being dropped for the message alone.
+    #[test]
+    fn create_response_yields_message_and_bot_id() {
+        let (msg, id) = parse_bot_create_response(
+            r#"{"success":true,"bot_id":"11111111-2222-3333-4444-555555555555","message":"Bot created."}"#,
+        )
+        .unwrap();
+        assert_eq!(msg, "Bot created.");
+        assert_eq!(id.as_deref(), Some("11111111-2222-3333-4444-555555555555"));
+    }
+
+    #[test]
+    fn create_response_without_bot_id_still_parses() {
+        let (msg, id) = parse_bot_create_response(r#"{"success":true,"message":"Bot created."}"#).unwrap();
+        assert_eq!(msg, "Bot created.");
+        assert!(id.is_none());
+    }
+
+    #[test]
+    fn create_response_surfaces_server_error() {
+        let err = parse_bot_create_response(r#"{"success":false,"error":"acknowledge_live_risk"}"#)
+            .unwrap_err();
+        assert_eq!(err, "acknowledge_live_risk");
+    }
+
+    /// Risk limits are stored by the risk layer under their own scope, NOT on
+    /// the bot row. They must never reach `/api/bots` — neither at the payload
+    /// root nor smuggled inside `indicator_config`.
+    #[test]
+    fn risk_limits_never_leak_into_the_bot_payload() {
+        let mut form = BotFormState::default();
+        form.broker = "binance_spot".into();
+        form.symbol = "BTCUSDT".into();
+        form.quantity = "1".into();
+        form.risk = RiskForm {
+            max_total_exposure_pct: "80".into(),
+            max_single_position_pct: "15".into(),
+            daily_dd_halt_pct: "3".into(),
+            require_stop_loss: true,
+            breaker_action: "halt_only".into(),
+            ..Default::default()
+        };
+
+        let payload = bot_payload_from_form(&form).expect("payload builds");
+        assert!(payload.get("risk").is_none(), "risk must not ride on the bot payload");
+
+        // Nothing risk-shaped anywhere in the serialized body, including the
+        // indicator_config blob.
+        let serialized = payload.to_string();
+        for key in [
+            "max_total_exposure_pct",
+            "max_single_position_pct",
+            "daily_dd_halt_pct",
+            "require_stop_loss",
+            "breaker_action",
+        ] {
+            assert!(
+                !serialized.contains(key),
+                "`{key}` leaked into the /api/bots body: {serialized}"
+            );
+        }
+    }
+
+    /// The risk step is bot-type agnostic, so the payload must stay clean for
+    /// every bot type — not just the default `signal` one.
+    #[test]
+    fn risk_limits_stay_out_of_the_payload_for_every_bot_type() {
+        for bot_type in ["signal", "grid", "cash_carry", "funding_fade"] {
+            let mut form = BotFormState::default();
+            form.broker = "binance_spot".into();
+            form.symbol = "BTCUSDT".into();
+            form.quantity = "1".into();
+            form.bot_type = bot_type.to_string();
+            form.grid_lower_price = "1".into();
+            form.grid_upper_price = "2".into();
+            form.risk = RiskForm {
+                peak_dd_halt_pct: "10".into(),
+                ..Default::default()
+            };
+            let payload = bot_payload_from_form_or_default(&form);
+            assert!(
+                !payload.to_string().contains("peak_dd_halt_pct"),
+                "risk leaked for bot_type={bot_type}"
+            );
+        }
     }
 
     #[test]
@@ -7263,5 +9453,114 @@ mod tests {
         let once = normalise(&f);
         let twice = normalise(&once);
         assert_eq!(once, twice, "normalisation must reach a fixed point");
+    }
+
+    /// A filled protective-exit form emits a top-level `protective_exit` object
+    /// (mirroring `regime_filter`), converting every percent → fraction and
+    /// building the scale-out ladder from the non-empty rung rows.
+    #[test]
+    fn protective_exit_emits_fractions_and_ladder() {
+        let mut form = BotFormState::default();
+        form.broker = "binance_spot".into();
+        form.symbol = "BTCUSDT".into();
+        form.quantity = "1".into();
+        form.pe_enabled = true;
+        form.pe_stop_loss_pct = "5".into(); // 5% → 0.05
+        form.pe_stop_close_fraction = "100".into(); // 100% → 1.0
+        form.pe_take_profit_pct = "10".into(); // → 0.10
+        form.pe_trailing_activate_pct = "3".into(); // → 0.03
+        form.pe_trailing_distance_pct = "2".into(); // → 0.02
+        form.pe_break_even_after_pct = "3".into(); // → 0.03
+        form.pe_max_hold_bars = "100".into();
+        form.pe_max_hold_secs = "86400".into();
+        // Two active rungs; rung 3 left blank.
+        form.pe_tp1_pct = "2".into();
+        form.pe_tp1_close = "50".into();
+        form.pe_tp2_pct = "5".into();
+        form.pe_tp2_close = "".into(); // blank close → defaults to 1.0
+
+        let payload = bot_payload_from_form(&form).expect("payload builds");
+        let pe = payload
+            .get("protective_exit")
+            .expect("protective_exit is emitted at the top level")
+            .as_object()
+            .expect("protective_exit is an object");
+
+        assert_eq!(pe.get("enabled").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(pe.get("stop_loss_pct").and_then(|v| v.as_f64()), Some(0.05));
+        assert_eq!(pe.get("stop_close_fraction").and_then(|v| v.as_f64()), Some(1.0));
+        assert_eq!(pe.get("take_profit_pct").and_then(|v| v.as_f64()), Some(0.10));
+        assert_eq!(pe.get("trailing_activate_pct").and_then(|v| v.as_f64()), Some(0.03));
+        assert_eq!(pe.get("trailing_distance_pct").and_then(|v| v.as_f64()), Some(0.02));
+        assert_eq!(pe.get("break_even_after_pct").and_then(|v| v.as_f64()), Some(0.03));
+        assert_eq!(pe.get("max_hold_bars").and_then(|v| v.as_u64()), Some(100));
+        assert_eq!(pe.get("max_hold_secs").and_then(|v| v.as_u64()), Some(86400));
+
+        let ladder = pe
+            .get("take_profit_ladder")
+            .and_then(|v| v.as_array())
+            .expect("ladder is an array");
+        assert_eq!(ladder.len(), 2, "only the two non-empty rungs are emitted");
+        assert_eq!(ladder[0].get("pct").and_then(|v| v.as_f64()), Some(0.02));
+        assert_eq!(ladder[0].get("close_fraction").and_then(|v| v.as_f64()), Some(0.5));
+        assert_eq!(ladder[1].get("pct").and_then(|v| v.as_f64()), Some(0.05));
+        assert_eq!(
+            ladder[1].get("close_fraction").and_then(|v| v.as_f64()),
+            Some(1.0),
+            "blank close% defaults to a full (1.0) close"
+        );
+
+        // Round-trips faithfully back into the form (fraction → percent).
+        let mut back = BotFormState::default();
+        apply_payload_to_form(&mut back, &payload);
+        assert!(back.pe_enabled);
+        assert_eq!(back.pe_stop_loss_pct, "5");
+        assert_eq!(back.pe_take_profit_pct, "10");
+        assert_eq!(back.pe_tp1_pct, "2");
+        assert_eq!(back.pe_tp1_close, "50");
+        assert_eq!(back.pe_tp2_pct, "5");
+        assert_eq!(back.pe_tp2_close, "100");
+    }
+
+    /// With protective exits disabled, no `protective_exit` key may appear
+    /// anywhere in the bot payload — for any bot type.
+    #[test]
+    fn protective_exit_absent_when_disabled() {
+        for bot_type in ["signal", "grid", "cash_carry", "funding_fade"] {
+            let mut form = BotFormState::default();
+            form.broker = "binance_spot".into();
+            form.symbol = "BTCUSDT".into();
+            form.quantity = "1".into();
+            form.bot_type = bot_type.to_string();
+            form.grid_lower_price = "1".into();
+            form.grid_upper_price = "2".into();
+            // Values present but the master switch is off → nothing emitted.
+            form.pe_enabled = false;
+            form.pe_stop_loss_pct = "5".into();
+            form.pe_take_profit_pct = "10".into();
+
+            let payload = bot_payload_from_form_or_default(&form);
+            assert!(
+                payload.get("protective_exit").is_none(),
+                "protective_exit leaked while disabled for bot_type={bot_type}"
+            );
+            assert!(
+                !payload.to_string().contains("protective_exit"),
+                "protective_exit string leaked for bot_type={bot_type}"
+            );
+        }
+    }
+
+    /// Enabled but with no trigger filled in must still omit the object — an
+    /// empty section must not ride on the payload.
+    #[test]
+    fn protective_exit_omitted_when_enabled_but_empty() {
+        let mut form = BotFormState::default();
+        form.broker = "binance_spot".into();
+        form.symbol = "BTCUSDT".into();
+        form.quantity = "1".into();
+        form.pe_enabled = true; // on, but every trigger blank
+        let payload = bot_payload_from_form(&form).expect("payload builds");
+        assert!(payload.get("protective_exit").is_none());
     }
 }

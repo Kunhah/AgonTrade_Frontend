@@ -36,6 +36,12 @@ pub fn RegisterSuccessPage(lang: Language) -> Element {
                                 strong { " {tier} " }
                                 "checkout."
                             }
+                        } else {
+                            // Free signup: the Pro trial starts the moment they click
+                            // the confirmation link (backend grants it in confirm_user).
+                            div { class: "alert alert-info", style: "margin-bottom: 1rem;",
+                                { t(language, "register.success.trial_notice") }
+                            }
                         }
                         a {
                             class: "btn btn-primary",

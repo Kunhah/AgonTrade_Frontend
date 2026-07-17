@@ -799,6 +799,47 @@ const PAGE_CSS: &str = r#"
     .arb-route .leg .v { color: var(--arb-text-1); font-size: 0.92rem; font-weight: 700; }
     .arb-route .leg .p { color: var(--arb-text-2); font-size: 0.82rem; font-variant-numeric: tabular-nums; display: block; margin-top: 0.15rem; }
     .arb-route .arrow { color: var(--arb-accent); font-size: 1.1rem; text-align: center; }
+    /* Neg-risk baskets / binary sets have a variable number of outcome legs,
+       so the prediction cards wrap them instead of the fixed buy→sell grid. */
+    .arb-route.arb-route-wrap { display: flex; flex-wrap: wrap; grid-template-columns: none; }
+    .arb-route.arb-route-wrap .leg { flex: 1 1 7rem; }
+    .arb-opp-sub .arb-badge {
+        display: inline-block;
+        margin-left: 0.5rem;
+        padding: 0.05rem 0.4rem;
+        border: 1px solid var(--arb-accent);
+        border-radius: 2px;
+        color: var(--arb-accent);
+        font-size: 0.66rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+    }
+    /* Prediction-bot create form. */
+    .arb-pred-form { margin-top: 1.1rem; }
+    .arb-form-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+        gap: 0.75rem;
+        margin: 0.85rem 0;
+    }
+    .arb-form-grid label {
+        display: flex;
+        flex-direction: column;
+        gap: 0.3rem;
+        font-size: 0.66rem;
+        text-transform: uppercase;
+        letter-spacing: 0.08em;
+        color: var(--arb-text-3);
+        font-family: var(--arb-mono);
+    }
+    .arb-form-grid input {
+        background: rgba(255, 255, 255, 0.03);
+        border: 1px solid var(--arb-line-1);
+        border-radius: 2px;
+        padding: 0.5rem 0.6rem;
+        color: var(--arb-text-1);
+        font-size: 0.9rem;
+    }
     .arb-kpi {
         display: flex;
         flex-wrap: wrap;
@@ -960,6 +1001,7 @@ enum ArbTab {
     Bots,
     Accounts,
     Feed,
+    Prediction,
     Latency,
     History,
     Backtest,
@@ -991,6 +1033,7 @@ pub fn ArbitragePage(lang: Language) -> Element {
                 ArbTabButton { tab, this: ArbTab::Bots, label: t(lang, "arbitrage.tab.bots").to_string() }
                 ArbTabButton { tab, this: ArbTab::Accounts, label: t(lang, "arbitrage.tab.accounts").to_string() }
                 ArbTabButton { tab, this: ArbTab::Feed, label: t(lang, "arbitrage.tab.feed").to_string() }
+                ArbTabButton { tab, this: ArbTab::Prediction, label: t(lang, "arbitrage.tab.prediction").to_string() }
                 ArbTabButton { tab, this: ArbTab::Latency, label: t(lang, "arbitrage.tab.latency").to_string() }
                 ArbTabButton { tab, this: ArbTab::History, label: t(lang, "arbitrage.tab.history").to_string() }
                 ArbTabButton { tab, this: ArbTab::Backtest, label: t(lang, "arbitrage.tab.backtest").to_string() }
@@ -1003,6 +1046,7 @@ pub fn ArbitragePage(lang: Language) -> Element {
                     ArbTab::Bots => rsx!( BotsTab { lang } ),
                     ArbTab::Accounts => rsx!( AccountsTab { lang } ),
                     ArbTab::Feed => rsx!( LiveFeedTab { lang } ),
+                    ArbTab::Prediction => rsx!( PredictionTab { lang } ),
                     ArbTab::Latency => rsx!( LatencyTab { lang } ),
                     ArbTab::History => rsx!( HistoryTab { lang } ),
                     ArbTab::Backtest => rsx!( BacktestTab { lang } ),
@@ -1049,6 +1093,289 @@ fn OverviewTab(lang: Language) -> Element {
 
         // Realized PnL breakdown + projected return + per-pair/-exchange performance.
         PnlBreakdownPanel { lang }
+    }
+}
+
+/// Poll cadence for the Polymarket prediction-arb feed. The backend scanner
+/// records opportunities every ~30s; 10s here keeps the table fresh without
+/// hammering the proxy.
+const PREDICTION_POLL_MS: u32 = 10_000;
+
+/// Map a backend `strategy` slug to its (static) i18n key. Kept as a match —
+/// not a formatted key — because `t()` requires `&'static str`.
+fn strategy_key(strategy: &str) -> &'static str {
+    match strategy {
+        "binary_underpriced" => "arbitrage.prediction.strategy.binary_underpriced",
+        "binary_overpriced" => "arbitrage.prediction.strategy.binary_overpriced",
+        "neg_risk_basket" => "arbitrage.prediction.strategy.neg_risk_basket",
+        _ => "arbitrage.prediction.strategy.unknown",
+    }
+}
+
+/// Per-user prediction bots: create + configure + activate, and list existing
+/// ones with a pause/delete control. Paper-first — a new bot defaults to paper
+/// (detect only). Flipping a bot to Live still requires server-side operator
+/// creds + `POLYMARKET_LIVE_ENABLED`, so the form alone can't place real orders.
+#[component]
+fn PredictionBotsPanel(lang: Language) -> Element {
+    let mut bots = use_resource(|| async move { fetch("/api/arbitrage/api/v1/prediction/bots").await });
+
+    // --- create-form state ---
+    let mut name = use_signal(String::new);
+    let mut paper = use_signal(|| true);
+    let mut enable_binary = use_signal(|| true);
+    let mut enable_neg_risk = use_signal(|| true);
+    let mut include_sell = use_signal(|| true);
+    let mut min_edge = use_signal(|| "50".to_string());
+    let mut fee = use_signal(|| "200".to_string());
+    let mut gas = use_signal(|| "1".to_string());
+    let mut max_notional = use_signal(|| "500".to_string());
+    let mut min_liq = use_signal(|| "1000".to_string());
+    let mut universe = use_signal(|| "300".to_string());
+    let mut status = use_signal(String::new);
+
+    let submit = move |_| {
+        let n = name().trim().to_string();
+        if n.is_empty() {
+            status.set(t(lang, "arbitrage.prediction.form.needname").to_string());
+            return;
+        }
+        let universe_num: u64 = universe().trim().parse().unwrap_or(300);
+        // Decimal fields go as strings — rust_decimal deserializes strings.
+        let body = serde_json::json!({
+            "name": n,
+            "paper": paper(),
+            "is_active": false,
+            "config": {
+                "min_edge_bps": min_edge().trim(),
+                "fee_bps": fee().trim(),
+                "gas_cushion_usd": gas().trim(),
+                "max_notional_usd": max_notional().trim(),
+                "min_liquidity_usd": min_liq().trim(),
+                "universe_limit": universe_num,
+                "enable_binary": enable_binary(),
+                "enable_neg_risk": enable_neg_risk(),
+                "include_sell_side": include_sell(),
+            }
+        })
+        .to_string();
+        spawn(async move {
+            match post_json("/api/arbitrage/api/v1/prediction/bots", body).await {
+                Ok(_) => {
+                    name.set(String::new());
+                    status.set(String::new());
+                    bots.restart();
+                }
+                Err(e) => status.set(e),
+            }
+        });
+    };
+
+    rsx! {
+        // Existing bots.
+        {
+            render_resource(lang, &bots, t(lang, "arbitrage.prediction.loading"), move |v| {
+                let rows = v.as_array().cloned().unwrap_or_default();
+                if rows.is_empty() {
+                    return rsx!( div { class: "arb-empty", { t(lang, "arbitrage.prediction.bots.empty") } } );
+                }
+                rsx! {
+                    div { class: "arb-grid",
+                        for bot in rows {
+                            {
+                                let id = str_field(&bot, "bot_id");
+                                let active = bool_field(&bot, "is_active");
+                                let is_paper = bool_field(&bot, "paper");
+                                let cfg = bot.get("config").cloned().unwrap_or(Value::Null);
+                                let id_toggle = id.clone();
+                                let id_del = id.clone();
+                                rsx! {
+                                    div { class: "arb-card",
+                                        div { class: "arb-opp-head",
+                                            h3 { { str_field(&bot, "name") } }
+                                            span {
+                                                class: if is_paper { "arb-pill" } else { "arb-pill warn" },
+                                                { if is_paper { t(lang, "arbitrage.prediction.form.paper") } else { t(lang, "arbitrage.prediction.form.live") } }
+                                            }
+                                        }
+                                        div { class: "arb-opp-sub",
+                                            span {
+                                                class: if active { "arb-pill" } else { "arb-pill warn" },
+                                                { if active { t(lang, "arbitrage.prediction.bots.active") } else { t(lang, "arbitrage.prediction.bots.paused") } }
+                                            }
+                                        }
+                                        div { class: "arb-kpi",
+                                            span { { t(lang, "arbitrage.prediction.form.minedge") } " " b { { str_field(&cfg, "min_edge_bps") } } }
+                                            span { { t(lang, "arbitrage.prediction.form.maxnotional") } " " b { "$" { str_field(&cfg, "max_notional_usd") } } }
+                                            span { { t(lang, "arbitrage.prediction.form.minliq") } " " b { "$" { str_field(&cfg, "min_liquidity_usd") } } }
+                                        }
+                                        div { class: "arb-botbar-actions",
+                                            button {
+                                                class: if active { "arb-btn ghost" } else { "arb-btn" },
+                                                onclick: move |_| {
+                                                    let body = serde_json::json!({ "is_active": !active }).to_string();
+                                                    let path = format!("/api/arbitrage/api/v1/prediction/bots/{id_toggle}/activation");
+                                                    spawn(async move {
+                                                        if post_json(&path, body).await.is_ok() { bots.restart(); }
+                                                    });
+                                                },
+                                                { if active { t(lang, "arbitrage.prediction.bots.pause") } else { t(lang, "arbitrage.prediction.bots.start") } }
+                                            }
+                                            button {
+                                                class: "arb-btn ghost",
+                                                onclick: move |_| {
+                                                    let path = format!("/api/arbitrage/api/v1/prediction/bots/{id_del}");
+                                                    spawn(async move {
+                                                        if send_json("DELETE", &path, String::new()).await.is_ok() { bots.restart(); }
+                                                    });
+                                                },
+                                                { t(lang, "arbitrage.prediction.bots.delete") }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            })
+        }
+
+        // Create form.
+        div { class: "arb-card arb-pred-form",
+            h3 { { t(lang, "arbitrage.prediction.form.title") } }
+            div { class: "arb-form-grid",
+                label { { t(lang, "arbitrage.prediction.form.name") }
+                    input { r#type: "text", value: "{name}", oninput: move |e| name.set(e.value()) } }
+                label { { t(lang, "arbitrage.prediction.form.minedge") }
+                    input { r#type: "number", value: "{min_edge}", oninput: move |e| min_edge.set(e.value()) } }
+                label { { t(lang, "arbitrage.prediction.form.fee") }
+                    input { r#type: "number", value: "{fee}", oninput: move |e| fee.set(e.value()) } }
+                label { { t(lang, "arbitrage.prediction.form.gas") }
+                    input { r#type: "number", value: "{gas}", oninput: move |e| gas.set(e.value()) } }
+                label { { t(lang, "arbitrage.prediction.form.maxnotional") }
+                    input { r#type: "number", value: "{max_notional}", oninput: move |e| max_notional.set(e.value()) } }
+                label { { t(lang, "arbitrage.prediction.form.minliq") }
+                    input { r#type: "number", value: "{min_liq}", oninput: move |e| min_liq.set(e.value()) } }
+                label { { t(lang, "arbitrage.prediction.form.universe") }
+                    input { r#type: "number", value: "{universe}", oninput: move |e| universe.set(e.value()) } }
+            }
+            div { class: "arb-filters",
+                button {
+                    class: if enable_binary() { "arb-filter active" } else { "arb-filter" },
+                    onclick: move |_| { let v = enable_binary(); enable_binary.set(!v); },
+                    { t(lang, "arbitrage.prediction.form.binary") }
+                }
+                button {
+                    class: if enable_neg_risk() { "arb-filter active" } else { "arb-filter" },
+                    onclick: move |_| { let v = enable_neg_risk(); enable_neg_risk.set(!v); },
+                    { t(lang, "arbitrage.prediction.form.negrisk") }
+                }
+                button {
+                    class: if include_sell() { "arb-filter active" } else { "arb-filter" },
+                    onclick: move |_| { let v = include_sell(); include_sell.set(!v); },
+                    { t(lang, "arbitrage.prediction.form.sellside") }
+                }
+                button {
+                    class: if paper() { "arb-filter active" } else { "arb-filter warn" },
+                    onclick: move |_| { let v = paper(); paper.set(!v); },
+                    { if paper() { t(lang, "arbitrage.prediction.form.paper") } else { t(lang, "arbitrage.prediction.form.live") } }
+                }
+            }
+            div { class: "arb-note", { t(lang, "arbitrage.prediction.bots.livewarn") } }
+            div { class: "arb-botbar-actions",
+                button { class: "arb-btn", onclick: submit, { t(lang, "arbitrage.prediction.form.create") } }
+                if !status().is_empty() {
+                    span { class: "arb-num neg", { status() } }
+                }
+            }
+        }
+    }
+}
+
+/// Polymarket prediction-market arbitrage opportunities found by the backend
+/// scanner. Two settlement-guaranteed shapes: binary "YES + NO ≠ $1" and the
+/// neg-risk basket. Read-only / paper — the panel surfaces detections; it does
+/// not place orders. Rendered as edge-forward cards, one per opportunity, with
+/// each outcome leg and the sizing/profit KPIs.
+#[component]
+fn PredictionTab(lang: Language) -> Element {
+    // Interval tick drives the resource to re-fetch so the feed stays live
+    // (same pattern as the live-feed / latency tabs).
+    let mut tick = use_signal(|| 0u32);
+    use_future(move || async move {
+        loop {
+            sleep_ms(PREDICTION_POLL_MS).await;
+            tick += 1;
+        }
+    });
+    let opps = use_resource(move || async move {
+        let _ = tick();
+        fetch("/api/arbitrage/api/v1/prediction/opportunities?limit=100&min_net_edge_bps=0").await
+    });
+
+    rsx! {
+        h2 { class: "arb-section-h", { t(lang, "arbitrage.prediction.title") } }
+        p { class: "arb-sub", { t(lang, "arbitrage.prediction.subtitle") } }
+        div { class: "arb-note", { t(lang, "arbitrage.prediction.paper") } }
+
+        // Per-user bots: create/configure/activate. Paper-first.
+        PredictionBotsPanel { lang }
+
+        h3 { class: "arb-section-h", { t(lang, "arbitrage.prediction.opps.title") } }
+        {
+            render_resource(lang, &opps, t(lang, "arbitrage.prediction.loading"), move |v| {
+                let rows = array_at(v, "opportunities");
+                if rows.is_empty() {
+                    return rsx!( div { class: "arb-empty", { t(lang, "arbitrage.prediction.empty") } } );
+                }
+                rsx! {
+                    div { class: "arb-grid",
+                        for o in rows {
+                            {
+                                let edge = num_opt(&o, "net_edge_bps");
+                                let edge_tone = match edge {
+                                    Some(x) if x > 0.0 => "arb-opp-edge pos",
+                                    Some(x) if x < 0.0 => "arb-opp-edge neg",
+                                    _ => "arb-opp-edge",
+                                };
+                                let strat = str_field(&o, "strategy");
+                                let legs = array_at(&o, "legs");
+                                rsx! {
+                                    div { class: "arb-card",
+                                        div { class: "arb-opp-head",
+                                            h3 { { str_field(&o, "question") } }
+                                            span { class: "{edge_tone}", { format_bps_as_percent(edge) } }
+                                        }
+                                        div { class: "arb-opp-sub",
+                                            span { { t(lang, strategy_key(&strat)) } }
+                                            if bool_field(&o, "neg_risk") {
+                                                span { class: "arb-badge", { t(lang, "arbitrage.prediction.negrisk") } }
+                                            }
+                                        }
+                                        div { class: "arb-route arb-route-wrap",
+                                            for leg in legs {
+                                                div { class: "leg",
+                                                    span { class: "l", { str_field(&leg, "label") } }
+                                                    span { class: "v", { str_field(&leg, "side") } }
+                                                    span { class: "p", { format_price(num_opt(&leg, "price").unwrap_or(0.0)) } }
+                                                }
+                                            }
+                                        }
+                                        div { class: "arb-kpi",
+                                            span { { t(lang, "arbitrage.prediction.col.cost") } b { "$" { format_price(num_opt(&o, "cost_per_set").unwrap_or(0.0)) } } }
+                                            span { { t(lang, "arbitrage.prediction.col.sets") } b { { format_quantity(num_opt(&o, "sets")) } } }
+                                            span { { t(lang, "arbitrage.prediction.col.notional") } b { "$" { format_price(num_opt(&o, "notional_usd").unwrap_or(0.0)) } } }
+                                            span { { t(lang, "arbitrage.prediction.col.profit") } b { "$" { format_price(num_opt(&o, "est_profit_usd").unwrap_or(0.0)) } } }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            })
+        }
     }
 }
 
@@ -1814,6 +2141,7 @@ fn param_help(key: &str) -> &'static str {
         "arb_botform.label.warmup" => "How many attempts a new pair gets before the scorer starts gating it.",
         "arb_botform.risk.breakeven_safety" => "Extra bps above pure breakeven before a deferred resell fires, so a tick of slippage doesn't flip it to a loss. Default 3.",
         "arb_botform.risk.max_held" => "Max held positions per (symbol, venue). At the cap the bot hedges instead of holding. Default 10.",
+        "arb_botform.risk.edge_sizing_mult" => "Scale trade size with edge quality: an opportunity whose net edge is N× its entry bar trades up to min(N, this)× the base notional. Still clamped by book depth, venue minimums and your per-trade cap. 1 = flat sizing (every trade the same size). Blank = bot default 1.",
         "arb_botform.risk.hold_stop_loss" => "Force-exit a held position if the bid falls this many bps below the price paid. The main lever on how large a held loss gets — lower cuts sooner. 0 disables. Default 50.",
         "arb_botform.risk.max_hold_secs" => "Longest (seconds) a position may sit held before a forced market exit to free capital; also the horizon the time-decaying target slides over. 0 disables. Default 3600.",
         "arb_botform.risk.hold_ladder" => "Sell voluntary exits in this many equal tranches instead of all at once; forced stop/age exits always dump the whole remainder. 0 or 1 = off.",
@@ -2007,10 +2335,17 @@ fn BotForm(
     });
     let mut prevent_half = use_signal(|| seed_bool(&seed, &["execution", "prevent_half_fills"], true));
     let mut require_breakeven = use_signal(|| seed_bool(&seed, &["execution", "require_breakeven_edge"], true));
+    let mut allow_derivative_arb =
+        use_signal(|| seed_bool(&seed, &["execution", "allow_derivative_instant_arb"], false));
     let mut max_held = use_signal(|| {
         let s = seed_str(&seed, &["execution", "max_held_positions"]);
         if s.is_empty() { "10".to_string() } else { s }
     });
+    // Edge-proportional sizing cap: an edge N× the entry bar sizes up to N×
+    // the base notional (still clamped by depth / filters / max_trade_usd).
+    // Blank → bot default (1 = flat legacy sizing).
+    let mut edge_sizing_mult =
+        use_signal(|| seed_str(&seed, &["execution", "edge_sizing_max_multiplier"]));
     // Held-position backstops + advanced exit strategies (mirror the bot's
     // ExecutionConfig.hold_exit + hold_stop_loss_bps/max_hold_secs).
     let mut hold_stop_loss = use_signal(|| {
@@ -2196,11 +2531,19 @@ fn BotForm(
         execution.insert("auto_resell_held_breakeven".into(), Value::from(auto_resell()));
         execution.insert("prevent_half_fills".into(), Value::from(prevent_half()));
         execution.insert("require_breakeven_edge".into(), Value::from(require_breakeven()));
+        execution.insert(
+            "allow_derivative_instant_arb".into(),
+            Value::from(allow_derivative_arb()),
+        );
         if let Some(n) = jdec(&breakeven_safety()) {
             execution.insert("breakeven_safety_bps".into(), n);
         }
         if let Some(n) = jint(&max_held()) {
             execution.insert("max_held_positions".into(), n);
+        }
+        // Edge-proportional sizing cap (Decimal; blank → bot default 1).
+        if let Some(n) = jdec(&edge_sizing_mult()) {
+            execution.insert("edge_sizing_max_multiplier".into(), n);
         }
         // Held-position backstops + advanced exit strategies.
         if let Some(n) = jdec(&hold_stop_loss()) {
@@ -2754,6 +3097,13 @@ fn BotForm(
                         span { class: "hint", { t(lang, "arb_botform.risk.require_breakeven.hint") } }
                     }
                     div { class: "arb-field",
+                        label {
+                            input { r#type: "checkbox", checked: allow_derivative_arb(), oninput: move |e| allow_derivative_arb.set(e.checked()) }
+                            { t(lang, "arb_botform.risk.allow_derivative_arb") }
+                        }
+                        span { class: "hint", { t(lang, "arb_botform.risk.allow_derivative_arb.hint") } }
+                    }
+                    div { class: "arb-field",
                         { label_help(lang, "arb_botform.risk.breakeven_safety") }
                         input { value: "{breakeven_safety}", oninput: move |e| breakeven_safety.set(e.value()) }
                         span { class: "hint", { t(lang, "arb_botform.risk.breakeven_safety.hint") } }
@@ -2762,6 +3112,11 @@ fn BotForm(
                         { label_help(lang, "arb_botform.risk.max_held") }
                         input { value: "{max_held}", oninput: move |e| max_held.set(e.value()) }
                         span { class: "hint", { t(lang, "arb_botform.risk.max_held.hint") } }
+                    }
+                    div { class: "arb-field",
+                        { label_help(lang, "arb_botform.risk.edge_sizing_mult") }
+                        input { value: "{edge_sizing_mult}", oninput: move |e| edge_sizing_mult.set(e.value()) }
+                        span { class: "hint", { t(lang, "arb_botform.risk.edge_sizing_mult.hint") } }
                     }
                     div { class: "arb-field",
                         { label_help(lang, "arb_botform.risk.hold_stop_loss") }
@@ -2897,6 +3252,44 @@ fn LiveFeedTab(lang: Language) -> Element {
     }
 }
 
+/// Card grid of currently-held positions — inventory the bot bought but
+/// couldn't immediately sell (the sell leg missed), each card showing the
+/// unrealized P&L up top and quantity / buy price / break-even / current bid
+/// below. Shared by the Live Feed and the History tab so both render inventory
+/// identically. `held` is the `held_positions` array from the `/state`
+/// snapshot; callers guard against the empty case.
+fn held_positions_grid(lang: Language, held: &[Value]) -> Element {
+    rsx! {
+        div { class: "arb-grid",
+            for h in held.iter().cloned() {
+                {
+                    let upnl = num_opt(&h, "unrealized_pnl_quote");
+                    let tone = match upnl {
+                        Some(p) if p > 0.0 => "arb-opp-edge pos",
+                        Some(p) if p < 0.0 => "arb-opp-edge neg",
+                        _ => "arb-opp-edge",
+                    };
+                    rsx! {
+                        div { class: "arb-card",
+                            div { class: "arb-opp-head",
+                                div {
+                                    h3 { { str_field(&h, "symbol") } }
+                                    p { class: "arb-opp-sub", { str_field(&h, "venue") } }
+                                }
+                                span { class: "{tone}", { str_field(&h, "unrealized_pnl_quote") } }
+                            }
+                            { kv(t(lang, "arbitrage.feed.col.qty"), str_field(&h, "quantity"), "") }
+                            { kv(t(lang, "arbitrage.feed.col.buyprice"), str_field(&h, "buy_executed_price"), "") }
+                            { kv(t(lang, "arbitrage.feed.col.breakeven"), str_field(&h, "breakeven_sell_price"), "") }
+                            { kv(t(lang, "arbitrage.feed.col.bid"), str_field(&h, "current_bid"), "") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Render a resolved `/state` snapshot into the full live-feed layout.
 fn render_live_feed(lang: Language, v: &Value) -> Element {
     let mode = str_field(v, "mode");
@@ -2932,6 +3325,13 @@ fn render_live_feed(lang: Language, v: &Value) -> Element {
             { count_card(lang, t(lang, "arbitrage.feed.totals.hedged"), &totals, "hedged_failures") }
             { count_card(lang, t(lang, "arbitrage.feed.totals.hard"), &totals, "hard_failures") }
         }
+
+        // Account summary surfaced at the top of the feed (above the live market
+        // data) so the operator sees performance, P&L and risk before scrolling
+        // through quotes/opportunities. `feed_variant` orders the sections to
+        // match the source dashboard: Performance (per-pair / per-exchange tables)
+        // → Risk & limits → PnL breakdown, all off one scope toggle + ledger fetch.
+        PnlBreakdownPanel { lang, feed_variant: true }
 
         // Live market & feed health metrics — win rate, avg captured edge,
         // quote freshness, and the largest live cross-venue gap right now.
@@ -3055,33 +3455,7 @@ fn render_live_feed(lang: Language, v: &Value) -> Element {
         if !held.is_empty() {
             h3 { class: "arb-section-h", { t(lang, "arbitrage.feed.held.title") } }
             p { class: "arb-sub", { t(lang, "arbitrage.feed.held.subtitle") } }
-            div { class: "arb-grid",
-                for h in held {
-                    {
-                        let upnl = num_opt(&h, "unrealized_pnl_quote");
-                        let tone = match upnl {
-                            Some(p) if p > 0.0 => "arb-opp-edge pos",
-                            Some(p) if p < 0.0 => "arb-opp-edge neg",
-                            _ => "arb-opp-edge",
-                        };
-                        rsx! {
-                            div { class: "arb-card",
-                                div { class: "arb-opp-head",
-                                    div {
-                                        h3 { { str_field(&h, "symbol") } }
-                                        p { class: "arb-opp-sub", { str_field(&h, "venue") } }
-                                    }
-                                    span { class: "{tone}", { str_field(&h, "unrealized_pnl_quote") } }
-                                }
-                                { kv(t(lang, "arbitrage.feed.col.qty"), str_field(&h, "quantity"), "") }
-                                { kv(t(lang, "arbitrage.feed.col.buyprice"), str_field(&h, "buy_executed_price"), "") }
-                                { kv(t(lang, "arbitrage.feed.col.breakeven"), str_field(&h, "breakeven_sell_price"), "") }
-                                { kv(t(lang, "arbitrage.feed.col.bid"), str_field(&h, "current_bid"), "") }
-                            }
-                        }
-                    }
-                }
-            }
+            { held_positions_grid(lang, &held) }
         }
 
         // Near-misses — why a pair isn't trading.
@@ -3232,6 +3606,7 @@ fn render_latency(lang: Language, v: &Value) -> Element {
     let endpoints = num_text(&summary, "endpoints");
     let venues = num_text(&summary, "venues");
     let auto_rpc = bool_field(&summary, "auto_rpc");
+    let auto_cex = bool_field(&summary, "auto_cex_endpoint");
 
     rsx! {
         // Optimizer status strip — what's being raced and how many routes are live.
@@ -3248,6 +3623,12 @@ fn render_latency(lang: Language, v: &Value) -> Element {
                 span { class: "live-on", { t(lang, "arbitrage.latency.routing") } }
             } else {
                 span { class: "meter", { t(lang, "arbitrage.latency.routing_off") } }
+            }
+            // CEX REST adapters adopting the fastest measured host (ARB_AUTO_CEX_ENDPOINT).
+            if auto_cex {
+                span { class: "live-on", { t(lang, "arbitrage.latency.cex_routing") } }
+            } else {
+                span { class: "meter", { t(lang, "arbitrage.latency.cex_routing_off") } }
             }
         }
 
@@ -4308,6 +4689,19 @@ fn HistoryTab(lang: Language) -> Element {
         .map(quote_bid_map)
         .unwrap_or_default();
 
+    // Currently-held inventory, from the SAME live snapshot as `bid_map`. This
+    // is the authoritative "positions open right now" source — the trades
+    // ledger is append-only, so a `buy_only_held` row is never mutated when the
+    // lot is later resold and can't be filtered down to still-open holds.
+    // Rendered as its own panel below the ledger so History doubles as a
+    // standing-exposure view, not just the executed record.
+    let held = state
+        .read()
+        .as_ref()
+        .and_then(|o| o.as_ref())
+        .map(|v| array_at(v, "held_positions"))
+        .unwrap_or_default();
+
     // Reset + load page one whenever the active filter changes. Server-side
     // filtering: the new status value is sent as the `status` query param.
     use_effect(move || {
@@ -4451,6 +4845,61 @@ fn HistoryTab(lang: Language) -> Element {
                 }
             } else if !current_rows.is_empty() {
                 div { class: "arb-note", { t(lang, "arbitrage.trades.endofhistory") } }
+            }
+        }
+
+        // Held positions — every lot the bot is currently sitting on, from the
+        // same live snapshot that marks-to-market the ledger above. Adds a
+        // summary line and an explicit empty state so History is a complete
+        // standing-exposure view, not just the executed record.
+        h3 { class: "arb-section-h", { t(lang, "arbitrage.trades.held.title") } }
+        p { class: "arb-sub", { t(lang, "arbitrage.trades.held.subtitle") } }
+        if held.is_empty() {
+            div { class: "arb-empty", { t(lang, "arbitrage.trades.held.empty") } }
+        } else {
+            {
+                // Summary: open count, locked notional (Σ qty×buy price), and
+                // cumulative unrealized P&L across lots that have a live bid.
+                let count = held.len();
+                let mut locked = 0.0_f64;
+                let mut unrealized = 0.0_f64;
+                let mut have_unrealized = false;
+                for h in held.iter() {
+                    if let (Some(q), Some(b)) =
+                        (num_opt(h, "quantity"), num_opt(h, "buy_executed_price"))
+                    {
+                        locked += q * b;
+                    }
+                    if let Some(p) = num_opt(h, "unrealized_pnl_quote") {
+                        unrealized += p;
+                        have_unrealized = true;
+                    }
+                }
+                let summary = if have_unrealized {
+                    let sign = if unrealized >= 0.0 { "+" } else { "−" };
+                    format!(
+                        "{} {} · {} ${:.2} · {} {}${:.2}",
+                        count,
+                        t(lang, "arbitrage.trades.held.open"),
+                        t(lang, "arbitrage.trades.held.locked"),
+                        locked,
+                        t(lang, "arbitrage.trades.held.unrealized"),
+                        sign,
+                        unrealized.abs(),
+                    )
+                } else {
+                    format!(
+                        "{} {} · {} ${:.2}",
+                        count,
+                        t(lang, "arbitrage.trades.held.open"),
+                        t(lang, "arbitrage.trades.held.locked"),
+                        locked,
+                    )
+                };
+                rsx! {
+                    p { class: "arb-sub arb-held-summary", { summary } }
+                    { held_positions_grid(lang, &held) }
+                }
             }
         }
 
@@ -4681,11 +5130,16 @@ const USD_STABLES: &[&str] = &[
 /// estimate, and per-pair / per-exchange performance — all computed client-side
 /// off ONE fetched trades ledger, filtered by the shared scope toggle.
 ///
+/// `feed_variant` reorders the sections to mirror the source dashboard's Live
+/// Feed layout (Performance → Risk & limits → PnL breakdown) and injects the
+/// Risk & limits panel between the performance tables and the PnL breakdown.
+/// Default (Overview) keeps PnL breakdown first, then the performance tables.
+///
 /// Bucketing ORDER MATTERS in the by-cause split: the hedge statuses are tested
 /// FIRST, then `from_hold`, then everything else falls through to Arbitrage — so
 /// a deferred resell (also `status == "success"`) isn't miscounted.
 #[component]
-fn PnlBreakdownPanel(lang: Language) -> Element {
+fn PnlBreakdownPanel(lang: Language, #[props(default = false)] feed_variant: bool) -> Element {
     // Shared scope toggle for every section below.
     let mut scope = use_signal(|| "all".to_string());
 
@@ -4762,6 +5216,34 @@ fn PnlBreakdownPanel(lang: Language) -> Element {
     let pair_perf = compute_pair_perf(&trades);
     let exchange_perf = compute_exchange_perf(&trades);
 
+    // Pre-build the movable section fragments so the two layout variants below
+    // can order them without duplicating the (verbose) table calls. Each is used
+    // exactly once per branch, so the conditional move across the arms is fine.
+    let perf_sections = rsx! {
+        section { class: "arb-perf-section",
+            { perf_table(
+                lang,
+                t(lang, "arbitrage.perf.bypair.title"),
+                t(lang, "arbitrage.perf.bypair.caption"),
+                &pair_perf,
+                capital,
+                t(lang, "arbitrage.perf.col.pair"),
+            ) }
+        }
+        section { class: "arb-perf-section",
+            { perf_table(
+                lang,
+                t(lang, "arbitrage.perf.byexchange.title"),
+                t(lang, "arbitrage.perf.byexchange.caption"),
+                &exchange_perf,
+                capital,
+                t(lang, "arbitrage.perf.col.exchange"),
+            ) }
+        }
+    };
+    let breakdown_section =
+        render_breakdown_section(lang, &breakdown, &estimate, scope_label, capital);
+
     rsx! {
         // Shared scope toggle.
         div { class: "arb-filters",
@@ -4774,28 +5256,16 @@ fn PnlBreakdownPanel(lang: Language) -> Element {
             }
         }
 
-        { render_breakdown_section(lang, &breakdown, &estimate, scope_label, capital) }
-
-        section { class: "arb-perf-section",
-            { perf_table(
-                lang,
-                t(lang, "arbitrage.perf.bypair.title"),
-                t(lang, "arbitrage.perf.bypair.caption"),
-                &pair_perf,
-                capital,
-                t(lang, "arbitrage.perf.col.pair"),
-            ) }
-        }
-
-        section { class: "arb-perf-section",
-            { perf_table(
-                lang,
-                t(lang, "arbitrage.perf.byexchange.title"),
-                t(lang, "arbitrage.perf.byexchange.caption"),
-                &exchange_perf,
-                capital,
-                t(lang, "arbitrage.perf.col.exchange"),
-            ) }
+        if feed_variant {
+            // Live Feed layout mirrors the source dashboard's account summary:
+            // Performance → Risk & limits → PnL breakdown.
+            { perf_sections }
+            crate::components::risk_management_panel::RiskManagementPanel { lang }
+            { breakdown_section }
+        } else {
+            // Overview layout: PnL breakdown first, then the performance tables.
+            { breakdown_section }
+            { perf_sections }
         }
     }
 }
@@ -5471,6 +5941,14 @@ fn render_plan(lang: Language, res: &Resource<Option<Value>>) -> Element {
 /// source `format.ts` keys its `fromHold` flag on the same literal.
 const DEFERRED_RESELL_MARKER: &str = "Deferred resell of held position";
 
+/// Substrings the bot embeds in `failure_reason` for EVERY same-venue
+/// hold-closure resell, across all five exit kinds (see `HeldExitKind::note`
+/// in the bot's execution path). The breakeven / decay / stop-loss / max-age
+/// notes all say "held position"; the reverse-arb netting note says "held
+/// inventory". Matching either catches every hold closure — not just the
+/// no-loss breakeven exit `DEFERRED_RESELL_MARKER` alone would.
+const HOLD_RESELL_MARKERS: [&str; 2] = ["held position", "held inventory"];
+
 /// Parse a JSON field that may be a number or a decimal string into `f64`.
 fn num_opt(v: &Value, key: &str) -> Option<f64> {
     match v.get(key) {
@@ -5485,15 +5963,30 @@ fn meta_num(v: &Value, key: &str) -> Option<f64> {
     v.get("metadata").and_then(|m| num_opt(m, key))
 }
 
-/// `true` when the row is a `success` that came from the deferred-resell loop
-/// closing a previously-held lot (detected via the `failure_reason` marker),
-/// rather than a clean cross-venue arbitrage.
-fn from_hold(row: &Value) -> bool {
+/// `true` only for the no-loss BREAKEVEN resell (its note carries
+/// `DEFERRED_RESELL_MARKER`). Drives the "profit from holding / recovered to
+/// breakeven" narrative, which would be dishonest for a loss-taking exit.
+fn is_breakeven_resell(row: &Value) -> bool {
     str_field(row, "status") == "success"
         && row
             .get("failure_reason")
             .and_then(|v| v.as_str())
             .map(|r| r.contains(DEFERRED_RESELL_MARKER))
+            .unwrap_or(false)
+}
+
+/// `true` when the row is a `success` that came from the resell loop closing a
+/// previously-held lot — by ANY exit strategy (breakeven, time-decay,
+/// reverse-arb, stop-loss, max-age), not just the no-loss breakeven resell.
+/// All five are single-venue resells booked as `success`, so without this they
+/// read as fresh cross-venue arbitrages. Drives the "resold from hold" badge
+/// and P&L attribution.
+fn from_hold(row: &Value) -> bool {
+    str_field(row, "status") == "success"
+        && row
+            .get("failure_reason")
+            .and_then(|v| v.as_str())
+            .map(|r| HOLD_RESELL_MARKERS.iter().any(|m| r.contains(m)))
             .unwrap_or(false)
 }
 
@@ -5682,8 +6175,21 @@ fn describe_trade_phrase(row: &Value) -> String {
 
     match status.as_str() {
         "success" => {
-            if from_hold(row) {
+            if is_breakeven_resell(row) {
                 format!("Profit from holding — this P&L was realized by closing a previously-held position, not by a fresh cross-venue arbitrage. The bot bought {qty_txt} earlier on {buy_venue} @ {buy_txt} when the sell leg missed, kept the inventory, and re-sold on the same venue @ {sell_txt} once the market recovered to or above breakeven (no-loss exit).{net_suffix}")
+            } else if from_hold(row) {
+                // Hold closed by an advanced exit strategy (time-decay,
+                // reverse-arb netting, stop-loss, max-age) rather than the plain
+                // breakeven resell. Still a single-venue close of held inventory
+                // — not a fresh arb — so attribute it to the hold, but stay
+                // honest: append the exit-kind note (which explains the why and
+                // may be a loss) and let `net_suffix` show whether it made money.
+                let note = if reason.is_empty() {
+                    String::new()
+                } else {
+                    format!(" {reason}")
+                };
+                format!("Resolved from a previously-held position — this P&L came from closing inventory the bot bought earlier on {buy_venue} @ {buy_txt} (when the sell leg missed) and later sold on the same venue @ {sell_txt}, not from a fresh cross-venue arbitrage.{note}{net_suffix}")
             } else {
                 format!("Both legs filled. Bought on {buy_venue} @ {buy_txt}, sold on {sell_venue} @ {sell_txt}.{net_suffix}")
             }
@@ -5691,7 +6197,24 @@ fn describe_trade_phrase(row: &Value) -> String {
         "buy_only_hedged" => format!("Buy filled on {buy_venue} @ {buy_txt}; the sell on {sell_venue} was rejected. To avoid holding a directional position, the bot immediately sold back on {buy_venue} @ {sell_txt} at a worse price. The arbitrage edge was lost — this is the cost of getting half-filled.{net_suffix}{reason_suffix}"),
         "sell_only_hedged" => format!("Sell filled on {sell_venue} @ {sell_txt}; the buy on {buy_venue} was rejected. To avoid being short, the bot immediately bought back on {sell_venue} @ {buy_txt} at a worse price. The arbitrage edge was lost — this is the cost of getting half-filled.{net_suffix}{reason_suffix}"),
         "failed" => format!("The buy leg on {buy_venue} was rejected; the sell leg on {sell_venue} was never attempted. No position opened, no P&L.{reason_suffix}"),
-        "skipped" => format!("Couldn't make the arbitrage — the order was placed but the market moved before it could fill. No position opened, no money risked.{reason_suffix}"),
+        "skipped" => {
+            // A skip is either a passive *maker* order that rested but never
+            // filled, or a real *taker* IOC miss — two different stories. The
+            // maker case is marked by the executor's failure_reason; on a flat
+            // / pegged book the price never *moves*, so the generic "market
+            // moved" copy reads as wrong. Branch on the reason.
+            let lower = reason.to_lowercase();
+            if lower.contains("maker resting order") {
+                let tail = if lower.contains("edge evaporated") {
+                    "Here the cross-venue edge evaporated while we waited — the hedge price drifted so the round trip no longer cleared fees, so the bot cancelled rather than fill into a loss."
+                } else {
+                    "Here the market never reached our price, so it expired unfilled. This is common on tightly-pegged pairs (e.g. stablecoins), where the book barely moves and a passive order rarely gets picked up — an honest signal that maker-then-hedge has little room there."
+                };
+                format!("No trade — our passive maker order rested on the book but never filled in time. Unlike a taker order, it doesn't chase: it sits at a price set so the round trip still clears fees and only fills if the market actually trades through that price. {tail} No position opened, no money risked.{reason_suffix}")
+            } else {
+                format!("No trade — the price moved past our limit before the order could fill. This is the bot protecting you, not a failure: the order carries a limit price set so the round trip still clears fees. By the time it reached the venue the market had run past that limit, so the only way to fill would have been to pay more than the edge was worth — turning the trade into a loss. Refusing to fill above the limit is correct. No position opened, no money risked.{reason_suffix}")
+            }
+        }
         "buy_only_held" => format!("Bought {qty_txt} on {buy_venue} @ {buy_txt}; the sell on {sell_venue} missed. Holding the asset instead of hedging back at a loss — waiting for a future opportunity to sell at a favourable price.{reason_suffix}"),
         other => format!("Status: {other}.{reason_suffix}"),
     }

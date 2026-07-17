@@ -120,6 +120,29 @@ pub struct PasswordResetResponse {
     pub message: String,
 }
 
+/// Result of redeeming the BloFin promo. `granted: false` is a success, not a
+/// failure — it means the month was banked because the user already had an
+/// entitlement we must not overwrite. The UI has to say so explicitly.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BlofinPromoOutcome {
+    /// True when the month is live now; false when banked for later.
+    pub granted: bool,
+    pub tier: i32,
+    pub days: i64,
+    /// New expiry when `granted`; `None` when banked (it has no date yet).
+    pub expires_at: Option<DateTime<Utc>>,
+    /// False when the referral check was skipped because it isn't configured.
+    pub referral_verified: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BlofinPromoStatus {
+    pub redeemed: bool,
+    /// Redeemed but not yet live — waiting on the current plan to lapse.
+    pub banked: bool,
+    pub expires_at: Option<DateTime<Utc>>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CurrentUserResponse {
     pub username: String,
@@ -509,6 +532,18 @@ impl AuthService {
             .filter(|value| !value.is_empty())
             .unwrap_or("en-us")
             .to_string();
+
+        // Reject throwaway inboxes before an account exists. This is the primary
+        // guard against trial farming (register → trial → lapse → new temp inbox →
+        // repeat): confirmation alone can't stop it because disposable providers
+        // deliver the click. See `disposable_email`.
+        if crate::disposable_email::blocking_enabled()
+            && crate::disposable_email::is_disposable_email(&email)
+        {
+            return Err(AuthError::Validation(
+                "Please sign up with a permanent email address — disposable/temporary email providers aren't allowed.".into(),
+            ));
+        }
 
         if self.fetch_user(&username).await?.is_some() {
             return Err(AuthError::AlreadyExists("Username already exists".into()));
@@ -904,7 +939,11 @@ impl AuthService {
         })
     }
 
-    pub async fn confirm_user(&self, token: &str) -> Result<ConfirmationResponse, AuthError> {
+    pub async fn confirm_user(
+        &self,
+        token: &str,
+        client_ip: Option<String>,
+    ) -> Result<ConfirmationResponse, AuthError> {
         let row = sqlx::query(
             "SELECT id, username, email_verified, email FROM users WHERE confirmation_token = $1",
         )
@@ -944,15 +983,46 @@ impl AuthService {
             tracing::warn!("welcome email failed: {}", err);
         }
 
+        // Confirming the email is the proof-of-inbox the trial waits for, so start
+        // it now. Best-effort: a user who is already on a paid tier, has trialed
+        // before, or trips the per-IP cap just gets a plain confirmation — the
+        // click must still verify their account. The IP here is the confirmation
+        // click's, which is the real person redeeming the trial.
+        let mut message = "Email confirmed. You can now login.".to_string();
+        if let Some(email) = email.as_deref() {
+            match self.fetch_user_by_email(email).await {
+                Ok(Some(user)) => match self.grant_trial(&user, email, client_ip.as_deref()).await {
+                    Ok(resp) => {
+                        let days = trial_duration_days();
+                        let tier = resp.trial_tier.as_deref().unwrap_or("Pro");
+                        message = format!(
+                            "Email confirmed — your {days}-day {tier} trial is now active. You can log in."
+                        );
+                    }
+                    Err(err) => {
+                        tracing::info!(user_id = %user_id, "trial not granted at confirmation: {err}");
+                    }
+                },
+                Ok(None) => {}
+                Err(err) => tracing::warn!(user_id = %user_id, "trial lookup at confirmation failed: {err}"),
+            }
+        }
+
         Ok(ConfirmationResponse {
             success: true,
-            message: "Email confirmed. You can now login.".into(),
+            message,
         })
     }
 
+    /// Explicit trial-activation endpoint (`POST /api/trial/activate`). Requires a
+    /// **confirmed** email — the trial is meant to start when the user proves the
+    /// inbox by clicking the confirmation link (see [`confirm_user`], which grants
+    /// it automatically). This path stays for retries/idempotency and surfaces
+    /// every eligibility failure to the caller.
     pub async fn activate_free_trial(
         &self,
         payload: TrialActivateRequest,
+        client_ip: Option<String>,
     ) -> Result<TrialActivateResponse, AuthError> {
         let email = payload.email.trim().to_lowercase();
         if email.is_empty() || !is_email(&email) {
@@ -963,13 +1033,81 @@ impl AuthService {
             .fetch_user_by_email(&email)
             .await?
             .ok_or(AuthError::NotFound)?;
+
+        self.grant_trial(&user, &email, client_ip.as_deref()).await
+    }
+
+    /// Number of trials started from `ip_hash` within the rolling window. Only the
+    /// count matters, so the raw IP is never stored — just its salted hash.
+    async fn trials_from_ip(&self, ip_hash: &str) -> Result<i64, AuthError> {
+        let window_days = trial_ip_window_days();
+        let cutoff = Utc::now() - Duration::days(window_days);
+        let row: (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM user_trials WHERE signup_ip_hash = $1 AND started_at > $2",
+        )
+        .bind(ip_hash)
+        .bind(cutoff)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+        Ok(row.0)
+    }
+
+    /// Grant the free trial to an already-fetched user, running every eligibility
+    /// gate first. Shared by the explicit endpoint and confirmation-time auto-grant
+    /// so both enforce identical rules. Idempotent: the `user_trials` PK makes a
+    /// double-grant a clean "already used", never two trials.
+    ///
+    /// Gates, cheapest first:
+    /// 1. already on a paid tier — nothing to grant;
+    /// 2. **email not confirmed** — the trial requires a proven inbox;
+    /// 3. trial already used (one per account, ever);
+    /// 4. disposable/throwaway domain (belt-and-suspenders vs. the registration block);
+    /// 5. per-IP cap — bulk-farming backstop, fails open when the IP is unknown.
+    async fn grant_trial(
+        &self,
+        user: &UserRecord,
+        email: &str,
+        client_ip: Option<&str>,
+    ) -> Result<TrialActivateResponse, AuthError> {
         if user.tier.as_i32() > 0 {
             return Err(AuthError::AlreadyExists(
                 "User already has an active subscription".into(),
             ));
         }
+        if !user.confirmed {
+            return Err(AuthError::Validation(
+                "Please confirm your email to start your free trial. Check your inbox for the confirmation link.".into(),
+            ));
+        }
         if self.trial_exists(user.id).await? {
             return Err(AuthError::AlreadyExists("Free trial already used".into()));
+        }
+        if crate::disposable_email::blocking_enabled()
+            && crate::disposable_email::is_disposable_email(email)
+        {
+            return Err(AuthError::Validation(
+                "Disposable/temporary email addresses aren't eligible for the free trial.".into(),
+            ));
+        }
+
+        // Per-IP cap. Fail OPEN: if we can't hash the IP (unknown/blank) or the cap
+        // is disabled, don't block a legitimate user — the disposable + confirmation
+        // gates still apply.
+        let ip_hash = client_ip.and_then(hash_client_ip);
+        let cap = trial_max_per_ip();
+        if let (Some(hash), true) = (ip_hash.as_deref(), cap > 0) {
+            if self.trials_from_ip(hash).await? >= cap {
+                tracing::warn!(
+                    user_id = %user.id,
+                    "trial blocked: per-IP cap ({}) reached in {}-day window",
+                    cap,
+                    trial_ip_window_days(),
+                );
+                return Err(AuthError::Validation(
+                    "This network has reached its free-trial limit. Please subscribe to continue.".into(),
+                ));
+            }
         }
 
         let trial_tier = normalize_tier(&trial_tier_from_env());
@@ -980,15 +1118,16 @@ impl AuthService {
 
         let result = sqlx::query(
             r#"
-            INSERT INTO user_trials (user_id, email, trial_tier, started_at, ends_at, created_at)
-            VALUES ($1, $2, $3, $4, $5, $4)
+            INSERT INTO user_trials (user_id, email, trial_tier, started_at, ends_at, created_at, signup_ip_hash)
+            VALUES ($1, $2, $3, $4, $5, $4, $6)
             "#,
         )
         .bind(user.id)
-        .bind(&email)
+        .bind(email)
         .bind(&trial_tier)
         .bind(started_at)
         .bind(ends_at)
+        .bind(ip_hash.as_deref())
         .execute(&self.pool)
         .await;
         match result {
@@ -999,8 +1138,18 @@ impl AuthService {
             Err(err) => return Err(AuthError::Database(err.to_string())),
         }
 
-        sqlx::query("UPDATE users SET tier = $1, updated_at = $2 WHERE id = $3")
+        // Stamp the grant like any other manual-renewal rail. This is what makes the
+        // trial actually end: `expire_stale_crypto_tiers` sweeps on
+        // (`subscription_source`, `subscription_expires_at`), so a trial that set only
+        // `tier` would keep the trial tier forever. Converting to paid overwrites both
+        // via `set_subscription_tier_by_email`, which clears the expiry for card MoRs —
+        // so a converting user is never swept.
+        sqlx::query(
+            "UPDATE users SET tier = $1, subscription_source = $2, subscription_expires_at = $3, updated_at = $4 WHERE id = $5",
+        )
             .bind(trial_tier_i32)
+            .bind(TRIAL_SUBSCRIPTION_SOURCE)
+            .bind(ends_at)
             .bind(started_at)
             .bind(user.id)
             .execute(&self.pool)
@@ -1009,7 +1158,7 @@ impl AuthService {
 
         self.record_subscription_event(
             user.id,
-            &email,
+            email,
             user.tier.as_i32(),
             trial_tier_i32,
             "trial_start",
@@ -1020,7 +1169,7 @@ impl AuthService {
 
         if let Err(err) = self
             .email_service
-            .send_trial_sequence_email(&email, &user.username, TrialEmailDay::Day0)
+            .send_trial_sequence_email(email, &user.username, TrialEmailDay::Day0)
             .await
         {
             tracing::warn!("trial welcome email failed: {}", err);
@@ -2004,9 +2153,273 @@ impl AuthService {
         Ok(true)
     }
 
-    /// Downgrade to free any users whose manual-renewal tier (crypto on-chain,
-    /// Asaas PIX/boleto, or MercadoPago — none auto-charge) has lapsed past its
-    /// expiry.
+    /// Redeem the BloFin sponsorship promo: one month of Pro, once per BloFin
+    /// account. The caller has already verified the key against BloFin and
+    /// resolved `blofin_uid`; this method owns the entitlement arithmetic.
+    ///
+    /// The rule, and why each branch exists:
+    ///
+    /// - **tier 0** (free / lapsed): grant Pro for 30 days starting now.
+    /// - **tier == Pro on an expiring source** (the free trial, or a manual
+    ///   crypto month): *extend* — `existing_expiry + 30d`. This is the case the
+    ///   promo has to "add to the free trial": a 14-day trial redeemed on day 1
+    ///   becomes 44 days, not 30. Note every other grant path in this file
+    ///   resets expiry from `now`, which would silently *shorten* a fresh trial.
+    /// - **anything else** (card autopay, or a tier above Pro): **bank it**.
+    ///   Card MoRs own their own renewal — we hold no subscription id and cannot
+    ///   push out their billing date — and someone on Advanced would be
+    ///   *downgraded* by being handed Pro. The month is stored unapplied and
+    ///   granted by [`Self::apply_pending_blofin_credits`] when they lapse.
+    ///
+    /// Uniqueness is enforced by the table (`user_id` PK, `blofin_uid` UNIQUE);
+    /// a race on either collapses to `AlreadyExists` rather than a double grant.
+    pub async fn redeem_blofin_promo(
+        &self,
+        token: &str,
+        blofin_uid: &str,
+        referral_verified: bool,
+    ) -> Result<BlofinPromoOutcome, AuthError> {
+        let current = self.get_current_user(token).await?;
+        let email = current.email.clone();
+        let user = self
+            .fetch_user_by_email(&email)
+            .await?
+            .ok_or(AuthError::NotFound)?;
+        if is_admin_user(&user) {
+            return Err(AuthError::Validation(
+                "Admin accounts cannot redeem promos".into(),
+            ));
+        }
+
+        let blofin_uid = blofin_uid.trim();
+        if blofin_uid.is_empty() {
+            return Err(AuthError::Validation("BloFin account id missing".into()));
+        }
+
+        // Read the live entitlement rather than trusting the token's tier claim.
+        let (tier, source, expires_at) = self.subscription_state(user.id).await?;
+
+        let now = Utc::now();
+        let extends_now = tier == 0
+            || (tier == BLOFIN_PROMO_TIER
+                && source.as_deref().map(is_expiring_source).unwrap_or(false));
+
+        let new_expiry = if extends_now {
+            // Never let the promo shorten an entitlement: start from whichever
+            // is later, the existing expiry or now.
+            let base = expires_at.filter(|at| *at > now).unwrap_or(now);
+            Some(base + Duration::days(BLOFIN_PROMO_DAYS))
+        } else {
+            None
+        };
+
+        let insert = sqlx::query(
+            r#"
+            INSERT INTO blofin_promo_redemptions
+                (user_id, email, blofin_uid, referral_verified, credit_days, credit_tier, applied_at, created_at)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+            "#,
+        )
+        .bind(user.id)
+        .bind(&email)
+        .bind(blofin_uid)
+        .bind(referral_verified)
+        .bind(BLOFIN_PROMO_DAYS as i32)
+        .bind(BLOFIN_PROMO_TIER)
+        .bind(new_expiry.map(|_| now))
+        .bind(now)
+        .execute(&self.pool)
+        .await;
+        match insert {
+            Ok(_) => {}
+            Err(err) if is_unique_violation(&err) => {
+                // Either this user already redeemed, or this BloFin account was
+                // already used by someone else. Don't leak which.
+                return Err(AuthError::AlreadyExists(
+                    "This BloFin account has already been used for the free month".into(),
+                ));
+            }
+            Err(err) => return Err(AuthError::Database(err.to_string())),
+        }
+
+        let Some(new_expiry) = new_expiry else {
+            tracing::info!(
+                user_id = %user.id,
+                tier,
+                source = source.as_deref().unwrap_or("none"),
+                "blofin promo: banked a month of Pro; applies when the current plan lapses"
+            );
+            return Ok(BlofinPromoOutcome {
+                granted: false,
+                tier: BLOFIN_PROMO_TIER,
+                days: BLOFIN_PROMO_DAYS,
+                expires_at: None,
+                referral_verified,
+            });
+        };
+
+        sqlx::query(
+            "UPDATE users SET tier = $1, is_active = TRUE, subscription_source = $2, subscription_expires_at = $3, updated_at = $4 WHERE id = $5",
+        )
+        .bind(BLOFIN_PROMO_TIER)
+        .bind(BLOFIN_PROMO_SUBSCRIPTION_SOURCE)
+        .bind(new_expiry)
+        .bind(now)
+        .bind(user.id)
+        .execute(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        self.record_subscription_event(
+            user.id,
+            &email,
+            tier,
+            BLOFIN_PROMO_TIER,
+            if tier == 0 { "upgrade" } else { "extend" },
+            BLOFIN_PROMO_SUBSCRIPTION_SOURCE,
+            None,
+        )
+        .await;
+
+        Ok(BlofinPromoOutcome {
+            granted: true,
+            tier: BLOFIN_PROMO_TIER,
+            days: BLOFIN_PROMO_DAYS,
+            expires_at: Some(new_expiry),
+            referral_verified,
+        })
+    }
+
+    /// Current entitlement as stored, independent of any cached token claim.
+    async fn subscription_state(
+        &self,
+        user_id: Uuid,
+    ) -> Result<(i32, Option<String>, Option<DateTime<Utc>>), AuthError> {
+        sqlx::query_as::<_, (i32, Option<String>, Option<DateTime<Utc>>)>(
+            "SELECT tier, subscription_source, subscription_expires_at FROM users WHERE id = $1",
+        )
+        .bind(user_id)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?
+        .ok_or(AuthError::NotFound)
+    }
+
+    /// Read a user's promo state for the UI.
+    pub async fn blofin_promo_status(
+        &self,
+        token: &str,
+    ) -> Result<BlofinPromoStatus, AuthError> {
+        let current = self.get_current_user(token).await?;
+        let row = sqlx::query_as::<_, (bool, Option<DateTime<Utc>>)>(
+            r#"
+            SELECT (r.applied_at IS NOT NULL) AS applied, u.subscription_expires_at
+            FROM blofin_promo_redemptions r
+            JOIN users u ON u.id = r.user_id
+            WHERE lower(r.email) = lower($1)
+            "#,
+        )
+        .bind(&current.email)
+        .fetch_optional(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        Ok(match row {
+            None => BlofinPromoStatus {
+                redeemed: false,
+                banked: false,
+                expires_at: None,
+            },
+            Some((applied, expires_at)) => BlofinPromoStatus {
+                redeemed: true,
+                banked: !applied,
+                expires_at: if applied { expires_at } else { None },
+            },
+        })
+    }
+
+    /// Grant any BANKED BloFin month to users who have since lapsed to free.
+    ///
+    /// This is the single hook that makes "bank it and apply when their plan
+    /// ends" work across *every* downgrade path — the expiry sweep, a Paddle
+    /// cancellation webhook, dunning — without touching any of them: they all
+    /// converge on `tier = 0`, and this pass picks up from there. Refunds and
+    /// chargebacks land on tier 0 too, which is intended: a user who charged
+    /// back still keeps the sponsored month they legitimately earned.
+    ///
+    /// Idempotent: `applied_at` is stamped in the same statement that grants the
+    /// tier, and the `WHERE applied_at IS NULL` guard means a second pass is a
+    /// no-op. Returns `(email, tier)` so the caller can mirror to the bot.
+    pub async fn apply_pending_blofin_credits(&self) -> Result<Vec<(String, i32)>, AuthError> {
+        let now = Utc::now();
+        let expires_at = now + Duration::days(BLOFIN_PROMO_DAYS);
+        let admin_code = admin_role_code();
+
+        let rows = sqlx::query_as::<_, (Uuid, Option<String>, i32)>(
+            r#"
+            WITH claimable AS (
+                SELECT r.user_id, u.email, u.tier AS prev_tier
+                FROM blofin_promo_redemptions r
+                JOIN users u ON u.id = r.user_id
+                WHERE r.applied_at IS NULL
+                  AND u.tier = 0
+                  AND NOT (u.roles @> ARRAY[$4]::TEXT[])
+            ), granted AS (
+                UPDATE users u
+                SET tier = $1,
+                    is_active = TRUE,
+                    subscription_source = $2,
+                    subscription_expires_at = $3,
+                    updated_at = $5
+                FROM claimable
+                WHERE u.id = claimable.user_id
+                RETURNING u.id, claimable.email, claimable.prev_tier
+            )
+            UPDATE blofin_promo_redemptions r
+            SET applied_at = $5
+            FROM granted
+            WHERE r.user_id = granted.id
+            RETURNING granted.id, granted.email, granted.prev_tier
+            "#,
+        )
+        .bind(BLOFIN_PROMO_TIER)
+        .bind(BLOFIN_PROMO_SUBSCRIPTION_SOURCE)
+        .bind(expires_at)
+        .bind(&admin_code)
+        .bind(now)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+        let mut granted = Vec::with_capacity(rows.len());
+        for (user_id, email, prev_tier) in rows {
+            if let Some(email) = email.as_deref() {
+                self.record_subscription_event(
+                    user_id,
+                    email,
+                    prev_tier,
+                    BLOFIN_PROMO_TIER,
+                    "upgrade",
+                    BLOFIN_PROMO_SUBSCRIPTION_SOURCE,
+                    None,
+                )
+                .await;
+                granted.push((email.to_string(), BLOFIN_PROMO_TIER));
+            }
+        }
+        if !granted.is_empty() {
+            tracing::info!(
+                count = granted.len(),
+                "blofin promo: released {} banked month(s) of Pro to lapsed accounts",
+                granted.len()
+            );
+        }
+        Ok(granted)
+    }
+
+    /// Downgrade to free any users whose expiring tier has lapsed past its
+    /// expiry: the manual-renewal rails (none auto-charge) and the no-card free
+    /// trial. See [`EXPIRING_SUBSCRIPTION_SOURCES`] for the exact set.
     /// Returns the affected `(email, previous_tier)` pairs so the caller can
     /// mirror the downgrade to the bot service. Idempotent and safe to run on a
     /// schedule: each row's source/expiry is cleared as it's downgraded, so it
@@ -2023,7 +2436,7 @@ impl AuthService {
             WITH lapsed AS (
                 SELECT id, email, tier AS prev_tier, subscription_source AS prev_source
                 FROM users
-                WHERE subscription_source IN ('crypto', 'asaas', 'mercadopago')
+                WHERE subscription_source = ANY($3)
                   AND subscription_expires_at IS NOT NULL
                   AND subscription_expires_at < $1
                   AND tier > 0
@@ -2041,6 +2454,7 @@ impl AuthService {
         )
         .bind(now)
         .bind(&admin_code)
+        .bind(&EXPIRING_SUBSCRIPTION_SOURCES[..])
         .fetch_all(&self.pool)
         .await
         .map_err(|e| AuthError::Database(e.to_string()))?;
@@ -2048,8 +2462,8 @@ impl AuthService {
         let mut downgraded = Vec::with_capacity(rows.len());
         for (user_id, email, prev_tier, prev_source) in rows {
             if let Some(email) = email.as_deref() {
-                // Preserve provenance in the event source: "crypto_expiry" or
-                // "asaas_expiry".
+                // Preserve provenance in the event source: "crypto_expiry",
+                // "asaas_expiry", "trial_expiry", ...
                 let expiry_source =
                     format!("{}_expiry", prev_source.as_deref().unwrap_or("crypto"));
                 self.record_subscription_event(
@@ -3290,8 +3704,15 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
         "CREATE UNIQUE INDEX IF NOT EXISTS auth_users_confirmation_token_unique ON users(confirmation_token) WHERE confirmation_token IS NOT NULL",
         "CREATE UNIQUE INDEX IF NOT EXISTS auth_users_password_reset_token_hash_unique ON users(password_reset_token_hash) WHERE password_reset_token_hash IS NOT NULL",
         "CREATE INDEX IF NOT EXISTS auth_users_roles_idx ON users USING GIN (roles)",
-        // Lets the crypto tier-expiry worker scan only lapsing crypto grants.
-        "CREATE INDEX IF NOT EXISTS auth_users_crypto_expiry_idx ON users(subscription_expires_at) WHERE subscription_source = 'crypto' AND subscription_expires_at IS NOT NULL",
+        // Lets the tier-expiry worker scan only lapsing grants. Deliberately not
+        // predicated on a source list: the worker sweeps every source in
+        // EXPIRING_SUBSCRIPTION_SOURCES (crypto, Asaas, MercadoPago, dLocal,
+        // NOWPayments, trial), and a source-specific partial index silently stops
+        // covering the sweep the moment that list grows.
+        "CREATE INDEX IF NOT EXISTS auth_users_subscription_expiry_idx ON users(subscription_expires_at) WHERE subscription_expires_at IS NOT NULL",
+        // Superseded by auth_users_subscription_expiry_idx above, which covers a
+        // strict superset of its rows.
+        "DROP INDEX IF EXISTS auth_users_crypto_expiry_idx",
         // Lets the dunning worker scan only accounts in a grace window.
         "CREATE INDEX IF NOT EXISTS auth_users_dunning_idx ON users(dunning_deadline) WHERE dunning_deadline IS NOT NULL",
     ] {
@@ -3361,9 +3782,65 @@ async fn initialize_auth_schema(pool: &PgPool) -> Result<(), AuthError> {
             started_at TIMESTAMPTZ NOT NULL,
             ends_at TIMESTAMPTZ NOT NULL,
             created_at TIMESTAMPTZ NOT NULL,
-            converted_at TIMESTAMPTZ
+            converted_at TIMESTAMPTZ,
+            -- Salted SHA-256 of the client IP at trial-start. Used only to cap how
+            -- many trials one network can farm; never the raw IP (GDPR minimization).
+            -- NULL when the IP was unknown at grant time (older rows, or fail-open).
+            signup_ip_hash TEXT
         )
         "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AuthError::Database(e.to_string()))?;
+
+    // Back-fill for databases created before signup_ip_hash existed.
+    sqlx::query("ALTER TABLE user_trials ADD COLUMN IF NOT EXISTS signup_ip_hash TEXT")
+        .execute(pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+    // Powers the per-IP trial cap: COUNT(*) WHERE signup_ip_hash = $1 AND
+    // started_at > cutoff. Partial (skips the NULL/unknown-IP rows the cap ignores).
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS user_trials_ip_hash_idx ON user_trials(signup_ip_hash, started_at) WHERE signup_ip_hash IS NOT NULL",
+    )
+        .execute(pool)
+        .await
+        .map_err(|e| AuthError::Database(e.to_string()))?;
+
+    // BloFin sponsorship promo: one free month of Pro per BloFin account.
+    //
+    // `blofin_uid` is UNIQUE — the dedupe key is the BloFin ACCOUNT, not our
+    // user. Keying only on user_id would let one BloFin key mint a free month
+    // from every throwaway signup. `user_id` is the PK, so one redemption per
+    // EpochalQuant account too.
+    //
+    // `applied_at` NULL = the month is BANKED, not yet granted: the user already
+    // had an entitlement we can't extend (card autopay owns its own renewal, or
+    // they're above Pro already). `apply_pending_blofin_credits` grants it the
+    // moment they lapse to free.
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS blofin_promo_redemptions (
+            user_id UUID PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+            email TEXT NOT NULL,
+            blofin_uid TEXT NOT NULL UNIQUE,
+            referral_verified BOOLEAN NOT NULL DEFAULT FALSE,
+            credit_days INTEGER NOT NULL,
+            credit_tier INTEGER NOT NULL,
+            applied_at TIMESTAMPTZ,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AuthError::Database(e.to_string()))?;
+
+    // The credit sweep looks up unapplied credits; keep it off a seq scan.
+    sqlx::query(
+        "CREATE INDEX IF NOT EXISTS blofin_promo_unapplied_idx ON blofin_promo_redemptions (user_id) WHERE applied_at IS NULL",
     )
     .execute(pool)
     .await
@@ -3564,17 +4041,31 @@ fn crypto_tier_duration(billing_period: Option<&str>) -> Duration {
     }
 }
 
-/// Whether a billing source grants a tier with a hard local expiry that lapses
-/// on non-payment. True for manual-renewal rails (`crypto`, `asaas`,
-/// `mercadopago`) which do NOT auto-charge; false for recurring card MoRs
-/// (`stripe`, `paddle`) kept alive by webhooks. Drives both the expiry stamp in
+/// Billing sources that grant a tier with a hard local expiry which lapses on
+/// non-payment: manual-renewal rails that do NOT auto-charge, plus the no-card
+/// free trial. Recurring card MoRs (`stripe`, `paddle`, `fastspring`) are absent
+/// on purpose — they are kept alive by webhooks and would be wrongly downgraded
+/// if we stamped a hard expiry on them.
+///
+/// This is the single list behind both the expiry stamp in
 /// [`AuthService::set_subscription_tier_by_email`] and the sweep in
-/// [`AuthService::expire_stale_crypto_tiers`].
+/// [`AuthService::expire_stale_crypto_tiers`]. They must agree: a source that is
+/// stamped but not swept grants a paid tier permanently.
+pub const EXPIRING_SUBSCRIPTION_SOURCES: [&str; 7] = [
+    "crypto",
+    "asaas",
+    "mercadopago",
+    "dlocal",
+    "nowpayments",
+    TRIAL_SUBSCRIPTION_SOURCE,
+    BLOFIN_PROMO_SUBSCRIPTION_SOURCE,
+];
+
+/// Whether a billing source grants a tier with a hard local expiry that lapses
+/// on non-payment. See [`EXPIRING_SUBSCRIPTION_SOURCES`].
 fn is_expiring_source(source: &str) -> bool {
-    matches!(
-        source.to_ascii_lowercase().as_str(),
-        "crypto" | "asaas" | "mercadopago" | "dlocal" | "nowpayments"
-    )
+    let source = source.to_ascii_lowercase();
+    EXPIRING_SUBSCRIPTION_SOURCES.contains(&source.as_str())
 }
 
 fn classify_tier_transition(from: i32, to: i32) -> &'static str {
@@ -3851,6 +4342,22 @@ fn normalize_fingerprint(value: Option<String>) -> Option<String> {
     })
 }
 
+/// `users.subscription_source` value for a no-card free trial. Listed in
+/// [`is_expiring_source`] and swept by [`AuthService::expire_stale_crypto_tiers`]
+/// so the trial lapses to free on its own.
+pub const TRIAL_SUBSCRIPTION_SOURCE: &str = "trial";
+
+/// `users.subscription_source` value for a month of Pro granted by the BloFin
+/// sponsorship promo. Listed in [`EXPIRING_SUBSCRIPTION_SOURCES`] so the granted
+/// month lapses on its own — without that, the promo would grant Pro forever.
+pub const BLOFIN_PROMO_SUBSCRIPTION_SOURCE: &str = "blofin_promo";
+
+/// Tier the BloFin promo grants. 2 = Pro (see the tier ladder in [`UserTier`]).
+pub const BLOFIN_PROMO_TIER: i32 = 2;
+
+/// Length of the granted month.
+pub const BLOFIN_PROMO_DAYS: i64 = 30;
+
 fn trial_tier_from_env() -> String {
     env::var("TRIAL_TIER").unwrap_or_else(|_| "pro".to_string())
 }
@@ -3860,7 +4367,49 @@ fn trial_duration_days() -> i64 {
         .ok()
         .and_then(|value| value.parse::<i64>().ok())
         .filter(|value| *value > 0)
+        .unwrap_or(14)
+}
+
+/// Max trials that may start from one IP within [`trial_ip_window_days`].
+/// Generous by design: real people share IPs (offices, universities, mobile
+/// CGNAT), so this only has to stop bulk farming from a single machine, not
+/// enforce one-per-person. `TRIAL_MAX_PER_IP`, default 5. `0` disables the cap.
+fn trial_max_per_ip() -> i64 {
+    env::var("TRIAL_MAX_PER_IP")
+        .ok()
+        .and_then(|value| value.parse::<i64>().ok())
+        .filter(|value| *value >= 0)
+        .unwrap_or(5)
+}
+
+/// Rolling window for the per-IP cap. `TRIAL_IP_WINDOW_DAYS`, default 30.
+fn trial_ip_window_days() -> i64 {
+    env::var("TRIAL_IP_WINDOW_DAYS")
+        .ok()
+        .and_then(|value| value.parse::<i64>().ok())
+        .filter(|value| *value > 0)
         .unwrap_or(30)
+}
+
+/// Salted SHA-256 of a client IP, for the per-IP trial cap. Salted because raw
+/// IPs are low-entropy and enumerable — an unsalted hash is trivially reversed.
+/// The salt need not be secret-grade (this gates trials, not auth); we reuse
+/// `INTERNAL_SYNC_SECRET` when present so no new secret is required, with a
+/// stable fallback so the cap still functions if it's unset. Returns `None` for
+/// a blank IP so callers fail open.
+fn hash_client_ip(ip: &str) -> Option<String> {
+    let ip = ip.trim();
+    if ip.is_empty() {
+        return None;
+    }
+    let salt = env::var("TRIAL_IP_HASH_SALT")
+        .or_else(|_| env::var("INTERNAL_SYNC_SECRET"))
+        .unwrap_or_else(|_| "epochalquant-trial-ip-salt".to_string());
+    let mut hasher = Sha256::new();
+    hasher.update(salt.as_bytes());
+    hasher.update(b"|");
+    hasher.update(ip.as_bytes());
+    Some(hex::encode(hasher.finalize()))
 }
 
 fn normalize_tier(value: &str) -> String {
@@ -3875,4 +4424,37 @@ fn normalize_tier(value: &str) -> String {
         first.to_ascii_uppercase(),
         chars.as_str().to_ascii_lowercase()
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A source that gets an expiry stamped but never swept grants a paid tier
+    /// forever — the exact defect that let free trials run permanently. Both
+    /// sides now read `EXPIRING_SUBSCRIPTION_SOURCES`, so this pins the contract.
+    #[test]
+    fn every_expiring_source_is_recognized_by_the_stamp() {
+        for source in EXPIRING_SUBSCRIPTION_SOURCES {
+            assert!(
+                is_expiring_source(source),
+                "{source} is swept for expiry but would never be stamped with one"
+            );
+        }
+    }
+
+    /// Recurring card MoRs are kept alive by webhooks. Stamping a hard expiry on
+    /// them would downgrade paying customers mid-subscription.
+    #[test]
+    fn recurring_card_mors_never_expire_locally() {
+        for source in ["stripe", "paddle", "fastspring"] {
+            assert!(!is_expiring_source(source), "{source} must not expire locally");
+        }
+    }
+
+    #[test]
+    fn free_trial_expires_locally_and_is_case_insensitive() {
+        assert!(is_expiring_source(TRIAL_SUBSCRIPTION_SOURCE));
+        assert!(is_expiring_source("TRIAL"));
+    }
 }

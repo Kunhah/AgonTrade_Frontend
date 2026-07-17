@@ -650,6 +650,8 @@ pub fn FundManagerPage(lang: Language) -> Element {
                                         let is_active = a.status == "active";
                                         let is_revoked = a.status == "revoked";
                                         let consented = a.consent_granted_at.is_some();
+                                        let fund_for_links = selected.read().clone().unwrap_or_default();
+                                        let aid_stmt = a.managed_account_id.clone();
                                         let alloc = a.allocation_target_usd.clone().unwrap_or_default();
                                         let alloc_shown = if alloc.is_empty() || alloc == "0" {
                                             "—".to_string()
@@ -681,6 +683,22 @@ pub fn FundManagerPage(lang: Language) -> Element {
                                                             onclick: move |_| rev(aid_rev.clone()),
                                                             { t(lang, "fund_manager.revoke") }
                                                         }
+                                                    }
+                                                    // Investor statement: printable HTML + CSV ledger,
+                                                    // fee accrual and platform-ladder preview included.
+                                                    a {
+                                                        class: "fund-btn",
+                                                        style: "padding:0.35rem 0.7rem; font-size:0.8rem; margin-left:0.4rem; text-decoration:none;",
+                                                        href: "/api/funds/{fund_for_links}/accounts/{aid_stmt}/statement?format=html",
+                                                        target: "_blank",
+                                                        "Statement"
+                                                    }
+                                                    a {
+                                                        class: "fund-btn",
+                                                        style: "padding:0.35rem 0.7rem; font-size:0.8rem; margin-left:0.4rem; text-decoration:none;",
+                                                        href: "/api/funds/{fund_for_links}/accounts/{aid_stmt}/statement?format=csv",
+                                                        target: "_blank",
+                                                        "CSV"
                                                     }
                                                 }
                                             }

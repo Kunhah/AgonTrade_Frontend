@@ -6,7 +6,7 @@ use axum::{
     response::IntoResponse,
     Extension,
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, Utc};
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -46,8 +46,19 @@ pub struct NotificationPreferences {
     pub incident_notifications: bool,
     pub support_notifications: bool,
     pub bot_alert_notifications: bool,
+    /// Bot lifecycle events (started / stopped / warmup complete / error).
+    pub bot_lifecycle_notifications: bool,
+    /// Realized-equity drawdown warnings.
+    pub drawdown_notifications: bool,
+    /// Master toggle for user-defined price-alert deliveries.
+    pub price_alert_notifications: bool,
     pub pnl_gain_threshold_pct: Option<f64>,
     pub pnl_loss_threshold_pct: Option<f64>,
+    /// Peak-to-trough realized-PnL drawdown (percent) that triggers a warning.
+    /// `None` falls back to `DEFAULT_DRAWDOWN_THRESHOLD_PCT`.
+    pub drawdown_threshold_pct: Option<f64>,
+    /// Scheduled performance report cadence: `off` | `daily` | `weekly`.
+    pub report_frequency: String,
     pub updated_at: DateTime<Utc>,
 }
 
@@ -63,8 +74,13 @@ pub struct UpdateNotificationPreferencesRequest {
     pub incident_notifications: Option<bool>,
     pub support_notifications: Option<bool>,
     pub bot_alert_notifications: Option<bool>,
+    pub bot_lifecycle_notifications: Option<bool>,
+    pub drawdown_notifications: Option<bool>,
+    pub price_alert_notifications: Option<bool>,
     pub pnl_gain_threshold_pct: Option<f64>,
     pub pnl_loss_threshold_pct: Option<f64>,
+    pub drawdown_threshold_pct: Option<f64>,
+    pub report_frequency: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -201,6 +217,27 @@ struct NotificationEvent {
     metadata: Value,
 }
 
+#[derive(Debug, Clone, Serialize)]
+pub struct PriceAlert {
+    pub id: Uuid,
+    pub symbol: String,
+    pub direction: String,
+    pub target_price: f64,
+    pub note: Option<String>,
+    pub active: bool,
+    pub created_at: DateTime<Utc>,
+    pub triggered_at: Option<DateTime<Utc>>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CreatePriceAlertRequest {
+    pub symbol: String,
+    /// `above` or `below`.
+    pub direction: String,
+    pub target_price: f64,
+    pub note: Option<String>,
+}
+
 impl NotificationService {
     pub async fn new_from_env() -> Result<Self, NotificationError> {
         dotenvy::dotenv().ok();
@@ -238,7 +275,9 @@ impl NotificationService {
             SELECT email_enabled, telegram_enabled, telegram_chat_id,
                    discord_enabled, discord_webhook_url, trial_notifications,
                    upgrade_notifications, incident_notifications, support_notifications,
-                   bot_alert_notifications, pnl_gain_threshold_pct, pnl_loss_threshold_pct, updated_at
+                   bot_alert_notifications, bot_lifecycle_notifications, drawdown_notifications,
+                   price_alert_notifications, pnl_gain_threshold_pct, pnl_loss_threshold_pct,
+                   drawdown_threshold_pct, report_frequency, updated_at
             FROM notification_preferences
             WHERE user_id = $1
             "#,
@@ -273,6 +312,14 @@ impl NotificationService {
             .pnl_loss_threshold_pct
             .or(current.pnl_loss_threshold_pct)
             .filter(|value| value.is_finite() && *value >= 0.0);
+        let next_drawdown_threshold = patch
+            .drawdown_threshold_pct
+            .or(current.drawdown_threshold_pct)
+            .filter(|value| value.is_finite() && *value > 0.0);
+        let report_frequency = patch
+            .report_frequency
+            .map(|value| normalize_report_frequency(&value))
+            .unwrap_or(current.report_frequency.clone());
 
         sqlx::query(
             r#"
@@ -287,10 +334,15 @@ impl NotificationService {
                 incident_notifications = $8,
                 support_notifications = $9,
                 bot_alert_notifications = $10,
-                pnl_gain_threshold_pct = $11,
-                pnl_loss_threshold_pct = $12,
+                bot_lifecycle_notifications = $11,
+                drawdown_notifications = $12,
+                price_alert_notifications = $13,
+                pnl_gain_threshold_pct = $14,
+                pnl_loss_threshold_pct = $15,
+                drawdown_threshold_pct = $16,
+                report_frequency = $17,
                 updated_at = NOW()
-            WHERE user_id = $13
+            WHERE user_id = $18
             "#,
         )
         .bind(patch.email_enabled.unwrap_or(current.email_enabled))
@@ -323,8 +375,25 @@ impl NotificationService {
                 .bot_alert_notifications
                 .unwrap_or(current.bot_alert_notifications),
         )
+        .bind(
+            patch
+                .bot_lifecycle_notifications
+                .unwrap_or(current.bot_lifecycle_notifications),
+        )
+        .bind(
+            patch
+                .drawdown_notifications
+                .unwrap_or(current.drawdown_notifications),
+        )
+        .bind(
+            patch
+                .price_alert_notifications
+                .unwrap_or(current.price_alert_notifications),
+        )
         .bind(next_gain_threshold)
         .bind(next_loss_threshold)
+        .bind(next_drawdown_threshold)
+        .bind(report_frequency)
         .bind(user_id)
         .execute(&self.pool)
         .await
@@ -1347,7 +1416,10 @@ impl NotificationService {
                    p.discord_enabled, p.discord_webhook_url, p.trial_notifications,
                    p.upgrade_notifications, p.incident_notifications,
                    p.support_notifications, p.bot_alert_notifications,
-                   p.pnl_gain_threshold_pct, p.pnl_loss_threshold_pct, p.updated_at
+                   p.bot_lifecycle_notifications, p.drawdown_notifications,
+                   p.price_alert_notifications,
+                   p.pnl_gain_threshold_pct, p.pnl_loss_threshold_pct,
+                   p.drawdown_threshold_pct, p.report_frequency, p.updated_at
             FROM users u
             JOIN notification_preferences p ON p.user_id = u.id
             WHERE u.is_active = TRUE
@@ -1404,7 +1476,7 @@ impl NotificationService {
     ) -> Result<(), NotificationError> {
         let event = NotificationEvent {
             event_type: format!("bot_stopped:{bot_id}:{}", Utc::now().timestamp_millis()),
-            category: "bot_alert".to_string(),
+            category: "bot_lifecycle".to_string(),
             severity: "info".to_string(),
             title: match bot_name {
                 Some(name) if !name.is_empty() => format!("Bot stopped: {name}"),
@@ -1422,6 +1494,566 @@ impl NotificationService {
         };
         self.notify_user_by_id(user_id, None, &event, email_service)
             .await
+    }
+
+    pub async fn notify_bot_started(
+        &self,
+        user_id: Uuid,
+        bot_id: Uuid,
+        bot_name: Option<&str>,
+        symbol: Option<&str>,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let event = NotificationEvent {
+            event_type: format!("bot_started:{bot_id}:{}", Utc::now().timestamp_millis()),
+            category: "bot_lifecycle".to_string(),
+            severity: "success".to_string(),
+            title: match bot_name {
+                Some(name) if !name.is_empty() => format!("Bot started: {name}"),
+                _ => "Bot started".to_string(),
+            },
+            message: match (bot_name, symbol) {
+                (Some(name), Some(sym)) if !name.is_empty() => {
+                    format!("{name} is now live and monitoring {sym}.")
+                }
+                (_, Some(sym)) => format!("A bot is now live and monitoring {sym}."),
+                _ => "A bot is now live.".to_string(),
+            },
+            action_url: Some("/en-us/dashboard".to_string()),
+            metadata: json!({ "bot_id": bot_id, "bot_name": bot_name, "symbol": symbol }),
+        };
+        self.notify_user_by_id(user_id, None, &event, email_service)
+            .await
+    }
+
+    // ----------------------------------------------------------------------
+    // Price alerts (user-defined "notify me when SYMBOL crosses PRICE")
+    // ----------------------------------------------------------------------
+
+    pub async fn list_price_alerts(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Vec<PriceAlert>, NotificationError> {
+        let rows = sqlx::query(
+            r#"
+            SELECT id, symbol, direction, target_price, note, active, created_at, triggered_at
+            FROM price_alerts
+            WHERE user_id = $1
+            ORDER BY active DESC, created_at DESC
+            LIMIT 200
+            "#,
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        Ok(rows.into_iter().map(map_price_alert_row).collect())
+    }
+
+    pub async fn create_price_alert(
+        &self,
+        user_id: Uuid,
+        req: CreatePriceAlertRequest,
+    ) -> Result<PriceAlert, NotificationError> {
+        let symbol = normalize_symbol(&req.symbol);
+        if symbol.is_empty() {
+            return Err(NotificationError::Validation(
+                "A trading symbol (e.g. BTCUSDT) is required".into(),
+            ));
+        }
+        let direction = match req.direction.trim().to_ascii_lowercase().as_str() {
+            "above" | "up" | ">" | ">=" => "above".to_string(),
+            "below" | "down" | "<" | "<=" => "below".to_string(),
+            other => {
+                return Err(NotificationError::Validation(format!(
+                    "Direction must be 'above' or 'below', got '{other}'"
+                )))
+            }
+        };
+        if !req.target_price.is_finite() || req.target_price <= 0.0 {
+            return Err(NotificationError::Validation(
+                "Target price must be a positive number".into(),
+            ));
+        }
+        // Cap how many live alerts a single user can hold so the poller stays cheap.
+        let active_count: i64 = sqlx::query_scalar(
+            "SELECT COUNT(*) FROM price_alerts WHERE user_id = $1 AND active",
+        )
+        .bind(user_id)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        if active_count >= 50 {
+            return Err(NotificationError::Validation(
+                "You already have the maximum of 50 active price alerts".into(),
+            ));
+        }
+        let note = normalize_optional_string(req.note);
+        let id = Uuid::new_v4();
+        let row = sqlx::query(
+            r#"
+            INSERT INTO price_alerts (id, user_id, symbol, direction, target_price, note)
+            VALUES ($1, $2, $3, $4, $5, $6)
+            RETURNING id, symbol, direction, target_price, note, active, created_at, triggered_at
+            "#,
+        )
+        .bind(id)
+        .bind(user_id)
+        .bind(&symbol)
+        .bind(&direction)
+        .bind(req.target_price)
+        .bind(note)
+        .fetch_one(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        Ok(map_price_alert_row(row))
+    }
+
+    pub async fn delete_price_alert(
+        &self,
+        user_id: Uuid,
+        alert_id: Uuid,
+    ) -> Result<bool, NotificationError> {
+        let result = sqlx::query("DELETE FROM price_alerts WHERE id = $1 AND user_id = $2")
+            .bind(alert_id)
+            .bind(user_id)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| NotificationError::Database(e.to_string()))?;
+        Ok(result.rows_affected() > 0)
+    }
+
+    /// Poll spot prices and fire any active alert whose target was crossed.
+    /// Firing flips the row to `active = FALSE` (records `triggered_at`), which is
+    /// the dedup guard — a one-shot alert.
+    pub async fn run_price_alert_worker(self: Arc<Self>, email_service: Arc<EmailService>) {
+        loop {
+            if let Err(err) = self.dispatch_price_alerts(email_service.as_ref()).await {
+                tracing::warn!("price alert worker failed: {}", err);
+            }
+            sleep(Duration::from_secs(60)).await;
+        }
+    }
+
+    async fn dispatch_price_alerts(
+        &self,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let symbols: Vec<String> = sqlx::query_scalar(
+            "SELECT DISTINCT symbol FROM price_alerts WHERE active",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+        if symbols.is_empty() {
+            return Ok(());
+        }
+        let prices = self.fetch_spot_prices().await?;
+
+        let rows = sqlx::query(
+            r#"
+            SELECT id, user_id, symbol, direction, target_price, note
+            FROM price_alerts
+            WHERE active
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+        for row in rows {
+            let symbol: String = row.try_get("symbol").map_err(db_err)?;
+            let Some(&price) = prices.get(&symbol) else {
+                continue;
+            };
+            let direction: String = row.try_get("direction").map_err(db_err)?;
+            let target: f64 = row.try_get("target_price").map_err(db_err)?;
+            let crossed = match direction.as_str() {
+                "above" => price >= target,
+                "below" => price <= target,
+                _ => false,
+            };
+            if !crossed {
+                continue;
+            }
+            let id: Uuid = row.try_get("id").map_err(db_err)?;
+            // Atomically claim the alert; if another worker already fired it the
+            // update affects zero rows and we skip the duplicate notification.
+            let claimed = sqlx::query(
+                "UPDATE price_alerts SET active = FALSE, triggered_at = NOW() WHERE id = $1 AND active",
+            )
+            .bind(id)
+            .execute(&self.pool)
+            .await
+            .map_err(|e| NotificationError::Database(e.to_string()))?;
+            if claimed.rows_affected() == 0 {
+                continue;
+            }
+            let user_id: Uuid = row.try_get("user_id").map_err(db_err)?;
+            let note: Option<String> = row.try_get("note").ok();
+            let arrow = if direction == "above" { "≥" } else { "≤" };
+            let note_suffix = note
+                .as_deref()
+                .filter(|n| !n.trim().is_empty())
+                .map(|n| format!(" Note: {n}"))
+                .unwrap_or_default();
+            let event = NotificationEvent {
+                event_type: format!("price_alert:{id}"),
+                category: "price_alert".to_string(),
+                severity: "info".to_string(),
+                title: format!("Price alert: {symbol} {arrow} {target}"),
+                message: format!(
+                    "{symbol} is now {price} (your {direction} target was {target}).{note_suffix}"
+                ),
+                action_url: Some("/en-us/dashboard".to_string()),
+                metadata: json!({
+                    "symbol": symbol,
+                    "direction": direction,
+                    "target_price": target,
+                    "price": price,
+                    "alert_id": id,
+                }),
+            };
+            if let Err(err) = self
+                .notify_user_by_id(user_id, None, &event, email_service)
+                .await
+            {
+                tracing::warn!("price alert delivery failed for {user_id}: {err}");
+            }
+        }
+        Ok(())
+    }
+
+    /// Fetch the full Binance spot price book as `symbol -> price`.
+    async fn fetch_spot_prices(&self) -> Result<std::collections::HashMap<String, f64>, NotificationError> {
+        let base = env::var("PRICE_FEED_BASE_URL")
+            .unwrap_or_else(|_| "https://api.binance.com".to_string());
+        let response = self
+            .client
+            .get(format!("{base}/api/v3/ticker/price"))
+            .timeout(Duration::from_secs(15))
+            .send()
+            .await
+            .map_err(|e| NotificationError::Delivery(e.to_string()))?;
+        if !response.status().is_success() {
+            return Err(NotificationError::Delivery(format!(
+                "price feed returned {}",
+                response.status()
+            )));
+        }
+        let tickers: Vec<Value> = response
+            .json()
+            .await
+            .map_err(|e| NotificationError::Delivery(e.to_string()))?;
+        let mut map = std::collections::HashMap::with_capacity(tickers.len());
+        for ticker in tickers {
+            if let (Some(symbol), Some(price)) = (
+                ticker.get("symbol").and_then(|v| v.as_str()),
+                ticker.get("price").and_then(parse_decimalish),
+            ) {
+                map.insert(symbol.to_string(), price);
+            }
+        }
+        Ok(map)
+    }
+
+    // ----------------------------------------------------------------------
+    // Scheduled performance reports (daily / weekly account digests)
+    // ----------------------------------------------------------------------
+
+    pub async fn run_report_worker(self: Arc<Self>, email_service: Arc<EmailService>) {
+        loop {
+            if let Err(err) = self.dispatch_scheduled_reports(email_service.as_ref()).await {
+                tracing::warn!("report worker failed: {}", err);
+            }
+            sleep(Duration::from_secs(60 * 30)).await;
+        }
+    }
+
+    async fn dispatch_scheduled_reports(
+        &self,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        let now = Utc::now();
+        let daily_bucket = now.format("%Y-%m-%d").to_string();
+        let weekly_bucket = now.format("%G-W%V").to_string();
+
+        let rows = sqlx::query(
+            "SELECT user_id, report_frequency FROM notification_preferences WHERE report_frequency IN ('daily','weekly')",
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+        for row in rows {
+            let user_id: Uuid = row.try_get("user_id").map_err(db_err)?;
+            let frequency: String = row.try_get("report_frequency").map_err(db_err)?;
+            let (window_days, bucket, label) = match frequency.as_str() {
+                "weekly" => {
+                    // Weekly reports go out once, on Mondays.
+                    if now.weekday() != chrono::Weekday::Mon {
+                        continue;
+                    }
+                    (7i64, format!("report_weekly:{weekly_bucket}"), "Weekly")
+                }
+                _ => (1i64, format!("report_daily:{daily_bucket}"), "Daily"),
+            };
+            if self.has_event_delivery(user_id, &bucket).await? {
+                continue;
+            }
+            let Some(target) = self.lookup_target_by_id(user_id).await? else {
+                continue;
+            };
+            let summary = self.build_performance_summary(user_id, window_days).await?;
+            let event = NotificationEvent {
+                event_type: bucket,
+                category: "report".to_string(),
+                severity: "info".to_string(),
+                title: format!("{label} performance report"),
+                message: summary,
+                action_url: Some("/en-us/analytics".to_string()),
+                metadata: json!({ "kind": "scheduled_report", "frequency": frequency }),
+            };
+            if let Err(err) = self.notify_target(target, None, &event, email_service).await {
+                tracing::warn!("scheduled report delivery failed for {user_id}: {err}");
+            }
+        }
+        Ok(())
+    }
+
+    /// Compose a plain-text performance digest for a user over the trailing
+    /// `window_days`, aggregated from the shared `audit_events` trade ledger and
+    /// `order_lifecycle_events`. Tokenless — reads only backend-owned tables.
+    async fn build_performance_summary(
+        &self,
+        user_id: Uuid,
+        window_days: i64,
+    ) -> Result<String, NotificationError> {
+        let rows = sqlx::query(
+            r#"
+            SELECT metadata
+            FROM audit_events
+            WHERE user_id = $1
+              AND action = 'trade.sell'
+              AND created_at >= NOW() - ($2 || ' days')::interval
+            "#,
+        )
+        .bind(user_id)
+        .bind(window_days.to_string())
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+        let mut trades = 0i64;
+        let mut wins = 0i64;
+        let mut losses = 0i64;
+        let mut net_pnl = 0.0f64;
+        let mut best: Option<(String, f64)> = None;
+        let mut worst: Option<(String, f64)> = None;
+        for row in rows {
+            let metadata: Value = row.try_get("metadata").unwrap_or_else(|_| json!({}));
+            let pnl = metadata
+                .get("net_profit_loss")
+                .and_then(parse_decimalish)
+                .unwrap_or(0.0);
+            let symbol = metadata
+                .get("symbol")
+                .and_then(|v| v.as_str())
+                .unwrap_or("--")
+                .to_string();
+            trades += 1;
+            net_pnl += pnl;
+            if pnl > 0.0 {
+                wins += 1;
+            } else if pnl < 0.0 {
+                losses += 1;
+            }
+            if best.as_ref().map(|(_, v)| pnl > *v).unwrap_or(true) {
+                best = Some((symbol.clone(), pnl));
+            }
+            if worst.as_ref().map(|(_, v)| pnl < *v).unwrap_or(true) {
+                worst = Some((symbol, pnl));
+            }
+        }
+
+        let failed: i64 = sqlx::query_scalar(
+            r#"
+            SELECT COUNT(*)
+            FROM order_lifecycle_events
+            WHERE user_id = $1
+              AND status IN ('rejected','failed','cancelled','expired')
+              AND created_at >= NOW() - ($2 || ' days')::interval
+            "#,
+        )
+        .bind(user_id)
+        .bind(window_days.to_string())
+        .fetch_one(&self.pool)
+        .await
+        .unwrap_or(0);
+
+        let win_rate = if trades > 0 {
+            (wins as f64 / trades as f64) * 100.0
+        } else {
+            0.0
+        };
+        let period = if window_days <= 1 {
+            "last 24 hours".to_string()
+        } else {
+            format!("last {window_days} days")
+        };
+        if trades == 0 && failed == 0 {
+            return Ok(format!(
+                "No closed trades in the {period}. Your bots may be waiting for a signal — open the workspace to review their status."
+            ));
+        }
+        let mut out = format!(
+            "Your account over the {period}:\n\n• Closed trades: {trades} (win rate {win_rate:.0}%)\n• Realized P/L: {net_pnl:+.2}\n• Wins / losses: {wins} / {losses}"
+        );
+        if let Some((sym, pnl)) = best {
+            out.push_str(&format!("\n• Best trade: {sym} ({pnl:+.2})"));
+        }
+        if let Some((sym, pnl)) = worst {
+            out.push_str(&format!("\n• Worst trade: {sym} ({pnl:+.2})"));
+        }
+        if failed > 0 {
+            out.push_str(&format!("\n• Failed / rejected orders: {failed}"));
+        }
+        Ok(out)
+    }
+
+    // ----------------------------------------------------------------------
+    // Drawdown / risk warnings (realized-PnL equity curve)
+    // ----------------------------------------------------------------------
+
+    pub async fn run_drawdown_worker(self: Arc<Self>, email_service: Arc<EmailService>) {
+        loop {
+            if let Err(err) = self.dispatch_drawdown_warnings(email_service.as_ref()).await {
+                tracing::warn!("drawdown worker failed: {}", err);
+            }
+            sleep(Duration::from_secs(60 * 30)).await;
+        }
+    }
+
+    async fn dispatch_drawdown_warnings(
+        &self,
+        email_service: &EmailService,
+    ) -> Result<(), NotificationError> {
+        // Only users who traded in the trailing month can be in drawdown; scope
+        // the scan to them rather than every account.
+        let rows = sqlx::query(
+            r#"
+            SELECT DISTINCT ae.user_id
+            FROM audit_events ae
+            JOIN notification_preferences p ON p.user_id = ae.user_id
+            WHERE ae.action = 'trade.sell'
+              AND ae.created_at >= NOW() - INTERVAL '30 days'
+              AND p.drawdown_notifications
+            "#,
+        )
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+        let day_bucket = Utc::now().format("%Y-%m-%d").to_string();
+        for row in rows {
+            let user_id: Uuid = row.try_get("user_id").map_err(db_err)?;
+            let Some(target) = self.lookup_target_by_id(user_id).await? else {
+                continue;
+            };
+            let threshold = target
+                .prefs
+                .drawdown_threshold_pct
+                .filter(|v| v.is_finite() && *v > 0.0)
+                .unwrap_or(DEFAULT_DRAWDOWN_THRESHOLD_PCT);
+            let Some(dd) = self.compute_realized_drawdown(user_id).await? else {
+                continue;
+            };
+            if dd.drawdown_pct < threshold {
+                continue;
+            }
+            // One drawdown warning per user per day so a sustained slump doesn't spam.
+            let event_key = format!("drawdown_warning:{user_id}:{day_bucket}");
+            if self.has_event_delivery(user_id, &event_key).await? {
+                continue;
+            }
+            let event = NotificationEvent {
+                event_type: event_key,
+                category: "drawdown".to_string(),
+                severity: "warning".to_string(),
+                title: format!("Drawdown warning: -{:.1}%", dd.drawdown_pct),
+                message: format!(
+                    "Your realized equity is {:.1}% below its 30-day high of {:+.2} (now {:+.2}), past your {:.0}% warning threshold. Consider reviewing bot risk settings.",
+                    dd.drawdown_pct, dd.peak, dd.current, threshold
+                ),
+                action_url: Some("/en-us/analytics".to_string()),
+                metadata: json!({
+                    "drawdown_pct": dd.drawdown_pct,
+                    "peak": dd.peak,
+                    "current": dd.current,
+                    "threshold_pct": threshold,
+                }),
+            };
+            if let Err(err) = self.notify_target(target, None, &event, email_service).await {
+                tracing::warn!("drawdown warning delivery failed for {user_id}: {err}");
+            }
+        }
+        Ok(())
+    }
+
+    /// Build a cumulative realized-PnL equity curve from the trailing 30 days of
+    /// `trade.sell` events and return the current peak-to-trough drawdown.
+    /// `None` when there is no positive peak to draw down from.
+    async fn compute_realized_drawdown(
+        &self,
+        user_id: Uuid,
+    ) -> Result<Option<DrawdownSnapshot>, NotificationError> {
+        let rows = sqlx::query(
+            r#"
+            SELECT metadata
+            FROM audit_events
+            WHERE user_id = $1
+              AND action = 'trade.sell'
+              AND created_at >= NOW() - INTERVAL '30 days'
+            ORDER BY created_at ASC
+            "#,
+        )
+        .bind(user_id)
+        .fetch_all(&self.pool)
+        .await
+        .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+        let mut equity = 0.0f64;
+        let mut peak = 0.0f64;
+        let mut max_dd_pct = 0.0f64;
+        let mut peak_at_max = 0.0f64;
+        let mut current_dd_pct = 0.0f64;
+        for row in rows {
+            let metadata: Value = row.try_get("metadata").unwrap_or_else(|_| json!({}));
+            let pnl = metadata
+                .get("net_profit_loss")
+                .and_then(parse_decimalish)
+                .unwrap_or(0.0);
+            equity += pnl;
+            if equity > peak {
+                peak = equity;
+            }
+            if peak > 0.0 {
+                let dd = ((peak - equity) / peak) * 100.0;
+                current_dd_pct = dd;
+                if dd > max_dd_pct {
+                    max_dd_pct = dd;
+                    peak_at_max = peak;
+                }
+            }
+        }
+        if peak <= 0.0 {
+            return Ok(None);
+        }
+        Ok(Some(DrawdownSnapshot {
+            drawdown_pct: current_dd_pct,
+            peak: peak_at_max.max(peak),
+            current: equity,
+        }))
     }
 
     async fn notify_target(
@@ -1587,7 +2219,10 @@ impl NotificationService {
                    p.discord_enabled, p.discord_webhook_url, p.trial_notifications,
                    p.upgrade_notifications, p.incident_notifications,
                    p.support_notifications, p.bot_alert_notifications,
-                   p.pnl_gain_threshold_pct, p.pnl_loss_threshold_pct, p.updated_at
+                   p.bot_lifecycle_notifications, p.drawdown_notifications,
+                   p.price_alert_notifications,
+                   p.pnl_gain_threshold_pct, p.pnl_loss_threshold_pct,
+                   p.drawdown_threshold_pct, p.report_frequency, p.updated_at
             FROM users u
             JOIN notification_preferences p ON p.user_id = u.id
             WHERE u.id = $1
@@ -1709,8 +2344,15 @@ impl NotificationService {
         user_id: Uuid,
         event_type: &str,
     ) -> Result<bool, NotificationError> {
+        // Count BOTH externally-sent ('sent') and in-app ('delivered') rows.
+        // The in-app inbox row is always written with status 'delivered'; if a
+        // user has external channels off (or their email delivery failed),
+        // checking only 'sent' never sees the prior delivery and the 30-minute
+        // scheduled-report / drawdown worker re-sends every tick — up to 48
+        // duplicate in-app rows per day. Either delivery counts as "already
+        // notified for this bucket".
         let row = sqlx::query(
-            "SELECT 1 FROM notification_deliveries WHERE user_id = $1 AND event_type = $2 AND status = 'sent' LIMIT 1",
+            "SELECT 1 FROM notification_deliveries WHERE user_id = $1 AND event_type = $2 AND status IN ('sent', 'delivered') LIMIT 1",
         )
         .bind(user_id)
         .bind(event_type)
@@ -1918,6 +2560,47 @@ pub async fn incidents_handler(
         .map_err(map_notification_error)
 }
 
+pub async fn price_alerts_list_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(notification_service): Extension<Arc<NotificationService>>,
+    headers: HeaderMap,
+) -> Result<Json<Vec<PriceAlert>>, (StatusCode, String)> {
+    let identity = current_identity(&auth_service, &headers).await?;
+    notification_service
+        .list_price_alerts(identity.user_id)
+        .await
+        .map(Json)
+        .map_err(map_notification_error)
+}
+
+pub async fn price_alerts_create_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(notification_service): Extension<Arc<NotificationService>>,
+    headers: HeaderMap,
+    Json(payload): Json<CreatePriceAlertRequest>,
+) -> Result<Json<PriceAlert>, (StatusCode, String)> {
+    let identity = current_identity(&auth_service, &headers).await?;
+    notification_service
+        .create_price_alert(identity.user_id, payload)
+        .await
+        .map(Json)
+        .map_err(map_notification_error)
+}
+
+pub async fn price_alerts_delete_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(notification_service): Extension<Arc<NotificationService>>,
+    headers: HeaderMap,
+    axum::extract::Path(alert_id): axum::extract::Path<Uuid>,
+) -> Result<Json<Value>, (StatusCode, String)> {
+    let identity = current_identity(&auth_service, &headers).await?;
+    let deleted = notification_service
+        .delete_price_alert(identity.user_id, alert_id)
+        .await
+        .map_err(map_notification_error)?;
+    Ok(Json(json!({ "success": deleted })))
+}
+
 pub async fn test_handler(
     Extension(auth_service): Extension<Arc<AuthService>>,
     Extension(notification_service): Extension<Arc<NotificationService>>,
@@ -1972,8 +2655,15 @@ fn map_preferences_row(row: &sqlx::postgres::PgRow) -> NotificationPreferences {
         incident_notifications: row.try_get("incident_notifications").unwrap_or(true),
         support_notifications: row.try_get("support_notifications").unwrap_or(true),
         bot_alert_notifications: row.try_get("bot_alert_notifications").unwrap_or(true),
+        bot_lifecycle_notifications: row.try_get("bot_lifecycle_notifications").unwrap_or(true),
+        drawdown_notifications: row.try_get("drawdown_notifications").unwrap_or(true),
+        price_alert_notifications: row.try_get("price_alert_notifications").unwrap_or(true),
         pnl_gain_threshold_pct: row.try_get("pnl_gain_threshold_pct").ok(),
         pnl_loss_threshold_pct: row.try_get("pnl_loss_threshold_pct").ok(),
+        drawdown_threshold_pct: row.try_get("drawdown_threshold_pct").ok(),
+        report_frequency: row
+            .try_get::<String, _>("report_frequency")
+            .unwrap_or_else(|_| "off".to_string()),
         updated_at: row.try_get("updated_at").unwrap_or_else(|_| Utc::now()),
     }
 }
@@ -2027,6 +2717,37 @@ fn normalize_optional_string(value: Option<String>) -> Option<String> {
     })
 }
 
+/// Current peak-to-trough realized-PnL drawdown for a user.
+#[derive(Debug, Clone, Copy)]
+struct DrawdownSnapshot {
+    drawdown_pct: f64,
+    peak: f64,
+    current: f64,
+}
+
+fn map_price_alert_row(row: sqlx::postgres::PgRow) -> PriceAlert {
+    PriceAlert {
+        id: row.try_get("id").unwrap_or_else(|_| Uuid::new_v4()),
+        symbol: row.try_get("symbol").unwrap_or_default(),
+        direction: row.try_get("direction").unwrap_or_default(),
+        target_price: row.try_get("target_price").unwrap_or_default(),
+        note: row.try_get("note").ok(),
+        active: row.try_get("active").unwrap_or(false),
+        created_at: row.try_get("created_at").unwrap_or_else(|_| Utc::now()),
+        triggered_at: row.try_get("triggered_at").ok(),
+    }
+}
+
+/// Uppercase and strip a symbol to the alnum characters an exchange pair uses
+/// (e.g. "btc/usdt" -> "BTCUSDT"). Empty result = invalid input.
+fn normalize_symbol(symbol: &str) -> String {
+    symbol
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric())
+        .collect::<String>()
+        .to_ascii_uppercase()
+}
+
 fn normalize_channels(channels: Option<Vec<String>>) -> Vec<String> {
     channels
         .unwrap_or_default()
@@ -2046,9 +2767,29 @@ fn category_enabled(prefs: &NotificationPreferences, category: &str) -> bool {
         "upgrade" => prefs.upgrade_notifications,
         "incident" => prefs.incident_notifications,
         "bot_alert" => prefs.bot_alert_notifications,
+        "bot_lifecycle" => prefs.bot_lifecycle_notifications,
+        "drawdown" => prefs.drawdown_notifications,
+        "price_alert" => prefs.price_alert_notifications,
+        // Scheduled reports are opt-in via `report_frequency`; the worker only
+        // dispatches to subscribed users, so channel delivery is never blocked
+        // here. `security` piggy-backs on the general support toggle.
+        "report" => true,
         _ => prefs.support_notifications,
     }
 }
+
+/// Sanitize a requested report cadence to a known value. Unknown / empty inputs
+/// collapse to `off` so a bad string can never leave a user silently subscribed.
+fn normalize_report_frequency(value: &str) -> String {
+    match value.trim().to_ascii_lowercase().as_str() {
+        "daily" => "daily".to_string(),
+        "weekly" => "weekly".to_string(),
+        _ => "off".to_string(),
+    }
+}
+
+/// Default realized-PnL drawdown (percent) warned on when a user hasn't set one.
+const DEFAULT_DRAWDOWN_THRESHOLD_PCT: f64 = 20.0;
 
 fn trial_nudge_day(elapsed_days: i64) -> Option<TrialEmailDay> {
     match elapsed_days {
@@ -2138,6 +2879,43 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), NotificationError> {
     for statement in [
         "ALTER TABLE notification_preferences ADD COLUMN IF NOT EXISTS pnl_gain_threshold_pct DOUBLE PRECISION",
         "ALTER TABLE notification_preferences ADD COLUMN IF NOT EXISTS pnl_loss_threshold_pct DOUBLE PRECISION",
+        "ALTER TABLE notification_preferences ADD COLUMN IF NOT EXISTS bot_lifecycle_notifications BOOLEAN NOT NULL DEFAULT TRUE",
+        "ALTER TABLE notification_preferences ADD COLUMN IF NOT EXISTS drawdown_notifications BOOLEAN NOT NULL DEFAULT TRUE",
+        "ALTER TABLE notification_preferences ADD COLUMN IF NOT EXISTS price_alert_notifications BOOLEAN NOT NULL DEFAULT TRUE",
+        "ALTER TABLE notification_preferences ADD COLUMN IF NOT EXISTS drawdown_threshold_pct DOUBLE PRECISION",
+        "ALTER TABLE notification_preferences ADD COLUMN IF NOT EXISTS report_frequency TEXT NOT NULL DEFAULT 'off'",
+    ] {
+        sqlx::query(statement)
+            .execute(pool)
+            .await
+            .map_err(|e| NotificationError::Database(e.to_string()))?;
+    }
+
+    // User-defined price alerts. `active = TRUE` alerts are polled by
+    // `run_price_alert_worker`; on a cross the row flips to `active = FALSE` with
+    // `triggered_at` set, which both records the fire and prevents re-alerting.
+    sqlx::query(
+        r#"
+        CREATE TABLE IF NOT EXISTS price_alerts (
+            id UUID PRIMARY KEY,
+            user_id UUID NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+            symbol TEXT NOT NULL,
+            direction TEXT NOT NULL,
+            target_price DOUBLE PRECISION NOT NULL,
+            note TEXT,
+            active BOOLEAN NOT NULL DEFAULT TRUE,
+            created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+            triggered_at TIMESTAMPTZ
+        )
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| NotificationError::Database(e.to_string()))?;
+
+    for statement in [
+        "CREATE INDEX IF NOT EXISTS price_alerts_active_symbol_idx ON price_alerts(symbol) WHERE active",
+        "CREATE INDEX IF NOT EXISTS price_alerts_user_idx ON price_alerts(user_id, created_at DESC)",
     ] {
         sqlx::query(statement)
             .execute(pool)

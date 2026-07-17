@@ -31,6 +31,8 @@ pub mod backtest;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod blog;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod news;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod freebies;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod affiliate;

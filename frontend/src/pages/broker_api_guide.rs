@@ -17,6 +17,7 @@ enum BrokerKind {
     KuCoin,
     Mexc,
     Bitget,
+    BloFin,
     CoinEx,
     Onchain,
 }
@@ -34,6 +35,7 @@ impl BrokerKind {
             Self::KuCoin => "kucoin",
             Self::Mexc => "mexc",
             Self::Bitget => "bitget",
+            Self::BloFin => "blofin",
             Self::CoinEx => "coinex",
             Self::Onchain => "onchain",
         }
@@ -51,6 +53,7 @@ impl BrokerKind {
             Self::KuCoin => "🟢",
             Self::Mexc => "🔷",
             Self::Bitget => "🌀",
+            Self::BloFin => "🔺",
             Self::CoinEx => "💠",
             Self::Onchain => "⛓",
         }
@@ -419,6 +422,21 @@ const BROKERS: &[Broker] = &[
             Step { title_key: "broker_api.bitget.step3.title", body_key: "broker_api.bitget.step3.body" },
             Step { title_key: "broker_api.bitget.step4.title", body_key: "broker_api.bitget.step4.body" },
             Step { title_key: "broker_api.bitget.step5.title", body_key: "broker_api.bitget.step5.body" },
+        ],
+    },
+    Broker {
+        kind: BrokerKind::BloFin,
+        label: "BloFin",
+        section_title_key: "broker_api.blofin.section_title",
+        summary_key: "broker_api.blofin.summary",
+        needs: &[Need::Lit("API Key"), Need::Lit("Secret Key"), Need::Lit("Passphrase")],
+        docs_url: "https://blofin.com/account/apis",
+        steps: &[
+            Step { title_key: "broker_api.blofin.step1.title", body_key: "broker_api.blofin.step1.body" },
+            Step { title_key: "broker_api.blofin.step2.title", body_key: "broker_api.blofin.step2.body" },
+            Step { title_key: "broker_api.blofin.step3.title", body_key: "broker_api.blofin.step3.body" },
+            Step { title_key: "broker_api.blofin.step4.title", body_key: "broker_api.blofin.step4.body" },
+            Step { title_key: "broker_api.blofin.step5.title", body_key: "broker_api.blofin.step5.body" },
         ],
     },
     Broker {
