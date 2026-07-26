@@ -88,6 +88,7 @@ mod notification_service;
 mod oauth;
 mod passwords;
 mod payouts;
+mod paypal_payouts;
 mod reseller;
 mod billing_provider;
 mod paddle_payment;
@@ -129,7 +130,8 @@ use crypto_payment::CryptoPaymentService;
 use email_service::EmailService;
 use marketplace::MarketplaceService;
 use notification_service::NotificationService;
-use payouts::{PayoutStatus, PayoutsService, PrincipalType, WithdrawRequestPayload};
+use payouts::{PayoutMethod, PayoutStatus, PayoutsService, PrincipalType, WithdrawRequestPayload};
+use paypal_payouts::PayPalPayoutsService;
 use reseller::ResellerService;
 use stripe_payment::StripeService;
 use wallet_service::{WalletError, WalletService};
@@ -750,6 +752,14 @@ async fn main() {
             .expect("Failed to init payouts service"),
     );
     println!("📦 PayoutsService initialized with Postgres database");
+    // Fiat payout rail. Dormant (None) unless PAYPAL_CLIENT_ID/PAYPAL_SECRET are
+    // set — the `paypal` payout method is only offered when this is configured.
+    let paypal_payouts_service = Arc::new(PayPalPayoutsService::from_env());
+    if paypal_payouts_service.is_some() {
+        println!("📦 PayPalPayoutsService initialized (fiat payout rail enabled)");
+    } else {
+        println!("ℹ️  PayPalPayoutsService dormant (PAYPAL_CLIENT_ID/PAYPAL_SECRET unset)");
+    }
     let marketplace_service = Arc::new(
         MarketplaceService::new_from_env()
             .await
@@ -853,6 +863,9 @@ async fn main() {
     let web_dist_js = format!("{}/epochalquant_frontend.js", web_dist_dir);
     let web_dist_wasm = format!("{}/epochalquant_frontend_bg.wasm", web_dist_dir);
     let web_dist_snippets = format!("{}/snippets", web_dist_dir);
+    // dx `--wasm-split` emits the content-hashed main glue/wasm + per-route chunks under
+    // `web-dist/assets/`. Empty/absent in the wasm-pack monolith build (nothing references it).
+    let web_dist_assets = format!("{}/assets", web_dist_dir);
     let images_dir = std::env::var("IMAGES_DIR")
         .unwrap_or_else(|_| concat!(env!("CARGO_MANIFEST_DIR"), "/../images").to_string());
     let static_dir = std::env::var("STATIC_DIR")
@@ -911,6 +924,24 @@ async fn main() {
                 .precompressed_br()
                 .precompressed_gzip(),
         );
+    // The prerendered SSG HTML previously went out with NO Cache-Control at all, so browsers
+    // fell back to *heuristic* caching (roughly 10% of the document's age, with no
+    // revalidation). On a build that has been live a week that silently pins the HTML for
+    // ~17 hours — which means a user can hold an HTML whose `?v=` points at the previous
+    // deploy's bundle while the server serves the new one. That is precisely the stale
+    // JS/WASM pairing that produces `__wasm_bindgen_func_elem_NNN is not a function`.
+    //
+    // `no-cache` still STORES the response; it just forces revalidation, so the normal case
+    // is a cheap 304 and the bytes are only re-sent when the HTML actually changed. It also
+    // makes the document safe to put behind an aggressive CDN rule, since the edge will
+    // revalidate rather than serve a frozen copy.
+    let html_cache = SetResponseHeaderLayer::if_not_present(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("no-cache"),
+    );
+    let frontend_dir = tower::ServiceBuilder::new()
+        .layer(html_cache)
+        .service(frontend_dir);
     // Assets currently use stable filenames; disable storage caching to avoid stale JS/WASM
     // mismatches after deploys (common cause of "header only" hydration failures).
     // Frontend bundle URLs are cache-busted via ?v=BOOTSTRAP_VERSION (see static/bootstrap.js),
@@ -920,9 +951,14 @@ async fn main() {
         header::CACHE_CONTROL,
         HeaderValue::from_static("public, max-age=31536000, immutable"),
     );
+    // Snippet paths embed a wasm-bindgen content hash in the directory name
+    // (`snippets/dioxus-web-afdd4c4e5aff9d11/...`), so a given URL's bytes never change and a
+    // rebuild produces new URLs. `no-store` here was re-downloading ~5 KB br on EVERY page
+    // load, and — because the glue imports these statically — doing it on the critical path
+    // between "glue downloaded" and "glue can evaluate". They are safe to cache forever.
     let snippets_cache = SetResponseHeaderLayer::if_not_present(
         header::CACHE_CONTROL,
-        HeaderValue::from_static("no-store, max-age=0"),
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
     );
     let frontend_assets = Router::new()
         .route_service(
@@ -948,6 +984,25 @@ async fn main() {
                 )
                 .layer(snippets_cache),
         );
+    // dx split-build assets (`/assets/...`): the main glue/wasm and every route chunk are
+    // content-hashed, so their bodies never change under a given URL — cache them `immutable`
+    // forever. Without this they'd fall through to the generic `frontend_dir` fallback, which
+    // sets no `Cache-Control`, so the browser/CDN would re-validate every chunk on repeat
+    // visits and undercut the whole point of splitting. Precompressed `.br`/`.gz` siblings are
+    // emitted by the Dockerfile's brotli/gzip pass (its `find` already recurses into `assets/`).
+    // In the wasm-pack build the dir doesn't exist, so this nest simply never matches.
+    let split_assets_cache = SetResponseHeaderLayer::if_not_present(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=31536000, immutable"),
+    );
+    let split_assets = Router::new()
+        .nest_service(
+            "/assets",
+            ServeDir::new(&web_dist_assets)
+                .precompressed_br()
+                .precompressed_gzip(),
+        )
+        .layer(split_assets_cache);
     // The SSG emits `/static/bootstrap*.js?v=<FRONTEND_ASSET_VERSION>` URLs, so the body
     // is safe to cache aggressively — a deploy bumps the version, the URL changes, and
     // the browser refetches. `no-store` here previously forced a 19 KB+ re-download of
@@ -982,6 +1037,24 @@ async fn main() {
                 .precompressed_gzip(),
         )
         .layer(css_assets_cache);
+    // `/images/*` was the one static nest with neither precompression nor a cache policy, even
+    // though the Dockerfile's brotli pass already emits `.svg.br` siblings there and the
+    // directory also holds ~21 MB of JPEGs that were being re-fetched with no cache guidance.
+    // Images are content-stable per deploy, but unlike the hashed bundle URLs their names are
+    // not versioned, so `max-age=1d` + revalidation rather than `immutable`.
+    let image_assets_cache = SetResponseHeaderLayer::if_not_present(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("public, max-age=86400"),
+    );
+    let image_assets = Router::new()
+        .nest_service(
+            "/images",
+            ServeDir::new(&images_dir)
+                .precompressed_br()
+                .precompressed_gzip(),
+        )
+        .layer(image_assets_cache);
+
     let cors = build_cors_layer();
 
     // NOTE on tower_governor 0.8 API: `per_second(N)` is misleadingly named — it sets the
@@ -1327,6 +1400,14 @@ async fn main() {
         )
         .route("/payouts/{id}/mark-paid", post(admin_mark_paid_payout_handler))
         .route("/payouts/{id}/reject", post(admin_reject_payout_handler))
+        .route(
+            "/payouts/{id}/send-paypal",
+            post(admin_send_paypal_payout_handler),
+        )
+        .route(
+            "/payouts/{id}/sync-paypal",
+            post(admin_sync_paypal_payout_handler),
+        )
         .merge(reseller_routes::admin_routes())
         .layer(GovernorLayer::new(admin_rate_limit))
         .layer(middleware::from_fn(admin_auth_middleware));
@@ -1925,9 +2006,10 @@ async fn main() {
         .layer(GovernorLayer::new(user_api_rate_limit))
         // Static assets
         .merge(frontend_assets)
+        .merge(split_assets)
         .merge(static_assets)
         .merge(css_assets)
-        .nest_service("/images", ServeDir::new(&images_dir))
+        .merge(image_assets)
         // Serve the Dioxus frontend (index.html and assets) as the router fallback
         .fallback_service(frontend_dir)
         // Middleware and extensions
@@ -1946,6 +2028,7 @@ async fn main() {
         .layer(Extension(affiliate_service))
         .layer(Extension(reseller_service))
         .layer(Extension(payouts_service))
+        .layer(Extension(paypal_payouts_service))
         .layer(Extension(marketplace_service))
         .layer(Extension(marketing_link_service))
         .layer(Extension(notification_service))
@@ -3042,6 +3125,164 @@ async fn admin_reject_payout_handler(
         .await
         .map(Json)
         .map_err(|e| (StatusCode::BAD_REQUEST, e))
+}
+
+/// Dispatch a PayPal payout for a `paypal`-method request and move it to
+/// `processing`, storing the PayPal `payout_batch_id` as `tx_ref`. The batch
+/// settles asynchronously; confirm with `sync-paypal` (or `mark-paid`) once
+/// PayPal reports SUCCESS. Only valid for pending/approved requests.
+async fn admin_send_paypal_payout_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    Extension(paypal_service): Extension<Arc<Option<PayPalPayoutsService>>>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<payouts::PayoutRequestRecord>, (StatusCode, String)> {
+    let admin = authed_user(&auth_service, &headers).await?;
+    let Some(paypal) = paypal_service.as_ref() else {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "PayPal payouts are not configured (PAYPAL_CLIENT_ID/PAYPAL_SECRET unset)".to_string(),
+        ));
+    };
+    let record = payouts_service
+        .get_by_id(id)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Payout request not found".to_string()))?;
+    if record.method != PayoutMethod::PayPal {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Payout request is not a PayPal payout".to_string(),
+        ));
+    }
+    if !matches!(record.status, PayoutStatus::Pending | PayoutStatus::Approved) {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Only pending/approved requests can be sent".to_string(),
+        ));
+    }
+    let recipient = record
+        .destination
+        .paypal_email
+        .clone()
+        .ok_or((StatusCode::BAD_REQUEST, "Missing PayPal email".to_string()))?;
+    let note = format!("EpochalQuant {} payout", record.principal_type.as_str());
+    let dispatch = paypal
+        .send_payout(
+            &recipient,
+            record.amount_cents,
+            &record.currency,
+            &id.to_string(),
+            &note,
+        )
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+    let note = format!("PayPal batch {} ({})", dispatch.batch_id, dispatch.batch_status);
+    payouts_service
+        .transition_status(
+            id,
+            &[PayoutStatus::Pending, PayoutStatus::Approved],
+            PayoutStatus::Processing,
+            &admin.email,
+            Some(dispatch.batch_id),
+            Some(note),
+        )
+        .await
+        .map(Json)
+        .map_err(|e| (StatusCode::BAD_REQUEST, e))
+}
+
+/// Poll PayPal for the settlement status of a `processing` PayPal payout and, if
+/// PayPal reports SUCCESS, promote the request to `paid`. Terminal PayPal
+/// failures (DENIED/FAILED/RETURNED) send it back to `approved` so an admin can
+/// retry or reject. Otherwise it stays `processing`.
+async fn admin_sync_paypal_payout_handler(
+    Extension(auth_service): Extension<Arc<AuthService>>,
+    Extension(payouts_service): Extension<Arc<PayoutsService>>,
+    Extension(paypal_service): Extension<Arc<Option<PayPalPayoutsService>>>,
+    Path(id): Path<Uuid>,
+    headers: HeaderMap,
+) -> Result<Json<payouts::PayoutRequestRecord>, (StatusCode, String)> {
+    let admin = authed_user(&auth_service, &headers).await?;
+    let Some(paypal) = paypal_service.as_ref() else {
+        return Err((
+            StatusCode::SERVICE_UNAVAILABLE,
+            "PayPal payouts are not configured (PAYPAL_CLIENT_ID/PAYPAL_SECRET unset)".to_string(),
+        ));
+    };
+    let record = payouts_service
+        .get_by_id(id)
+        .await
+        .ok_or((StatusCode::NOT_FOUND, "Payout request not found".to_string()))?;
+    if record.method != PayoutMethod::PayPal {
+        return Err((
+            StatusCode::BAD_REQUEST,
+            "Payout request is not a PayPal payout".to_string(),
+        ));
+    }
+    let batch_id = record
+        .tx_ref
+        .clone()
+        .filter(|r| !r.trim().is_empty())
+        .ok_or((
+            StatusCode::BAD_REQUEST,
+            "No PayPal batch id on this request — send it first".to_string(),
+        ))?;
+    let state = paypal
+        .payout_status(&batch_id)
+        .await
+        .map_err(|e| (StatusCode::BAD_GATEWAY, e))?;
+    let effective = state
+        .item_status
+        .clone()
+        .unwrap_or_else(|| state.batch_status.clone())
+        .to_ascii_uppercase();
+    let note = format!(
+        "PayPal batch {} → batch={} item={}",
+        batch_id,
+        state.batch_status,
+        state.item_status.clone().unwrap_or_else(|| "—".to_string())
+    );
+    match effective.as_str() {
+        "SUCCESS" => payouts_service
+            .transition_status(
+                id,
+                &[PayoutStatus::Processing, PayoutStatus::Approved],
+                PayoutStatus::Paid,
+                &admin.email,
+                None,
+                Some(note),
+            )
+            .await
+            .map(Json)
+            .map_err(|e| (StatusCode::BAD_REQUEST, e)),
+        "DENIED" | "FAILED" | "RETURNED" | "BLOCKED" | "REFUNDED" | "REVERSED" => payouts_service
+            .transition_status(
+                id,
+                &[PayoutStatus::Processing],
+                PayoutStatus::Approved,
+                &admin.email,
+                None,
+                Some(format!("{note} (returned for retry/reject)")),
+            )
+            .await
+            .map(Json)
+            .map_err(|e| (StatusCode::BAD_REQUEST, e)),
+        // PENDING / PROCESSING / UNCLAIMED / ONHOLD — leave as processing, just
+        // surface the latest status in notes.
+        _ => payouts_service
+            .transition_status(
+                id,
+                &[PayoutStatus::Processing],
+                PayoutStatus::Processing,
+                &admin.email,
+                None,
+                Some(note),
+            )
+            .await
+            .map(Json)
+            .map_err(|e| (StatusCode::BAD_REQUEST, e)),
+    }
 }
 
 async fn authed_user(

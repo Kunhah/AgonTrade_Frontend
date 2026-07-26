@@ -63,6 +63,53 @@ fn find_hashed_asset(prefix: &str, suffix: &str) -> Option<String> {
         .find(|n| n.starts_with(prefix) && n.ends_with(suffix))
 }
 
+/// The wasm-bindgen snippet modules the JS glue **actually imports**, as site-absolute URLs.
+///
+/// wasm-pack emits these for dependencies that use `#[wasm_bindgen(inline_js/module)]`
+/// (dioxus-interpreter-js, dioxus-web), and the glue imports them **statically**:
+///
+///     import { RawInterpreter } from './snippets/dioxus-interpreter-js-<hash>/inline0.js';
+///
+/// so they are hard blockers between the glue arriving and the glue being able to evaluate.
+/// Emitting `modulepreload` for them collapses that extra serial round-trip into the glue's
+/// own fetch.
+///
+/// Parsed out of the glue rather than globbed off disk, deliberately: `web-dist/snippets/`
+/// accumulates directories from earlier builds (each crate is content-hashed, so a rebuild
+/// adds a new dir rather than replacing the old one). Globbing would preload every stale
+/// generation too — wasting bandwidth on modules that are never requested and drawing
+/// "preloaded but not used" warnings. Reading the glue's own import list preloads exactly
+/// what the browser will ask for, and self-corrects on every rebuild.
+///
+/// Returns empty when the glue is absent (an SSG run before the wasm build), emitting no hints.
+fn snippet_module_hrefs() -> Vec<String> {
+    let out_dir = std::env::var("SSG_OUT_DIR").unwrap_or_else(|_| "../web-dist".into());
+    let glue_path = PathBuf::from(&out_dir).join("epochalquant_frontend.js");
+    let Ok(glue) = fs::read_to_string(&glue_path) else {
+        return Vec::new();
+    };
+
+    const MARKER: &str = "./snippets/";
+    let mut hrefs = Vec::new();
+    let mut rest = glue.as_str();
+    while let Some(start) = rest.find(MARKER) {
+        let after = &rest[start + MARKER.len()..];
+        // The specifier runs to the closing quote of the import statement.
+        if let Some(end) = after.find(['\'', '"']) {
+            let spec = &after[..end];
+            if spec.ends_with(".js") && !spec.is_empty() {
+                hrefs.push(format!("/snippets/{spec}"));
+            }
+            rest = &after[end..];
+        } else {
+            break;
+        }
+    }
+    hrefs.sort();
+    hrefs.dedup();
+    hrefs
+}
+
 fn dx_main_wasm_path() -> Option<PathBuf> {
     let name = find_hashed_asset("epochalquant_frontend_bg-", ".wasm")?;
     let out = std::env::var("SSG_OUT_DIR").unwrap_or_else(|_| "../web-dist".into());
@@ -531,9 +578,14 @@ fn render_document(
     // container loads before downstream tags. The matching <noscript> iframe lives
     // immediately after <body> below.
     let _ = writeln!(&mut doc, "    <!-- Google Tag Manager (externalized so CSP can keep script-src 'self') -->");
+    // `defer`, not sync. gtm.js's entire body just appends an `async` script tag, so nothing
+    // depends on it executing during parse. As a classic sync script at the top of <head> it
+    // blocked the parser AND raced googletagmanager.com + GA4 (~150-190 KB) against the wasm
+    // for the same origin bandwidth. Deferring keeps GTM working and gets it off the
+    // critical path.
     let _ = writeln!(
         &mut doc,
-        "    <script src=\"/static/gtm.js?v={}\"></script>",
+        "    <script defer src=\"/static/gtm.js?v={}\"></script>",
         frontend_asset_version()
     );
     let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager -->");
@@ -543,6 +595,8 @@ fn render_document(
     let _ = writeln!(&mut doc, "    <meta name=\"description\" content=\"{}\">", escape_attr(&seo.description));
     let _ = writeln!(&mut doc, "    <meta name=\"robots\" content=\"index, follow\">");
     let _ = writeln!(&mut doc, "    <meta name=\"theme-color\" content=\"#00b685\">");
+    let _ = writeln!(&mut doc, "    <link rel=\"icon\" type=\"image/svg+xml\" href=\"/images/favicon.svg\">");
+    let _ = writeln!(&mut doc, "    <link rel=\"apple-touch-icon\" href=\"/images/EpochalQuantLogoV3(logo).svg\">");
     let turnstile_site_key = std::env::var("EQ_TURNSTILE_SITE_KEY").unwrap_or_default();
     let _ = writeln!(
         &mut doc,
@@ -609,10 +663,33 @@ fn render_document(
         "    <link rel=\"modulepreload\" href=\"{}\">",
         assets.glue_href
     );
+    // NO `crossorigin` here. It looks harmless on a same-origin URL but it is not: on a
+    // preload, `crossorigin` (valueless => anonymous) sets credentials mode "omit", while the
+    // glue fetches the wasm with a bare `fetch(url)`, i.e. credentials mode "same-origin".
+    // A credentials-mode mismatch makes the browser refuse to reuse the preloaded response
+    // ("A preload for ... is found, but is not used because the request credentials mode does
+    // not match") and download the entire ~1.8 MB wasm a SECOND time. On this origin that is
+    // ~9 s of wasted transfer on every cold load. Same-origin + no attribute = both requests
+    // agree, and the preload is actually consumed.
     let _ = writeln!(
         &mut doc,
-        "    <link rel=\"preload\" as=\"fetch\" type=\"application/wasm\" href=\"{}\" crossorigin>",
+        "    <link rel=\"preload\" as=\"fetch\" type=\"application/wasm\" href=\"{}\">",
         assets.main_wasm_href
+    );
+    // The wasm-bindgen glue statically imports its dependency snippets, so those four modules
+    // sit between "glue downloaded" and "glue evaluatable" — an extra serial round-trip on
+    // every cold load. Preloading them lets the browser fetch them alongside the glue instead
+    // of discovering them only after it parses the glue's import statements.
+    for href in snippet_module_hrefs() {
+        let _ = writeln!(&mut doc, "    <link rel=\"modulepreload\" href=\"{}\">", href);
+    }
+    // bootstrap.js is `type="module"`, hence implicitly deferred: its download would otherwise
+    // not even start until the ~55 KB SSR body finished parsing. Preloading overlaps it with
+    // the CSS and wasm fetches.
+    let _ = writeln!(
+        &mut doc,
+        "    <link rel=\"modulepreload\" href=\"/static/bootstrap.js?v={}\">",
+        frontend_asset_version()
     );
     // The hero `LiveCandleGraph` fetches Binance klines as soon as WASM hydrates; warming
     // the TLS connection while WASM downloads removes that handshake from the critical path.
@@ -698,9 +775,14 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     let _ = writeln!(&mut doc, "<html lang=\"en\">");
     let _ = writeln!(&mut doc, "<head>");
     let _ = writeln!(&mut doc, "    <!-- Google Tag Manager (externalized so CSP can keep script-src 'self') -->");
+    // `defer`, not sync. gtm.js's entire body just appends an `async` script tag, so nothing
+    // depends on it executing during parse. As a classic sync script at the top of <head> it
+    // blocked the parser AND raced googletagmanager.com + GA4 (~150-190 KB) against the wasm
+    // for the same origin bandwidth. Deferring keeps GTM working and gets it off the
+    // critical path.
     let _ = writeln!(
         &mut doc,
-        "    <script src=\"/static/gtm.js?v={}\"></script>",
+        "    <script defer src=\"/static/gtm.js?v={}\"></script>",
         frontend_asset_version()
     );
     let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager -->");

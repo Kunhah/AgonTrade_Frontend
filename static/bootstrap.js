@@ -39,11 +39,47 @@ const ensureClientRoot = () => {
   }
   return root;
 };
+// Grace period after which boot stops *waiting* on the client tree. Watching continues
+// past this point — see below.
+const REVEAL_UNBLOCK_MS = 1800;
+// Absolute ceiling on how long we keep watching for the client tree. Well past any real
+// hydration; only exists so a page that never renders doesn't leak an interval forever.
+const REVEAL_WATCH_CEILING_MS = 120000;
+// Hard deadline before boot is declared failed. Past REVEAL_UNBLOCK_MS we stop *blocking*
+// on the client tree but keep waiting for it; past this we conclude it is never coming.
+const BOOT_FAIL_MS = 15000;
+
+// Positive proof that the Dioxus app actually rendered — not merely that something was
+// inserted. A bare element (a placeholder, a comment anchor) is not a booted app.
+//
+// This predicate is the difference between reporting the truth and reporting `init-ok` for
+// a dead page: on 2026-07-23 a broken bundle left #eq-client-root empty for the full
+// timeout and boot still logged success, which also disarmed both watchdogs below.
+const clientTreeReady = () => {
+  const root = document.getElementById("eq-client-root");
+  if (!root || !root.children.length) return false;
+  return (
+    root.textContent.trim().length > 0 ||
+    !!root.querySelector("canvas,svg,img,input,button,a,table,form")
+  );
+};
+
+// Distinguishes a boot failure from an arbitrary exception, so the log line can name the
+// actual failure mode instead of dumping a stack.
+class BootFailure extends Error {
+  constructor(reason, detail) {
+    super(detail ? `${reason}: ${detail}` : reason);
+    this.name = "BootFailure";
+    this.reason = reason;
+    this.detail = detail || "";
+  }
+}
+
 const showClientRootWhenReady = () => {
   const clientRoot = ensureClientRoot();
   const ssrRoot = document.getElementById("main");
   const reveal = () => {
-    if (!clientRoot.children.length) return false;
+    if (!clientTreeReady()) return false;
     clientRoot.removeAttribute("aria-busy");
     if (ssrRoot && ssrRoot !== clientRoot) {
       ssrRoot.setAttribute("aria-hidden", "true");
@@ -53,20 +89,86 @@ const showClientRootWhenReady = () => {
   };
   if (reveal()) return Promise.resolve(true);
   return new Promise((resolve) => {
-    let settled = false;
-    const finish = (value) => {
-      if (settled) return;
-      settled = true;
-      observer.disconnect();
+    // Two separate concerns, previously conflated into one `finish()`:
+    //
+    //   * settle() — unblocks the boot sequence. Fires after REVEAL_UNBLOCK_MS whether or
+    //     not the client tree exists yet, so nothing downstream stalls.
+    //   * stop()   — tears down the watchers. Only fires once the SSR snapshot has actually
+    //     been hidden (or at the hard ceiling).
+    //
+    // Tying teardown to the 1.8s timer was the "page loads twice" bug: on a slow device or a
+    // heavy route, Dioxus's first paint lands after the timer, the observer was already
+    // disconnected, and #main stayed visible *forever* alongside the live tree — two full
+    // copies of the page, including two `position: fixed` navbars stacked on top of each
+    // other (which is what made the nav text appear to overlap the logo).
+    let resolved = false;
+    let observer = null;
+    let poll = null;
+    const settle = (value) => {
+      if (resolved) return;
+      resolved = true;
       resolve(value);
     };
-    const observer = new MutationObserver(() => {
-      if (reveal()) finish(true);
-    });
+    const stop = () => {
+      if (observer) {
+        observer.disconnect();
+        observer = null;
+      }
+      if (poll !== null) {
+        clearInterval(poll);
+        poll = null;
+      }
+    };
+    const attempt = () => {
+      if (!reveal()) return false;
+      stop();
+      settle(true);
+      return true;
+    };
+    observer = new MutationObserver(attempt);
     observer.observe(clientRoot, { childList: true });
-    setTimeout(() => finish(reveal()), 1800);
+    // Backstop for the observer: covers the (theoretical) case where the client tree is
+    // swapped in without a childList mutation the observer is watching.
+    poll = setInterval(attempt, 200);
+    setTimeout(() => {
+      if (!attempt()) settle(false);
+    }, REVEAL_UNBLOCK_MS);
+    setTimeout(stop, REVEAL_WATCH_CEILING_MS);
   });
 };
+// The ONLY place `window.__eqHydrated` is ever set to true, and the only place `init-ok` is
+// logged. It re-asserts clientTreeReady() first, so a success report is impossible without a
+// rendered app — the `elapsed_ms=1801` false positive is unreachable by construction.
+//
+// The log line carries children= and wasm_booted= specifically so it is falsifiable: an
+// operator (or a log query) can tell a real boot from a claimed one without a browser.
+const markHydrated = async (startedAt, ssrHtml, path) => {
+  if (!clientTreeReady()) {
+    throw new BootFailure("hydration-claimed-without-tree", `path=${path}`);
+  }
+  window.__eqHydrated = true;
+  window.__eqBootStage = "hydrated";
+  document.documentElement.setAttribute("data-eq-boot", "hydrated");
+  hideBootNotice();
+  await initVaultFallback();
+  const elapsed = Math.round(performance.now() - startedAt);
+  const children = document.getElementById("eq-client-root")?.children.length ?? 0;
+  postLog(
+    "info",
+    "init-ok",
+    `elapsed_ms=${elapsed} path=${path} mode=${BOOT_MODE} children=${children} ` +
+      `wasm_booted=${!!window.__eqWasmBooted} ssr_chars=${ssrHtml.length}`
+  );
+  // Hydration is done; allow buffered info-level breadcrumbs to drain. Errors/warnings
+  // already flushed in real time via the gate-bypass in postLog().
+  releasePostLogGate();
+  if (typeof window.requestIdleCallback === "function") {
+    window.requestIdleCallback(logFrontendAssetTiming, { timeout: 5000 });
+  } else {
+    setTimeout(logFrontendAssetTiming, 1500);
+  }
+};
+
 const BOOTSTRAP_VERSION = "2026-05-12-wasm-mismatch-fix-v1";
 // SSG injects `<meta name="eq-asset-version">` with the canonical asset version. Reading it
 // here means the dynamic `import()` URL matches the `<link rel="modulepreload">` and
@@ -87,6 +189,52 @@ const cacheBust = (path) => {
 // swap below. Default ("wasmpack") preserves the monolith behavior exactly.
 const BOOT_MODE =
   document.querySelector('meta[name="eq-boot-mode"]')?.getAttribute("content") || "wasmpack";
+
+// Resource-load failures (a <script>/<link> whose fetch 404s, or a module script whose
+// *static dependency* 404s) do not bubble, so they are invisible to a normal error
+// listener — capture phase is mandatory here. This is what makes a missing glue/chunk
+// detectable at all in dx mode, where bootstrap.js does not own the wasm import and would
+// otherwise have no signal whatsoever that the app never started.
+window.__eqGlueLoadError = null;
+window.__eqBootError = null;
+window.addEventListener(
+  "error",
+  (evt) => {
+    const t = evt && evt.target;
+    if (t && t !== window && (t.tagName === "SCRIPT" || t.tagName === "LINK")) {
+      window.__eqGlueLoadError =
+        window.__eqGlueLoadError || `resource-load-failed:${t.src || t.href || t.tagName}`;
+    }
+  },
+  true
+);
+
+// Keep watching for the client tree past the point where boot stops blocking on it, up to
+// `timeoutMs`. Resolves true as soon as a real tree appears, false at the deadline.
+const waitForClientTree = (timeoutMs) => {
+  if (clientTreeReady()) return Promise.resolve(true);
+  if (timeoutMs <= 0) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    let done = false;
+    let observer = null;
+    let poll = null;
+    const stop = () => {
+      if (observer) { observer.disconnect(); observer = null; }
+      if (poll !== null) { clearInterval(poll); poll = null; }
+    };
+    const settle = (value) => {
+      if (done) return;
+      done = true;
+      stop();
+      resolve(value);
+    };
+    const attempt = () => { if (clientTreeReady()) settle(true); };
+    observer = new MutationObserver(attempt);
+    observer.observe(ensureClientRoot(), { childList: true, subtree: true });
+    poll = setInterval(attempt, 200);
+    setTimeout(() => settle(clientTreeReady()), timeoutMs);
+  });
+};
 
 // Start downloading the WASM bundle immediately. The browser already has it in-flight from
 // the SSG preload hints, but kicking off the dynamic `import()` here lets us await the
@@ -2052,12 +2200,16 @@ window.addEventListener("error", (evt) => {
   const msg = evt && evt.error
     ? (evt.error.stack || evt.error.message || String(evt.error))
     : String((evt && evt.message) || "window error");
+  // Anything thrown before hydration completes is a candidate boot-failure cause; keep the
+  // first one so the failure log can name it instead of just reporting a timeout.
+  if (!window.__eqHydrated) window.__eqBootError = window.__eqBootError || msg;
   postLog("error", "window-error", msg);
 });
 
 window.addEventListener("unhandledrejection", (evt) => {
   const r = evt ? evt.reason : null;
   const msg = r && r.stack ? r.stack : (r && r.message ? r.message : String(r));
+  if (!window.__eqHydrated) window.__eqBootError = window.__eqBootError || msg;
   postLog("error", "unhandledrejection", msg);
 });
 
@@ -2110,8 +2262,7 @@ window.addEventListener("unhandledrejection", (evt) => {
       // don't import/init the wasm here — just await the auth guard, then wait for dx to render
       // into #eq-client-root and run the SSR→client-root swap (same MutationObserver path).
       await authGuardPromise;
-      window.__eqBootStage = "running_init";
-      await showClientRootWhenReady();
+      window.__eqBootStage = "awaiting_dx_render";
     } else {
       const [mod] = await Promise.all([frontendModulePromise, authGuardPromise]);
       const init = mod && (mod.default || mod.init);
@@ -2130,34 +2281,78 @@ window.addEventListener("unhandledrejection", (evt) => {
       // the SSG's `<link rel=preload>`, so the cache-bust actually applies to the WASM and the
       // preload is reused instead of double-fetched.
       await init({ module_or_path: cacheBust("/epochalquant_frontend_bg.wasm") });
-      await showClientRootWhenReady();
+      window.__eqBootStage = "awaiting_client_tree";
     }
-    window.__eqHydrated = true;
-    window.__eqBootStage = "hydrated";
-    hideBootNotice();
-    await initVaultFallback();
-    const elapsed = Math.round(performance.now() - startedAt);
-    postLog("info", "init-ok", `elapsed_ms=${elapsed} ssr_chars=${ssrHtml.length}`);
-    // Hydration is done; allow buffered info-level breadcrumbs to drain. Errors/warnings
-    // already flushed in real time via the gate-bypass in postLog().
-    releasePostLogGate();
-    if (typeof window.requestIdleCallback === "function") {
-      window.requestIdleCallback(logFrontendAssetTiming, { timeout: 5000 });
+
+    // The return value of showClientRootWhenReady() is LOAD-BEARING. Both branches used to
+    // discard it and then set __eqHydrated = true unconditionally, so a page whose client
+    // tree never appeared reported `init-ok elapsed_ms=1801` — the 1800ms give-up timeout
+    // dressed up as success — and permanently disarmed the watchdogs below.
+    if (await showClientRootWhenReady()) {
+      await markHydrated(startedAt, ssrHtml, "first-paint");
+    } else if (window.__eqGlueLoadError) {
+      // A script/link 404 is terminal; no point waiting out the full deadline.
+      throw new BootFailure("glue-load-error", window.__eqGlueLoadError);
     } else {
-      setTimeout(logFrontendAssetTiming, 1500);
+      postLog(
+        "warn",
+        "init-pending",
+        `no client tree after ${REVEAL_UNBLOCK_MS}ms mode=${BOOT_MODE} ` +
+          `wasm_booted=${!!window.__eqWasmBooted}`
+      );
+      showBootNotice("Still starting… this is taking longer than usual.");
+      if (await waitForClientTree(BOOT_FAIL_MS - REVEAL_UNBLOCK_MS)) {
+        await markHydrated(startedAt, ssrHtml, "late");
+      } else {
+        // __eqWasmBooted is set by boot_web_app() in frontend/src/lib.rs just before
+        // launch, so it cleanly separates "the wasm never ran at all" (module 404, MIME
+        // failure, instantiate error) from "the app launched but rendered nothing".
+        throw new BootFailure(
+          window.__eqWasmBooted ? "client-root-empty" : "wasm-never-booted",
+          window.__eqBootError || `no render within ${BOOT_FAIL_MS}ms`
+        );
+      }
     }
   } catch (err) {
+    const reason = err instanceof BootFailure ? err.reason : "exception";
+    // Leave __eqHydrated false so the 8s/30s watchdogs above stay armed rather than being
+    // silently disarmed by a premature success flag.
     window.__eqHydrated = false;
+    window.__eqBootStage = "failed";
+    document.documentElement.setAttribute("data-eq-boot", "failed");
+    // Signals the CSS backstop to stop hiding the SSR shell. Emptying the client root also
+    // stops `body:has(#eq-client-root > *)` from matching, so either mechanism alone
+    // restores the fallback page.
+    document.body.setAttribute("data-eq-boot-failed", "");
+    try {
+      ensureClientRoot().replaceChildren();
+    } catch (_) {}
     const main = document.getElementById("main");
     if (main) {
-      main.style.display = "";
+      // Must be setProperty(..., "important"): the SSR shell is hidden by
+      // `[data-eq-ssr-root] { display: none !important }` from CRITICAL_BOOT_CSS, and a
+      // plain inline `display: ""` loses to it — which is why this recovery path could
+      // never actually un-hide the shell before.
+      main.style.setProperty("display", "block", "important");
       main.removeAttribute("aria-hidden");
+      if (!main.innerHTML.trim() && typeof ssrHtml === "string" && ssrHtml.trim()) {
+        main.innerHTML = ssrHtml;
+      }
     }
-    if (main && !main.innerHTML.trim() && typeof ssrHtml === "string" && ssrHtml.trim()) {
-      main.innerHTML = ssrHtml;
-    }
-    showBootNotice("Could not initialize the application. Please refresh. If it continues, check deployment environment variables.");
-    postLog("error", "init", err && err.stack ? err.stack : String(err));
+    showBootNotice(
+      "The application failed to start. Reload the page — if this persists, the deployment is broken."
+    );
+    // `init-failed` with a machine-greppable reason= lands in the backend /api/log sink, so
+    // a broken deploy is visible server-side within seconds of the first visitor, without
+    // anyone needing to open a browser console.
+    postLog(
+      "error",
+      "init-failed",
+      `reason=${reason} stage=${window.__eqBootStage} mode=${BOOT_MODE} ` +
+        `wasm_booted=${!!window.__eqWasmBooted} ` +
+        `glue_error=${window.__eqGlueLoadError || "none"} | ` +
+        (err && err.stack ? err.stack : String(err))
+    );
     try {
       await initVaultFallback();
     } catch (_) {}

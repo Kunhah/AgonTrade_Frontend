@@ -10,26 +10,64 @@ pub mod utils;
 
 pub use app::{App, CRITICAL_BOOT_CSS, MOBILE_FIXES_CSS};
 
-// wasm-pack builds the cdylib from this crate; the binary `main` in `main.rs` is
-// not included in that output. Without an exported start function the browser
-// instantiates the module but never launches the Dioxus app, so `#eq-client-root`
-// stays empty and every button in the SSR tree appears dead. This function is
-// the real web entry point.
+// The single canonical web boot: load the active language's translations, then launch the
+// Dioxus app into `#eq-client-root`. Shared by BOTH build shapes so neither can skip the
+// language load:
+//   - wasm-pack monolith: driven by the `#[wasm_bindgen(start)]` shim below (the cdylib has no
+//     `fn main`).
+//   - dx `--wasm-split`: driven by the binary `main()` in main.rs (dx builds the bin, not the
+//     cdylib). In that build the start shim below is compiled out (see the `not(wasm-split)`
+//     gate) so the app launches exactly once.
+//
+// pt-br / es translations are lazy-loaded out of the wasm (only en-us is compiled in). For a
+// localized page we must load the active language's JSON BEFORE launching, or the client would
+// render the SSR'd pt-br/es markup as en-us (a flash of English + a patch). en-us pages load
+// nothing extra and launch on the next microtask.
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
+pub async fn boot_web_app() {
+    console_error_panic_hook::set_once();
+    load_active_language_from_path().await;
+    let cfg = dioxus_web::Config::new()
+        .history(std::rc::Rc::new(dioxus_web::WebHistory::default()))
+        .rootname("eq-client-root");
+    mark_wasm_booted();
+    dioxus_web::launch::launch_cfg(App, cfg);
+}
+
+// Tell bootstrap.js that the wasm actually ran. Set immediately BEFORE the launch call, so
+// its meaning is precisely "the module instantiated and execution reached the launch point".
+//
+// That is the distinction bootstrap.js needs to report a useful failure instead of a bare
+// timeout: no flag means the wasm never ran at all (module 404, MIME failure, a failed
+// static ESM import aborting evaluation, an instantiate error — the 2026-07-23 outage), while
+// flag-but-no-client-tree means the app launched and then failed to render (a panic in a root
+// component, a router mismatch). Those need completely different fixes.
+//
+// Deliberately placed in `boot_web_app`, which BOTH build shapes funnel through (the
+// wasm-pack start shim and the dx binary `main()`), so neither can ship without the signal.
+#[cfg(all(target_arch = "wasm32", feature = "web"))]
+fn mark_wasm_booted() {
+    if let Some(window) = web_sys::window() {
+        let _ = js_sys::Reflect::set(
+            &window,
+            &wasm_bindgen::JsValue::from_str("__eqWasmBooted"),
+            &wasm_bindgen::JsValue::TRUE,
+        );
+    }
+}
+
+// wasm-pack builds the cdylib from this crate; the binary `main` in `main.rs` is not included in
+// that output. Without an exported start function the browser instantiates the module but never
+// launches the Dioxus app, so `#eq-client-root` stays empty and every button in the SSR tree
+// appears dead. This start shim is the real web entry point for the monolith build.
+//
+// Gated `not(feature = "wasm-split")`: the dx split build compiles the binary `main()` (which
+// calls `boot_web_app()` itself). If this start shim ALSO fired there, the app would launch
+// twice into the same root — so it must be absent whenever `main()` owns the launch.
+#[cfg(all(target_arch = "wasm32", feature = "web", not(feature = "wasm-split")))]
 #[wasm_bindgen::prelude::wasm_bindgen(start)]
 pub fn __eq_web_start() {
-    console_error_panic_hook::set_once();
-    // pt-br / es translations are lazy-loaded out of the wasm (only en-us is compiled in). For a
-    // localized page we must load the active language's JSON BEFORE launching, or the client
-    // would hydrate the SSR'd pt-br/es markup as en-us (a flash of English + a hydration patch).
-    // en-us pages load nothing extra and launch on the next microtask.
-    wasm_bindgen_futures::spawn_local(async {
-        load_active_language_from_path().await;
-        let cfg = dioxus_web::Config::new()
-            .history(std::rc::Rc::new(dioxus_web::WebHistory::default()))
-            .rootname("eq-client-root");
-        dioxus_web::launch::launch_cfg(App, cfg);
-    });
+    wasm_bindgen_futures::spawn_local(boot_web_app());
 }
 
 /// Load the translation table for whatever language the current URL path selects (no-op for

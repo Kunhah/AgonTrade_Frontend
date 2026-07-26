@@ -53,6 +53,8 @@ use crate::{
         crypto_checkout::CryptoCheckoutPage,
         marketplace::MarketplacePage,
         backtest::BacktestPage,
+        scanner::ScannerPage,
+        automation::AutomationPage,
     },
     pages::login::LoginPage,
 };
@@ -194,6 +196,23 @@ body {
   transition: none !important;
 }
 
+/* Hard guarantee that the SSR snapshot and the live client tree are never on
+   screen at the same time. `bootstrap.js` hides the SSR root as soon as the
+   client root has children; this is the CSS backstop for when that script is
+   blocked, errors, or runs late. Without it a slow hydration paints the whole
+   page twice — including two `position: fixed` navbars stacked on top of each
+   other, which reads as the nav text overlapping the logo.
+
+   The `:not([data-eq-boot-failed])` guard matters: a client tree that gains a
+   child but then fails to render anything usable would otherwise hide the SSR
+   shell and leave a blank page with no way back. bootstrap.js sets that
+   attribute on its failure path (and also empties #eq-client-root), so either
+   condition alone restores the fallback. The anti-double-paint protection is
+   fully retained for the healthy case. */
+body:not([data-eq-boot-failed]):has(#eq-client-root > *) [data-eq-ssr-root] {
+  display: none !important;
+}
+
 /* Critical navbar layout — guarantees the fixed-top horizontal bar paints
    correctly even before bootstrap.css applies, preventing the unstyled
    vertical-list flash on heavy routes (e.g. /arbitrage). Mirrors bootstrap's
@@ -201,7 +220,11 @@ body {
    stylesheets load. Kept in sync with the inline block in frontend/index.html. */
 #mainNav {
   position: fixed;
-  top: 0;
+  /* `--eq-banner-h` is injected by the site banner while a strip is on screen.
+     This MUST read the variable rather than hardcode 0: an `#id` selector beats
+     the `.navbar.fixed-top` rule the banner ships, so a hardcoded `top: 0` here
+     pinned the navbar over the strip and the banner was never visible. */
+  top: var(--eq-banner-h, 0px);
   right: 0;
   left: 0;
   z-index: 1030;
@@ -215,6 +238,17 @@ body {
   justify-content: space-between;
   width: 100%;
   margin: 0 auto;
+  /* The brand keeps its intrinsic width; the nav side absorbs the squeeze. Without
+     these the two flex children both refuse to shrink (everything inside is
+     `white-space: nowrap`) and the nav list runs back over the logo. */
+  column-gap: 1rem;
+  min-width: 0;
+}
+#mainNav .navbar-brand {
+  flex: 0 0 auto;
+}
+#mainNav .navbar-collapse {
+  min-width: 0;
 }
 #mainNav .navbar-nav {
   margin: 0;
@@ -222,7 +256,11 @@ body {
   list-style: none;
 }
 #mainNav .nav-item { list-style: none; }
-@media (min-width: 992px) {
+/* Horizontal nav only above 1200px. Below that a logged-in user's 8+ links plus the
+   account menu cannot fit on one row, so they used to overflow and paint ON TOP of the
+   account menu. At <1200 the whole thing collapses to the hamburger (clean vertical
+   list); at >=1200 the three zones below are bounded so nothing can overlap. */
+@media (min-width: 1200px) {
   #mainNav,
   #mainNav .container { flex-wrap: nowrap; }
   #mainNav .navbar-collapse {
@@ -230,15 +268,22 @@ body {
     flex-basis: auto;
     flex-grow: 1;
     align-items: center;
+    min-width: 0;
   }
   #mainNav .navbar-nav {
     display: flex;
     flex-direction: row;
     align-items: center;
   }
+  /* Links are the only zone allowed to shrink/scroll; the More menu and the account
+     actions keep their intrinsic width and sit AFTER the links, so an overlong link row
+     scrolls within itself instead of spilling over the account menu. */
+  #mainNav .nav-primary { flex: 1 1 auto; min-width: 0; overflow-x: auto; }
+  #mainNav .nav-secondary,
+  #mainNav .nav-actions { flex: 0 0 auto; }
   #mainNav .navbar-toggler { display: none; }
 }
-@media (max-width: 991px) {
+@media (max-width: 1199.98px) {
   #mainNav .navbar-collapse:not(.show) { display: none; }
 }
 "#;
@@ -796,6 +841,12 @@ pub enum Route {
     #[route("/:lang/backtest")]
     BacktestRoute { lang: Language },
 
+    #[route("/:lang/scanner")]
+    ScannerRoute { lang: Language },
+
+    #[route("/:lang/automation")]
+    AutomationRoute { lang: Language },
+
     #[cfg(not(any(target_os = "android", target_os = "ios")))]
     #[route("/:lang/trading-presets")]
     TradingPresetsRoute { lang: Language },
@@ -1018,6 +1069,16 @@ fn MarketplaceRoute(lang: Language) -> Element {
 #[component]
 fn BacktestRoute(lang: Language) -> Element {
     rsx!( BacktestPage { lang } )
+}
+
+#[component]
+fn ScannerRoute(lang: Language) -> Element {
+    rsx!( ScannerPage { lang } )
+}
+
+#[component]
+fn AutomationRoute(lang: Language) -> Element {
+    rsx!( AutomationPage { lang } )
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -1249,19 +1310,27 @@ fn AppShell() -> Element {
             if let Some(css) = branding_css.as_ref() {
                 style { dangerous_inner_html: "{css}" }
             }
-            nav { class: "navbar navbar-expand-lg fixed-top navbar-compact", id: "mainNav",
+            nav { class: "navbar navbar-expand-xl fixed-top navbar-compact", id: "mainNav",
                 div { class: "container",
                     Link { class: "navbar-brand", to: Route::HomeRoute { lang: language },
+                        // `flex: 0 0 auto` so the mark keeps its aspect ratio when the brand
+                        // is squeezed; spacing comes from `.navbar-brand`'s `gap`, so the
+                        // label carries no margin of its own (it used to add a second 0.5rem
+                        // on top of the gap).
                         if let Some(logo) = brand_logo_override.as_ref() {
                             img {
                                 src: "{logo}",
                                 alt: brand_name_override.clone().unwrap_or_else(|| t(language, "brand.name").to_string()),
-                                style: "height: 1.5rem; width: auto; display: inline-block; vertical-align: middle;",
+                                style: "height: 1.5rem; width: auto; flex: 0 0 auto; display: inline-block; vertical-align: middle;",
                             }
                         } else {
-                            i { class: "fas fa-chart-line" }
+                            img {
+                                src: "/images/EpochalQuantLogoV3(nobg).svg",
+                                alt: t(language, "brand.name"),
+                                style: "height: 1.5rem; width: auto; flex: 0 0 auto; display: inline-block; vertical-align: middle;",
+                            }
                         }
-                        span { style: "margin-left: 0.5rem;",
+                        span {
                             { brand_name_override.unwrap_or_else(|| t(language, "brand.name").to_string()) }
                         }
                     }
@@ -1313,6 +1382,19 @@ fn AppShell() -> Element {
                             li { class: "nav-item",
                                 if header_user.read().is_some() {
                                     Link { class: "nav-link", to: Route::OptionsDashboardRoute { lang: language }, { t(language, "nav.options") } }
+                                }
+                            }
+                            // Market scanner + automation hub — shown to any
+                            // logged-in user; the pages themselves render locked
+                            // states for features above the user's plan.
+                            li { class: "nav-item",
+                                if header_user.read().is_some() {
+                                    Link { class: "nav-link", to: Route::ScannerRoute { lang: language }, "Scanner" }
+                                }
+                            }
+                            li { class: "nav-item",
+                                if header_user.read().is_some() {
+                                    Link { class: "nav-link", to: Route::AutomationRoute { lang: language }, "Automation" }
                                 }
                             }
                             li { class: "nav-item",
@@ -2389,7 +2471,9 @@ fn current_language(route: &Route) -> Language {
         | Route::SupportRoute { lang }
         | Route::CryptoCheckoutRoute { lang, .. }
         | Route::MarketplaceRoute { lang }
-        | Route::BacktestRoute { lang } => *lang,
+        | Route::BacktestRoute { lang }
+        | Route::ScannerRoute { lang }
+        | Route::AutomationRoute { lang } => *lang,
 
         // Web/desktop-only landing-page + content routes.
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -2553,6 +2637,8 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::CryptoCheckoutRoute { invoice_id, .. } => Route::CryptoCheckoutRoute { lang: language, invoice_id: invoice_id.clone() },
         Route::MarketplaceAuto {} | Route::MarketplaceRoute { .. } => Route::MarketplaceRoute { lang: language },
         Route::BacktestAuto {} | Route::BacktestRoute { .. } => Route::BacktestRoute { lang: language },
+        Route::ScannerRoute { .. } => Route::ScannerRoute { lang: language },
+        Route::AutomationRoute { .. } => Route::AutomationRoute { lang: language },
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::TradingPresetsAuto {} | Route::TradingPresetsRoute { .. } => Route::TradingPresetsRoute { lang: language },
         #[cfg(not(any(target_os = "android", target_os = "ios")))]

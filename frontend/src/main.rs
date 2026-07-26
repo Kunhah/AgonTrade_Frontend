@@ -1,5 +1,6 @@
+// The web entry launches via `epochalquant_frontend::boot_web_app()`, so `App` is only referenced
+// directly by the native (desktop/mobile) mains below.
 #[cfg(any(
-    all(target_arch = "wasm32", feature = "web"),
     all(not(target_arch = "wasm32"), feature = "desktop"),
     all(
         not(target_arch = "wasm32"),
@@ -8,9 +9,6 @@
     )
 ))]
 use epochalquant_frontend::app::App;
-
-#[cfg(all(target_arch = "wasm32", feature = "web"))]
-use dioxus_web::{launch::launch_cfg, Config, WebHistory};
 
 // dx enables both `desktop` (workspace default) and `mobile` simultaneously on
 // Android builds, so the desktop path must explicitly bow out on mobile OSes.
@@ -47,13 +45,13 @@ fn main() {
     );
 }
 
+// Web entry for the dx `--wasm-split` build (dx compiles this binary, not the cdylib). Routes
+// through the shared `boot_web_app()` so the active language JSON is loaded before launch —
+// launching directly here (as this did) skips that and flashes English on pt-br/es pages. In the
+// wasm-pack build this bin is not compiled; the lib's `#[wasm_bindgen(start)]` boots the app.
 #[cfg(all(target_arch = "wasm32", feature = "web"))]
 fn main() {
-    console_error_panic_hook::set_once();
-    let cfg = Config::new()
-        .history(std::rc::Rc::new(WebHistory::default()))
-        .rootname("eq-client-root");
-    launch_cfg(App, cfg);
+    wasm_bindgen_futures::spawn_local(epochalquant_frontend::boot_web_app());
 }
 
 #[cfg(all(
