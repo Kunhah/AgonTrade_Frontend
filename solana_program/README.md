@@ -2,7 +2,7 @@
 
 Asset-agnostic trading + treasury infrastructure on Solana. The bot
 operator deposits a user's tokens into program-owned vault accounts and
-issues swap instructions that CPI Jupiter v6. Performance fees are
+issues swap instructions that CPI Jupiter v6. Volume fees are
 realised only on settlement (closing into the deployment's configured
 settlement asset), so intermediate hops are fee-free.
 
@@ -69,26 +69,27 @@ For a USD-pegged stablecoin deployment (USDC, USDT, EURC), pass
 | `deposit` | user | Move tokens from user ATA into program-owned vault account. |
 | `withdraw` | user | Move tokens back from vault to user ATA. |
 | `swap_via_jupiter` | bot | CPI Jupiter; verify `min_amount_out`. **No fee.** Allowlist-gated. Emits `SwapExecuted`. |
-| `settle` | bot | CPI Jupiter routing into the settlement mint; compute profit-above-HWM in settlement-asset units; skim `fee_bps × profit / 10_000` to fee receiver's settlement ATA; advance HWM. Emits `Settled` with realised settlement/USD price. |
+| `settle` | bot | CPI Jupiter routing into the settlement mint; skim `fee_bps × settlement_received / 10_000` (a volume fee on realised notional) to fee receiver's settlement ATA; advance HWM. Emits `Settled` with realised settlement/USD price. |
 | `update_jupiter_program` | bot | Re-point Jupiter program id after a Jupiter upgrade. |
 | `update_risk_config` | user | Tighten/loosen max position, daily loss, mint allowlist. |
 
 ## Fee model
 
-Performance fees realise **only** on `settle`. The handler takes
-`fee_bps` per call (capped at 2000 bps / 20% on-chain) and charges
-only on the settlement-asset delta above the prior high-water-mark:
+Volume fees realise **only** on `settle`. The handler takes `fee_bps`
+per call (capped at 100 bps / 1% on-chain) and charges a bps slice of
+the settlement-asset notional realised this settle — win or lose:
 
 ```
-profit       = max(0, balance_after − vault.high_water_mark)
-fee          = profit × fee_bps / 10_000
-new_hwm      = max(prior_hwm, balance_after − fee)
+settlement_received = balance_after − balance_before
+fee                 = settlement_received × fee_bps / 10_000
+new_hwm             = max(prior_hwm, balance_after − fee)
 ```
 
 The bot resolves `fee_bps` off-chain via
-`api::billing_tiers::performance_fee_bps_for_tier` (Starter 19.9% →
-Fund 2.9%) and passes the user's tier rate in. Users under HWM pay
-nothing and don't have to "earn back" past peaks twice.
+`api::billing_tiers::volume_fee_bps_for_tier` (Starter 0.25% →
+Fund 0.03%) and passes the user's tier rate in. The fee is on volume,
+not profit, so it is kept deliberately tiny; the high-water-mark is
+retained only for the daily-loss circuit breaker and accounting.
 
 ## Events
 

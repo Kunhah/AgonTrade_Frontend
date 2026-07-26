@@ -85,9 +85,8 @@ pub struct ProtocolConfig {
     pub jupiter_program: Pubkey,
 
     /// The mint this deployment treats as the settlement asset. Every
-    /// position closes into this asset; performance fees are skimmed
-    /// from it; the high-water-mark is denominated in this asset's raw
-    /// mint units.
+    /// position closes into this asset; the volume fee is skimmed from it;
+    /// the high-water-mark is denominated in this asset's raw mint units.
     pub settlement_mint: Pubkey,
     /// Decimals of `settlement_mint`. Stored on-chain so off-chain
     /// readers and event consumers don't need a separate `getMint` call.
@@ -102,24 +101,25 @@ pub struct ProtocolConfig {
     pub settlement_pyth_max_staleness_secs: u32,
 }
 
-/// Per-user vault state. Tracks the high-water-mark used for performance-
-/// fee computation; per-token balances live in the program-owned token
-/// accounts (one per user/mint pair) rather than on this PDA, so the PDA
-/// stays bounded.
+/// Per-user vault state. Tracks the high-water-mark (retained for the
+/// daily-loss breaker and off-chain accounting); per-token balances live in
+/// the program-owned token accounts (one per user/mint pair) rather than on
+/// this PDA, so the PDA stays bounded.
 #[account]
 #[derive(InitSpace)]
 pub struct UserVault {
     pub bump: u8,
     pub owner: Pubkey,
     /// Portfolio peak at last settlement, denominated in the settlement
-    /// asset's raw mint units (settlement_decimals). The fee skim in
-    /// `settle` only charges on the delta above this value, so a user
-    /// who breaks even or loses pays no performance fee.
+    /// asset's raw mint units (settlement_decimals). The volume fee in
+    /// `settle` is charged on realised notional (win or lose), so this no
+    /// longer gates the fee — it advances to the post-fee balance and feeds
+    /// the daily-loss circuit breaker only.
     pub high_water_mark: u64,
     /// Cumulative settlement-asset volume the vault has settled. Used
     /// by the public treasury indexer.
     pub lifetime_settlement_volume: u64,
-    /// Cumulative settlement-asset performance fees this vault has paid.
+    /// Cumulative settlement-asset volume fees this vault has paid.
     pub lifetime_settlement_fees: u64,
 }
 

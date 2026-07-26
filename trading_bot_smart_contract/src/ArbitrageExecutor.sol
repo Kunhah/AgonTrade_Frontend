@@ -22,7 +22,7 @@ import { RouterSwap } from "./libs/RouterSwap.sol";
 ///   2. walks a cycle of swaps across an owner-curated *whitelist* of routers,
 ///   3. asserts the cycle ended in the same token it started
 ///      (`tokenIn == tokenOut`) and produced at least `amountIn + minProfit`,
-///   4. takes a capped fee on the *profit only*, and
+///   4. takes a small platform fee on the traded volume (notional), and
 ///   5. returns principal + net profit to the user — all before the tx ends.
 ///
 /// The contract therefore never holds user funds between transactions, and the
@@ -34,7 +34,7 @@ contract ArbitrageExecutor is Ownable, ReentrancyGuard, Pausable {
     using SafeERC20 for IERC20;
     using RouterSwap for address;
 
-    uint16 public constant MAX_FEE_BPS = 2000; // 20% of profit, hard cap
+    uint16 public constant MAX_FEE_BPS = 100; // 1% of volume, hard cap
     uint256 private constant FEE_DIVISOR = 10_000;
 
     /// @notice One hop of an arbitrage cycle.
@@ -68,10 +68,10 @@ contract ArbitrageExecutor is Ownable, ReentrancyGuard, Pausable {
     /// @notice User opt-ins. Keyed by the user's wallet address.
     mapping(address => Authorization) public authorizations;
 
-    /// @notice Performance fee on realized profit, in basis points.
+    /// @notice Platform fee on traded volume (notional), in basis points.
     uint16 public feeBps;
 
-    /// @notice Where the performance fee is sent.
+    /// @notice Where the platform fee is sent.
     address public feeRecipient;
 
     error ZeroAddress();
@@ -95,8 +95,8 @@ contract ArbitrageExecutor is Ownable, ReentrancyGuard, Pausable {
 
     /// @param _owner        Operator that submits arbitrage (and curates the
     ///                      router whitelist).
-    /// @param _feeRecipient Where performance fees accrue.
-    /// @param _feeBps       Initial performance fee (<= MAX_FEE_BPS).
+    /// @param _feeRecipient Where platform fees on the traded volume (notional) accrue.
+    /// @param _feeBps       Initial platform fee on the traded volume (notional) (<= MAX_FEE_BPS).
     constructor(address _owner, address _feeRecipient, uint16 _feeBps) Ownable(_owner) {
         if (_feeRecipient == address(0)) revert ZeroAddress();
         if (_feeBps > MAX_FEE_BPS) revert FeeBpsAboveCap(_feeBps, MAX_FEE_BPS);
@@ -182,8 +182,14 @@ contract ArbitrageExecutor is Ownable, ReentrancyGuard, Pausable {
         uint256 required = amountIn + minProfit;
         if (amount < required) revert Unprofitable(amount, required);
 
-        profit = amount - amountIn;
-        uint256 fee = (profit * feeBps) / FEE_DIVISOR;
+        // Volume-based platform fee on the notional deployed.
+        uint256 fee = (amountIn * feeBps) / FEE_DIVISOR;
+        // Principal-protection invariant: the user must always receive at least
+        // their principal back after the fee. If gross profit cannot cover the
+        // volume fee, revert so no principal is ever consumed by the fee.
+        if (amount < amountIn + fee) revert Unprofitable(amount, amountIn + fee);
+
+        profit = amount - amountIn; // gross profit, reported in the event
         if (fee > 0) {
             IERC20(tokenIn).safeTransfer(feeRecipient, fee);
         }

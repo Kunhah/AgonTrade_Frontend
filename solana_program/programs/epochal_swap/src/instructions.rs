@@ -6,13 +6,13 @@
 //! settlement and accounting unit.
 //!
 //! * `swap_via_jupiter` routes funds through Jupiter v6 between any two
-//!   mints the user holds. It does **not** charge a performance fee —
+//!   mints the user holds. It does **not** charge a fee —
 //!   `min_amount_out` is the only constraint. Fees realise only on
 //!   settlement so intermediate hops aren't skimmed.
 //! * `settle` is the realisation path: it routes a non-settlement mint
-//!   into the settlement mint, then computes profit-above-HWM in
-//!   settlement-asset units and skims the per-user `fee_bps` from the
-//!   realised gain only. HWM advances post-fee.
+//!   into the settlement mint, then skims the per-user `fee_bps` as a
+//!   volume fee on the realised settlement-asset notional (win or lose).
+//!   HWM advances post-fee and is used only for the daily-loss breaker.
 //! * Both instructions emit Anchor events that an off-chain indexer can
 //!   consume to build the public treasury dashboard.
 //!
@@ -31,9 +31,10 @@ use pyth_solana_receiver_sdk::price_update::{get_feed_id_from_hex, PriceUpdateV2
 use crate::error::EpochalSwapError;
 use crate::state::{presets, seeds, ProtocolConfig, RiskConfig, UserVault, RISK_ALLOWLIST_MAX};
 
-/// Hard cap on per-swap fee, expressed in basis points. Mirrors the EVM
-/// contract's `MAX_FEE_BPS = 2000` (20%).
-pub const MAX_FEE_BPS: u16 = 2000;
+/// Hard cap on the per-settle volume fee, expressed in basis points. A volume
+/// fee is charged on notional (win or lose), so the cap is deliberately tiny
+/// — 100 bps (1%). Mirrors the EVM contract's `MAX_FEE_BPS = 100`.
+pub const MAX_FEE_BPS: u16 = 100;
 
 /// Length of the risk-config rolling-window in seconds (24 h). The window
 /// resets implicitly on the first settle that lands after this elapses
@@ -72,11 +73,12 @@ pub struct RelaySwapExecuted {
 }
 
 /// Emitted by `settle` when realised settlement-asset value is computed
-/// and any performance fee has been skimmed. `settlement_profit` is
-/// post-HWM (positive only), `settlement_fee` is what was actually
-/// transferred to the protocol fee receiver, and `new_high_water_mark`
-/// is the settlement-asset value remaining in the user's vault after
-/// the fee skim.
+/// and the volume fee has been skimmed. `settlement_profit` is the
+/// post-HWM gain (positive only, informational), `settlement_fee` is the
+/// volume fee actually transferred to the protocol fee receiver (a bps
+/// slice of `settlement_balance_after_swap - settlement_balance_before`),
+/// and `new_high_water_mark` is the settlement-asset value remaining in
+/// the user's vault after the fee skim.
 #[event]
 pub struct Settled {
     pub vault: Pubkey,
@@ -352,7 +354,7 @@ pub fn withdraw(ctx: Context<Withdraw>, amount: u64) -> Result<()> {
 
 /// Perform a Jupiter v6 swap from `vault_token_in` to `vault_token_out`,
 /// verifying realized output against `min_amount_out`. No fee is taken
-/// here — performance fees realise only on `settle`.
+/// here — volume fees realise only on `settle`.
 #[derive(Accounts)]
 pub struct SwapViaJupiter<'info> {
     #[account(
@@ -580,14 +582,16 @@ pub fn relay_swap(
 /* ------------------------------------------------------------------ */
 
 /// Realise a position into the settlement asset and apply the per-user
-/// performance fee on profit above HWM.
+/// volume fee on the realised notional.
 ///
 /// The Jupiter route is built off-chain to swap `mint_in` → settlement
 /// mint; we forward it the same way `swap_via_jupiter` does. After the
 /// CPI we measure the settlement-asset delta in the user's settlement
-/// vault account, compute profit against `vault.high_water_mark`, skim
-/// `fee_bps * profit / 10_000` to the protocol fee receiver's settlement
-/// ATA, and bump HWM to the post-fee balance.
+/// vault account (`settlement_received`), skim `fee_bps * settlement_received
+/// / 10_000` to the protocol fee receiver's settlement ATA, and bump HWM to
+/// the post-fee balance. The fee is charged on volume regardless of profit;
+/// HWM and the profit figure are kept for the daily-loss breaker and
+/// off-chain accounting only.
 #[derive(Accounts)]
 pub struct Settle<'info> {
     #[account(
@@ -762,7 +766,13 @@ pub fn settle(
         }
     }
 
-    let fee: u64 = (profit as u128)
+    // Volume fee: skimmed from the settlement-asset notional realised this
+    // settle (`settlement_received`), not from profit. It applies whether the
+    // position won or lost — which is why the rate is kept tiny (see
+    // `MAX_FEE_BPS` and the off-chain `billing_tiers` volume ladder). The
+    // high-water-mark below is retained for the daily-loss breaker and
+    // lifetime accounting; it no longer gates the fee.
+    let fee: u64 = (settlement_received as u128)
         .checked_mul(fee_bps as u128)
         .ok_or(error!(EpochalSwapError::MathOverflow))?
         .checked_div(10_000u128)

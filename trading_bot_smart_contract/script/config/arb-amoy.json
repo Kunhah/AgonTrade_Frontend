@@ -1,6 +1,6 @@
 {
   "feeRecipient": "0x7aa150bE6419Ac4bE266A9B333f766FDD83fD3B5",
-  "feeBps": 1000,
+  "feeBps": 25,
   "routers": [],
   "kinds": [],
   "labels": []

@@ -3,9 +3,9 @@
 //! Asset-agnostic trading and treasury infrastructure on Solana. The bot
 //! operator deposits a user's tokens into program-owned vault accounts
 //! and issues `swap_via_jupiter` instructions that CPI Jupiter v6.
-//! Performance fees are realised only on `settle`, where any profit
-//! above the prior high-water-mark — denominated in the deployment's
-//! configured settlement asset — is split per the user's tier.
+//! Volume fees are realised only on `settle`, where a small bps slice of
+//! the realised settlement-asset notional — denominated in the deployment's
+//! configured settlement asset — is skimmed per the user's tier.
 //!
 //! The settlement asset is configured at `initialize_protocol` time. An
 //! AUDD-settled deployment uses the AUDD mint and the Pyth FX.AUD/USD
@@ -86,7 +86,7 @@ pub mod epochal_swap {
     /// User-signed, stateless, no-fee Jupiter relay. Parallel to EVM
     /// `SwapNoFee`. The user signs the outer transaction; the program
     /// CPIs Jupiter and emits a `RelaySwapExecuted` event for the
-    /// treasury indexer. No vault, no HWM, no performance fee.
+    /// treasury indexer. No vault, no HWM, no volume fee.
     pub fn relay_swap(
         ctx: Context<RelaySwap>,
         amount_in: u64,
@@ -97,11 +97,12 @@ pub mod epochal_swap {
     }
 
     /// Bot-only settlement. CPIs Jupiter to swap a non-settlement mint
-    /// into the settlement mint, computes profit-above-HWM in raw
-    /// settlement-asset units and skims `fee_bps * profit / 10_000` to
-    /// the protocol fee receiver's settlement ATA. HWM advances post-
-    /// fee. Emits `Settled` with the realised settlement/USD price for
-    /// off-chain accounting (zeros when the feed is disabled).
+    /// into the settlement mint, then skims `fee_bps * settlement_received
+    /// / 10_000` (a volume fee on the realised notional, win or lose) to
+    /// the protocol fee receiver's settlement ATA. HWM advances post-fee
+    /// and is used only for the daily-loss breaker / accounting. Emits
+    /// `Settled` with the realised settlement/USD price for off-chain
+    /// accounting (zeros when the feed is disabled).
     pub fn settle(
         ctx: Context<Settle>,
         amount_in: u64,

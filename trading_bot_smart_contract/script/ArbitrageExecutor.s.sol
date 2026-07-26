@@ -17,7 +17,7 @@ import { RouterSwap } from "../src/libs/RouterSwap.sol";
 /// cheatcode JSON decoder stays happy):
 ///   {
 ///     "feeRecipient": "0x...",
-///     "feeBps": 1000,                       // 10% of profit
+///     "feeBps": 25,                         // 0.25% of volume
 ///     "routers": ["0x...", ...],
 ///     "kinds":   [1, 0, 0],                 // RouterSwap.Kind: 0=V2, 1=V3, 2=Curve
 ///     "labels":  ["UniswapV3", ...]         // ignored on-chain, present for diff review

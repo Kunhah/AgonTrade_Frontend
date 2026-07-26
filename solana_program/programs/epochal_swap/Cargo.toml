@@ -1,7 +1,7 @@
 [package]
 name = "epochal_swap"
 version = "0.1.0"
-description = "EpochalQuant Solana swap program. Wraps Jupiter and applies the platform's tiered performance fee on realized profits."
+description = "EpochalQuant Solana swap program. Wraps Jupiter and applies the platform's tiered volume fee on realised trade notional."
 edition = "2021"
 
 [lib]

@@ -4,7 +4,7 @@ use anchor_lang::prelude::*;
 pub enum EpochalSwapError {
     #[msg("Caller is not the protocol authority")]
     Unauthorized,
-    #[msg("Performance fee in basis points exceeds the 2000 bps cap")]
+    #[msg("Volume fee in basis points exceeds the 100 bps cap")]
     FeeBpsAboveCap,
     #[msg("Insufficient balance in user vault")]
     InsufficientVaultBalance,

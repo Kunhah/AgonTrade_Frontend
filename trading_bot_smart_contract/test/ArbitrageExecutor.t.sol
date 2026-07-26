@@ -52,7 +52,7 @@ contract ArbitrageExecutorTest is Test {
     address internal user = makeAddr("user");
     address internal feeRecipient = makeAddr("feeRecipient");
 
-    uint16 internal constant FEE_BPS = 1000; // 10%
+    uint16 internal constant FEE_BPS = 25; // 0.25% of volume (<= MAX_FEE_BPS = 100)
     uint256 internal constant PRINCIPAL = 1_000 ether;
 
     function setUp() public {
@@ -95,9 +95,10 @@ contract ArbitrageExecutorTest is Test {
     function test_ProfitableArbitrage_ReturnsPrincipalPlusNetProfitToUser() public {
         uint256 profit = executor.executeArbitrage(user, _cycle(), PRINCIPAL, 1);
 
-        // Gross out = 1.2x principal => profit 200, fee 10% = 20, net to user 180.
+        // Gross out = 1.2x principal => profit 200. Volume fee = amountIn * 0.25%
+        // = 2.5 ether, taken on the notional (not the profit). Net to user = 197.5.
         uint256 expectedProfit = (PRINCIPAL * 12) / 10 - PRINCIPAL; // 200 ether
-        uint256 expectedFee = (expectedProfit * FEE_BPS) / 10_000; // 20 ether
+        uint256 expectedFee = (PRINCIPAL * FEE_BPS) / 10_000; // 2.5 ether (volume)
 
         assertEq(profit, expectedProfit, "profit");
         assertEq(tokenA.balanceOf(user), PRINCIPAL + expectedProfit - expectedFee, "user balance");
@@ -210,6 +211,21 @@ contract ArbitrageExecutorTest is Test {
         tokenB.mint(address(executor), 5 ether);
         executor.rescueTokens(address(tokenB), feeRecipient, 5 ether);
         assertEq(tokenB.balanceOf(feeRecipient), 5 ether);
+    }
+
+    function test_RevertWhen_ProfitSmallerThanVolumeFee() public {
+        // Barely profitable: round trip 1.001x => gross profit 1 ether, which is
+        // smaller than the 2.5 ether volume fee. The principal-protection
+        // invariant (amount >= amountIn + fee) must revert so the user never
+        // loses principal to the fee.
+        // 1 A -> 2 B (routerBuy 2e18), 2 B -> 1.001 A (routerSell 0.5005e18).
+        routerSell.setRate(0.5005 ether);
+        uint256 grossOut = (PRINCIPAL * 10_010) / 10_000; // 1001 ether
+        uint256 fee = (PRINCIPAL * FEE_BPS) / 10_000; // 2.5 ether
+        vm.expectRevert(
+            abi.encodeWithSelector(ArbitrageExecutor.Unprofitable.selector, grossOut, PRINCIPAL + fee)
+        );
+        executor.executeArbitrage(user, _cycle(), PRINCIPAL, 1);
     }
 
     function test_ZeroFee_AllProfitToUser() public {
