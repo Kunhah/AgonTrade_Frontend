@@ -44,6 +44,8 @@ struct PayoutDestination {
     wallet_address: Option<String>,
     network: Option<String>,
     stripe_account_id: Option<String>,
+    #[serde(default)]
+    paypal_email: Option<String>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -53,6 +55,7 @@ struct PayoutDestination {
     wallet_address: Option<String>,
     network: Option<String>,
     stripe_account_id: Option<String>,
+    paypal_email: Option<String>,
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -159,9 +162,11 @@ fn t(lang: Language, key: &'static str) -> &'static str {
             "withdraw.method" => "Método",
             "withdraw.method.crypto" => "Carteira de cripto",
             "withdraw.method.stripe" => "Stripe Connect",
+            "withdraw.method.paypal" => "PayPal (fiat)",
             "withdraw.wallet" => "Endereço da carteira",
             "withdraw.network" => "Rede (opcional, ex.: ethereum, polygon)",
             "withdraw.stripe" => "ID da conta Stripe (acct_…)",
+            "withdraw.paypal" => "E-mail do PayPal",
             "withdraw.notes" => "Observações (opcional)",
             "withdraw.submit" => "Solicitar saque",
             "withdraw.submitting" => "Enviando...",
@@ -192,9 +197,11 @@ fn t(lang: Language, key: &'static str) -> &'static str {
             "withdraw.method" => "Método",
             "withdraw.method.crypto" => "Billetera cripto",
             "withdraw.method.stripe" => "Stripe Connect",
+            "withdraw.method.paypal" => "PayPal (fiat)",
             "withdraw.wallet" => "Dirección de la billetera",
             "withdraw.network" => "Red (opcional, p. ej. ethereum, polygon)",
             "withdraw.stripe" => "ID de cuenta de Stripe (acct_…)",
+            "withdraw.paypal" => "Correo de PayPal",
             "withdraw.notes" => "Notas (opcional)",
             "withdraw.submit" => "Solicitar retiro",
             "withdraw.submitting" => "Enviando...",
@@ -230,9 +237,11 @@ fn en(key: &'static str) -> &'static str {
         "withdraw.method" => "Method",
         "withdraw.method.crypto" => "Crypto wallet",
         "withdraw.method.stripe" => "Stripe Connect",
+        "withdraw.method.paypal" => "PayPal (fiat)",
         "withdraw.wallet" => "Wallet address",
         "withdraw.network" => "Network (optional, e.g. ethereum, polygon)",
         "withdraw.stripe" => "Stripe account ID (acct_…)",
+        "withdraw.paypal" => "PayPal email",
         "withdraw.notes" => "Notes (optional)",
         "withdraw.submit" => "Request withdrawal",
         "withdraw.submitting" => "Submitting...",
@@ -262,6 +271,7 @@ pub fn ResellerEarningsPage(lang: Language) -> Element {
     let wallet_input = use_signal(String::new);
     let network_input = use_signal(String::new);
     let stripe_input = use_signal(String::new);
+    let paypal_input = use_signal(String::new);
     let notes_input = use_signal(String::new);
     let status_message = use_signal(|| Option::<String>::None);
     let error_message = use_signal(|| Option::<String>::None);
@@ -293,6 +303,7 @@ pub fn ResellerEarningsPage(lang: Language) -> Element {
     let mut wallet_input_w = wallet_input.clone();
     let mut network_input_w = network_input.clone();
     let mut stripe_input_w = stripe_input.clone();
+    let mut paypal_input_w = paypal_input.clone();
     let mut notes_input_w = notes_input.clone();
     let mut method_w = method.clone();
 
@@ -305,6 +316,7 @@ pub fn ResellerEarningsPage(lang: Language) -> Element {
             wallet_input,
             network_input,
             stripe_input,
+            paypal_input,
             notes_input,
             status_message,
             error_message,
@@ -330,6 +342,7 @@ pub fn ResellerEarningsPage(lang: Language) -> Element {
                     wallet_input.read().trim(),
                     network_input.read().trim(),
                     stripe_input.read().trim(),
+                    paypal_input.read().trim(),
                     notes_input.read().trim(),
                 );
                 let payload = match payload {
@@ -442,6 +455,16 @@ pub fn ResellerEarningsPage(lang: Language) -> Element {
                                         input {
                                             r#type: "radio",
                                             name: "method",
+                                            value: "paypal",
+                                            checked: method_value == "paypal",
+                                            onchange: move |_| method_w.set("paypal".to_string()),
+                                        }
+                                        span { { t(language, "withdraw.method.paypal") } }
+                                    }
+                                    label { style: "display: flex; align-items: center; gap: 0.4rem; cursor: pointer;",
+                                        input {
+                                            r#type: "radio",
+                                            name: "method",
                                             value: "stripe_connect",
                                             checked: method_value == "stripe_connect",
                                             onchange: move |_| method.clone().set("stripe_connect".to_string()),
@@ -469,6 +492,17 @@ pub fn ResellerEarningsPage(lang: Language) -> Element {
                                         value: "{network_input.read()}",
                                         oninput: move |evt| network_input_w.set(evt.value()),
                                         placeholder: "ethereum",
+                                    }
+                                }
+                            } else if method_value == "paypal" {
+                                div { class: "form-group",
+                                    label { class: "form-label", { t(language, "withdraw.paypal") } }
+                                    input {
+                                        class: "form-input",
+                                        r#type: "email",
+                                        value: "{paypal_input.read()}",
+                                        oninput: move |evt| paypal_input_w.set(evt.value()),
+                                        placeholder: "you@example.com",
                                     }
                                 }
                             } else {
@@ -641,6 +675,7 @@ fn method_label(method: &str) -> &'static str {
     match method {
         "crypto" => "Crypto",
         "stripe_connect" => "Stripe Connect",
+        "paypal" => "PayPal",
         _ => "Other",
     }
 }
@@ -710,6 +745,7 @@ fn build_payload(
     wallet: &str,
     network: &str,
     stripe: &str,
+    paypal: &str,
     notes: &str,
 ) -> Result<serde_json::Value, String> {
     let mut payload = serde_json::json!({
@@ -725,6 +761,12 @@ fn build_payload(
             if !network.is_empty() {
                 payload["network"] = serde_json::Value::String(network.to_string());
             }
+        }
+        "paypal" => {
+            if !paypal.contains('@') || !paypal.contains('.') {
+                return Err(crate::i18n::t(language, "errors.reseller_earnings.paypal_email_required").to_string());
+            }
+            payload["paypal_email"] = serde_json::Value::String(paypal.to_string());
         }
         "stripe_connect" => {
             if !stripe.starts_with("acct_") {
@@ -748,6 +790,7 @@ fn build_payload(
     _wallet: &str,
     _network: &str,
     _stripe: &str,
+    _paypal: &str,
     _notes: &str,
 ) -> Result<(), String> {
     Err(crate::i18n::t(language, "errors.reseller_earnings.web_only").to_string())

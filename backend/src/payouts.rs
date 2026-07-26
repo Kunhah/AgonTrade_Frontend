@@ -40,6 +40,8 @@ impl PrincipalType {
 pub enum PayoutMethod {
     Crypto,
     StripeConnect,
+    /// Fiat payout to a PayPal account, settled via the PayPal Payouts API.
+    PayPal,
 }
 
 impl PayoutMethod {
@@ -47,6 +49,7 @@ impl PayoutMethod {
         match self {
             PayoutMethod::Crypto => "crypto",
             PayoutMethod::StripeConnect => "stripe_connect",
+            PayoutMethod::PayPal => "paypal",
         }
     }
 
@@ -54,6 +57,7 @@ impl PayoutMethod {
         match value {
             "crypto" => Some(PayoutMethod::Crypto),
             "stripe_connect" => Some(PayoutMethod::StripeConnect),
+            "paypal" => Some(PayoutMethod::PayPal),
             _ => None,
         }
     }
@@ -101,6 +105,9 @@ pub struct PayoutDestination {
     pub network: Option<String>,
     /// Required for `stripe_connect`: connected account id (acct_...).
     pub stripe_account_id: Option<String>,
+    /// Required for `paypal`: the recipient's PayPal account email.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub paypal_email: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -139,6 +146,7 @@ pub struct WithdrawRequestPayload {
     pub wallet_address: Option<String>,
     pub network: Option<String>,
     pub stripe_account_id: Option<String>,
+    pub paypal_email: Option<String>,
     pub notes: Option<String>,
 }
 
@@ -360,6 +368,25 @@ impl PayoutsService {
         payout_record_from_row(row).ok_or_else(|| "Malformed payout row".to_string())
     }
 
+    /// Load a single payout request by id (admin use — e.g. before dispatching
+    /// a PayPal payout so we know the amount and recipient email).
+    pub async fn get_by_id(&self, id: Uuid) -> Option<PayoutRequestRecord> {
+        let row = sqlx::query(
+            r#"
+            SELECT id, principal_type, principal_id, amount_cents, currency, method,
+                   destination, status, requested_at, processed_at, processed_by, tx_ref, notes
+            FROM payout_requests
+            WHERE id = $1
+            "#,
+        )
+        .bind(id)
+        .fetch_optional(&self.pool)
+        .await
+        .ok()
+        .flatten()?;
+        payout_record_from_row(row)
+    }
+
     async fn lifetime_cents(
         &self,
         principal_type: PrincipalType,
@@ -442,6 +469,7 @@ fn build_destination(
                 wallet_address: Some(wallet),
                 network,
                 stripe_account_id: None,
+                paypal_email: None,
             })
         }
         PayoutMethod::StripeConnect => {
@@ -461,9 +489,43 @@ fn build_destination(
                 wallet_address: None,
                 network: None,
                 stripe_account_id: Some(account),
+                paypal_email: None,
+            })
+        }
+        PayoutMethod::PayPal => {
+            let email = payload
+                .paypal_email
+                .as_ref()
+                .map(|e| e.trim().to_string())
+                .filter(|e| !e.is_empty())
+                .ok_or_else(|| "paypal_email is required for PayPal payouts".to_string())?;
+            if !is_plausible_email(&email) || email.len() > 254 {
+                return Err("paypal_email must be a valid email address".to_string());
+            }
+            Ok(PayoutDestination {
+                method,
+                wallet_address: None,
+                network: None,
+                stripe_account_id: None,
+                paypal_email: Some(email),
             })
         }
     }
+}
+
+/// Minimal e-mail sanity check for PayPal recipient addresses — a single `@`
+/// with non-empty local/domain parts and a dot in the domain. Not RFC-complete;
+/// PayPal itself validates the address and will fail the payout item if unknown.
+fn is_plausible_email(value: &str) -> bool {
+    let mut parts = value.split('@');
+    let (Some(local), Some(domain), None) = (parts.next(), parts.next(), parts.next()) else {
+        return false;
+    };
+    !local.is_empty()
+        && domain.len() >= 3
+        && domain.contains('.')
+        && !domain.starts_with('.')
+        && !domain.ends_with('.')
 }
 
 fn payout_record_from_row(row: sqlx::postgres::PgRow) -> Option<PayoutRequestRecord> {
@@ -500,7 +562,7 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), String> {
             principal_id TEXT NOT NULL,
             amount_cents BIGINT NOT NULL CHECK (amount_cents > 0),
             currency TEXT NOT NULL DEFAULT 'usd',
-            method TEXT NOT NULL CHECK (method IN ('crypto','stripe_connect')),
+            method TEXT NOT NULL CHECK (method IN ('crypto','stripe_connect','paypal')),
             destination JSONB NOT NULL,
             status TEXT NOT NULL DEFAULT 'pending'
                 CHECK (status IN ('pending','approved','processing','paid','rejected')),
@@ -525,6 +587,19 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), String> {
     let _ = sqlx::query(
         "ALTER TABLE payout_requests ADD CONSTRAINT payout_requests_principal_type_check \
          CHECK (principal_type IN ('affiliate','reseller','creator'))",
+    )
+    .execute(pool)
+    .await;
+
+    // Migrate the method CHECK on pre-existing DBs to allow 'paypal'.
+    let _ = sqlx::query(
+        "ALTER TABLE payout_requests DROP CONSTRAINT IF EXISTS payout_requests_method_check",
+    )
+    .execute(pool)
+    .await;
+    let _ = sqlx::query(
+        "ALTER TABLE payout_requests ADD CONSTRAINT payout_requests_method_check \
+         CHECK (method IN ('crypto','stripe_connect','paypal'))",
     )
     .execute(pool)
     .await;
