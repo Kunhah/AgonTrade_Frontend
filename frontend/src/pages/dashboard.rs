@@ -40,10 +40,13 @@ use crate::components::strategy_forms::{
 use crate::grpc;
 use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, dashboard_seo};
+use crate::utils::usage::UsageSnapshot;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::{grpc_bytes, grpc_json, grpc_text};
 #[cfg(target_arch = "wasm32")]
 use crate::utils::http::rest_json;
+#[cfg(target_arch = "wasm32")]
+use crate::utils::usage::parse_usage_snapshot;
 
 pub use legacy::TradingBotData;
 
@@ -3190,19 +3193,9 @@ struct RevealedCredential {
     passphrase: Option<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-struct UsageMetric {
-    label: &'static str,
-    used: i64,
-    limit: i64,
-}
-
-#[derive(Clone, Debug, Default, PartialEq)]
-struct UsageSnapshot {
-    tier_label: String,
-    resets_at: Option<String>,
-    items: Vec<UsageMetric>,
-}
+// Usage snapshot parsing/formatting is shared with the Profile page — see
+// `crate::utils::usage`. Keeping one key list there is what makes both screens list every
+// limit the engine actually enforces.
 
 #[derive(Clone, Debug, Default, PartialEq)]
 struct RecentInvoice {
@@ -5765,7 +5758,24 @@ pub fn DashboardPage(lang: Language) -> Element {
                             for item in usage_snapshot.read().items.iter() {
                                 div { style: "padding: 0.8rem; border-radius: 14px; border: 1px solid rgba(255,255,255,0.06); background: rgba(255,255,255,0.02);" ,
                                     div { style: "color: rgba(148,163,184,0.72); font-size: 0.74rem; text-transform: uppercase; letter-spacing: 0.05em;", "{item.label}" }
-                                    div { style: "color: #f8fafc; font-weight: 700; margin-top: 0.25rem;", "{item.used} / {item.limit}" }
+                                    // Remaining first — see the matching panel in profile.rs.
+                                    div { style: "color: #f8fafc; font-weight: 700; margin-top: 0.25rem;", { item.headline(language) } }
+                                    if let Some(fraction) = item.fraction_used() {
+                                        div {
+                                            style: "margin-top: 0.4rem; height: 4px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden;",
+                                            div {
+                                                style: format!(
+                                                    "height: 100%; width: {:.1}%; border-radius: 999px; background: {};",
+                                                    fraction * 100.0,
+                                                    if fraction >= 0.9 { "#f87171" } else if fraction >= 0.75 { "#fbbf24" } else { "#34d399" },
+                                                ),
+                                            }
+                                        }
+                                        div { style: "margin-top: 0.3rem; color: rgba(148,163,184,0.72); font-size: 0.74rem;", { item.used_line(language) } }
+                                    }
+                                    if let Some(caption) = usage_snapshot.read().reset_caption(language, item) {
+                                        div { style: "margin-top: 0.2rem; color: rgba(148,163,184,0.72); font-size: 0.72rem;", "{caption}" }
+                                    }
                                 }
                             }
                         }
@@ -11869,52 +11879,6 @@ fn json_to_f64(value: Option<&serde_json::Value>) -> Option<f64> {
         Some(serde_json::Value::Number(number)) => number.as_f64(),
         Some(serde_json::Value::String(text)) => text.parse::<f64>().ok(),
         _ => None,
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn json_to_i64(value: &serde_json::Value) -> Option<i64> {
-    match value {
-        serde_json::Value::Number(number) => number.as_i64(),
-        serde_json::Value::String(text) => text.parse::<i64>().ok(),
-        _ => None,
-    }
-}
-
-#[cfg(target_arch = "wasm32")]
-fn parse_usage_snapshot(language: Language, value: &serde_json::Value) -> UsageSnapshot {
-    let mut items = Vec::new();
-    if let Some(usage) = value.get("usage").and_then(|item| item.as_object()) {
-        for (key, label) in [
-            ("active_bots", t(language, "dashboard.usage.active_bots")),
-            ("api_calls_today", t(language, "dashboard.usage.api_calls")),
-            ("backtests_today", t(language, "dashboard.usage.backtests")),
-            ("copy_trading_wallets", t(language, "dashboard.usage.copy_wallets")),
-            ("limit_orders", t(language, "dashboard.usage.limit_orders")),
-            ("dca_strategies", t(language, "dashboard.usage.dca_strategies")),
-            ("sniper_configs", t(language, "dashboard.usage.sniper_configs")),
-            ("trading_calls", t(language, "dashboard.usage.trade_calls")),
-        ] {
-            if let Some(entry) = usage.get(key) {
-                items.push(UsageMetric {
-                    label,
-                    used: entry.get("used").and_then(json_to_i64).unwrap_or_default(),
-                    limit: entry.get("limit").and_then(json_to_i64).unwrap_or_default(),
-                });
-            }
-        }
-    }
-    UsageSnapshot {
-        tier_label: value
-            .get("tier")
-            .and_then(|item| item.as_str())
-            .unwrap_or_default()
-            .to_string(),
-        resets_at: value
-            .get("resets_at")
-            .and_then(|item| item.as_str())
-            .map(|item| item.to_string()),
-        items,
     }
 }
 

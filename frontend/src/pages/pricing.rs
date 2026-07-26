@@ -2,7 +2,7 @@ use dioxus::prelude::*;
 use dioxus_router::Link;
 
 use crate::app::Route;
-use crate::data::pricing_data::pricing_tiers;
+use crate::data::pricing_data::{feature_matrix, pricing_tiers};
 use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, pricing_seo};
 
@@ -102,6 +102,55 @@ pub fn PricingPage(lang: Language) -> Element {
                                     style: "margin-top: auto;",
                                     to: Route::RegisterRoute { lang: language },
                                     { t(language, "pricing.cta.start") }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ---- Full feature comparison ----
+                // Every tier gate in one place, so a prospect can see exactly
+                // what each plan unlocks. Scrolls horizontally on narrow screens
+                // rather than forcing the page to scroll.
+                div { style: "margin-top: 2.8rem;",
+                    h2 { class: "legal-section-title", style: "margin-bottom: 0.35rem;",
+                        { t(language, "pricing.compare.title") } }
+                    p { style: "margin: 0 0 1.1rem; color: var(--text-muted); font-size: 0.9rem;",
+                        { t(language, "pricing.compare.subtitle") }
+                    }
+                    div { style: "overflow-x: auto; border: 1px solid rgba(148,163,184,0.18); border-radius: 14px;",
+                        table { style: "width: 100%; min-width: 720px; border-collapse: collapse; font-size: 0.86rem;",
+                            thead {
+                                tr { style: "background: rgba(15,23,42,0.6);",
+                                    th { style: "text-align: left; padding: 0.75rem 0.9rem; color: var(--text-muted); font-weight: 600; position: sticky; left: 0; background: rgba(15,23,42,0.9);",
+                                        { t(language, "pricing.compare.feature") } }
+                                    for tier in tiers.clone() {
+                                        th { style: "text-align: center; padding: 0.75rem 0.9rem; color: var(--text-light); font-weight: 700; white-space: nowrap;",
+                                            { t(language, tier.name_key) } }
+                                    }
+                                }
+                            }
+                            tbody {
+                                for group in feature_matrix() {
+                                    tr { style: "background: rgba(96,165,250,0.06);",
+                                        td { colspan: "7", style: "padding: 0.6rem 0.9rem; color: #bfdbfe; font-weight: 700; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.03em;",
+                                            { t(language, group.title_key) } }
+                                    }
+                                    for row in group.rows.iter() {
+                                        tr { style: "border-top: 1px solid rgba(148,163,184,0.1);",
+                                            td { style: "padding: 0.6rem 0.9rem; color: var(--text-muted); position: sticky; left: 0; background: rgba(7,18,21,0.92);",
+                                                { t(language, row.label_key) } }
+                                            for v in row.values.iter() {
+                                                td { style: format!(
+                                                        "text-align: center; padding: 0.6rem 0.9rem; white-space: nowrap; {}",
+                                                        if *v == "✓" { "color: var(--accent-green); font-weight: 700;" }
+                                                        else if *v == "—" { "color: rgba(148,163,184,0.5);" }
+                                                        else { "color: var(--text-light);" }
+                                                    ),
+                                                    "{v}" }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }

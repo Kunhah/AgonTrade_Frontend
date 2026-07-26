@@ -28,10 +28,18 @@ const DISMISSED_STORAGE_KEY: &str = "eq_dismissed_banners_v1";
 const DISMISSED_KEEP: usize = 20;
 
 /// Injected only while a banner is on screen, so the navbar sits flush at `top: 0` otherwise.
+///
+/// The navbar rule is written against `#mainNav` as well as `.navbar.fixed-top`: the critical
+/// boot CSS (`app::CRITICAL_BOOT_CSS`, mirrored inline in `frontend/index.html`) positions the
+/// navbar through the `#mainNav` id, which outranks any class selector. Setting only the class
+/// rule left the navbar pinned at `top: 0`, covering the strip — the banner was being rendered
+/// and then hidden underneath the navbar. Both selectors now resolve to the same variable, and
+/// `#mainNav` itself falls back to `var(--eq-banner-h, 0px)` when no banner is mounted.
 const BANNER_LAYOUT_CSS: &str = r#"
 :root { --eq-banner-h: 44px; }
 @media (max-width: 720px) { :root { --eq-banner-h: 64px; } }
-.navbar.fixed-top { top: var(--eq-banner-h); }
+.navbar.fixed-top,
+#mainNav { top: var(--eq-banner-h); }
 .app-root { padding-top: var(--eq-banner-h); }
 "#;
 

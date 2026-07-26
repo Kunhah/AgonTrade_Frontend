@@ -467,6 +467,105 @@ async fn initialize_schema(pool: &PgPool) -> Result<(), AnnouncementError> {
     .await
     .map_err(|e| AnnouncementError::Database(e.to_string()))?;
 
+    maybe_seed_demo_banner(pool).await?;
+    maybe_seed_blofin_promo_banner(pool).await?;
+
+    Ok(())
+}
+
+/// Plants the BloFin-promo banner when the promo itself is running (`BLOFIN_PROMO_ENABLED`).
+///
+/// The banner is tied to the same flag as the promo backend on purpose: the promo panel and its
+/// `/api/promos/blofin/status` endpoint both go dark when the flag is off, so advertising the
+/// promo while it is disabled would send users to a hidden panel. Flip the one flag and both the
+/// promo and its banner light up together.
+///
+/// Seeded once (`ON CONFLICT DO NOTHING`), so editing it in the Vault admin — adding an image,
+/// rewording, scheduling an end date — sticks. Deleting it while the flag is still on re-seeds on
+/// the next restart; turn the flag off first if you mean to retire it.
+async fn maybe_seed_blofin_promo_banner(pool: &PgPool) -> Result<(), AnnouncementError> {
+    let enabled = std::env::var("BLOFIN_PROMO_ENABLED")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    if !enabled {
+        return Ok(());
+    }
+
+    // image_url is left NULL: the operator adds artwork later via the admin panel. banner_text is
+    // plain text (the strip renders text only); the body carries the CTA link to the profile,
+    // where the promo is redeemed.
+    let result = sqlx::query(
+        r#"
+        INSERT INTO announcements
+            (slug, title, body, banner_text, image_url, published, starts_at, ends_at, created_at, updated_at)
+        VALUES (
+            'blofin-promo',
+            'Free month of Pro with BloFin',
+            '<p>Connect a valid <strong>BloFin</strong> API key to your account and we will upgrade you to <strong>Pro, free for one month</strong>. Limited-time offer while the promo runs.</p><p><a href="/profile">Redeem it on your profile &rarr;</a></p>',
+            'Free month of Pro — connect a BloFin API key and we will upgrade your account. Limited-time promo.',
+            NULL,
+            TRUE,
+            NULL,
+            NULL,
+            NOW(),
+            NOW()
+        )
+        ON CONFLICT (slug) DO NOTHING
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AnnouncementError::Database(e.to_string()))?;
+
+    if result.rows_affected() > 0 {
+        tracing::info!("seeded BloFin promo banner (BLOFIN_PROMO_ENABLED)");
+    }
+    Ok(())
+}
+
+/// Optional smoke-test banner, planted on boot only when `ANNOUNCEMENTS_SEED_DEMO` is truthy.
+///
+/// The banner is otherwise pure data — no env gates it — so with no announcements there is
+/// nothing to show. This exists so a fresh deploy can confirm the whole path (backend route →
+/// marketing strip) end-to-end without first clicking through the Vault admin. Turn the flag off
+/// (or delete the row in the admin panel) once verified.
+///
+/// `ON CONFLICT DO NOTHING` keeps it idempotent and stops it clobbering an edited row. Caveat: if
+/// you delete the demo row while the flag is still set, the next restart re-seeds it — clear the
+/// flag first.
+async fn maybe_seed_demo_banner(pool: &PgPool) -> Result<(), AnnouncementError> {
+    let enabled = std::env::var("ANNOUNCEMENTS_SEED_DEMO")
+        .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+        .unwrap_or(false);
+    if !enabled {
+        return Ok(());
+    }
+
+    let result = sqlx::query(
+        r#"
+        INSERT INTO announcements
+            (slug, title, body, banner_text, published, starts_at, ends_at, created_at, updated_at)
+        VALUES (
+            'demo-banner',
+            'Welcome to EpochalQuant',
+            '<p>This is a demo announcement seeded by <code>ANNOUNCEMENTS_SEED_DEMO</code>. Delete it from the Vault admin panel once you have confirmed banners work.</p>',
+            'This is a test banner — you can dismiss it, and delete it from the Vault admin.',
+            TRUE,
+            NULL,
+            NULL,
+            NOW(),
+            NOW()
+        )
+        ON CONFLICT (slug) DO NOTHING
+        "#,
+    )
+    .execute(pool)
+    .await
+    .map_err(|e| AnnouncementError::Database(e.to_string()))?;
+
+    if result.rows_affected() > 0 {
+        tracing::info!("seeded demo announcement banner (ANNOUNCEMENTS_SEED_DEMO)");
+    }
     Ok(())
 }
 
