@@ -535,18 +535,18 @@ pub fn HomePage(lang: Language) -> Element {
     let payment_methods = vec![
         PaymentMethod {
             id: "stripe",
-            label: "Credit or debit card",
-            detail: "Pay securely with your card, Apple Pay, or Google Pay.",
+            label: t(language, "home.pay.card.label"),
+            detail: t(language, "home.pay.card.detail"),
         },
         PaymentMethod {
             id: "crypto",
-            label: "Pay with crypto",
-            detail: "Send stablecoins straight from your crypto wallet.",
+            label: t(language, "home.pay.crypto.label"),
+            detail: t(language, "home.pay.crypto.detail"),
         },
         PaymentMethod {
             id: "performance",
-            label: "Pay tied to performance",
-            detail: "Only pay when your strategy generates profit.",
+            label: t(language, "home.pay.performance.label"),
+            detail: t(language, "home.pay.performance.detail"),
         },
     ];
 
@@ -572,7 +572,8 @@ pub fn HomePage(lang: Language) -> Element {
                 t(language, "home.pricing.features.datasets1"),
                 t(language, "home.pricing.features.volume10000"),
             ],
-            cta: t(language, "home.pricing.cta.start_trial"),
+            cta: t(language, "home.pricing.cta.start_free"),
+            secondary_cta: None,
             primary: false,
             featured: false,
             contact: false,
@@ -597,6 +598,7 @@ pub fn HomePage(lang: Language) -> Element {
                 t(language, "home.pricing.features.volume25000"),
             ],
             cta: t(language, "home.pricing.cta.get_started"),
+            secondary_cta: None,
             primary: false,
             featured: false,
             contact: false,
@@ -621,6 +623,9 @@ pub fn HomePage(lang: Language) -> Element {
                 t(language, "home.pricing.features.volume100000"),
             ],
             cta: t(language, "home.pricing.cta.get_started"),
+            // The 14-day trial is a Pro trial, so it belongs on the Pro card as a
+            // side-by-side alternative to buying outright.
+            secondary_cta: Some(t(language, "home.pricing.cta.start_trial")),
             primary: true,
             featured: true,
             contact: false,
@@ -645,6 +650,7 @@ pub fn HomePage(lang: Language) -> Element {
                 t(language, "home.pricing.features.volume250000"),
             ],
             cta: t(language, "home.pricing.cta.get_started"),
+            secondary_cta: None,
             primary: false,
             featured: false,
             contact: false,
@@ -669,6 +675,7 @@ pub fn HomePage(lang: Language) -> Element {
                 t(language, "home.pricing.features.volume750000"),
             ],
             cta: t(language, "home.pricing.cta.get_started"),
+            secondary_cta: None,
             primary: false,
             featured: false,
             contact: false,
@@ -689,6 +696,7 @@ pub fn HomePage(lang: Language) -> Element {
                 t(language, "home.pricing.features.volume800000"),
             ],
             cta: t(language, "home.pricing.cta.get_started"),
+            secondary_cta: None,
             primary: false,
             featured: false,
             contact: false,
@@ -703,13 +711,14 @@ pub fn HomePage(lang: Language) -> Element {
             period: t(language, "home.pricing.enterprise.period"),
             yearly_hint: None,
             features: vec![
-                "Fund management tools",
-                "Custom infrastructure deployment",
-                "Dedicated support team",
-                "White-label & API solutions",
+                t(language, "home.pricing.features.fund_tools"),
+                t(language, "home.pricing.features.custom_infra"),
+                t(language, "home.pricing.features.dedicated_support"),
+                t(language, "home.pricing.features.whitelabel_api"),
                 t(language, "home.pricing.features.volume_unlimited"),
             ],
             cta: t(language, "home.pricing.cta.contact"),
+            secondary_cta: None,
             primary: false,
             featured: false,
             contact: true,
@@ -1033,42 +1042,42 @@ pub fn HomePage(lang: Language) -> Element {
     let platform_selling_points = vec![
         ProductCapability {
             icon: "fas fa-exchange-alt",
-            title: "Exchange coverage",
-            body: "EpochalQuant is built to operate across the venues traders already use instead of forcing a single execution path.",
+            title: t(language, "home.cap.exchange.title"),
+            body: t(language, "home.cap.exchange.body"),
             points: vec![
-                "Binance, Coinbase, Kraken, and Bybit-ready workflows",
-                "Broker-aware setup inside the bot form",
-                "Credential routing and venue-specific controls",
+                t(language, "home.cap.exchange.p1"),
+                t(language, "home.cap.exchange.p2"),
+                t(language, "home.cap.exchange.p3"),
             ],
         },
         ProductCapability {
             icon: "fas fa-coins",
-            title: "Pair flexibility",
-            body: "Use the trading pairs your exchange account already supports, with room for both spot and leverage-oriented setups.",
+            title: t(language, "home.cap.pairs.title"),
+            body: t(language, "home.cap.pairs.body"),
             points: vec![
-                "Pairs like BTCUSDT, ETHUSDT, SOLUSDT and more",
-                "Spot and futures-style symbol support",
-                "Watchlists for monitoring multiple pairs",
+                t(language, "home.cap.pairs.p1"),
+                t(language, "home.cap.pairs.p2"),
+                t(language, "home.cap.pairs.p3"),
             ],
         },
         ProductCapability {
             icon: "fas fa-robot",
-            title: "Strategy toolkit",
-            body: "The product already ships with multiple automation paths, so users are not limited to one generic trend bot.",
+            title: t(language, "home.cap.strategy.title"),
+            body: t(language, "home.cap.strategy.body"),
             points: vec![
-                "Trading preset workflows",
-                "DCA, limit-order, and sniper automation",
-                "Portfolio and allocation-oriented flows",
+                t(language, "home.cap.strategy.p1"),
+                t(language, "home.cap.strategy.p2"),
+                t(language, "home.cap.strategy.p3"),
             ],
         },
         ProductCapability {
             icon: "fas fa-shield-alt",
-            title: "Operational controls",
-            body: "Traders can validate setup decisions before sending live orders, with controls that are actually useful in production.",
+            title: t(language, "home.cap.controls.title"),
+            body: t(language, "home.cap.controls.body"),
             points: vec![
-                "Simulation and live trading modes",
-                "Stored credentials, inline credentials, and sizing presets",
-                "Leverage, margin, and review-step controls",
+                t(language, "home.cap.controls.p1"),
+                t(language, "home.cap.controls.p2"),
+                t(language, "home.cap.controls.p3"),
             ],
         },
     ];
@@ -1173,13 +1182,13 @@ pub fn HomePage(lang: Language) -> Element {
                             div { class: "hero-signal-card", style: "margin-top: 2rem; border-radius: 20px; padding: 0.9rem; background: radial-gradient(circle at 85% 5%, rgba(0,182,133,0.18), transparent 36%), linear-gradient(160deg, rgba(4,13,20,0.74), rgba(7,15,22,0.56));",
                                 div { class: "d-flex justify-content-between align-items-start hero-signal-header", style: "gap: 0.8rem; flex-wrap: wrap; margin-bottom: 0.65rem;",
                                     div { class: "hero-signal-copy",
-                                        p { class: "hero-signal-kicker", style: "margin: 0 0 0.2rem 0; color: rgba(184,216,230,0.68); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase;", "Copy-trading live desk" }
+                                        p { class: "hero-signal-kicker", style: "margin: 0 0 0.2rem 0; color: rgba(184,216,230,0.68); font-size: 0.72rem; letter-spacing: 0.12em; text-transform: uppercase;", { t(language, "home.hero.live_desk") } }
                                         h2 { class: "hero-signal-heading", style: "margin: 0; color: var(--text-light); font-size: clamp(1.55rem, 2.5vw, 2.15rem); line-height: 1.05;", "{live_pair_display.read()}" }
                                         p { style: "margin: 0.3rem 0 0 0; color: rgba(208,223,232,0.68); font-size: 0.82rem;",
                                             if let Some(bot) = landing_bot.read().clone() {
                                                 {format!("{} • {} • {}", bot.bot_name, bot.broker_label, bot.mode_label)}
                                             } else {
-                                                "Waiting for a bot stream"
+                                                { t(language, "home.hero.waiting_stream") }
                                             }
                                         }
                                     }
@@ -1197,53 +1206,68 @@ pub fn HomePage(lang: Language) -> Element {
                                     }
                                 }
                                 div { style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem; margin-bottom: 0.55rem;",
-                                    { hero_stat_card("Price", price_detail, "Live bot feed") }
-                                    { hero_stat_card("Buy Strength", buy_strength_detail, "Signal engine") }
-                                    { hero_stat_card("Sell Strength", sell_strength_detail, "Signal engine") }
+                                    { hero_stat_card(t(language, "home.hero.stat.price"), price_detail, t(language, "home.hero.stat.live_feed")) }
+                                    { hero_stat_card(t(language, "home.hero.stat.buy_strength"), buy_strength_detail, t(language, "home.hero.stat.signal_engine")) }
+                                    { hero_stat_card(t(language, "home.hero.stat.sell_strength"), sell_strength_detail, t(language, "home.hero.stat.signal_engine")) }
                                 }
                                 div { class: "hero-signal-chart", style: "margin-bottom: 0.55rem; height: 420px; contain: layout paint;",
-                                    LiveCandleGraph {
-                                        source: hero_chart_source.clone().unwrap_or_default(),
-                                        height: 292,
-                                        on_bot_snapshot: move |snapshot: BotRealtimeSnapshot| {
-                                            if let Some(symbol) = snapshot.symbol.clone() {
-                                                live_pair_display.set(format_market_symbol(&symbol));
-                                            }
-                                            if let Some(change) = snapshot.change_24h {
-                                                change_label.set(format!("{change:+.2}% 24h • {signal_recommendation}", signal_recommendation = snapshot.signals.recommendation.clone().unwrap_or_else(|| "Monitoring".to_string())));
-                                            } else if let Some(bot) = landing_bot.read().clone() {
-                                                change_label.set(bot.status_label.clone());
-                                            }
-                                            let current_snapshot = bot_snapshot.read().clone();
-                                            bot_snapshot.set(merge_bot_snapshots(current_snapshot, snapshot));
-                                        },
-                                        on_candle_stats: move |stats: crate::components::live_candle_graph::CandleStats| {
-                                            chart_stats.set(stats);
-                                        },
+                                    // Only mount the live chart once the landing bot has resolved into a
+                                    // real data source. Mounting against `DataSource::Mock` (the old
+                                    // `unwrap_or_default()`) rendered a throwaway mock chart first and then
+                                    // re-mounted with the real source once `landing_bot` loaded async — the
+                                    // visible "loads twice" flash. A skeleton keeps the slot stable until the
+                                    // real source exists, so the chart loads exactly once.
+                                    if let Some(source) = hero_chart_source.clone() {
+                                        LiveCandleGraph {
+                                            source,
+                                            height: 292,
+                                            on_bot_snapshot: move |snapshot: BotRealtimeSnapshot| {
+                                                if let Some(symbol) = snapshot.symbol.clone() {
+                                                    live_pair_display.set(format_market_symbol(&symbol));
+                                                }
+                                                if let Some(change) = snapshot.change_24h {
+                                                    change_label.set(format!("{change:+.2}% 24h • {signal_recommendation}", signal_recommendation = snapshot.signals.recommendation.clone().unwrap_or_else(|| "Monitoring".to_string())));
+                                                } else if let Some(bot) = landing_bot.read().clone() {
+                                                    change_label.set(bot.status_label.clone());
+                                                }
+                                                let current_snapshot = bot_snapshot.read().clone();
+                                                bot_snapshot.set(merge_bot_snapshots(current_snapshot, snapshot));
+                                            },
+                                            on_candle_stats: move |stats: crate::components::live_candle_graph::CandleStats| {
+                                                chart_stats.set(stats);
+                                            },
+                                        }
+                                    } else {
+                                        div {
+                                            class: "hero-signal-chart__skeleton",
+                                            style: "height: 292px; border-radius: 12px; background: rgba(255,255,255,0.03); border: 1px solid rgba(255,255,255,0.06); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.55rem; color: var(--text-muted);",
+                                            i { class: "fas fa-circle-notch fa-spin", style: "font-size: 1.5rem; color: rgba(29,210,155,0.9);" }
+                                            span { style: "font-size: 0.72rem;", "Loading live chart…" }
+                                        }
                                     }
                                 }
                                 div { class: "hero-signal-stats", style: "display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0.45rem;",
                                     if let Some(bot) = landing_bot.read().clone() {
                                         { hero_fact_block(HeroFact {
-                                            title: "Bot",
+                                            title: t(language, "home.hero.fact.bot"),
                                             detail: bot.bot_name,
                                         }) }
                                         { hero_fact_block(HeroFact {
-                                            title: "Trades / PnL",
+                                            title: t(language, "home.hero.fact.trades_pnl"),
                                             detail: format!("{} trades • {}", bot.total_trades, bot.profit_label),
                                         }) }
                                         { hero_fact_block(HeroFact {
-                                            title: "Last Trade",
+                                            title: t(language, "home.hero.fact.last_trade"),
                                             detail: last_trade_detail,
                                         }) }
                                     } else {
                                         { hero_fact_block(HeroFact {
-                                            title: "Source",
-                                            detail: "Backend bot snapshot".to_string(),
+                                            title: t(language, "home.hero.fact.source"),
+                                            detail: t(language, "home.hero.fact.source_detail").to_string(),
                                         }) }
                                         { hero_fact_block(HeroFact {
-                                            title: "Status",
-                                            detail: "Waiting for an active bot".to_string(),
+                                            title: t(language, "home.hero.fact.status"),
+                                            detail: t(language, "home.hero.fact.status_detail").to_string(),
                                         }) }
                                     }
                                 }
@@ -1417,6 +1441,69 @@ pub fn HomePage(lang: Language) -> Element {
                             { pricing_card(plan, lang_path.clone(), current_billing, current_pricing_region, selected_plan) }
                         }
                     }
+                    // Trade-volume plan — a SEPARATE billing model, not a fee on top of the
+                    // flat plans above. Pay a % of volume instead of a monthly subscription;
+                    // the rate drops and the capabilities rise as monthly volume grows.
+                    div {
+                        class: "eq-panel reveal-item pricing-volume-plan",
+                        style: "margin-top: 2rem;",
+                        div { class: "pricing-volume-head",
+                            div {
+                                span { class: "eq-pill eq-pill--accent pricing-volume-pill", { t(language, "home.volume_plan.badge") } }
+                                h3 { class: "eq-display eq-display--md pricing-volume-title",
+                                    { t(language, "home.volume_plan.title") }
+                                }
+                                p { class: "pricing-volume-blurb",
+                                    { t(language, "home.volume_plan.blurb") }
+                                }
+                            }
+                            if !VOLUME_PLAN_ENABLED {
+                                span { class: "pricing-volume-soon", { t(language, "home.volume_plan.coming_soon") } }
+                            }
+                        }
+                        div { class: "pricing-volume-grid",
+                            for tier in VOLUME_TIERS.iter() {
+                                div { class: "pricing-volume-rung",
+                                    div { class: "pricing-volume-rate", "{tier.rate}" }
+                                    div { class: "pricing-volume-band",
+                                        match tier.up_to {
+                                            Some(cap) => rsx! {
+                                                { t(language, "home.volume_plan.up_to") }
+                                                " {cap}"
+                                                span { class: "pricing-volume-per", { t(language, "home.volume_plan.per_month") } }
+                                            },
+                                            None => rsx! {
+                                                "{VOLUME_TOP_FLOOR}+"
+                                                span { class: "pricing-volume-per", { t(language, "home.volume_plan.per_month") } }
+                                            },
+                                        }
+                                    }
+                                    div { class: "pricing-volume-equiv",
+                                        { t(language, "home.volume_plan.includes") }
+                                        " "
+                                        strong { { t(language, tier.equivalent_tier_key) } }
+                                    }
+                                }
+                            }
+                            div { class: "pricing-volume-rung",
+                                div { class: "pricing-volume-rate pricing-volume-rate--muted", { t(language, "home.volume_plan.negotiated") } }
+                                div { class: "pricing-volume-band", { t(language, "home.volume_plan.unlimited") } }
+                                div { class: "pricing-volume-equiv",
+                                    { t(language, "home.volume_plan.includes") }
+                                    " "
+                                    strong { { t(language, "home.pricing.enterprise.tier") } }
+                                }
+                            }
+                        }
+                        p { class: "pricing-volume-foot",
+                            i { class: "fas fa-info-circle", style: "margin-right: 0.4rem;" }
+                            if VOLUME_PLAN_ENABLED {
+                                { t(language, "home.volume_plan.foot_enabled") }
+                            } else {
+                                { t(language, "home.volume_plan.foot_coming") }
+                            }
+                        }
+                    }
                     if let Some((selection, selected_amount, selected_suffix, detail_text)) = selected_summary {
                         div {
                             class: "eq-panel eq-panel--accent mt-4 reveal-item pricing-selection-shell",
@@ -1432,12 +1519,12 @@ pub fn HomePage(lang: Language) -> Element {
                             p { style: "color: var(--eq-body-ink); margin: 0 0 1rem;", "{detail_text}" }
                             if let Some(offer) = reseller_offer.read().clone() {
                                 div { class: "eq-pill eq-pill--accent", style: "margin-bottom: 1rem;",
-                                    "Reseller price "
+                                    { t(language, "home.checkout.reseller_price") }
                                     strong { {format!("${:.2}", offer.price_cents as f64 / 100.0)} }
                                 }
                             }
                             hr { class: "eq-hairline", style: "margin: 1rem 0;" }
-                            p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", "Coupon code" }
+                            p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", { t(language, "home.checkout.coupon_code") } }
                             div { class: "d-flex pricing-coupon-row", style: "gap: 0.5rem; align-items: center; margin-bottom: 1rem;",
                                 input {
                                     class: "form-control pricing-coupon-input",
@@ -1447,9 +1534,9 @@ pub fn HomePage(lang: Language) -> Element {
                                     oninput: move |evt| coupon_code.set(evt.value()),
                                     style: "max-width: 260px;",
                                 }
-                                span { style: "color: var(--text-muted); font-size: 0.85rem;", "Optional" }
+                                span { style: "color: var(--text-muted); font-size: 0.85rem;", { t(language, "home.checkout.optional") } }
                             }
-                            p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", "Payment method" }
+                            p { class: "eq-kicker", style: "margin-bottom: 0.5rem;", { t(language, "home.checkout.payment_method") } }
                             div { class: "payment-method-grid", style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.65rem;",
                                 for method in payment_methods.clone() {
                                     button {
@@ -1462,7 +1549,7 @@ pub fn HomePage(lang: Language) -> Element {
                                     }
                                 }
                             }
-                            p { style: "margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.85rem;", "We'll show cards, wallets, and the payment methods available in your country. Crypto is available separately." }
+                            p { style: "margin: 0.75rem 0 0; color: var(--text-muted); font-size: 0.85rem;", { t(language, "home.checkout.methods_note") } }
                             button {
                                 r#type: "button",
                                 class: "btn btn-primary-custom mt-3",
@@ -1512,9 +1599,9 @@ pub fn HomePage(lang: Language) -> Element {
                                 },
                                 if *checkout_pending.read() {
                                     i { class: "fas fa-circle-notch fa-spin", style: "margin-right: 0.5rem;" }
-                                    "Starting checkout…"
+                                    { t(language, "home.checkout.starting") }
                                 } else {
-                                    "Proceed to checkout"
+                                    { t(language, "home.checkout.proceed") }
                                 }
                             }
                             if let Some(err) = checkout_error.read().clone() {
@@ -1529,7 +1616,7 @@ pub fn HomePage(lang: Language) -> Element {
             section { class: "eq-section cta-section reveal-on-scroll",
                 div { class: "container",
                     div { class: "eq-cta reveal-item",
-                        p { class: "eq-kicker eq-kicker--center", "Ready when you are" }
+                        p { class: "eq-kicker eq-kicker--center", { t(language, "home.cta.kicker") } }
                         h2 { class: "eq-display eq-display--xl", style: "margin-bottom: 1rem;", { t(language, "home.cta.title") } }
                         p { class: "eq-lede", style: "margin: 0 auto 2rem;", { t(language, "home.cta.subtitle") } }
                         div { class: "d-flex justify-content-center flex-wrap cta-actions",
@@ -1545,12 +1632,12 @@ pub fn HomePage(lang: Language) -> Element {
             section { class: "eq-section eq-section--tight reveal-on-scroll",
                 div { class: "container",
                     div { class: "founder-contact reveal-item",
-                        p { class: "eq-kicker eq-kicker--center", "Any doubts?" }
+                        p { class: "eq-kicker eq-kicker--center", { t(language, "home.founder.kicker") } }
                         h2 { class: "eq-display eq-display--lg", style: "margin-bottom: 0.75rem;",
-                            "Talk to the founder and developer"
+                            { t(language, "home.founder.title") }
                         }
                         p { class: "eq-lede", style: "margin: 0 auto 2rem;",
-                            "No sales team, no bots — reach me directly and I'll answer myself."
+                            { t(language, "home.founder.subtitle") }
                         }
                         div { class: "founder-contact__links",
                             a {
@@ -1595,10 +1682,10 @@ pub fn HomePage(lang: Language) -> Element {
                                 { t(language, "home.footer.description") }
                             }
                             div { class: "social-links mt-4",
-                                a { href: format!("/{}/business-request", lang_path), aria_label: "Contact sales", title: "Contact sales", i { class: "fas fa-envelope" } }
-                                a { href: format!("/{}/affiliate", lang_path), aria_label: "Affiliate program", title: "Affiliate program", i { class: "fas fa-users" } }
-                                a { href: format!("/{}/blog", lang_path), aria_label: "Blog", title: "Blog", i { class: "fas fa-newspaper" } }
-                                a { href: format!("/{}/privacy", lang_path), aria_label: "Security and privacy", title: "Security and privacy", i { class: "fas fa-shield-alt" } }
+                                a { href: format!("/{}/business-request", lang_path), aria_label: t(language, "home.footer.social.contact"), title: t(language, "home.footer.social.contact"), i { class: "fas fa-envelope" } }
+                                a { href: format!("/{}/affiliate", lang_path), aria_label: t(language, "home.footer.social.affiliate"), title: t(language, "home.footer.social.affiliate"), i { class: "fas fa-users" } }
+                                a { href: format!("/{}/blog", lang_path), aria_label: t(language, "home.footer.social.blog"), title: t(language, "home.footer.social.blog"), i { class: "fas fa-newspaper" } }
+                                a { href: format!("/{}/privacy", lang_path), aria_label: t(language, "home.footer.social.privacy"), title: t(language, "home.footer.social.privacy"), i { class: "fas fa-shield-alt" } }
                             }
                         }
                         { footer_col(t(language, "home.footer.product"), vec![
@@ -1614,7 +1701,7 @@ pub fn HomePage(lang: Language) -> Element {
                             (format!("/{}/business-request", lang_path), t(language, "home.footer.contact")),
                         ]) }
                         { footer_col(t(language, "home.footer.resources"), vec![
-                            (format!("/{}/bot-json-guide", lang_path), "Bot JSON guide"),
+                            (format!("/{}/bot-json-guide", lang_path), t(language, "home.footer.resources.bot_json")),
                             (format!("/{}/support", lang_path), t(language, "nav.support")),
                             (format!("/{}/affiliate", lang_path), t(language, "home.footer.refer")),
                             (format!("/{}/pricing", lang_path), t(language, "home.footer.guide")),
@@ -1630,13 +1717,13 @@ pub fn HomePage(lang: Language) -> Element {
                     hr { style: "border-color: rgba(255,255,255,0.1); margin: 3rem 0 2rem;" }
                     div { class: "row",
                         div { class: "col-md-6 text-center text-md-left",
-                            p { style: "color: rgba(255,255,255,0.5); margin: 0;", "© 2026 EpochalQuant Trading Platform. All rights reserved." }
+                            p { style: "color: rgba(255,255,255,0.5); margin: 0;", { t(language, "home.footer.copyright") } }
                         }
                         div { class: "col-md-6 text-center text-md-right",
                             p { style: "color: rgba(255,255,255,0.5); margin: 0;",
-                                "Made with "
+                                { t(language, "home.footer.made_with_pre") }
                                 i { class: "fas fa-heart", style: "color: var(--accent-green);" }
-                                " for traders"
+                                { t(language, "home.footer.made_with_post") }
                             }
                         }
                     }
@@ -1681,10 +1768,59 @@ struct PricingPlan {
     yearly_hint: Option<&'static str>,
     features: Vec<&'static str>,
     cta: &'static str,
+    /// Optional trial hint shown as a small text link under the main CTA (Pro only). It is an
+    /// *alternative way into Pro*, not a plan of its own, so it is deliberately not a second
+    /// full button — that made the button row look mismatched card-to-card.
+    secondary_cta: Option<&'static str>,
     primary: bool,
     featured: bool,
     contact: bool,
 }
+
+// --- Trade-volume plan ----------------------------------------------------------------------
+//
+// A SEPARATE billing model, NOT a fee added on top of the flat monthly plans. Instead of a
+// fixed monthly subscription, you pay a small percentage of the notional you trade, and the
+// rate FALLS as your monthly volume rises. Each volume band also unlocks the same
+// capabilities as the flat tier it maps to — so a heavy trader on the volume plan gets
+// Pro/Advanced/VIP-equivalent features without a flat subscription.
+//
+// Rates mirror `EpochalQuant_Bot/src/api/billing_tiers.rs` (tier -> bps) and the volume
+// thresholds mirror `trading.rs::default_monthly_trade_volume_cap_for_tier`. Both are also
+// what the Solana `epochal_swap` program and the EVM `ArbitrageExecutor` enforce on-chain.
+// KEEP IN SYNC with those. Duplicated here (not fetched) because the pricing section is
+// pre-rendered by the SSG with no backend available at build time.
+
+/// Whether the trade-volume plan can be selected today. Mirrors
+/// `billing_tiers::VOLUME_FEES_ENABLED`. While `false` the plan is shown as an upcoming
+/// option (so the model is explained) but without a "choose it" CTA, because the backend
+/// won't route or bill it yet.
+const VOLUME_PLAN_ENABLED: bool = false;
+
+/// One rung of the trade-volume ladder.
+struct VolumeTier {
+    /// Percentage of traded notional charged in this band (the price).
+    rate: &'static str,
+    /// Upper bound of monthly traded volume for the band (`None` = top band, no ceiling).
+    up_to: Option<&'static str>,
+    /// i18n key for the flat tier whose capabilities this band unlocks.
+    equivalent_tier_key: &'static str,
+}
+
+/// Lower bound printed for the open-ended top band ("$750,000+"): it begins where VIP's
+/// band ends (`default_monthly_trade_volume_cap_for_tier(4)`).
+const VOLUME_TOP_FLOOR: &str = "$750,000";
+
+/// The ladder, entry band first. Lower down = more monthly volume, lower rate, richer
+/// capabilities — the inversion is the whole point of the plan.
+const VOLUME_TIERS: &[VolumeTier] = &[
+    VolumeTier { rate: "0.25%", up_to: Some("$10,000"),  equivalent_tier_key: "home.pricing.free.tier" },
+    VolumeTier { rate: "0.20%", up_to: Some("$25,000"),  equivalent_tier_key: "home.pricing.basic.tier" },
+    VolumeTier { rate: "0.15%", up_to: Some("$100,000"), equivalent_tier_key: "home.pricing.pro.tier" },
+    VolumeTier { rate: "0.10%", up_to: Some("$250,000"), equivalent_tier_key: "home.pricing.advanced.tier" },
+    VolumeTier { rate: "0.06%", up_to: Some("$750,000"), equivalent_tier_key: "home.pricing.vip.tier" },
+    VolumeTier { rate: "0.03%", up_to: None,             equivalent_tier_key: "home.pricing.fund.tier" },
+];
 
 #[derive(Clone, Copy)]
 struct PaymentMethod {
@@ -1740,14 +1876,14 @@ fn pricing_card(
     lang_path: String,
     billing_period: BillingCycle,
     pricing_region: DisplayPricingRegion,
-    mut selected_plan: Signal<Option<SelectedPlan>>,
+    // Read-only now that the CTA links straight to /register. Still needed for the selected
+    // highlight, which the reseller-offer path drives.
+    selected_plan: Signal<Option<SelectedPlan>>,
 ) -> Element {
     let bg_class = if plan.featured { "glass-card pricing-card featured" } else { "glass-card pricing-card" };
-    let button_class = if plan.primary { "btn btn-primary-custom w-100" } else { "btn btn-outline-custom w-100" };
     let plan_id = plan.id;
     let is_contact = plan.contact;
     let register_href = format!("/{}/register", lang_path);
-    let login_href = format!("/{}/login", lang_path);
     let (display_amount, display_suffix) = display_amount(&plan, billing_period, pricing_region);
     let detail_text = match billing_period {
         BillingCycle::AnnualUpfront => {
@@ -1763,6 +1899,22 @@ fn pricing_card(
         .as_ref()
         .map(|p| p.id == plan_id)
         .unwrap_or(false);
+
+    // Every card gets exactly ONE call-to-action, styled identically (see the
+    // `.pricing-cta` rule in landing.css) — filled on the featured card, outlined on the
+    // rest. The Pro trial rides along as a small text link beneath its button rather than
+    // a second full-width button, which is what made the row look uneven card-to-card.
+    let cta_class = if plan.featured {
+        "btn btn-primary-custom pricing-cta"
+    } else {
+        "btn btn-outline-custom pricing-cta"
+    };
+    let cta_href = if is_contact {
+        format!("/{}/business/request", lang_path)
+    } else {
+        register_href.clone()
+    };
+    let trial_cta = plan.secondary_cta;
 
     rsx! {
         div { style: "width: 100%;",
@@ -1799,23 +1951,12 @@ fn pricing_card(
                         li { i { class: "fas fa-check" } " {feat}" }
                     }
                 }
-                div { style: "margin-top: auto;",
-                    if is_contact {
-                        a { class: "btn btn-outline-custom w-100", href: format!("/{}/business/request", lang_path), { plan.cta } }
-                    } else if plan_id == "free" {
-                        a { class: button_class, href: "{login_href}", { plan.cta } }
-                    } else {
-                        button {
-                            r#type: "button",
-                            class: button_class,
-                            onclick: move |_| {
-                                selected_plan.set(Some(SelectedPlan {
-                                    id: plan_id.to_string(),
-                                    tier: plan.tier.to_string(),
-                                }));
-                            },
-                            { plan.cta }
-                        }
+                // One uniform CTA per card, pinned to the bottom so buttons line up across
+                // cards of different heights. All non-contact cards go straight to /register.
+                div { class: "pricing-cta-wrap", style: "margin-top: auto;",
+                    a { class: cta_class, href: "{cta_href}", { plan.cta } }
+                    if let Some(trial) = trial_cta {
+                        a { class: "pricing-cta-trial", href: "{register_href}", { trial } }
                     }
                 }
             }

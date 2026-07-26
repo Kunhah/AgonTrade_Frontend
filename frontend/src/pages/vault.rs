@@ -218,9 +218,33 @@ struct MarketingLink {
     is_active: bool,
     tracking_url: String,
     click_count: i64,
+    #[serde(default)]
+    unique_visitors: i64,
+    #[serde(default)]
+    clicks_7d: i64,
+    #[serde(default)]
+    clicks_30d: i64,
+    #[serde(default)]
+    mobile_clicks: i64,
+    #[serde(default)]
+    desktop_clicks: i64,
+    #[serde(default)]
+    bot_clicks: i64,
+    #[serde(default)]
+    top_referrer: Option<String>,
+    #[serde(default)]
+    last_click_ms: Option<i64>,
     signup_count: i64,
+    #[serde(default)]
+    signups_7d: i64,
+    #[serde(default)]
+    signups_30d: i64,
+    #[serde(default)]
+    last_signup_ms: Option<i64>,
     subscription_count: i64,
     signup_rate: f64,
+    #[serde(default)]
+    unique_rate: f64,
     conversion_rate: f64,
     tier_breakdown: Vec<MlTierCount>,
     created_at_ms: i64,
@@ -6880,6 +6904,21 @@ pub fn VaultPage(lang: Language) -> Element {
                         {ml_overview.read().links.iter().cloned().map(|link| {
                             let signup_pct = format!("{:.1}%", link.signup_rate * 100.0);
                             let conv_pct = format!("{:.1}%", link.conversion_rate * 100.0);
+                            let unique_pct = format!("{:.0}%", link.unique_rate * 100.0);
+                            let last_click = format_relative_millis(language, link.last_click_ms);
+                            let last_signup = format_relative_millis(language, link.last_signup_ms);
+                            let created_rel = format_relative_millis(language, Some(link.created_at_ms));
+                            let device_split = format!(
+                                "📱 {} · 🖥 {} · 🤖 {}",
+                                link.mobile_clicks, link.desktop_clicks, link.bot_clicks
+                            );
+                            let top_ref = link.top_referrer.clone().unwrap_or_else(|| "—".to_string());
+                            let tier_badges: Vec<(String, i64)> = link
+                                .tier_breakdown
+                                .iter()
+                                .filter(|t| t.tier > 0 && t.count > 0)
+                                .map(|t| (t.tier_name.clone(), t.count))
+                                .collect();
                             let code_for_visitors = link.code.clone();
                             let id_for_delete = link.id.clone();
                             let is_open = ml_visitors_for.read().as_deref() == Some(link.code.as_str());
@@ -6902,14 +6941,25 @@ pub fn VaultPage(lang: Language) -> Element {
                                                 span { class: "badge badge-warning", "inactive" }
                                             }
                                         }
-                                        div { style: "display: flex; gap: 1.1rem; text-align: center;",
+                                        div { style: "display: flex; gap: 1.1rem; text-align: center; flex-wrap: wrap;",
                                             div {
                                                 div { style: "color: var(--text-muted); font-size: 0.75rem;", "Clicks" }
                                                 div { style: "color: var(--text-light); font-weight: 700;", "{link.click_count}" }
                                             }
                                             div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "Unique" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{link.unique_visitors}" }
+                                                div { style: "color: var(--text-muted); font-size: 0.68rem;", "{unique_pct}" }
+                                            }
+                                            div {
+                                                div { style: "color: var(--text-muted); font-size: 0.75rem;", "Clicks 7d" }
+                                                div { style: "color: var(--text-light); font-weight: 700;", "{link.clicks_7d}" }
+                                                div { style: "color: var(--text-muted); font-size: 0.68rem;", "30d {link.clicks_30d}" }
+                                            }
+                                            div {
                                                 div { style: "color: var(--text-muted); font-size: 0.75rem;", "Signups" }
                                                 div { style: "color: var(--text-light); font-weight: 700;", "{link.signup_count}" }
+                                                div { style: "color: var(--text-muted); font-size: 0.68rem;", "7d {link.signups_7d} · 30d {link.signups_30d}" }
                                             }
                                             div {
                                                 div { style: "color: var(--text-muted); font-size: 0.75rem;", "Subscribed" }
@@ -6982,6 +7032,25 @@ pub fn VaultPage(lang: Language) -> Element {
                                             style: "font-size: 0.8rem;",
                                             readonly: true,
                                             value: "{link.tracking_url}",
+                                        }
+                                    }
+                                    div { style: "margin-top: 0.5rem; display: flex; flex-wrap: wrap; gap: 0.4rem 1.1rem; color: var(--text-muted); font-size: 0.78rem;",
+                                        span { "Last click: " span { style: "color: var(--text-light);", "{last_click}" } }
+                                        span { "Last signup: " span { style: "color: var(--text-light);", "{last_signup}" } }
+                                        span { "Devices: " span { style: "color: var(--text-light);", "{device_split}" } }
+                                        span { "Top referrer: " span { style: "color: var(--text-light);", "{top_ref}" } }
+                                        span { "Created: " span { style: "color: var(--text-light);", "{created_rel}" } }
+                                    }
+                                    if !tier_badges.is_empty() {
+                                        div { style: "margin-top: 0.4rem; display: flex; flex-wrap: wrap; gap: 0.35rem; align-items: center;",
+                                            span { style: "color: var(--text-muted); font-size: 0.78rem;", "Paid tiers:" }
+                                            {tier_badges.iter().cloned().map(|(name, count)| rsx! {
+                                                span {
+                                                    class: "badge",
+                                                    style: "background: rgba(74,222,128,0.15); color: #4ade80; font-size: 0.72rem;",
+                                                    "{name} · {count}"
+                                                }
+                                            })}
                                         }
                                     }
                                     if is_open {

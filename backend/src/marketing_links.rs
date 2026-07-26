@@ -85,6 +85,26 @@ pub struct TierCount {
     pub count: i64,
 }
 
+/// Per-link click engagement folded from `marketing_link_clicks`.
+#[derive(Default)]
+struct ClickStats {
+    unique_visitors: i64,
+    clicks_7d: i64,
+    clicks_30d: i64,
+    mobile_clicks: i64,
+    desktop_clicks: i64,
+    bot_clicks: i64,
+    last_click_ms: Option<i64>,
+}
+
+/// Per-link signup momentum folded from `marketing_link_attributions`.
+#[derive(Default)]
+struct SignupStats {
+    signups_7d: i64,
+    signups_30d: i64,
+    last_signup_ms: Option<i64>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct LinkSummary {
     pub id: String,
@@ -97,12 +117,32 @@ pub struct LinkSummary {
     pub is_active: bool,
     pub tracking_url: String,
     pub click_count: i64,
+    /// Distinct visitors (unique client IPs) that opened the link.
+    pub unique_visitors: i64,
+    /// Clicks in the trailing 7 / 30 days — link momentum.
+    pub clicks_7d: i64,
+    pub clicks_30d: i64,
+    /// Clicks split by device class (mobile+tablet / desktop / bot).
+    pub mobile_clicks: i64,
+    pub desktop_clicks: i64,
+    pub bot_clicks: i64,
+    /// The referrer that drove the most clicks (`direct` when none).
+    pub top_referrer: Option<String>,
+    /// Epoch-ms of the most recent click, if any.
+    pub last_click_ms: Option<i64>,
     /// Registered accounts attributed to this link.
     pub signup_count: i64,
+    /// Attributed signups in the trailing 7 / 30 days.
+    pub signups_7d: i64,
+    pub signups_30d: i64,
+    /// Epoch-ms of the most recent attributed signup, if any.
+    pub last_signup_ms: Option<i64>,
     /// Attributed accounts currently on a paid tier (tier > 0).
     pub subscription_count: i64,
     /// signups / clicks.
     pub signup_rate: f64,
+    /// unique visitors / clicks — deduplicated engagement quality.
+    pub unique_rate: f64,
     /// subscriptions / signups.
     pub conversion_rate: f64,
     /// Per-tier breakdown of the attributed accounts.
@@ -210,6 +250,99 @@ pub async fn admin_list_links(
         *by_link.entry(link_id).or_default().entry(tier).or_default() += cnt;
     }
 
+    // Per-link click engagement from the raw event log: unique visitors, recent
+    // momentum, device split and recency. Best-effort — a missing/legacy table
+    // must never break the dashboard, so we fall back to empty stats.
+    let click_rows = sqlx::query(
+        r#"
+        SELECT link_id,
+               COUNT(DISTINCT ip)                                                          AS unique_visitors,
+               COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '7 days')              AS clicks_7d,
+               COUNT(*) FILTER (WHERE created_at > NOW() - INTERVAL '30 days')             AS clicks_30d,
+               COUNT(*) FILTER (WHERE device IN ('mobile', 'tablet'))                      AS mobile_clicks,
+               COUNT(*) FILTER (WHERE device = 'desktop')                                  AS desktop_clicks,
+               COUNT(*) FILTER (WHERE device = 'bot')                                      AS bot_clicks,
+               (EXTRACT(EPOCH FROM MAX(created_at)) * 1000)::BIGINT                         AS last_click_ms
+        FROM marketing_link_clicks
+        GROUP BY link_id
+        "#,
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap_or_else(|err| {
+        tracing::warn!("marketing links: click stats rollup failed: {err}");
+        Vec::new()
+    });
+    let mut click_stats: HashMap<Uuid, ClickStats> = HashMap::new();
+    for row in &click_rows {
+        click_stats.insert(
+            row.get("link_id"),
+            ClickStats {
+                unique_visitors: row.get("unique_visitors"),
+                clicks_7d: row.get("clicks_7d"),
+                clicks_30d: row.get("clicks_30d"),
+                mobile_clicks: row.get("mobile_clicks"),
+                desktop_clicks: row.get("desktop_clicks"),
+                bot_clicks: row.get("bot_clicks"),
+                last_click_ms: row.try_get("last_click_ms").ok(),
+            },
+        );
+    }
+
+    // Top referrer per link (most clicks; empty/NULL referrers count as `direct`).
+    let referrer_rows = sqlx::query(
+        r#"
+        SELECT DISTINCT ON (link_id) link_id, ref
+        FROM (
+            SELECT link_id,
+                   COALESCE(NULLIF(referrer, ''), 'direct') AS ref,
+                   COUNT(*) AS cnt
+            FROM marketing_link_clicks
+            GROUP BY link_id, COALESCE(NULLIF(referrer, ''), 'direct')
+        ) t
+        ORDER BY link_id, cnt DESC
+        "#,
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap_or_else(|err| {
+        tracing::warn!("marketing links: top-referrer rollup failed: {err}");
+        Vec::new()
+    });
+    let mut top_referrer: HashMap<Uuid, String> = HashMap::new();
+    for row in &referrer_rows {
+        top_referrer.insert(row.get("link_id"), row.get("ref"));
+    }
+
+    // Time-windowed signup momentum and recency from the attribution log.
+    let signup_time_rows = sqlx::query(
+        r#"
+        SELECT link_id,
+               COUNT(*) FILTER (WHERE attributed_at > NOW() - INTERVAL '7 days')  AS signups_7d,
+               COUNT(*) FILTER (WHERE attributed_at > NOW() - INTERVAL '30 days') AS signups_30d,
+               (EXTRACT(EPOCH FROM MAX(attributed_at)) * 1000)::BIGINT             AS last_signup_ms
+        FROM marketing_link_attributions
+        GROUP BY link_id
+        "#,
+    )
+    .fetch_all(pool)
+    .await
+    .unwrap_or_else(|err| {
+        tracing::warn!("marketing links: signup-timing rollup failed: {err}");
+        Vec::new()
+    });
+    let mut signup_stats: HashMap<Uuid, SignupStats> = HashMap::new();
+    for row in &signup_time_rows {
+        signup_stats.insert(
+            row.get("link_id"),
+            SignupStats {
+                signups_7d: row.get("signups_7d"),
+                signups_30d: row.get("signups_30d"),
+                last_signup_ms: row.try_get("last_signup_ms").ok(),
+            },
+        );
+    }
+
     let mut links = Vec::with_capacity(rows.len());
     let mut origins: HashMap<String, OriginSummary> = HashMap::new();
     // origin slug -> tier -> attributed-account count (for the channel rollup).
@@ -244,7 +377,10 @@ pub async fn admin_list_links(
             *origin_tiers.entry(tc.tier).or_default() += tc.count;
         }
 
+        let clicks = click_stats.remove(&id).unwrap_or_default();
+        let signup_timing = signup_stats.remove(&id).unwrap_or_default();
         let signup_rate = ratio(signup_count, click_count);
+        let unique_rate = ratio(clicks.unique_visitors, click_count);
         let conversion_rate = ratio(subscription_count, signup_count);
 
         let entry = origins.entry(origin.clone()).or_insert_with(|| OriginSummary {
@@ -270,9 +406,21 @@ pub async fn admin_list_links(
             campaign: row.get("campaign"),
             is_active: row.get("is_active"),
             click_count,
+            unique_visitors: clicks.unique_visitors,
+            clicks_7d: clicks.clicks_7d,
+            clicks_30d: clicks.clicks_30d,
+            mobile_clicks: clicks.mobile_clicks,
+            desktop_clicks: clicks.desktop_clicks,
+            bot_clicks: clicks.bot_clicks,
+            top_referrer: top_referrer.remove(&id),
+            last_click_ms: clicks.last_click_ms,
             signup_count,
+            signups_7d: signup_timing.signups_7d,
+            signups_30d: signup_timing.signups_30d,
+            last_signup_ms: signup_timing.last_signup_ms,
             subscription_count,
             signup_rate,
+            unique_rate,
             conversion_rate,
             tier_breakdown,
             created_at_ms: row.get("created_at_ms"),
@@ -487,9 +635,21 @@ pub async fn admin_create_link(
         campaign: row.get("campaign"),
         is_active: row.get("is_active"),
         click_count: row.get("click_count"),
+        unique_visitors: 0,
+        clicks_7d: 0,
+        clicks_30d: 0,
+        mobile_clicks: 0,
+        desktop_clicks: 0,
+        bot_clicks: 0,
+        top_referrer: None,
+        last_click_ms: None,
         signup_count: 0,
+        signups_7d: 0,
+        signups_30d: 0,
+        last_signup_ms: None,
         subscription_count: 0,
         signup_rate: 0.0,
+        unique_rate: 0.0,
         conversion_rate: 0.0,
         tier_breakdown: Vec::new(),
         created_at_ms: row.get("created_at_ms"),

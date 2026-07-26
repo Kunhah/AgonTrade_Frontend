@@ -329,15 +329,88 @@ fn set_field(mut form: Signal<RiskForm>, f: impl FnOnce(&mut RiskForm)) {
 pub(crate) fn RiskFieldsSections(form: Signal<RiskForm>, lang: Language) -> Element {
     let language = lang;
     let f = form.read().clone();
+    // Per-instance disclosure state: beginners see a preset picker + the three
+    // limits that actually matter; everything else stays folded away until they
+    // ask for it. Local to the component so the bot-form step and the dashboard
+    // panel each remember their own choice.
+    let mut advanced = use_signal(|| false);
+    let is_advanced = advanced();
+
+    // One-click presets. Each fills BOTH the essentials and the advanced fields
+    // so a beginner ends up with a complete, coherent risk config rather than a
+    // half-set one. Values are percents (converted to fractions at save time).
+    let apply_preset = move |exposure: &'static str,
+                             single: &'static str,
+                             concurrent: &'static str,
+                             daily_reduce: &'static str,
+                             daily_halt: &'static str,
+                             weekly_reduce: &'static str,
+                             weekly_halt: &'static str,
+                             peak: &'static str| {
+        set_field(form, move |form| {
+            form.max_total_exposure_pct = exposure.to_string();
+            form.max_single_position_pct = single.to_string();
+            form.max_concurrent_positions = concurrent.to_string();
+            form.daily_dd_reduce_pct = daily_reduce.to_string();
+            form.daily_dd_halt_pct = daily_halt.to_string();
+            form.weekly_dd_reduce_pct = weekly_reduce.to_string();
+            form.weekly_dd_halt_pct = weekly_halt.to_string();
+            form.peak_dd_halt_pct = peak.to_string();
+            form.dd_reduce_size_mult = "0.5".to_string();
+        });
+    };
 
     rsx! {
-        // ---- Portfolio limits ----
+        // ---- Quick setup (beginner path) ----
+        div { class: "dex-section-title", style: "margin-top: 1.1rem; font-size: 0.92rem;",
+            { t(language, "risk_mgmt.quick.group") }
+        }
+        div { style: "color: rgba(148,163,184,0.8); font-size: 0.78rem; margin: 0.2rem 0 0.55rem 0; line-height: 1.5;",
+            { t(language, "risk_mgmt.quick.hint") }
+        }
+        div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
+            button {
+                r#type: "button", class: "bot-form-chip",
+                onclick: move |_| apply_preset("50", "10", "3", "1", "2", "3", "5", "8"),
+                { t(language, "risk_mgmt.preset.conservative") }
+            }
+            button {
+                r#type: "button", class: "bot-form-chip",
+                onclick: move |_| apply_preset("80", "15", "5", "2", "3", "5", "7", "10"),
+                { t(language, "risk_mgmt.preset.balanced") }
+            }
+            button {
+                r#type: "button", class: "bot-form-chip",
+                onclick: move |_| apply_preset("95", "25", "8", "3", "5", "7", "10", "15"),
+                { t(language, "risk_mgmt.preset.aggressive") }
+            }
+        }
+
+        // ---- The three that matter most ----
+        div { class: "dex-form-grid", style: "margin-top: 0.85rem;",
+            {num_field(language, form, "risk_mgmt.field.max_total_exposure_pct", &f.max_total_exposure_pct, "80", |form, v| form.max_total_exposure_pct = v)}
+            {num_field(language, form, "risk_mgmt.field.max_single_position_pct", &f.max_single_position_pct, "15", |form, v| form.max_single_position_pct = v)}
+            {num_field(language, form, "risk_mgmt.field.daily_dd_halt_pct", &f.daily_dd_halt_pct, "3", |form, v| form.daily_dd_halt_pct = v)}
+        }
+
+        button {
+            r#type: "button",
+            style: "margin-top: 0.9rem; background: none; border: none; color: #60a5fa; font-size: 0.85rem; font-weight: 600; cursor: pointer; padding: 0;",
+            onclick: move |_| advanced.set(!is_advanced),
+            if is_advanced {
+                { t(language, "risk_mgmt.advanced.hide") }
+            } else {
+                { t(language, "risk_mgmt.advanced.show") }
+            }
+        }
+
+        if is_advanced {
+
+        // ---- Portfolio limits (rest) ----
         div { class: "dex-section-title", style: "margin-top: 1.1rem; font-size: 0.92rem;",
             { t(language, "risk_mgmt.group.portfolio") }
         }
         div { class: "dex-form-grid",
-            {num_field(language, form, "risk_mgmt.field.max_total_exposure_pct", &f.max_total_exposure_pct, "80", |form, v| form.max_total_exposure_pct = v)}
-            {num_field(language, form, "risk_mgmt.field.max_single_position_pct", &f.max_single_position_pct, "15", |form, v| form.max_single_position_pct = v)}
             {num_field(language, form, "risk_mgmt.field.max_concurrent_positions", &f.max_concurrent_positions, "5", |form, v| form.max_concurrent_positions = v)}
             {num_field(language, form, "risk_mgmt.field.max_daily_trades", &f.max_daily_trades, "20", |form, v| form.max_daily_trades = v)}
             {num_field(language, form, "risk_mgmt.field.max_portfolio_leverage", &f.max_portfolio_leverage, "1.25", |form, v| form.max_portfolio_leverage = v)}
@@ -372,7 +445,6 @@ pub(crate) fn RiskFieldsSections(form: Signal<RiskForm>, lang: Language) -> Elem
         }
         div { class: "dex-form-grid",
             {num_field(language, form, "risk_mgmt.field.daily_dd_reduce_pct", &f.daily_dd_reduce_pct, "2", |form, v| form.daily_dd_reduce_pct = v)}
-            {num_field(language, form, "risk_mgmt.field.daily_dd_halt_pct", &f.daily_dd_halt_pct, "3", |form, v| form.daily_dd_halt_pct = v)}
             {num_field(language, form, "risk_mgmt.field.weekly_dd_reduce_pct", &f.weekly_dd_reduce_pct, "5", |form, v| form.weekly_dd_reduce_pct = v)}
             {num_field(language, form, "risk_mgmt.field.weekly_dd_halt_pct", &f.weekly_dd_halt_pct, "7", |form, v| form.weekly_dd_halt_pct = v)}
             {num_field(language, form, "risk_mgmt.field.peak_dd_halt_pct", &f.peak_dd_halt_pct, "10", |form, v| form.peak_dd_halt_pct = v)}
@@ -394,6 +466,8 @@ pub(crate) fn RiskFieldsSections(form: Signal<RiskForm>, lang: Language) -> Elem
                 }
             }
         }
+
+        } // end if is_advanced
     }
 }
 

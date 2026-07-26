@@ -6,9 +6,12 @@ use serde::{Deserialize, Serialize};
 use crate::app::Route;
 use crate::i18n::{t, Language};
 use crate::seo::{apply_seo, profile_seo};
+use crate::utils::usage::UsageSnapshot;
 
 #[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
+#[cfg(target_arch = "wasm32")]
+use crate::utils::usage::parse_usage_snapshot;
 #[cfg(target_arch = "wasm32")]
 use crate::utils::http::{rest_request_bytes, rest_text};
 #[cfg(target_arch = "wasm32")]
@@ -442,19 +445,9 @@ impl Default for NotificationSettingsState {
     }
 }
 
-#[derive(Clone, Debug, Default)]
-struct UsageItem {
-    label: &'static str,
-    used: i64,
-    limit: i64,
-}
-
-#[derive(Clone, Debug, Default)]
-struct UsageSnapshot {
-    tier_label: String,
-    resets_at: Option<String>,
-    items: Vec<UsageItem>,
-}
+// Usage snapshot parsing/formatting is shared with the Dashboard's "Plan usage" panel —
+// see `crate::utils::usage`. It used to be duplicated here with a shorter key list, which
+// is how several enforced limits ended up invisible on both screens.
 
 #[derive(Clone, Debug, Default)]
 struct RecentInvoice {
@@ -674,7 +667,7 @@ pub fn ProfilePage(lang: Language) -> Element {
                                 totp_setup.set(TotpSetupState::default());
                             }
                             usage_loading.set(true);
-                            if let Ok(snapshot) = fetch_tier_usage().await {
+                            if let Ok(snapshot) = fetch_tier_usage(language).await {
                                 usage_snapshot.set(snapshot);
                             }
                             if let Ok(settings) = fetch_notification_preferences().await {
@@ -1298,17 +1291,36 @@ pub fn ProfilePage(lang: Language) -> Element {
                                             if !usage_snapshot.read().tier_label.is_empty() {
                                                 p { style: "margin: 0 0 0.75rem; color: var(--text-muted);", { t(language, "profile.section.usage.tier_snapshot") } ": {usage_snapshot.read().tier_label}" }
                                             }
-                                            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 0.8rem;" ,
+                                            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.8rem;" ,
                                                 for item in usage_snapshot.read().items.iter() {
                                                     div {
                                                         style: "padding: 0.8rem; border-radius: 16px; border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.02);",
                                                         div { style: "font-size: 0.78rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.04em;", "{item.label}" }
-                                                        div { style: "font-size: 1.15rem; font-weight: 700; color: var(--text-light); margin-top: 0.25rem;", "{item.used} / {item.limit}" }
+                                                        // Remaining leads, because "how much have I got left" is the
+                                                        // question this panel exists to answer. The consumed figure
+                                                        // stays underneath so the ratio is still legible.
+                                                        div {
+                                                            style: "font-size: 1.15rem; font-weight: 700; color: var(--text-light); margin-top: 0.25rem;",
+                                                            { item.headline(language) }
+                                                        }
+                                                        if let Some(fraction) = item.fraction_used() {
+                                                            div {
+                                                                style: "margin-top: 0.4rem; height: 4px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden;",
+                                                                div {
+                                                                    style: format!(
+                                                                        "height: 100%; width: {:.1}%; border-radius: 999px; background: {};",
+                                                                        fraction * 100.0,
+                                                                        if fraction >= 0.9 { "#f87171" } else if fraction >= 0.75 { "#fbbf24" } else { "var(--accent-green)" },
+                                                                    ),
+                                                                }
+                                                            }
+                                                            div { style: "margin-top: 0.3rem; font-size: 0.76rem; color: var(--text-muted);", { item.used_line(language) } }
+                                                        }
+                                                        if let Some(caption) = usage_snapshot.read().reset_caption(language, item) {
+                                                            div { style: "margin-top: 0.2rem; font-size: 0.74rem; color: var(--text-muted);", "{caption}" }
+                                                        }
                                                     }
                                                 }
-                                            }
-                                            if let Some(resets_at) = usage_snapshot.read().resets_at.clone() {
-                                                p { style: "margin: 0.85rem 0 0; color: var(--text-muted); font-size: 0.9rem;", { t(language, "profile.section.usage.resets_at") } " {resets_at}" }
                                             }
                                         }
                                     }
@@ -2261,51 +2273,14 @@ async fn fetch_current_user() -> Result<CurrentUserResponse, String> {
 }
 
 #[cfg(target_arch = "wasm32")]
-async fn fetch_tier_usage() -> Result<UsageSnapshot, String> {
+async fn fetch_tier_usage(lang: Language) -> Result<UsageSnapshot, String> {
     let value: serde_json::Value = grpc_json("GET", "/api/tier/usage", None).await?;
-    Ok(parse_usage_snapshot(&value))
+    Ok(parse_usage_snapshot(lang, &value))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-async fn fetch_tier_usage() -> Result<UsageSnapshot, String> {
+async fn fetch_tier_usage(_lang: Language) -> Result<UsageSnapshot, String> {
     Ok(UsageSnapshot::default())
-}
-
-#[cfg(target_arch = "wasm32")]
-fn parse_usage_snapshot(value: &serde_json::Value) -> UsageSnapshot {
-    let mut items = Vec::new();
-    if let Some(usage) = value.get("usage").and_then(|item| item.as_object()) {
-        for (key, label) in [
-            ("active_bots", "Active bots"),
-            ("api_calls_today", "API calls"),
-            ("backtests_today", "Backtests"),
-            ("copy_trading_wallets", "Copy wallets"),
-            ("limit_orders", "Limit orders"),
-            ("dca_strategies", "DCA strategies"),
-            ("sniper_configs", "Sniper configs"),
-            ("trading_calls", "Trade calls"),
-        ] {
-            if let Some(entry) = usage.get(key) {
-                items.push(UsageItem {
-                    label,
-                    used: entry.get("used").and_then(json_to_i64).unwrap_or_default(),
-                    limit: entry.get("limit").and_then(json_to_i64).unwrap_or_default(),
-                });
-            }
-        }
-    }
-    UsageSnapshot {
-        tier_label: value
-            .get("tier")
-            .and_then(|item| item.as_str())
-            .unwrap_or_default()
-            .to_string(),
-        resets_at: value
-            .get("resets_at")
-            .and_then(|item| item.as_str())
-            .map(|item| item.to_string()),
-        items,
-    }
 }
 
 #[cfg(target_arch = "wasm32")]

@@ -134,6 +134,16 @@ pub struct CreateTradingBot {
     pub timeframe: Option<String>,
     pub indicator_config: Option<IndicatorConfig>,
     pub chain: Option<String>,
+    /// Catch-all for advanced TOP-LEVEL keys the frontend emits next to the
+    /// modeled fields and the Bot service splices into `indicator_config`:
+    /// `regime_filter`, `protective_exit`, `market_filter`. Without this flatten
+    /// the gateway deserializes into this typed struct and re-serializes for the
+    /// Bot service, silently dropping any top-level key it doesn't model — so a
+    /// bot CREATED (not just updated) through the gateway would lose its regime
+    /// filter / protective exit / volatility-volume filter. The Bot service owns
+    /// the typed schema for these; the gateway only needs to pass them through.
+    #[serde(flatten)]
+    pub extra: serde_json::Map<String, Value>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

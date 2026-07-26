@@ -1309,9 +1309,30 @@ fn PredictionTab(lang: Language) -> Element {
             tick += 1;
         }
     });
-    let opps = use_resource(move || async move {
-        let _ = tick();
-        fetch("/api/arbitrage/api/v1/prediction/opportunities?limit=100&min_net_edge_bps=0").await
+    // Scope: empty = the whole feed (system scanner rows included), otherwise
+    // one of the user's own bots. The backend re-checks ownership, so a bot id
+    // that isn't the caller's simply matches nothing.
+    let scope = use_signal(String::new);
+    // Bot list for the scope picker. Separate from PredictionBotsPanel's own
+    // resource: this one only needs (id, name) and shouldn't re-render the
+    // create form when the feed ticks.
+    let scope_bots =
+        use_resource(|| async move { fetch("/api/arbitrage/api/v1/prediction/bots").await });
+
+    let opps = use_resource(move || {
+        let bot_id = scope();
+        async move {
+            let _ = tick();
+            let path = if bot_id.is_empty() {
+                "/api/arbitrage/api/v1/prediction/opportunities?limit=100&min_net_edge_bps=0"
+                    .to_string()
+            } else {
+                format!(
+                    "/api/arbitrage/api/v1/prediction/opportunities?limit=100&min_net_edge_bps=0&bot_id={bot_id}"
+                )
+            };
+            fetch(&path).await
+        }
     });
 
     rsx! {
@@ -1323,6 +1344,33 @@ fn PredictionTab(lang: Language) -> Element {
         PredictionBotsPanel { lang }
 
         h3 { class: "arb-section-h", { t(lang, "arbitrage.prediction.opps.title") } }
+        div { class: "arb-field",
+            label { { t(lang, "arbitrage.prediction.scope.label") }
+                select {
+                    value: "{scope()}",
+                    onchange: {
+                        let mut scope = scope;
+                        move |e: Event<FormData>| scope.set(e.value())
+                    },
+                    option { value: "", { t(lang, "arbitrage.prediction.scope.all") } }
+                    {
+                        // Read-through: an unloaded / errored bot list just
+                        // leaves the picker with the "all" option.
+                        let bots = scope_bots.read().clone().flatten().unwrap_or(Value::Null);
+                        let rows = bots.as_array().cloned().unwrap_or_default();
+                        rsx! {
+                            for b in rows {
+                                {
+                                    let id = str_field(&b, "bot_id");
+                                    let name = str_field(&b, "name");
+                                    rsx!( option { value: "{id}", "{name}" } )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         {
             render_resource(lang, &opps, t(lang, "arbitrage.prediction.loading"), move |v| {
                 let rows = array_at(v, "opportunities");

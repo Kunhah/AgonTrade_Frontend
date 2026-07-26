@@ -59,7 +59,28 @@ pub async fn grpc_json<T: DeserializeOwned>(
         }
         return Err(crate::utils::http::friendly_error_message(&detail));
     }
-    let parsed = serde_json::from_slice(&response.body).map_err(|e| format!("{e}"))?;
+    let parsed = serde_json::from_slice(&response.body).map_err(|e| {
+        // A `status < 400` response whose body is not JSON is almost always the
+        // static/edge host serving the SPA `index.html` because the request never
+        // reached a real backend route (endpoint not deployed, or a proxy/routing
+        // gap). Surface that plainly instead of a cryptic serde error like
+        // "expected value at line 1 column 1".
+        let looks_like_html = response.content_type.to_ascii_lowercase().contains("html")
+            || response
+                .body
+                .iter()
+                .find(|b| !b.is_ascii_whitespace())
+                .map(|b| *b == b'<')
+                .unwrap_or(false);
+        if looks_like_html {
+            format!(
+                "backend returned HTML instead of JSON (HTTP {}) for {path} — the API endpoint is not reachable (endpoint not deployed or a routing/proxy issue)",
+                response.status
+            )
+        } else {
+            format!("invalid JSON from backend (HTTP {}) for {path}: {e}", response.status)
+        }
+    })?;
     Ok(parsed)
 }
 

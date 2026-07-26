@@ -26,6 +26,8 @@ pub mod support;
 pub mod crypto_checkout;
 pub mod marketplace;
 pub mod backtest;
+pub mod scanner;
+pub mod automation;
 
 // Web/desktop-only: marketing & content pages.
 #[cfg(not(any(target_os = "android", target_os = "ios")))]

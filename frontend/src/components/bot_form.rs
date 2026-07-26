@@ -1503,6 +1503,14 @@ fn default_regime_adx_trending() -> String { "22".to_string() }
 fn default_regime_vol_high() -> String { "0.85".to_string() }
 fn default_true_bool() -> bool { true }
 
+// Volatility / volume filter defaults. These mirror
+// `MarketFilterConfig::default()` on the server so a form that only flips the
+// switch produces the same lookbacks the backend would have used.
+fn default_mf_vol_metric() -> String { "annualized_realized".to_string() }
+fn default_mf_vol_lookback() -> String { "30".to_string() }
+fn default_mf_volume_metric() -> String { "relative".to_string() }
+fn default_mf_volume_lookback() -> String { "20".to_string() }
+
 #[derive(Clone)]
 pub struct BotResearchRequest {
     pub kind: BotResearchKind,
@@ -1646,6 +1654,12 @@ pub struct BotFormState {
     // UI (5 = 5%) and converted to FRACTIONS (0.05) at submit time.
     #[serde(default)]
     pub pe_enabled: bool,
+    /// UI-only: when false (default) the protective-exit section shows just the
+    /// beginner essentials (a preset picker + stop-loss % + take-profit %); when
+    /// true it reveals the full parameter set (partial close, scale-out ladder,
+    /// trailing, break-even, time stops). Not sent to the server.
+    #[serde(default)]
+    pub pe_advanced: bool,
     #[serde(default)]
     pub pe_stop_loss_pct: String,
     #[serde(default)]
@@ -1677,6 +1691,40 @@ pub struct BotFormState {
     pub pe_tp3_pct: String,
     #[serde(default)]
     pub pe_tp3_close: String,
+
+    // ── Volatility & volume trading filter (NEW) ───────────────────────
+    // "Only trade when the market looks like this." Maps to the server's
+    // top-level `market_filter` object (spliced into
+    // `indicator_config.market_filter`, exactly like `protective_exit`).
+    // When `mf_enabled` is false (default) nothing is emitted and the bot
+    // trades on every bar. Volatility bounds are entered as PERCENT in the UI
+    // (60 = 60% annualized / 1.5 = 1.5% ATR) and converted to FRACTIONS at
+    // submit time; volume bounds are entered in the unit the chosen metric
+    // uses and sent verbatim.
+    #[serde(default)]
+    pub mf_enabled: bool,
+    /// `"annualized_realized"` (default) or `"atr_percent"`.
+    #[serde(default = "default_mf_vol_metric")]
+    pub mf_volatility_metric: String,
+    #[serde(default = "default_mf_vol_lookback")]
+    pub mf_volatility_lookback_bars: String,
+    #[serde(default)]
+    pub mf_min_volatility: String,
+    #[serde(default)]
+    pub mf_max_volatility: String,
+    /// `"relative"` (default), `"quote_notional"` or `"base_volume"`.
+    #[serde(default = "default_mf_volume_metric")]
+    pub mf_volume_metric: String,
+    #[serde(default = "default_mf_volume_lookback")]
+    pub mf_volume_lookback_bars: String,
+    #[serde(default)]
+    pub mf_min_volume: String,
+    #[serde(default)]
+    pub mf_max_volume: String,
+    /// Opt-in: also hold EXITS while outside the band. Off by default so a
+    /// filter can never trap an open position.
+    #[serde(default)]
+    pub mf_block_exits: bool,
 
     pub indicator_config: String,
     /// `"signal"` (default) or `"grid"`. When `"grid"`, the grid_* fields below are
@@ -1867,6 +1915,7 @@ impl Default for BotFormState {
             regime_trade_choppy_low_vol: false,
             regime_trade_choppy_high_vol: false,
             pe_enabled: false,
+            pe_advanced: false,
             pe_stop_loss_pct: String::new(),
             pe_stop_close_fraction: String::new(),
             pe_take_profit_pct: String::new(),
@@ -1881,6 +1930,18 @@ impl Default for BotFormState {
             pe_tp2_close: String::new(),
             pe_tp3_pct: String::new(),
             pe_tp3_close: String::new(),
+            // Volatility / volume filter: off, with the same lookback defaults
+            // the server's `MarketFilterConfig::default()` uses.
+            mf_enabled: false,
+            mf_volatility_metric: default_mf_vol_metric(),
+            mf_volatility_lookback_bars: default_mf_vol_lookback(),
+            mf_min_volatility: String::new(),
+            mf_max_volatility: String::new(),
+            mf_volume_metric: default_mf_volume_metric(),
+            mf_volume_lookback_bars: default_mf_volume_lookback(),
+            mf_min_volume: String::new(),
+            mf_max_volume: String::new(),
+            mf_block_exits: false,
             indicator_config: String::new(),
             bot_type: "signal".to_string(),
             grid_lower_price: String::new(),
@@ -4030,14 +4091,285 @@ pub fn BotForm(
                 }
             }
 
-            // ── 7. Stop-loss & protective exits ────────────────────────────
+            // ── 7. Volatility & volume trading filter ──────────────────────
+            // Presented together with the risk limits above: another opt-in
+            // guardrail the user chooses per bot. A plain sibling section that
+            // applies across bot types — emitted as a top-level `market_filter`
+            // object (see `bot_payload_from_form`). It gates ENTRIES; exits
+            // stay open unless the user explicitly opts into holding them too.
+            section { class: "bot-form-section",
+                div { class: "bot-form-section__head",
+                    div { class: "bot-form-section__num", "07" }
+                    div { class: "bot-form-section__head-text",
+                        div { class: "bot-form-section__title", {t(language, "bot_form.section.market_filter.title")} }
+                        p { class: "bot-form-section__desc", {t(language, "bot_form.section.market_filter.desc")} }
+                    }
+                }
+                p { class: "bot-form-section__desc", style: "margin-top: 0.4rem;",
+                    {t(language, "bot_form.section.market_filter.hint")}
+                }
+                // Self-managed strategies run their own book (resting quotes,
+                // delta-neutral legs) and their tick can't be paused without
+                // stranding orders, so the engine does not gate them. Say so
+                // rather than let a user set a filter that silently won't apply.
+                if matches!(form_state.bot_type.as_str(), "grid" | "market_making" | "cash_carry" | "funding_fade") {
+                    div { style: "margin-top: 0.6rem; padding: 0.7rem 0.85rem; border-radius: 10px; border: 1px solid rgba(234, 179, 8, 0.4); background: rgba(234, 179, 8, 0.08); color: #fde68a; font-size: 0.82rem; line-height: 1.5;",
+                        {t(language, "bot_form.market_filter.self_managed_note")}
+                    }
+                }
+                {
+                    let mf_enabled = form_state.mf_enabled;
+                    let vol_metric = form_state.mf_volatility_metric.clone();
+                    let volume_metric = form_state.mf_volume_metric.clone();
+                    let mut f_toggle = form.clone();
+                    let mut f_vmetric = form.clone();
+                    let mut f_vlook = form.clone();
+                    let mut f_vmin = form.clone();
+                    let mut f_vmax = form.clone();
+                    let mut f_qmetric = form.clone();
+                    let mut f_qlook = form.clone();
+                    let mut f_qmin = form.clone();
+                    let mut f_qmax = form.clone();
+                    let mut f_block = form.clone();
+                    let mut f_p_calm = form.clone();
+                    let mut f_p_active = form.clone();
+                    let mut f_p_liquid = form.clone();
+                    // Units + placeholders follow the selected metric so the
+                    // number the user types always means what the label says.
+                    let vol_is_atr = vol_metric == "atr_percent";
+                    let vol_unit_hint = if vol_is_atr {
+                        t(language, "bot_form.market_filter.vol.unit.atr")
+                    } else {
+                        t(language, "bot_form.market_filter.vol.unit.annualized")
+                    };
+                    let (vol_min_ph, vol_max_ph) = if vol_is_atr { ("0.5", "5") } else { ("30", "150") };
+                    let volume_unit_hint = match volume_metric.as_str() {
+                        "quote_notional" => t(language, "bot_form.market_filter.volume.unit.quote"),
+                        "base_volume" => t(language, "bot_form.market_filter.volume.unit.base"),
+                        _ => t(language, "bot_form.market_filter.volume.unit.relative"),
+                    };
+                    let (volume_min_ph, volume_max_ph) = match volume_metric.as_str() {
+                        "quote_notional" => ("1000000", "50000000"),
+                        "base_volume" => ("10", "500"),
+                        _ => ("0.7", "5"),
+                    };
+                    rsx! {
+                        div { class: "bot-form-indicator-group",
+                            style: if mf_enabled {
+                                "border: 1px solid rgba(34, 197, 94, 0.4); border-radius: 12px; padding: 1rem; background: rgba(34, 197, 94, 0.05); margin-top: 0.75rem;"
+                            } else {
+                                "border: 1px dashed rgba(148, 163, 184, 0.3); border-radius: 12px; padding: 1rem; margin-top: 0.75rem;"
+                            },
+                            div { style: "display: flex; align-items: center; justify-content: space-between; gap: 0.75rem; flex-wrap: wrap;",
+                                div {
+                                    div { style: "color: #f8fafc; font-weight: 700; font-size: 0.95rem;",
+                                        {t(language, "bot_form.market_filter.toggle_label")}
+                                    }
+                                    div { style: "color: var(--text-muted); font-size: 0.8rem; margin-top: 0.2rem; line-height: 1.45;",
+                                        {t(language, "bot_form.market_filter.toggle_desc")}
+                                    }
+                                }
+                                label { class: "bot-form-switch",
+                                    style: "display: inline-flex; align-items: center; gap: 0.5rem; cursor: pointer;",
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: mf_enabled,
+                                        onchange: move |evt| f_toggle.with_mut(|f| f.mf_enabled = evt.value() == "true"),
+                                    }
+                                    span { style: "font-size: 0.85rem; color: #f8fafc;",
+                                        if mf_enabled { {t(language, "common.enabled")} } else { {t(language, "common.disabled")} }
+                                    }
+                                }
+                            }
+                            if mf_enabled {
+                                // ── Quick presets ──
+                                div { style: "margin-top: 1rem; color: #f8fafc; font-size: 0.88rem; font-weight: 600;",
+                                    {t(language, "bot_form.market_filter.presets.group")}
+                                }
+                                div { style: "color: var(--text-muted); font-size: 0.78rem; margin: 0.2rem 0 0.5rem 0; line-height: 1.45;",
+                                    {t(language, "bot_form.market_filter.presets.hint")}
+                                }
+                                div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
+                                    button {
+                                        r#type: "button", class: "bot-form-chip",
+                                        onclick: move |_| f_p_calm.with_mut(|f| {
+                                            f.mf_volatility_metric = "annualized_realized".into();
+                                            f.mf_min_volatility = String::new();
+                                            f.mf_max_volatility = "120".into();
+                                            f.mf_min_volume = String::new();
+                                            f.mf_max_volume = String::new();
+                                        }),
+                                        {t(language, "bot_form.market_filter.preset.calm")}
+                                    }
+                                    button {
+                                        r#type: "button", class: "bot-form-chip",
+                                        onclick: move |_| f_p_active.with_mut(|f| {
+                                            f.mf_volatility_metric = "annualized_realized".into();
+                                            f.mf_min_volatility = "40".into();
+                                            f.mf_max_volatility = String::new();
+                                            f.mf_min_volume = String::new();
+                                            f.mf_max_volume = String::new();
+                                        }),
+                                        {t(language, "bot_form.market_filter.preset.active")}
+                                    }
+                                    button {
+                                        r#type: "button", class: "bot-form-chip",
+                                        onclick: move |_| f_p_liquid.with_mut(|f| {
+                                            f.mf_volume_metric = "relative".into();
+                                            f.mf_min_volume = "0.7".into();
+                                            f.mf_max_volume = String::new();
+                                        }),
+                                        {t(language, "bot_form.market_filter.preset.liquid")}
+                                    }
+                                }
+
+                                // ── Volatility band ──
+                                div { style: "margin-top: 1.1rem; color: #f8fafc; font-size: 0.88rem; font-weight: 600;",
+                                    {t(language, "bot_form.market_filter.vol.group")}
+                                }
+                                div { class: "form-grid", style: "margin-top: 0.5rem;",
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.market_filter.vol.metric")} }
+                                        select {
+                                            class: "bot-form-field",
+                                            value: "{vol_metric}",
+                                            onchange: move |evt| f_vmetric.with_mut(|f| f.mf_volatility_metric = evt.value()),
+                                            option { value: "annualized_realized", {t(language, "bot_form.market_filter.vol.metric.annualized")} }
+                                            option { value: "atr_percent", {t(language, "bot_form.market_filter.vol.metric.atr")} }
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;", "{vol_unit_hint}" }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.market_filter.vol.lookback")} }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "1", min: "3",
+                                            placeholder: "30",
+                                            value: "{form_state.mf_volatility_lookback_bars}",
+                                            oninput: move |evt| f_vlook.with_mut(|f| f.mf_volatility_lookback_bars = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            {t(language, "bot_form.market_filter.vol.lookback.hint")}
+                                        }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.market_filter.vol.min")} }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "0.1", min: "0",
+                                            placeholder: "{vol_min_ph}",
+                                            value: "{form_state.mf_min_volatility}",
+                                            oninput: move |evt| f_vmin.with_mut(|f| f.mf_min_volatility = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            {t(language, "bot_form.market_filter.vol.min.hint")}
+                                        }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.market_filter.vol.max")} }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "0.1", min: "0",
+                                            placeholder: "{vol_max_ph}",
+                                            value: "{form_state.mf_max_volatility}",
+                                            oninput: move |evt| f_vmax.with_mut(|f| f.mf_max_volatility = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            {t(language, "bot_form.market_filter.vol.max.hint")}
+                                        }
+                                    }
+                                }
+
+                                // ── Volume band ──
+                                div { style: "margin-top: 1.1rem; color: #f8fafc; font-size: 0.88rem; font-weight: 600;",
+                                    {t(language, "bot_form.market_filter.volume.group")}
+                                }
+                                div { class: "form-grid", style: "margin-top: 0.5rem;",
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.market_filter.volume.metric")} }
+                                        select {
+                                            class: "bot-form-field",
+                                            value: "{volume_metric}",
+                                            onchange: move |evt| f_qmetric.with_mut(|f| f.mf_volume_metric = evt.value()),
+                                            option { value: "relative", {t(language, "bot_form.market_filter.volume.metric.relative")} }
+                                            option { value: "quote_notional", {t(language, "bot_form.market_filter.volume.metric.quote")} }
+                                            option { value: "base_volume", {t(language, "bot_form.market_filter.volume.metric.base")} }
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;", "{volume_unit_hint}" }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.market_filter.volume.lookback")} }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "1", min: "2",
+                                            placeholder: "20",
+                                            value: "{form_state.mf_volume_lookback_bars}",
+                                            oninput: move |evt| f_qlook.with_mut(|f| f.mf_volume_lookback_bars = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            {t(language, "bot_form.market_filter.volume.lookback.hint")}
+                                        }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.market_filter.volume.min")} }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "any", min: "0",
+                                            placeholder: "{volume_min_ph}",
+                                            value: "{form_state.mf_min_volume}",
+                                            oninput: move |evt| f_qmin.with_mut(|f| f.mf_min_volume = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            {t(language, "bot_form.market_filter.volume.min.hint")}
+                                        }
+                                    }
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.market_filter.volume.max")} }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "any", min: "0",
+                                            placeholder: "{volume_max_ph}",
+                                            value: "{form_state.mf_max_volume}",
+                                            oninput: move |evt| f_qmax.with_mut(|f| f.mf_max_volume = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            {t(language, "bot_form.market_filter.volume.max.hint")}
+                                        }
+                                    }
+                                }
+
+                                // ── Exit behaviour (the dangerous knob) ──
+                                label { style: "display: flex; align-items: flex-start; gap: 0.55rem; margin-top: 1.1rem; cursor: pointer;",
+                                    input {
+                                        r#type: "checkbox",
+                                        checked: form_state.mf_block_exits,
+                                        onchange: move |evt| f_block.with_mut(|f| f.mf_block_exits = evt.value() == "true"),
+                                    }
+                                    span { style: "font-size: 0.83rem; color: #f8fafc; line-height: 1.45;",
+                                        {t(language, "bot_form.market_filter.block_exits")}
+                                        br {}
+                                        span { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            {t(language, "bot_form.market_filter.block_exits.hint")}
+                                        }
+                                    }
+                                }
+                                div { style: "margin-top: 0.7rem; color: var(--text-muted); font-size: 0.78rem; line-height: 1.5;",
+                                    {t(language, "bot_form.market_filter.honesty_note")}
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── 8. Stop-loss & protective exits ────────────────────────────
             // Deliberately a plain sibling section, NOT nested under any
             // `bot_type` conditional: protective exits apply to EVERY bot type,
             // so every bot type must be able to set them here. Emitted as a
             // top-level `protective_exit` object (see `bot_payload_from_form`).
             section { class: "bot-form-section",
                 div { class: "bot-form-section__head",
-                    div { class: "bot-form-section__num", "07" }
+                    div { class: "bot-form-section__num", "08" }
                     div { class: "bot-form-section__head-text",
                         div { class: "bot-form-section__title", {t(language, "bot_form.section.protective.title")} }
                         p { class: "bot-form-section__desc", {t(language, "bot_form.section.protective.desc")} }
@@ -4046,9 +4378,23 @@ pub fn BotForm(
                 p { class: "bot-form-section__desc", style: "margin-top: 0.4rem;",
                     {t(language, "bot_form.section.protective.hint")}
                 }
+                // Self-managed strategies (grid / market-making / funding-yield /
+                // funding-fade) control their own exits and drawdown, so the
+                // engine intentionally ignores these settings for them. Say so up
+                // front rather than let a user set a stop that silently won't fire.
+                if matches!(form_state.bot_type.as_str(), "grid" | "market_making" | "cash_carry" | "funding_fade") {
+                    div { style: "margin-top: 0.6rem; padding: 0.7rem 0.85rem; border-radius: 10px; border: 1px solid rgba(234, 179, 8, 0.4); background: rgba(234, 179, 8, 0.08); color: #fde68a; font-size: 0.82rem; line-height: 1.5;",
+                        {t(language, "bot_form.protective.self_managed_note")}
+                    }
+                }
                 {
                     let pe_enabled = form_state.pe_enabled;
+                    let pe_advanced = form_state.pe_advanced;
                     let mut form_toggle = form.clone();
+                    let mut f_adv = form.clone();
+                    let mut f_pc = form.clone();
+                    let mut f_pb = form.clone();
+                    let mut f_pa = form.clone();
                     let mut f_sl = form.clone();
                     let mut f_slc = form.clone();
                     let mut f_tp = form.clone();
@@ -4092,11 +4438,51 @@ pub fn BotForm(
                                 }
                             }
                             if pe_enabled {
-                                // ── Stop-loss ──────────────────────────────
+                                // ── Beginner presets: one click fills sensible
+                                // stop / take-profit / trailing values. ──
                                 div { style: "margin-top: 1rem; color: #f8fafc; font-size: 0.88rem; font-weight: 600;",
-                                    {t(language, "bot_form.protective.stop.group")}
+                                    {t(language, "bot_form.protective.presets.group")}
                                 }
-                                div { class: "form-grid", style: "margin-top: 0.5rem;",
+                                div { style: "color: var(--text-muted); font-size: 0.78rem; margin: 0.2rem 0 0.5rem 0; line-height: 1.45;",
+                                    {t(language, "bot_form.protective.presets.hint")}
+                                }
+                                div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap;",
+                                    button {
+                                        r#type: "button", class: "bot-form-chip",
+                                        onclick: move |_| f_pc.with_mut(|f| {
+                                            f.pe_stop_loss_pct = "3".into();
+                                            f.pe_take_profit_pct = "6".into();
+                                            f.pe_trailing_activate_pct = "4".into();
+                                            f.pe_trailing_distance_pct = "2".into();
+                                            f.pe_break_even_after_pct = "3".into();
+                                        }),
+                                        {t(language, "bot_form.protective.preset.conservative")}
+                                    }
+                                    button {
+                                        r#type: "button", class: "bot-form-chip",
+                                        onclick: move |_| f_pb.with_mut(|f| {
+                                            f.pe_stop_loss_pct = "5".into();
+                                            f.pe_take_profit_pct = "12".into();
+                                            f.pe_trailing_activate_pct = "6".into();
+                                            f.pe_trailing_distance_pct = "3".into();
+                                            f.pe_break_even_after_pct = String::new();
+                                        }),
+                                        {t(language, "bot_form.protective.preset.balanced")}
+                                    }
+                                    button {
+                                        r#type: "button", class: "bot-form-chip",
+                                        onclick: move |_| f_pa.with_mut(|f| {
+                                            f.pe_stop_loss_pct = "10".into();
+                                            f.pe_take_profit_pct = "25".into();
+                                            f.pe_trailing_activate_pct = "12".into();
+                                            f.pe_trailing_distance_pct = "5".into();
+                                            f.pe_break_even_after_pct = String::new();
+                                        }),
+                                        {t(language, "bot_form.protective.preset.aggressive")}
+                                    }
+                                }
+                                // ── Essentials: the two fields a beginner needs. ──
+                                div { class: "form-grid", style: "margin-top: 1rem;",
                                     div { class: "form-group",
                                         label { class: "bot-form-field-label", {t(language, "bot_form.protective.stop_loss_pct")} }
                                         input {
@@ -4111,25 +4497,6 @@ pub fn BotForm(
                                         }
                                     }
                                     div { class: "form-group",
-                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.stop_close_fraction")} }
-                                        input {
-                                            class: "bot-form-field",
-                                            r#type: "number", step: "1", min: "0", max: "100",
-                                            placeholder: "100",
-                                            value: "{form_state.pe_stop_close_fraction}",
-                                            oninput: move |evt| f_slc.with_mut(|f| f.pe_stop_close_fraction = evt.value()),
-                                        }
-                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
-                                            {t(language, "bot_form.protective.stop_close_fraction.hint")}
-                                        }
-                                    }
-                                }
-                                // ── Take-profit ────────────────────────────
-                                div { style: "margin-top: 1rem; color: #f8fafc; font-size: 0.88rem; font-weight: 600;",
-                                    {t(language, "bot_form.protective.tp.group")}
-                                }
-                                div { class: "form-grid", style: "margin-top: 0.5rem;",
-                                    div { class: "form-group",
                                         label { class: "bot-form-field-label", {t(language, "bot_form.protective.take_profit_pct")} }
                                         input {
                                             class: "bot-form-field",
@@ -4140,6 +4507,37 @@ pub fn BotForm(
                                         }
                                         small { style: "color: var(--text-muted); font-size: 0.78rem;",
                                             {t(language, "bot_form.protective.take_profit_pct.hint")}
+                                        }
+                                    }
+                                }
+                                // ── Advanced options toggle ──
+                                button {
+                                    r#type: "button",
+                                    style: "margin-top: 1rem; background: none; border: none; color: #60a5fa; font-size: 0.85rem; font-weight: 600; cursor: pointer; padding: 0;",
+                                    onclick: move |_| f_adv.with_mut(|f| f.pe_advanced = !f.pe_advanced),
+                                    if pe_advanced {
+                                        {t(language, "bot_form.protective.advanced.hide")}
+                                    } else {
+                                        {t(language, "bot_form.protective.advanced.show")}
+                                    }
+                                }
+                                if pe_advanced {
+                                // ── Partial close on stop (advanced) ──────────
+                                div { style: "margin-top: 1rem; color: #f8fafc; font-size: 0.88rem; font-weight: 600;",
+                                    {t(language, "bot_form.protective.stop.group")}
+                                }
+                                div { class: "form-grid", style: "margin-top: 0.5rem;",
+                                    div { class: "form-group",
+                                        label { class: "bot-form-field-label", {t(language, "bot_form.protective.stop_close_fraction")} }
+                                        input {
+                                            class: "bot-form-field",
+                                            r#type: "number", step: "1", min: "0", max: "100",
+                                            placeholder: "100",
+                                            value: "{form_state.pe_stop_close_fraction}",
+                                            oninput: move |evt| f_slc.with_mut(|f| f.pe_stop_close_fraction = evt.value()),
+                                        }
+                                        small { style: "color: var(--text-muted); font-size: 0.78rem;",
+                                            {t(language, "bot_form.protective.stop_close_fraction.hint")}
                                         }
                                     }
                                 }
@@ -4278,11 +4676,13 @@ pub fn BotForm(
                                 div { style: "margin-top: 0.7rem; color: var(--text-muted); font-size: 0.78rem; line-height: 1.5;",
                                     {t(language, "bot_form.protective.perp_note")}
                                 }
+                                } // end if pe_advanced
                             }
                         }
                     }
                 }
             }
+
 
             } // ── end Step 3 · Sizing & Risk ──
 
@@ -6108,6 +6508,66 @@ pub fn apply_payload_to_form(form: &mut BotFormState, payload: &Value) {
         }
     }
 
+    // ── volatility / volume filter (bot-root block, mirror of emit) ───────
+    // Same two-source read as protective exits: the create payload carries it
+    // at the root, the persisted bot under `indicator_config.market_filter`.
+    // Volatility bounds are fractions on the wire and percents in the UI;
+    // volume bounds keep the unit of their metric.
+    let mf_src = bot
+        .get("market_filter")
+        .filter(|v| !v.is_null())
+        .or_else(|| {
+            bot.get("indicator_config")
+                .and_then(|v| v.as_object())
+                .and_then(|ic| ic.get("market_filter"))
+                .filter(|v| !v.is_null())
+        });
+    match mf_src {
+        Some(mf) => {
+            let pct = |k: &str| -> String {
+                mf.get(k)
+                    .and_then(|v| v.as_f64())
+                    .map(|v| fmt_num(v * 100.0))
+                    .unwrap_or_default()
+            };
+            let num = |k: &str| -> String {
+                mf.get(k)
+                    .and_then(|v| v.as_f64())
+                    .map(fmt_num)
+                    .unwrap_or_default()
+            };
+            form.mf_enabled = mf.get("enabled").and_then(|v| v.as_bool()).unwrap_or(true);
+            form.mf_volatility_metric = mf
+                .get("volatility_metric")
+                .and_then(|v| v.as_str())
+                .unwrap_or("annualized_realized")
+                .to_string();
+            form.mf_volume_metric = mf
+                .get("volume_metric")
+                .and_then(|v| v.as_str())
+                .unwrap_or("relative")
+                .to_string();
+            form.mf_volatility_lookback_bars = mf
+                .get("volatility_lookback_bars")
+                .and_then(|v| v.as_u64())
+                .map(|v| v.to_string())
+                .unwrap_or_else(default_mf_vol_lookback);
+            form.mf_volume_lookback_bars = mf
+                .get("volume_lookback_bars")
+                .and_then(|v| v.as_u64())
+                .map(|v| v.to_string())
+                .unwrap_or_else(default_mf_volume_lookback);
+            form.mf_min_volatility = pct("min_volatility");
+            form.mf_max_volatility = pct("max_volatility");
+            form.mf_min_volume = num("min_volume");
+            form.mf_max_volume = num("max_volume");
+            form.mf_block_exits = mf.get("block_exits").and_then(|v| v.as_bool()).unwrap_or(false);
+        }
+        None => {
+            form.mf_enabled = false;
+        }
+    }
+
     // ── credentials / linkage ─────────────────────────────────────────────
     form.strategy_id = str_from(bot, "strategy_id").unwrap_or_default();
     form.org_id = str_from(bot, "org_id").unwrap_or_default();
@@ -7207,6 +7667,83 @@ pub fn bot_payload_from_form(form: &BotFormState) -> Result<Value, String> {
                 pe.insert("max_hold_secs".to_string(), serde_json::json!(v));
             }
             body.insert("protective_exit".to_string(), Value::Object(pe));
+        }
+    }
+
+    // Volatility / volume trading filter — "only trade when the market looks
+    // like this". Emitted as a top-level `market_filter` object ONLY when the
+    // user enabled it AND set at least one bound; the server splices it into
+    // `indicator_config.market_filter`. An enabled-but-empty section is a
+    // no-op on the server too, but we don't ship a config that does nothing.
+    //
+    // Volatility bounds are entered as PERCENT in the UI (60 = 60% annualized,
+    // 1.5 = 1.5% ATR) and converted to FRACTIONS here — the server's units.
+    // Volume bounds carry the unit of the selected metric (a ratio for
+    // `relative`, quote currency for `quote_notional`, base units for
+    // `base_volume`) and are sent verbatim.
+    if form.mf_enabled {
+        let frac = |s: &str| -> Option<f64> {
+            let t = s.trim();
+            if t.is_empty() { None } else { t.parse::<f64>().ok().map(|v| v / 100.0) }
+        };
+        let raw = |s: &str| -> Option<f64> {
+            let t = s.trim();
+            if t.is_empty() { None } else { t.parse::<f64>().ok() }
+        };
+        let uint = |s: &str| -> Option<u64> {
+            let t = s.trim();
+            if t.is_empty() { None } else { t.parse::<u64>().ok() }
+        };
+
+        let min_volatility = frac(&form.mf_min_volatility);
+        let max_volatility = frac(&form.mf_max_volatility);
+        let min_volume = raw(&form.mf_min_volume);
+        let max_volume = raw(&form.mf_max_volume);
+
+        if min_volatility.is_some()
+            || max_volatility.is_some()
+            || min_volume.is_some()
+            || max_volume.is_some()
+        {
+            let mut mf = serde_json::Map::new();
+            mf.insert("enabled".to_string(), Value::Bool(true));
+            mf.insert(
+                "volatility_metric".to_string(),
+                Value::String(match form.mf_volatility_metric.as_str() {
+                    "atr_percent" => "atr_percent".to_string(),
+                    _ => "annualized_realized".to_string(),
+                }),
+            );
+            mf.insert(
+                "volume_metric".to_string(),
+                Value::String(match form.mf_volume_metric.as_str() {
+                    "quote_notional" => "quote_notional".to_string(),
+                    "base_volume" => "base_volume".to_string(),
+                    _ => "relative".to_string(),
+                }),
+            );
+            if let Some(n) = uint(&form.mf_volatility_lookback_bars) {
+                mf.insert("volatility_lookback_bars".to_string(), serde_json::json!(n));
+            }
+            if let Some(n) = uint(&form.mf_volume_lookback_bars) {
+                mf.insert("volume_lookback_bars".to_string(), serde_json::json!(n));
+            }
+            if let Some(v) = min_volatility {
+                mf.insert("min_volatility".to_string(), serde_json::json!(v));
+            }
+            if let Some(v) = max_volatility {
+                mf.insert("max_volatility".to_string(), serde_json::json!(v));
+            }
+            if let Some(v) = min_volume {
+                mf.insert("min_volume".to_string(), serde_json::json!(v));
+            }
+            if let Some(v) = max_volume {
+                mf.insert("max_volume".to_string(), serde_json::json!(v));
+            }
+            if form.mf_block_exits {
+                mf.insert("block_exits".to_string(), Value::Bool(true));
+            }
+            body.insert("market_filter".to_string(), Value::Object(mf));
         }
     }
 
@@ -9562,5 +10099,150 @@ mod tests {
         form.pe_enabled = true; // on, but every trigger blank
         let payload = bot_payload_from_form(&form).expect("payload builds");
         assert!(payload.get("protective_exit").is_none());
+    }
+
+    // ── Volatility / volume trading filter ────────────────────────────────
+
+    fn base_form() -> BotFormState {
+        let mut form = BotFormState::default();
+        form.broker = "binance_spot".into();
+        form.symbol = "BTCUSDT".into();
+        form.quantity = "1".into();
+        form
+    }
+
+    /// A filled filter emits a top-level `market_filter` object with volatility
+    /// bounds converted from PERCENT (UI) to FRACTIONS (server) and volume
+    /// bounds passed through in their metric's own unit.
+    #[test]
+    fn market_filter_emits_fractions_for_volatility_and_raw_volume() {
+        let mut form = base_form();
+        form.mf_enabled = true;
+        form.mf_volatility_metric = "atr_percent".into();
+        form.mf_volatility_lookback_bars = "14".into();
+        form.mf_min_volatility = "0.5".into(); // 0.5% → 0.005
+        form.mf_max_volatility = "4".into(); //   4%  → 0.04
+        form.mf_volume_metric = "relative".into();
+        form.mf_volume_lookback_bars = "20".into();
+        form.mf_min_volume = "0.8".into(); // a ratio: verbatim
+        form.mf_block_exits = true;
+
+        let payload = bot_payload_from_form(&form).expect("payload builds");
+        let mf = payload
+            .get("market_filter")
+            .expect("market_filter is emitted at the top level")
+            .as_object()
+            .expect("market_filter is an object");
+
+        assert_eq!(mf.get("enabled").and_then(|v| v.as_bool()), Some(true));
+        assert_eq!(
+            mf.get("volatility_metric").and_then(|v| v.as_str()),
+            Some("atr_percent")
+        );
+        assert_eq!(
+            mf.get("volume_metric").and_then(|v| v.as_str()),
+            Some("relative")
+        );
+        assert_eq!(
+            mf.get("volatility_lookback_bars").and_then(|v| v.as_u64()),
+            Some(14)
+        );
+        let f = |k: &str| mf.get(k).and_then(|v| v.as_f64()).unwrap();
+        assert!((f("min_volatility") - 0.005).abs() < 1e-12);
+        assert!((f("max_volatility") - 0.04).abs() < 1e-12);
+        // Volume is NOT divided by 100 — it carries its metric's unit.
+        assert!((f("min_volume") - 0.8).abs() < 1e-12);
+        assert!(mf.get("max_volume").is_none(), "blank bound must be omitted");
+        assert_eq!(mf.get("block_exits").and_then(|v| v.as_bool()), Some(true));
+    }
+
+    /// With the master switch off, nothing filter-shaped may ride on the body
+    /// for any bot type — even with values left in the fields.
+    #[test]
+    fn market_filter_absent_when_disabled() {
+        for bot_type in ["signal", "grid", "cash_carry", "funding_fade"] {
+            let mut form = base_form();
+            form.bot_type = bot_type.to_string();
+            form.grid_lower_price = "1".into();
+            form.grid_upper_price = "2".into();
+            form.mf_enabled = false;
+            form.mf_min_volatility = "40".into();
+            form.mf_min_volume = "0.8".into();
+
+            let payload = bot_payload_from_form_or_default(&form);
+            assert!(
+                payload.get("market_filter").is_none(),
+                "market_filter leaked while disabled for bot_type={bot_type}"
+            );
+            assert!(
+                !payload.to_string().contains("market_filter"),
+                "market_filter string leaked for bot_type={bot_type}"
+            );
+        }
+    }
+
+    /// Enabled but with no bound filled in must omit the object — shipping a
+    /// config that gates nothing would just be noise on the bot.
+    #[test]
+    fn market_filter_omitted_when_enabled_but_empty() {
+        let mut form = base_form();
+        form.mf_enabled = true;
+        let payload = bot_payload_from_form(&form).expect("payload builds");
+        assert!(payload.get("market_filter").is_none());
+    }
+
+    /// The emit → hydrate round-trip must land back on the same UI values, for
+    /// both the create-payload shape (root key) and the persisted-bot shape
+    /// (nested under `indicator_config`).
+    #[test]
+    fn market_filter_round_trips_through_hydration() {
+        let mut form = base_form();
+        form.mf_enabled = true;
+        form.mf_volatility_metric = "annualized_realized".into();
+        form.mf_volatility_lookback_bars = "45".into();
+        form.mf_min_volatility = "40".into();
+        form.mf_max_volatility = "150".into();
+        form.mf_volume_metric = "quote_notional".into();
+        form.mf_volume_lookback_bars = "10".into();
+        form.mf_min_volume = "1000000".into();
+
+        let payload = bot_payload_from_form(&form).expect("payload builds");
+
+        for nested in [false, true] {
+            let bot = if nested {
+                // Persisted shape: the server stores it inside indicator_config.
+                serde_json::json!({
+                    "indicator_config": {
+                        "market_filter": payload.get("market_filter").unwrap().clone()
+                    }
+                })
+            } else {
+                payload.clone()
+            };
+            let mut back = BotFormState::default();
+            apply_payload_to_form(&mut back, &bot);
+
+            assert!(back.mf_enabled, "nested={nested}");
+            assert_eq!(back.mf_volatility_metric, "annualized_realized");
+            assert_eq!(back.mf_volatility_lookback_bars, "45");
+            assert_eq!(back.mf_min_volatility, "40");
+            assert_eq!(back.mf_max_volatility, "150");
+            assert_eq!(back.mf_volume_metric, "quote_notional");
+            assert_eq!(back.mf_volume_lookback_bars, "10");
+            assert_eq!(back.mf_min_volume, "1000000");
+            assert_eq!(back.mf_max_volume, "");
+            assert!(!back.mf_block_exits);
+        }
+    }
+
+    /// A bot with no filter must hydrate to "off" rather than inheriting
+    /// whatever was in the form before.
+    #[test]
+    fn hydrating_a_bot_without_a_filter_turns_it_off() {
+        let mut form = base_form();
+        form.mf_enabled = true;
+        form.mf_min_volatility = "40".into();
+        apply_payload_to_form(&mut form, &serde_json::json!({ "name": "x" }));
+        assert!(!form.mf_enabled);
     }
 }
