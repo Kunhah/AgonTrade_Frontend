@@ -14,7 +14,7 @@ pub struct SeoAlternateLocale {
     pub path: String,
 }
 
-use crate::i18n::{available_languages, Language, t};
+use crate::i18n::{available_languages, t, Language};
 
 pub fn apply_seo(_content: &SeoContent) {
     #[cfg(target_arch = "wasm32")]
@@ -38,7 +38,7 @@ fn apply_seo_web(content: &SeoContent) {
     }
 
     set_named_meta(&document, "description", &content.description);
-    set_named_meta(&document, "robots", "index, follow");
+    set_named_meta(&document, "robots", robots_for_path(&content.path));
     set_property_meta(&document, "og:title", &content.title);
     set_property_meta(&document, "og:description", &content.description);
     set_property_meta(&document, "og:site_name", "EpochalQuant Trading");
@@ -48,14 +48,16 @@ fn apply_seo_web(content: &SeoContent) {
     set_named_meta(&document, "twitter:title", &content.title);
     set_named_meta(&document, "twitter:description", &content.description);
 
-    if let Some(image) = &content.image {
-        set_property_meta(&document, "og:image", image);
-        set_named_meta(&document, "twitter:image", image);
-    }
-
     if let Some((canonical, origin)) = canonical_url(&document, &content.path) {
         set_property_meta(&document, "og:url", &canonical);
         set_canonical_link(&document, &canonical);
+        if let Some(image) = &content.image {
+            let image_url = absolute_from_origin(&origin, image);
+            set_property_meta(&document, "og:image", &image_url);
+            set_property_meta(&document, "og:image:alt", &content.title);
+            set_named_meta(&document, "twitter:image", &image_url);
+            set_named_meta(&document, "twitter:image:alt", &content.title);
+        }
         for alt in content.alternates.iter() {
             let alt_href = format!(
                 "{}/{}",
@@ -64,6 +66,51 @@ fn apply_seo_web(content: &SeoContent) {
             );
             set_alternate_link(&document, &alt.hreflang, &alt_href);
         }
+    }
+}
+
+/// Pages that are useful only after authentication should not compete with the
+/// public marketing and research pages in search results.
+pub fn robots_for_path(path: &str) -> &'static str {
+    let private_segments = [
+        "dashboard",
+        "analytics",
+        "agent",
+        "vault-9f3c7b",
+        "profile",
+        "login",
+        "register",
+        "reset-password",
+        "payment",
+        "affiliate/earnings",
+        "reseller/earnings",
+    ];
+    let clean = path.trim_matches('/');
+    let public_path = clean
+        .split_once('/')
+        .filter(|(first, _)| matches!(*first, "en-us" | "pt-br" | "es"))
+        .map(|(_, rest)| rest)
+        .unwrap_or(clean);
+    if private_segments
+        .iter()
+        .any(|segment| public_path == *segment || public_path.starts_with(&format!("{segment}/")))
+    {
+        "noindex, follow"
+    } else {
+        "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+fn absolute_from_origin(origin: &str, value: &str) -> String {
+    if value.starts_with("http://") || value.starts_with("https://") {
+        value.to_string()
+    } else {
+        format!(
+            "{}/{}",
+            origin.trim_end_matches('/'),
+            value.trim_start_matches('/')
+        )
     }
 }
 
@@ -160,6 +207,38 @@ pub fn blog_seo(lang: Language) -> SeoContent {
         image: Some("/images/TradingUpscaled.jpeg".to_string()),
         locale: lang.hreflang().to_string(),
         alternates: alternate_locales("blog"),
+    }
+}
+
+/// Search and social metadata for an individual research article.  Keeping this
+/// separate from the blog index is important: article URLs need their own
+/// canonical URL, title, and description to be useful search results.
+pub fn blog_post_seo(
+    _lang: Language,
+    slug: &str,
+    title: &str,
+    excerpt: &str,
+    image: Option<&str>,
+) -> SeoContent {
+    let english_path = page_path(Language::EnUs, &format!("blog/{slug}"));
+    SeoContent {
+        title: format!("{title} | EpochalQuant Research"),
+        description: excerpt.to_string(),
+        path: english_path.clone(),
+        image: Some(image.unwrap_or("/images/TradingUpscaled.jpeg").to_string()),
+        locale: Language::EnUs.hreflang().to_string(),
+        // Articles are currently English-only. Do not advertise pt-BR or
+        // Spanish alternates until translated article bodies exist.
+        alternates: vec![
+            SeoAlternateLocale {
+                hreflang: Language::EnUs.hreflang().to_string(),
+                path: english_path.clone(),
+            },
+            SeoAlternateLocale {
+                hreflang: "x-default".to_string(),
+                path: english_path,
+            },
+        ],
     }
 }
 
@@ -303,6 +382,59 @@ pub fn copy_trading_seo(lang: Language) -> SeoContent {
         image: Some("/images/TradingUpscaled.jpeg".to_string()),
         locale: lang.hreflang().to_string(),
         alternates: alternate_locales("copy-trading"),
+    }
+}
+
+pub fn trade_seo(lang: Language, asset: &str, exchange: &str) -> SeoContent {
+    let asset_name = seo_title_case(asset);
+    let exchange_name = seo_exchange_name(exchange);
+    SeoContent {
+        title: format!("Trade {asset_name} on {exchange_name} | EpochalQuant"),
+        description: format!("Backtest, paper trade, and automate {asset_name} on {exchange_name} with EpochalQuant. Use exchange-connected bots, risk controls, and trade-only API keys."),
+        path: page_path(lang, &format!("trade/{asset}/{exchange}")),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales(&format!("trade/{asset}/{exchange}")),
+    }
+}
+
+pub fn comparison_seo(lang: Language, competitor: &str) -> SeoContent {
+    let name = if competitor == "3commas" {
+        "3Commas".to_string()
+    } else {
+        seo_title_case(competitor)
+    };
+    SeoContent {
+        title: format!("EpochalQuant vs {name} | Crypto Trading Platform Comparison"),
+        description: format!("Compare EpochalQuant and {name} for automated crypto trading, strategy research, exchange connections, risk controls, and custody."),
+        path: page_path(lang, &format!("compare/{competitor}")),
+        image: Some("/images/TradingUpscaled.jpeg".to_string()),
+        locale: lang.hreflang().to_string(),
+        alternates: alternate_locales(&format!("compare/{competitor}")),
+    }
+}
+
+fn seo_title_case(value: &str) -> String {
+    value
+        .split('-')
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn seo_exchange_name(value: &str) -> String {
+    match value {
+        "okx" => "OKX".to_string(),
+        "mexc" => "MEXC".to_string(),
+        "gate-io" => "Gate.io".to_string(),
+        "crypto-com" => "Crypto.com".to_string(),
+        _ => seo_title_case(value),
     }
 }
 
@@ -454,4 +586,40 @@ fn alternate_locales(slug: &str) -> Vec<SeoAlternateLocale> {
     }
 
     alternates
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn private_app_pages_are_noindex() {
+        for path in [
+            "/dashboard",
+            "/en-us/dashboard/",
+            "/pt-br/login/",
+            "/es/register/success/",
+            "/en-us/affiliate/earnings/",
+        ] {
+            assert_eq!(robots_for_path(path), "noindex, follow", "{path}");
+        }
+    }
+
+    #[test]
+    fn public_content_allows_rich_search_previews() {
+        for path in ["/en-us/", "/en-us/blog/", "/pt-br/pricing/"] {
+            assert!(robots_for_path(path).starts_with("index, follow"), "{path}");
+        }
+    }
+
+    #[test]
+    fn english_articles_do_not_claim_unavailable_translations() {
+        let seo = blog_post_seo(Language::PtBr, "test-post", "Test", "Excerpt", None);
+        assert_eq!(seo.path, "/en-us/blog/test-post/");
+        assert_eq!(seo.alternates.len(), 2);
+        assert!(seo
+            .alternates
+            .iter()
+            .all(|alt| alt.hreflang == "en-US" || alt.hreflang == "x-default"));
+    }
 }

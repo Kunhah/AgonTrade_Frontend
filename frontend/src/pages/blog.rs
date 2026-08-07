@@ -5,13 +5,13 @@ use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
 #[cfg(target_arch = "wasm32")]
-use wasm_bindgen_futures::spawn_local;
-#[cfg(target_arch = "wasm32")]
 use crate::utils::grpc_proxy::grpc_json;
+#[cfg(target_arch = "wasm32")]
+use wasm_bindgen_futures::spawn_local;
 
 use crate::{
     i18n::{t, Language},
-    seo::{apply_seo, blog_seo},
+    seo::{apply_seo, blog_post_seo, blog_seo},
 };
 
 const BLOG_CSS: &str = r#"
@@ -740,27 +740,7 @@ pub fn BlogPage(lang: Language) -> Element {
                         })}
                     }
 
-                    div { class: "eq-blog-panel eq-blog-newsletter",
-                        div { class: "eq-blog-newsletter-grid",
-                            div {
-                                div { class: "eq-blog-section-kicker", { t(language, "blog.newsletter.kicker") } }
-                                h2 { class: "eq-blog-section-title", { t(language, "blog.newsletter.title") } }
-                                p { class: "eq-blog-newsletter-copy", { t(language, "blog.newsletter.copy") } }
-                            }
-                            div { class: "eq-blog-newsletter-form",
-                                input {
-                                    r#type: "email",
-                                    placeholder: t(language, "blog.newsletter.placeholder"),
-                                    class: "eq-blog-input"
-                                }
-                                button {
-                                    class: "btn-primary",
-                                    style: "white-space: nowrap; padding: 0.9rem 1.25rem; border-radius: 12px;",
-                                    { t(language, "blog.newsletter.cta") }
-                                }
-                            }
-                        }
-                    }
+                    NewsletterSignup { language }
                 }
             }
         }
@@ -771,8 +751,19 @@ pub fn BlogPage(lang: Language) -> Element {
 pub fn BlogPostPage(lang: Language, slug: String) -> Element {
     let language = lang;
     let post = use_signal(|| find_post_by_slug(&get_blog_posts(), &slug));
-
-    let seo_content = blog_seo(language);
+    let post_value = post.read().clone();
+    let seo_content = post_value
+        .as_ref()
+        .map(|post| {
+            blog_post_seo(
+                language,
+                &post.slug,
+                &post.title,
+                &post.excerpt,
+                post.image_url.as_deref(),
+            )
+        })
+        .unwrap_or_else(|| blog_seo(language));
     use_effect(move || {
         apply_seo(&seo_content);
     });
@@ -792,8 +783,6 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
         });
     }
 
-    let post_value = post.read().clone();
-
     rsx! {
         div { class: "gradient-bg eq-blog-shell",
             style: "position: relative; overflow: hidden; padding: 6.5rem 0 5rem;",
@@ -801,11 +790,12 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
             div { class: "container", style: "position: relative; z-index: 1;",
                 match post_value {
                     Some(post) => rsx! {
-                        div { class: "eq-blog-panel eq-blog-article",
+                        article { class: "eq-blog-panel eq-blog-article",
                             h1 { style: "color: var(--text-light); font-size: clamp(2.2rem, 3vw, 3rem); font-weight: 800; margin-bottom: 0.75rem;",
                                 "{post.title}"
                             }
                             div { class: "eq-blog-article-meta",
+                                span { "EpochalQuant Research Team" }
                                 if !post.date.is_empty() {
                                     span { "{post.date}" }
                                 }
@@ -833,6 +823,7 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
                                     })}
                                 }
                             }
+                            NewsletterSignup { language }
                             div { style: "margin-top: 2.5rem;",
                                 a { class: "btn btn-outline-light", href: format!("/{}/blog", language.as_path()),
                                     { t(language, "blog.back") }
@@ -855,6 +846,96 @@ pub fn BlogPostPage(lang: Language, slug: String) -> Element {
     }
 }
 
+#[derive(Deserialize)]
+struct NewsletterSubscribeResponse {
+    message: String,
+}
+
+/// A shared CTA so the index and every article offer the same direct path to
+/// the research newsletter. The endpoint is public and sends its own welcome
+/// email, making this a real signup rather than a decorative button.
+#[component]
+fn NewsletterSignup(language: Language) -> Element {
+    let mut email = use_signal(String::new);
+    let mut status = use_signal(|| Option::<String>::None);
+    let mut pending = use_signal(|| false);
+
+    let subscribe = move |_| {
+        let address = email.read().trim().to_string();
+        if !address.contains('@') {
+            status.set(Some(
+                "Enter a valid email address to subscribe.".to_string(),
+            ));
+            return;
+        }
+
+        pending.set(true);
+        status.set(None);
+
+        #[cfg(target_arch = "wasm32")]
+        {
+            to_owned![pending, status];
+            spawn_local(async move {
+                let body = serde_json::json!({ "email": address }).to_string();
+                let result = grpc_json::<NewsletterSubscribeResponse>(
+                    "POST",
+                    "/api/newsletter/subscribe",
+                    Some(body),
+                )
+                .await;
+                pending.set(false);
+                status.set(Some(match result {
+                    Ok(response) => response.message,
+                    Err(error) => error,
+                }));
+            });
+        }
+
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            pending.set(false);
+            status.set(Some(
+                "Subscribe after the page loads in your browser.".to_string(),
+            ));
+        }
+    };
+
+    rsx! {
+        section { class: "eq-blog-panel eq-blog-newsletter", style: "margin-top: 2.25rem;",
+            div { class: "eq-blog-newsletter-grid",
+                div {
+                    div { class: "eq-blog-section-kicker", { t(language, "blog.newsletter.kicker") } }
+                    h2 { class: "eq-blog-section-title", { t(language, "blog.newsletter.title") } }
+                    p { class: "eq-blog-newsletter-copy", { t(language, "blog.newsletter.copy") } }
+                }
+                div {
+                    div { class: "eq-blog-newsletter-form",
+                        input {
+                            r#type: "email",
+                            autocomplete: "email",
+                            value: "{email}",
+                            placeholder: t(language, "blog.newsletter.placeholder"),
+                            class: "eq-blog-input",
+                            oninput: move |event| email.set(event.value()),
+                        }
+                        button {
+                            r#type: "button",
+                            class: "btn-primary",
+                            disabled: *pending.read(),
+                            onclick: subscribe,
+                            style: "white-space: nowrap; padding: 0.9rem 1.25rem; border-radius: 12px;",
+                            if *pending.read() { "Subscribing…" } else { { t(language, "blog.newsletter.cta") } }
+                        }
+                    }
+                    if let Some(message) = status.read().clone() {
+                        p { style: "color: var(--text-muted); font-size: 0.88rem; margin: 0.7rem 0 0;", "{message}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct BlogPost {
     pub title: String,
@@ -862,6 +943,8 @@ pub struct BlogPost {
     pub slug: String,
     #[serde(default)]
     pub date: String,
+    #[serde(default)]
+    pub updated_date: String,
     #[serde(default)]
     pub read_time: i32,
     #[serde(default)]
@@ -883,74 +966,35 @@ pub fn get_blog_posts() -> Vec<BlogPost> {
 }
 
 fn default_blog_posts() -> Vec<BlogPost> {
-    vec![
-        BlogPost {
-            title: "Understanding Market Volatility: How EpochalQuant Adapts to Rapid Price Changes".to_string(),
-            excerpt: "Cryptocurrency markets are known for their volatility. Learn how EpochalQuant trading bots automatically adjust strategies to capitalize on market movements while managing risk.".to_string(),
-            slug: "understanding-market-volatility".to_string(),
-            date: "March 12, 2024".to_string(),
-            read_time: 6,
-            tags: vec!["Market Analysis".to_string(), "Risk Management".to_string()],
+    let posts: &[(&str, &str, &str, &[&str], &str)] = &[
+        ("3-5-million-crypto-backtests", "We Tested 3.5 Million Crypto Strategies. Here Is What Actually Survived", "Our GPU search found impressive backtests—and a locked holdout showed why most of them were noise.", &["Quantitative Trading", "Backtesting"], include_str!("../../../../marketing/blog-posts/3-5-million-crypto-backtests.html")),
+        ("locked-holdout-backtesting", "The Biggest Backtesting Mistake: Looking at Your Holdout Twice", "Why a test period becomes unreliable the moment it influences strategy selection.", &["Backtesting", "Overfitting"], include_str!("../../../../marketing/blog-posts/locked-holdout-backtesting.html")),
+        ("deflated-sharpe-ratio", "Deflated Sharpe Ratio: Why a Great Backtest Score Can Mean Nothing", "A practical explanation of multiple testing and the statistic that discounts lucky winners.", &["Quantitative Trading", "Statistics"], include_str!("../../../../marketing/blog-posts/deflated-sharpe-ratio.html")),
+        ("why-crypto-indicators-fail", "Why Most Crypto Trading Indicators Do Not Survive Honest Testing", "What our locked-holdout research found about RSI, MACD, Bollinger Bands, and price-derived signals.", &["Trading Strategies", "Research"], include_str!("../../../../marketing/blog-posts/why-crypto-indicators-fail.html")),
+        ("overfitting-algorithmic-trading", "What Is Overfitting in Algorithmic Trading?", "How attractive historical results turn into fragile strategies—and the safeguards that expose them.", &["Algorithmic Trading", "Overfitting"], include_str!("../../../../marketing/blog-posts/overfitting-algorithmic-trading.html")),
+        ("funding-rates-explained", "Funding Rates Explained: What Perpetual Futures Crowding Can Tell You", "A beginner-friendly guide to perpetual funding rates, crowding, and cost-aware research.", &["Perpetual Futures", "Market Structure"], include_str!("../../../../marketing/blog-posts/funding-rates-explained.html")),
+        ("order-flow-imbalance-explained", "Order Flow Imbalance Explained: Reading Aggressive Crypto Trading", "What OFI measures, why it differs from a price indicator, and why a feature is not automatically a trade.", &["Market Structure", "Order Flow"], include_str!("../../../../marketing/blog-posts/order-flow-imbalance-explained.html")),
+        ("risk-management-beats-prediction", "Why Risk Management Beats Prediction in Crypto Trading", "Our strongest result was a defensive overlay that reduced drawdowns across an 18-coin study.", &["Risk Management", "Drawdown"], include_str!("../../../../marketing/blog-posts/risk-management-beats-prediction.html")),
+        ("drawdown-more-important-than-win-rate", "Why Drawdown Matters More Than Win Rate", "A strategy can win often and still be uninvestable. Here is what to measure instead.", &["Risk Management", "Trading Psychology"], include_str!("../../../../marketing/blog-posts/drawdown-more-important-than-win-rate.html")),
+        ("crypto-market-regimes", "Why Crypto Market Regimes Matter More Than Entry Signals", "Research across bull, bear, and range conditions shows where strategies are defensive—and where they fail.", &["Market Regimes", "Research"], include_str!("../../../../marketing/blog-posts/crypto-market-regimes.html")),
+        ("grid-bots-bear-market-tool", "Grid Bots Are a Range and Bear-Market Tool, Not a Bull-Market Engine", "What a cross-regime test says about grid trading’s upside trade-off and drawdown behavior.", &["Grid Trading", "Market Regimes"], include_str!("../../../../marketing/blog-posts/grid-bots-bear-market-tool.html")),
+        ("trend-following-crash-insurance", "Trend Following Is Crash Insurance, Not a Free Source of Alpha", "The real trade-off behind Donchian breakouts: smaller bear losses in exchange for bull lag and range whipsaws.", &["Trend Following", "Risk Management"], include_str!("../../../../marketing/blog-posts/trend-following-crash-insurance.html")),
+    ];
+    posts
+        .iter()
+        .map(|(slug, title, excerpt, tags, content)| BlogPost {
+            title: (*title).to_string(),
+            excerpt: (*excerpt).to_string(),
+            slug: (*slug).to_string(),
+            date: String::new(),
+            updated_date: String::new(),
+            read_time: estimate_read_time(content),
+            tags: tags.iter().map(|tag| (*tag).to_string()).collect(),
             image_url: None,
-            content: "".to_string(),
+            content: (*content).to_string(),
             published: true,
-        },
-        BlogPost {
-            title: "The Power of Monte Carlo Simulations in Trading Strategy Optimization".to_string(),
-            excerpt: "Discover how Monte Carlo simulations help validate trading strategies and assess potential risks before deploying capital in live markets.".to_string(),
-            slug: "monte-carlo-simulations".to_string(),
-            date: "March 10, 2024".to_string(),
-            read_time: 7,
-            tags: vec!["Strategy".to_string(), "Analytics".to_string()],
-            image_url: None,
-            content: "".to_string(),
-            published: true,
-        },
-        BlogPost {
-            title: "Multi-Exchange Trading: Maximizing Opportunities Across Platforms".to_string(),
-            excerpt: "Learn how to leverage multiple cryptocurrency exchanges simultaneously to access better liquidity, pricing, and trading opportunities.".to_string(),
-            slug: "multi-exchange-trading".to_string(),
-            date: "March 8, 2024".to_string(),
-            read_time: 5,
-            tags: vec!["Trading".to_string(), "Exchanges".to_string()],
-            image_url: None,
-            content: "".to_string(),
-            published: true,
-        },
-        BlogPost {
-            title: "Building Your First Automated Trading Strategy with EpochalQuant".to_string(),
-            excerpt: "A step-by-step guide to creating your first automated trading strategy, from setting up technical indicators to implementing risk management rules.".to_string(),
-            slug: "first-automated-strategy".to_string(),
-            date: "March 5, 2024".to_string(),
-            read_time: 9,
-            tags: vec!["Tutorial".to_string(), "Beginner".to_string()],
-            image_url: None,
-            content: "".to_string(),
-            published: true,
-        },
-        BlogPost {
-            title: "Real-time Analytics: Making Data-Driven Trading Decisions".to_string(),
-            excerpt: "Explore how real-time market data analysis and performance metrics can improve your trading decisions and overall portfolio performance.".to_string(),
-            slug: "real-time-analytics".to_string(),
-            date: "March 3, 2024".to_string(),
-            read_time: 6,
-            tags: vec!["Analytics".to_string(), "Data Science".to_string()],
-            image_url: None,
-            content: "".to_string(),
-            published: true,
-        },
-        BlogPost {
-            title: "Security Best Practices for Cryptocurrency Trading Bots".to_string(),
-            excerpt: "Learn essential security measures to protect your trading bots, API keys, and funds while maintaining optimal trading performance.".to_string(),
-            slug: "security-best-practices".to_string(),
-            date: "March 1, 2024".to_string(),
-            read_time: 8,
-            tags: vec!["Security".to_string(), "Best Practices".to_string()],
-            image_url: None,
-            content: "".to_string(),
-            published: true,
-        },
-    ]
+        })
+        .collect()
 }
 
 fn find_post_by_slug(posts: &[BlogPost], slug: &str) -> Option<BlogPost> {
@@ -971,6 +1015,8 @@ struct BackendBlogPost {
     pub published: bool,
     #[serde(default)]
     pub created_at: Option<String>,
+    #[serde(default)]
+    pub updated_at: Option<String>,
 }
 
 #[cfg(all(feature = "ssg", not(target_arch = "wasm32")))]
@@ -992,6 +1038,7 @@ fn fetch_blog_posts_ssg() -> Result<Vec<BlogPost>, String> {
             excerpt: post.excerpt,
             slug: post.slug,
             date: format_post_date(post.created_at.as_deref()),
+            updated_date: format_post_date(post.updated_at.as_deref()),
             read_time: estimate_read_time(&post.content),
             tags: post.tags,
             image_url: post.image_url,

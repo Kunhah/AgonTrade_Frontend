@@ -77,6 +77,7 @@ use crate::pages::{
     broker_api_guide::BrokerApiGuidePage,
     bot_json_guide::BotJsonGuidePage,
     download::DownloadPage,
+    seo_landing::{ComparisonSeoPage, TradeSeoPage},
 };
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -871,6 +872,22 @@ pub enum Route {
     #[route("/:lang/download")]
     DownloadRoute { lang: Language },
 
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/trade/:asset/:exchange")]
+    TradeSeoRoute { lang: Language, asset: String, exchange: String },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/:lang/compare/:competitor")]
+    ComparisonSeoRoute { lang: Language, competitor: String },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/trade/:asset/:exchange")]
+    TradeSeoAuto { asset: String, exchange: String },
+
+    #[cfg(not(any(target_os = "android", target_os = "ios")))]
+    #[route("/compare/:competitor")]
+    ComparisonSeoAuto { competitor: String },
+
     #[route("/:lang")]
     HomeRoute { lang: Language },
 
@@ -1122,6 +1139,40 @@ fn BotJsonGuideRoute(lang: Language) -> Element {
 #[component]
 fn DownloadRoute(lang: Language) -> Element {
     rsx!( DownloadPage { lang } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn TradeSeoRoute(lang: Language, asset: String, exchange: String) -> Element {
+    rsx!( TradeSeoPage { lang, asset, exchange } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn ComparisonSeoRoute(lang: Language, competitor: String) -> Element {
+    rsx!( ComparisonSeoPage { lang, competitor } )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn TradeSeoAuto(asset: String, exchange: String) -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::TradeSeoRoute { lang: preferred, asset: asset.clone(), exchange: exchange.clone() });
+    });
+    rsx!( div {} )
+}
+
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+#[component]
+fn ComparisonSeoAuto(competitor: String) -> Element {
+    let preferred = detect_preferred_language().unwrap_or(Language::EnUs);
+    let navigator = use_navigator();
+    use_effect(move || {
+        navigator.replace(Route::ComparisonSeoRoute { lang: preferred, competitor: competitor.clone() });
+    });
+    rsx!( div {} )
 }
 
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
@@ -2490,7 +2541,9 @@ fn current_language(route: &Route) -> Language {
         | Route::BeginnerGuideRoute { lang }
         | Route::BrokerApiGuideRoute { lang }
         | Route::BotJsonGuideRoute { lang }
-        | Route::DownloadRoute { lang } => *lang,
+        | Route::DownloadRoute { lang }
+        | Route::TradeSeoRoute { lang, .. }
+        | Route::ComparisonSeoRoute { lang, .. } => *lang,
 
         // Auto (no-lang) variants available on every target.
         Route::DashboardAuto {}
@@ -2532,6 +2585,8 @@ fn current_language(route: &Route) -> Language {
         | Route::BrokerApiGuideAuto {}
         | Route::BotJsonGuideAuto {}
         | Route::DownloadAuto {} => detect_preferred_language().unwrap_or(Language::EnUs),
+        | Route::TradeSeoAuto { .. }
+        | Route::ComparisonSeoAuto { .. } => detect_preferred_language().unwrap_or(Language::EnUs),
 
         Route::NotFoundPage { _rest } => {
             if let Some(first) = _rest.first() {
@@ -2651,6 +2706,11 @@ fn route_for_language(route: &Route, language: Language) -> Route {
         Route::BotJsonGuideAuto {} | Route::BotJsonGuideRoute { .. } => Route::BotJsonGuideRoute { lang: language },
         #[cfg(not(any(target_os = "android", target_os = "ios")))]
         Route::DownloadAuto {} | Route::DownloadRoute { .. } => Route::DownloadRoute { lang: language },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::TradeSeoAuto { asset, exchange } | Route::TradeSeoRoute { asset, exchange, .. } => Route::TradeSeoRoute { lang: language, asset: asset.clone(), exchange: exchange.clone() },
+        #[cfg(not(any(target_os = "android", target_os = "ios")))]
+        Route::ComparisonSeoAuto { competitor } | Route::ComparisonSeoRoute { competitor, .. } => Route::ComparisonSeoRoute { lang: language, competitor: competitor.clone() },
         Route::NotFoundPage { .. } => Route::HomeRoute { lang: language },
     }
 }

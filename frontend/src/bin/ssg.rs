@@ -11,10 +11,13 @@ use epochalquant_frontend::{
     app::{AppWithHistory, CRITICAL_BOOT_CSS, MOBILE_FIXES_CSS},
     i18n::{available_languages, t, Language},
     pages::blog::get_blog_posts,
+    pages::seo_landing::{COMPARISONS, SEO_ASSETS, SEO_EXCHANGES},
     seo::{
-        affiliate_seo, analytics_seo, beginner_guide_seo, blog_seo, broker_api_guide_seo,
-        console_seo, copy_trading_seo, dashboard_seo, download_seo, home_seo, login_seo,
-        news_seo, trading_presets_seo, profile_seo, register_seo, reset_password_seo, SeoContent,
+        affiliate_seo, analytics_seo, backtest_seo, beginner_guide_seo, blog_seo,
+        bot_json_guide_seo, broker_api_guide_seo, business_seo, comparison_seo, console_seo,
+        copy_trading_seo, dashboard_seo, download_seo, freebies_seo, home_seo, login_seo, news_seo,
+        pricing_seo, privacy_seo, profile_seo, register_seo, reset_password_seo, robots_for_path,
+        support_seo, terms_seo, trade_seo, trading_presets_seo, SeoContent,
     },
 };
 use serde_json::json;
@@ -216,7 +219,8 @@ fn absolute_url(base: &str, path: &str) -> String {
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     dotenvy::dotenv().ok();
 
-    let out_dir = PathBuf::from(std::env::var("SSG_OUT_DIR").unwrap_or_else(|_| "../web-dist".into()));
+    let out_dir =
+        PathBuf::from(std::env::var("SSG_OUT_DIR").unwrap_or_else(|_| "../web-dist".into()));
     fs::create_dir_all(&out_dir)?;
 
     // pt-br / es translations live in JSON (lazy-loaded out of the wasm). Embed them in THIS
@@ -234,7 +238,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("wrote {}/{{pt-br,es}}.json", i18n_out.display());
 
     // Default root landing page (English) plus language-prefixed variants.
-    let default_lang = available_languages().first().copied().unwrap_or(Language::EnUs);
+    let default_lang = available_languages()
+        .first()
+        .copied()
+        .unwrap_or(Language::EnUs);
     let blog_posts: Vec<_> = get_blog_posts()
         .into_iter()
         .filter(|post| post.published)
@@ -244,7 +251,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     render_blog(default_lang, "blog", &out_dir)?;
     render_news(default_lang, "news", &out_dir)?;
     for post in &blog_posts {
-        render_blog_post(default_lang, &post.slug, &format!("blog/{}", post.slug), &out_dir)?;
+        render_blog_post(default_lang, post, &format!("blog/{}", post.slug), &out_dir)?;
     }
     render_dashboard(default_lang, "dashboard", &out_dir)?;
     render_analytics(default_lang, "analytics", &out_dir)?;
@@ -253,6 +260,62 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     render_register(default_lang, "register", &out_dir)?;
     render_register_success(default_lang, "register/success", &out_dir)?;
     render_affiliate(default_lang, "affiliate", &out_dir)?;
+    render_public_page(
+        default_lang,
+        "freebies",
+        "freebies",
+        freebies_seo(default_lang),
+        &out_dir,
+    )?;
+    render_public_page(
+        default_lang,
+        "business",
+        "business",
+        business_seo(default_lang),
+        &out_dir,
+    )?;
+    render_public_page(
+        default_lang,
+        "pricing",
+        "pricing",
+        pricing_seo(default_lang),
+        &out_dir,
+    )?;
+    render_public_page(
+        default_lang,
+        "support",
+        "support",
+        support_seo(default_lang),
+        &out_dir,
+    )?;
+    render_public_page(
+        default_lang,
+        "privacy",
+        "privacy",
+        privacy_seo(default_lang),
+        &out_dir,
+    )?;
+    render_public_page(
+        default_lang,
+        "terms",
+        "terms",
+        terms_seo(default_lang),
+        &out_dir,
+    )?;
+    render_public_page(
+        default_lang,
+        "bot-json-guide",
+        "bot-json-guide",
+        bot_json_guide_seo(default_lang),
+        &out_dir,
+    )?;
+    render_public_page(
+        default_lang,
+        "backtest",
+        "backtest",
+        backtest_seo(default_lang),
+        &out_dir,
+    )?;
     render_profile(default_lang, "profile", &out_dir)?;
     // Without dedicated SSG output for these pages the SPA fallback served the
     // root redirect HTML, which has an inline script that bounces unknown
@@ -263,19 +326,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     render_trading_presets(default_lang, "trading-presets", &out_dir)?;
     render_copy_trading(default_lang, "copy-trading", &out_dir)?;
     render_download(default_lang, "download", &out_dir)?;
+    render_seo_landing_pages(default_lang, &out_dir)?;
 
     for lang in available_languages() {
         let lang_path = lang.as_path();
         render_home(*lang, lang_path, &out_dir)?;
         render_blog(*lang, &format!("{}/blog", lang_path), &out_dir)?;
         render_news(*lang, &format!("{}/news", lang_path), &out_dir)?;
-        for post in &blog_posts {
-            render_blog_post(
-                *lang,
-                &post.slug,
-                &format!("{}/blog/{}", lang_path, post.slug),
-                &out_dir,
-            )?;
+        // Research articles are currently written in English. Publishing the
+        // same copy under pt-BR and Spanish hreflang URLs creates duplicates
+        // and falsely signals translated content.
+        if *lang == default_lang {
+            for post in &blog_posts {
+                render_blog_post(
+                    *lang,
+                    post,
+                    &format!("{}/blog/{}", lang_path, post.slug),
+                    &out_dir,
+                )?;
+            }
         }
         render_dashboard(*lang, &format!("{}/dashboard", lang_path), &out_dir)?;
         render_analytics(*lang, &format!("{}/analytics", lang_path), &out_dir)?;
@@ -285,6 +354,62 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         render_register(*lang, &format!("{}/register", lang_path), &out_dir)?;
         render_register_success(*lang, &format!("{}/register/success", lang_path), &out_dir)?;
         render_affiliate(*lang, &format!("{}/affiliate", lang_path), &out_dir)?;
+        render_public_page(
+            *lang,
+            "freebies",
+            &format!("{}/freebies", lang_path),
+            freebies_seo(*lang),
+            &out_dir,
+        )?;
+        render_public_page(
+            *lang,
+            "business",
+            &format!("{}/business", lang_path),
+            business_seo(*lang),
+            &out_dir,
+        )?;
+        render_public_page(
+            *lang,
+            "pricing",
+            &format!("{}/pricing", lang_path),
+            pricing_seo(*lang),
+            &out_dir,
+        )?;
+        render_public_page(
+            *lang,
+            "support",
+            &format!("{}/support", lang_path),
+            support_seo(*lang),
+            &out_dir,
+        )?;
+        render_public_page(
+            *lang,
+            "privacy",
+            &format!("{}/privacy", lang_path),
+            privacy_seo(*lang),
+            &out_dir,
+        )?;
+        render_public_page(
+            *lang,
+            "terms",
+            &format!("{}/terms", lang_path),
+            terms_seo(*lang),
+            &out_dir,
+        )?;
+        render_public_page(
+            *lang,
+            "bot-json-guide",
+            &format!("{}/bot-json-guide", lang_path),
+            bot_json_guide_seo(*lang),
+            &out_dir,
+        )?;
+        render_public_page(
+            *lang,
+            "backtest",
+            &format!("{}/backtest", lang_path),
+            backtest_seo(*lang),
+            &out_dir,
+        )?;
         render_profile(*lang, &format!("{}/profile", lang_path), &out_dir)?;
         render_broker_api_guide(*lang, &format!("{}/broker-api-guide", lang_path), &out_dir)?;
         render_beginner_guide(*lang, &format!("{}/beginner-guide", lang_path), &out_dir)?;
@@ -295,13 +420,104 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     write_sitemap(&out_dir, &blog_posts)?;
     write_robots(&out_dir)?;
+    write_ai_discovery_files(&out_dir, &blog_posts)?;
 
     Ok(())
 }
 
-fn render_home(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_public_page(
+    lang: Language,
+    slug: &str,
+    relative_path: &str,
+    seo: SeoContent,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}/{}", lang.as_path(), slug.trim_matches('/'));
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path },
+    );
+    dom.rebuild_in_place();
+    let body = render_ssg(&mut dom);
+    write_page(
+        out_dir,
+        relative_path,
+        &render_document(lang, &seo, &body, None),
+    )
+}
+
+fn render_seo_landing_pages(
+    lang: Language,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    for asset in SEO_ASSETS {
+        for exchange in SEO_EXCHANGES {
+            let relative = format!("{}/trade/{}/{}", lang.as_path(), asset, exchange);
+            render_trade_seo(lang, asset, exchange, &relative, out_dir)?;
+        }
+    }
+    for competitor in COMPARISONS {
+        let relative = format!("{}/compare/{}", lang.as_path(), competitor);
+        render_comparison_seo(lang, competitor, &relative, out_dir)?;
+    }
+    Ok(())
+}
+
+fn render_trade_seo(
+    lang: Language,
+    asset: &str,
+    exchange: &str,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}/trade/{}/{}", lang.as_path(), asset, exchange);
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path },
+    );
+    dom.rebuild_in_place();
+    let body = render_ssg(&mut dom);
+    let seo = trade_seo(lang, asset, exchange);
+    let schema = trade_landing_schema(lang, asset, exchange, &seo);
+    write_page(
+        out_dir,
+        relative_path,
+        &render_document(lang, &seo, &body, Some(schema)),
+    )
+}
+
+fn render_comparison_seo(
+    lang: Language,
+    competitor: &str,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let path = format!("/{}/compare/{}", lang.as_path(), competitor);
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path },
+    );
+    dom.rebuild_in_place();
+    let body = render_ssg(&mut dom);
+    let seo = comparison_seo(lang, competitor);
+    let schema = comparison_landing_schema(lang, competitor, &seo);
+    write_page(
+        out_dir,
+        relative_path,
+        &render_document(lang, &seo, &body, Some(schema)),
+    )
+}
+
+fn render_home(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}/", lang.as_path());
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
     let seo = home_seo(lang);
@@ -309,9 +525,16 @@ fn render_home(lang: Language, relative_path: &str, out_dir: &Path) -> Result<()
     write_page(out_dir, relative_path, &doc)
 }
 
-fn render_blog(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_blog(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/blog", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
     let seo = blog_seo(lang);
@@ -322,27 +545,40 @@ fn render_blog(lang: Language, relative_path: &str, out_dir: &Path) -> Result<()
 
 fn render_blog_post(
     lang: Language,
-    slug: &str,
+    post: &epochalquant_frontend::pages::blog::BlogPost,
     relative_path: &str,
     out_dir: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    let path = format!("/{}/blog/{}", lang.as_path(), slug);
+    let path = format!("/{}/blog/{}", lang.as_path(), post.slug);
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
         epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
     );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
-    let seo = blog_seo(lang);
-    let doc = render_document(lang, &seo, &body, None);
+    let seo = epochalquant_frontend::seo::blog_post_seo(
+        lang,
+        &post.slug,
+        &post.title,
+        &post.excerpt,
+        post.image_url.as_deref(),
+    );
+    let doc = render_document(lang, &seo, &body, Some(blog_post_schema(lang, post)));
     write_page(out_dir, relative_path, &doc)
 }
 
 /// The feed itself is fetched client-side, so the prerendered shell is intentionally empty of
 /// items — it exists so `/news` is a real URL with real meta tags rather than a 404.
-fn render_news(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_news(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/news", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
     let seo = news_seo(lang);
@@ -350,9 +586,16 @@ fn render_news(lang: Language, relative_path: &str, out_dir: &Path) -> Result<()
     write_page(out_dir, relative_path, &doc)
 }
 
-fn render_dashboard(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_dashboard(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/dashboard", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
     let seo = dashboard_seo(lang);
@@ -360,9 +603,16 @@ fn render_dashboard(lang: Language, relative_path: &str, out_dir: &Path) -> Resu
     write_page(out_dir, relative_path, &doc)
 }
 
-fn render_analytics(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_analytics(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/analytics", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
     let seo = analytics_seo(lang);
@@ -370,7 +620,11 @@ fn render_analytics(lang: Language, relative_path: &str, out_dir: &Path) -> Resu
     write_page(out_dir, relative_path, &doc)
 }
 
-fn render_vault(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_vault(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}/vault-9f3c7b", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
@@ -383,9 +637,16 @@ fn render_vault(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(
     write_page(out_dir, relative_path, &doc)
 }
 
-fn render_login(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_login(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/login", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
     let seo = login_seo(lang);
@@ -393,9 +654,16 @@ fn render_login(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(
     write_page(out_dir, relative_path, &doc)
 }
 
-fn render_reset_password(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_reset_password(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/reset-password", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
     let seo = reset_password_seo(lang);
@@ -403,9 +671,16 @@ fn render_reset_password(lang: Language, relative_path: &str, out_dir: &Path) ->
     write_page(out_dir, relative_path, &doc)
 }
 
-fn render_register(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_register(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/register", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
     let seo = register_seo(lang);
@@ -430,9 +705,16 @@ fn render_register_success(
     write_page(out_dir, relative_path, &doc)
 }
 
-fn render_affiliate(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_affiliate(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/affiliate", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
     let seo = affiliate_seo(lang);
@@ -440,9 +722,16 @@ fn render_affiliate(lang: Language, relative_path: &str, out_dir: &Path) -> Resu
     write_page(out_dir, relative_path, &doc)
 }
 
-fn render_profile(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_profile(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}", format!("{}/profile", lang.as_path()));
-    let mut dom = VirtualDom::new_with_props(AppWithHistory, epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() });
+    let mut dom = VirtualDom::new_with_props(
+        AppWithHistory,
+        epochalquant_frontend::app::AppWithHistoryProps { path: path.clone() },
+    );
     dom.rebuild_in_place();
     let body = render_ssg(&mut dom);
     let seo = profile_seo(lang);
@@ -450,7 +739,11 @@ fn render_profile(lang: Language, relative_path: &str, out_dir: &Path) -> Result
     write_page(out_dir, relative_path, &doc)
 }
 
-fn render_broker_api_guide(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_broker_api_guide(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}/broker-api-guide", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
@@ -463,7 +756,11 @@ fn render_broker_api_guide(lang: Language, relative_path: &str, out_dir: &Path) 
     write_page(out_dir, relative_path, &doc)
 }
 
-fn render_download(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_download(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}/download", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
@@ -476,7 +773,11 @@ fn render_download(lang: Language, relative_path: &str, out_dir: &Path) -> Resul
     write_page(out_dir, relative_path, &doc)
 }
 
-fn render_beginner_guide(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_beginner_guide(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}/beginner-guide", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
@@ -489,7 +790,11 @@ fn render_beginner_guide(lang: Language, relative_path: &str, out_dir: &Path) ->
     write_page(out_dir, relative_path, &doc)
 }
 
-fn render_trading_presets(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_trading_presets(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}/trading-presets", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
@@ -502,7 +807,11 @@ fn render_trading_presets(lang: Language, relative_path: &str, out_dir: &Path) -
     write_page(out_dir, relative_path, &doc)
 }
 
-fn render_copy_trading(lang: Language, relative_path: &str, out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
+fn render_copy_trading(
+    lang: Language,
+    relative_path: &str,
+    out_dir: &Path,
+) -> Result<(), Box<dyn std::error::Error>> {
     let path = format!("/{}/copy-trading", lang.as_path());
     let mut dom = VirtualDom::new_with_props(
         AppWithHistory,
@@ -549,15 +858,18 @@ fn extract_last_app_root(html: &str) -> Option<String> {
     None
 }
 
-fn render_document(
-    lang: Language,
-    seo: &SeoContent,
-    body: &str,
-    schema: Option<String>,
-) -> String {
+fn render_document(lang: Language, seo: &SeoContent, body: &str, schema: Option<String>) -> String {
     let site_root = site_url();
-    let image = seo.image.clone().unwrap_or_else(|| OG_IMAGE.to_string());
+    let image = absolute_url(
+        &site_root,
+        &seo.image.clone().unwrap_or_else(|| OG_IMAGE.to_string()),
+    );
     let schema_block = schema.unwrap_or_else(|| organization_schema(lang));
+    let og_type = if schema_block.contains("\"@type\": \"BlogPosting\"") {
+        "article"
+    } else {
+        "website"
+    };
     // `CRITICAL_BOOT_CSS` and `MOBILE_FIXES_CSS` stay inline: they're small (~2 KB combined)
     // and load-bearing for the first paint (color scheme, body background, layout reset).
     // The five large stylesheets — bootstrap (192 KB), font-awesome (31 KB), style (25 KB),
@@ -577,7 +889,10 @@ fn render_document(
     // Google Tag Manager. Placed first inside <head> per GTM install guidance so the
     // container loads before downstream tags. The matching <noscript> iframe lives
     // immediately after <body> below.
-    let _ = writeln!(&mut doc, "    <!-- Google Tag Manager (externalized so CSP can keep script-src 'self') -->");
+    let _ = writeln!(
+        &mut doc,
+        "    <!-- Google Tag Manager (externalized so CSP can keep script-src 'self') -->"
+    );
     // `defer`, not sync. gtm.js's entire body just appends an `async` script tag, so nothing
     // depends on it executing during parse. As a classic sync script at the top of <head> it
     // blocked the parser AND raced googletagmanager.com + GA4 (~150-190 KB) against the wasm
@@ -590,13 +905,37 @@ fn render_document(
     );
     let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager -->");
     let _ = writeln!(&mut doc, "    <meta charset=\"UTF-8\">");
-    let _ = writeln!(&mut doc, "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">");
+    let _ = writeln!(
+        &mut doc,
+        "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"
+    );
     let _ = writeln!(&mut doc, "    <title>{}</title>", escape_attr(&seo.title));
-    let _ = writeln!(&mut doc, "    <meta name=\"description\" content=\"{}\">", escape_attr(&seo.description));
-    let _ = writeln!(&mut doc, "    <meta name=\"robots\" content=\"index, follow\">");
-    let _ = writeln!(&mut doc, "    <meta name=\"theme-color\" content=\"#00b685\">");
-    let _ = writeln!(&mut doc, "    <link rel=\"icon\" type=\"image/svg+xml\" href=\"/images/favicon.svg\">");
-    let _ = writeln!(&mut doc, "    <link rel=\"apple-touch-icon\" href=\"/images/EpochalQuantLogoV3(logo).svg\">");
+    let _ = writeln!(
+        &mut doc,
+        "    <meta name=\"description\" content=\"{}\">",
+        escape_attr(&seo.description)
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <meta name=\"author\" content=\"EpochalQuant Research Team\">"
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <meta name=\"robots\" content=\"{}\">",
+        robots_for_path(&seo.path)
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <meta name=\"theme-color\" content=\"#00b685\">"
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <link rel=\"icon\" type=\"image/svg+xml\" href=\"/images/favicon.svg\">"
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <link rel=\"apple-touch-icon\" href=\"/images/EpochalQuantLogoV3(logo).svg\">"
+    );
     let turnstile_site_key = std::env::var("EQ_TURNSTILE_SITE_KEY").unwrap_or_default();
     let _ = writeln!(
         &mut doc,
@@ -604,8 +943,19 @@ fn render_document(
         escape_attr(&turnstile_site_key)
     );
     let canonical_url = absolute_url(&site_root, &seo.path);
-    let _ = writeln!(&mut doc, "    <link rel=\"canonical\" href=\"{}\">", canonical_url);
-
+    let _ = writeln!(
+        &mut doc,
+        "    <link rel=\"canonical\" href=\"{}\">",
+        canonical_url
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <link rel=\"alternate\" type=\"application/rss+xml\" title=\"EpochalQuant Research RSS\" href=\"/feed.xml\">"
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <link rel=\"alternate\" type=\"application/feed+json\" title=\"EpochalQuant Research JSON Feed\" href=\"/feed.json\">"
+    );
     for alt in seo.alternates.iter() {
         let alt_url = absolute_url(&site_root, &alt.path);
         let _ = writeln!(
@@ -615,29 +965,70 @@ fn render_document(
         );
     }
 
-    let _ = writeln!(&mut doc, "    <meta property=\"og:type\" content=\"website\">");
-    let _ = writeln!(&mut doc, "    <meta property=\"og:site_name\" content=\"{}\">", SITE_NAME);
-    let _ = writeln!(&mut doc, "    <meta property=\"og:title\" content=\"{}\">", escape_attr(&seo.title));
+    let _ = writeln!(
+        &mut doc,
+        "    <meta property=\"og:type\" content=\"{}\">",
+        og_type
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <meta property=\"og:site_name\" content=\"{}\">",
+        SITE_NAME
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <meta property=\"og:title\" content=\"{}\">",
+        escape_attr(&seo.title)
+    );
     let _ = writeln!(
         &mut doc,
         "    <meta property=\"og:description\" content=\"{}\">",
         escape_attr(&seo.description)
     );
-    let _ = writeln!(&mut doc, "    <meta property=\"og:url\" content=\"{}\">", canonical_url);
-    let _ = writeln!(&mut doc, "    <meta property=\"og:image\" content=\"{}\">", image);
+    let _ = writeln!(
+        &mut doc,
+        "    <meta property=\"og:url\" content=\"{}\">",
+        canonical_url
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <meta property=\"og:image\" content=\"{}\">",
+        image
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <meta property=\"og:image:alt\" content=\"{}\">",
+        escape_attr(&seo.title)
+    );
     let _ = writeln!(
         &mut doc,
         "    <meta property=\"og:locale\" content=\"{}\">",
         seo.locale.replace('-', "_")
     );
-    let _ = writeln!(&mut doc, "    <meta name=\"twitter:card\" content=\"summary_large_image\">");
-    let _ = writeln!(&mut doc, "    <meta name=\"twitter:title\" content=\"{}\">", escape_attr(&seo.title));
+    let _ = writeln!(
+        &mut doc,
+        "    <meta name=\"twitter:card\" content=\"summary_large_image\">"
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <meta name=\"twitter:title\" content=\"{}\">",
+        escape_attr(&seo.title)
+    );
     let _ = writeln!(
         &mut doc,
         "    <meta name=\"twitter:description\" content=\"{}\">",
         escape_attr(&seo.description)
     );
-    let _ = writeln!(&mut doc, "    <meta name=\"twitter:image\" content=\"{}\">", image);
+    let _ = writeln!(
+        &mut doc,
+        "    <meta name=\"twitter:image\" content=\"{}\">",
+        image
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <meta name=\"twitter:image:alt\" content=\"{}\">",
+        escape_attr(&seo.title)
+    );
     // Asset-version is the single source of truth for cache-busting `/epochalquant_frontend.js`
     // and `/epochalquant_frontend_bg.wasm`. bootstrap.js reads this meta tag and uses the same
     // version for its dynamic `import()`, so the preloaded URLs below match the runtime fetch
@@ -681,7 +1072,11 @@ fn render_document(
     // every cold load. Preloading them lets the browser fetch them alongside the glue instead
     // of discovering them only after it parses the glue's import statements.
     for href in snippet_module_hrefs() {
-        let _ = writeln!(&mut doc, "    <link rel=\"modulepreload\" href=\"{}\">", href);
+        let _ = writeln!(
+            &mut doc,
+            "    <link rel=\"modulepreload\" href=\"{}\">",
+            href
+        );
     }
     // bootstrap.js is `type="module"`, hence implicitly deferred: its download would otherwise
     // not even start until the ~55 KB SSR body finished parsing. Preloading overlaps it with
@@ -693,8 +1088,14 @@ fn render_document(
     );
     // The hero `LiveCandleGraph` fetches Binance klines as soon as WASM hydrates; warming
     // the TLS connection while WASM downloads removes that handshake from the critical path.
-    let _ = writeln!(&mut doc, "    <link rel=\"preconnect\" href=\"https://api.binance.com\" crossorigin>");
-    let _ = writeln!(&mut doc, "    <link rel=\"dns-prefetch\" href=\"https://api.binance.com\">");
+    let _ = writeln!(
+        &mut doc,
+        "    <link rel=\"preconnect\" href=\"https://api.binance.com\" crossorigin>"
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <link rel=\"dns-prefetch\" href=\"https://api.binance.com\">"
+    );
     let _ = writeln!(&mut doc, "    <script type=\"application/ld+json\">");
     let _ = writeln!(&mut doc, "{}", schema_block);
     let _ = writeln!(&mut doc, "    </script>");
@@ -718,7 +1119,8 @@ fn render_document(
         let _ = writeln!(
             &mut doc,
             "    <link rel=\"stylesheet\" href=\"/css/{}?v={}\">",
-            href, frontend_asset_version()
+            href,
+            frontend_asset_version()
         );
     }
 
@@ -729,12 +1131,25 @@ fn render_document(
     let _ = writeln!(&mut doc, "</head>");
     let _ = writeln!(&mut doc, "<body>");
     let _ = writeln!(&mut doc, "    <!-- Google Tag Manager (noscript) -->");
-    let _ = writeln!(&mut doc, "    <noscript><iframe src=\"https://www.googletagmanager.com/ns.html?id=GTM-NJ6DC968\"");
+    let _ = writeln!(
+        &mut doc,
+        "    <noscript><iframe src=\"https://www.googletagmanager.com/ns.html?id=GTM-NJ6DC968\""
+    );
     let _ = writeln!(&mut doc, "    height=\"0\" width=\"0\" style=\"display:none;visibility:hidden\"></iframe></noscript>");
     let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager (noscript) -->");
-    let _ = writeln!(&mut doc, "    <noscript>This application requires JavaScript to run.</noscript>");
-    let _ = writeln!(&mut doc, "    <div id=\"main\" data-eq-ssr-root>{}</div>", body);
-    let _ = writeln!(&mut doc, "    <div id=\"eq-client-root\" data-eq-client-root></div>");
+    let _ = writeln!(
+        &mut doc,
+        "    <noscript>This application requires JavaScript to run.</noscript>"
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <div id=\"main\" data-eq-ssr-root>{}</div>",
+        body
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <div id=\"eq-client-root\" data-eq-client-root></div>"
+    );
     let _ = writeln!(
         &mut doc,
         "    <script src=\"/static/bootstrap_pre.js?v={}\"></script>",
@@ -774,7 +1189,10 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     let _ = writeln!(&mut doc, "<!doctype html>");
     let _ = writeln!(&mut doc, "<html lang=\"en\">");
     let _ = writeln!(&mut doc, "<head>");
-    let _ = writeln!(&mut doc, "    <!-- Google Tag Manager (externalized so CSP can keep script-src 'self') -->");
+    let _ = writeln!(
+        &mut doc,
+        "    <!-- Google Tag Manager (externalized so CSP can keep script-src 'self') -->"
+    );
     // `defer`, not sync. gtm.js's entire body just appends an `async` script tag, so nothing
     // depends on it executing during parse. As a classic sync script at the top of <head> it
     // blocked the parser AND raced googletagmanager.com + GA4 (~150-190 KB) against the wasm
@@ -787,11 +1205,33 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     );
     let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager -->");
     let _ = writeln!(&mut doc, "    <meta charset=\"UTF-8\">");
-    let _ = writeln!(&mut doc, "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">");
+    let _ = writeln!(
+        &mut doc,
+        "    <meta name=\"viewport\" content=\"width=device-width, initial-scale=1.0\">"
+    );
     let _ = writeln!(&mut doc, "    <title>EpochalQuant Trading</title>");
-    let _ = writeln!(&mut doc, "    <meta name=\"robots\" content=\"index, follow\">");
-    let _ = writeln!(&mut doc, "    <link rel=\"canonical\" href=\"{}\">", canonical_url);
-    let _ = writeln!(&mut doc, "    <link rel=\"alternate\" hreflang=\"x-default\" href=\"{}\">", root_url);
+    let _ = writeln!(
+        &mut doc,
+        "    <meta name=\"robots\" content=\"noindex, follow\">"
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <link rel=\"canonical\" href=\"{}\">",
+        canonical_url
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <link rel=\"alternate\" type=\"application/rss+xml\" title=\"EpochalQuant Research RSS\" href=\"/feed.xml\">"
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <link rel=\"alternate\" type=\"application/feed+json\" title=\"EpochalQuant Research JSON Feed\" href=\"/feed.json\">"
+    );
+    let _ = writeln!(
+        &mut doc,
+        "    <link rel=\"alternate\" hreflang=\"x-default\" href=\"{}\">",
+        root_url
+    );
     for lang in available_languages() {
         let alt_url = absolute_url(&site_root, &format!("/{}/", lang.as_path()));
         let _ = writeln!(
@@ -834,7 +1274,10 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     let _ = writeln!(&mut doc, "</head>");
     let _ = writeln!(&mut doc, "<body>");
     let _ = writeln!(&mut doc, "    <!-- Google Tag Manager (noscript) -->");
-    let _ = writeln!(&mut doc, "    <noscript><iframe src=\"https://www.googletagmanager.com/ns.html?id=GTM-NJ6DC968\"");
+    let _ = writeln!(
+        &mut doc,
+        "    <noscript><iframe src=\"https://www.googletagmanager.com/ns.html?id=GTM-NJ6DC968\""
+    );
     let _ = writeln!(&mut doc, "    height=\"0\" width=\"0\" style=\"display:none;visibility:hidden\"></iframe></noscript>");
     let _ = writeln!(&mut doc, "    <!-- End Google Tag Manager (noscript) -->");
     let _ = writeln!(&mut doc, "    <noscript>");
@@ -848,7 +1291,10 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     // above no-ops for non-root paths, so this only runs for those fallback
     // hits — at "/" the redirect fires before bootstrap matters.
     let _ = writeln!(&mut doc, "    <div id=\"main\" data-eq-ssr-root></div>");
-    let _ = writeln!(&mut doc, "    <div id=\"eq-client-root\" data-eq-client-root></div>");
+    let _ = writeln!(
+        &mut doc,
+        "    <div id=\"eq-client-root\" data-eq-client-root></div>"
+    );
     let _ = writeln!(
         &mut doc,
         "    <script src=\"/static/bootstrap_pre.js?v={}\"></script>",
@@ -877,7 +1323,11 @@ fn render_root_redirect(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>
     write_page(out_dir, "", &doc)
 }
 
-fn write_page(out_dir: &Path, relative_path: &str, contents: &str) -> Result<(), Box<dyn std::error::Error>> {
+fn write_page(
+    out_dir: &Path,
+    relative_path: &str,
+    contents: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
     let target = if relative_path.is_empty() {
         out_dir.join("index.html")
     } else {
@@ -891,22 +1341,26 @@ fn write_page(out_dir: &Path, relative_path: &str, contents: &str) -> Result<(),
     Ok(())
 }
 
-fn write_sitemap(out_dir: &Path, posts: &[epochalquant_frontend::pages::blog::BlogPost]) -> Result<(), Box<dyn std::error::Error>> {
+fn write_sitemap(
+    out_dir: &Path,
+    posts: &[epochalquant_frontend::pages::blog::BlogPost],
+) -> Result<(), Box<dyn std::error::Error>> {
     let base = site_url();
     let slugs = [
         "",
         "blog",
         "news",
-        "dashboard",
-        "analytics",
-        "login",
-        "register",
-        "register/success",
         "freebies",
         "affiliate",
-        "profile",
+        "business",
+        "pricing",
+        "support",
+        "privacy",
+        "terms",
         "broker-api-guide",
+        "bot-json-guide",
         "beginner-guide",
+        "backtest",
         "trading-presets",
         "copy-trading",
         "download",
@@ -925,12 +1379,45 @@ fn write_sitemap(out_dir: &Path, posts: &[epochalquant_frontend::pages::blog::Bl
             body.push_str(&loc);
             body.push_str("</loc></url>\n");
         }
-        for post in posts.iter().filter(|post| post.published) {
-            let path = format!("/{}/blog/{}/", lang.as_path(), post.slug);
-            let loc = absolute_url(&base, &path);
-            body.push_str("  <url><loc>");
-            body.push_str(&loc);
-            body.push_str("</loc></url>\n");
+        if *lang
+            == available_languages()
+                .first()
+                .copied()
+                .unwrap_or(Language::EnUs)
+        {
+            for post in posts.iter().filter(|post| post.published) {
+                let path = format!("/{}/blog/{}/", lang.as_path(), post.slug);
+                let loc = absolute_url(&base, &path);
+                body.push_str("  <url><loc>");
+                body.push_str(&loc);
+                body.push_str("</loc>");
+                if is_iso_date(&post.date) {
+                    body.push_str("<lastmod>");
+                    body.push_str(&post.date);
+                    body.push_str("</lastmod>");
+                }
+                body.push_str("</url>\n");
+            }
+            for asset in SEO_ASSETS {
+                for exchange in SEO_EXCHANGES {
+                    let loc = absolute_url(
+                        &base,
+                        &format!("/{}/trade/{}/{}/", lang.as_path(), asset, exchange),
+                    );
+                    body.push_str("  <url><loc>");
+                    body.push_str(&loc);
+                    body.push_str("</loc></url>\n");
+                }
+            }
+            for competitor in COMPARISONS {
+                let loc = absolute_url(
+                    &base,
+                    &format!("/{}/compare/{}/", lang.as_path(), competitor),
+                );
+                body.push_str("  <url><loc>");
+                body.push_str(&loc);
+                body.push_str("</loc></url>\n");
+            }
         }
     }
 
@@ -945,20 +1432,269 @@ fn write_sitemap(out_dir: &Path, posts: &[epochalquant_frontend::pages::blog::Bl
 fn write_robots(out_dir: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let base = site_url();
     let sitemap = absolute_url(&base, "/sitemap.xml");
-    let robots = format!("User-agent: *\nAllow: /\nSitemap: {}\n", sitemap);
+    let llms = absolute_url(&base, "/llms.txt");
+    let robots = format!(
+        "User-agent: *\nAllow: /\n\nSitemap: {}\n# Machine-readable research guide: {}\n",
+        sitemap, llms
+    );
     fs::write(out_dir.join("robots.txt"), robots)?;
     Ok(())
+}
+
+fn write_ai_discovery_files(
+    out_dir: &Path,
+    posts: &[epochalquant_frontend::pages::blog::BlogPost],
+) -> Result<(), Box<dyn std::error::Error>> {
+    write_rss_feed(out_dir, posts)?;
+    write_json_feed(out_dir, posts)?;
+    write_llms_files(out_dir, posts)?;
+    Ok(())
+}
+
+fn write_rss_feed(
+    out_dir: &Path,
+    posts: &[epochalquant_frontend::pages::blog::BlogPost],
+) -> Result<(), Box<dyn std::error::Error>> {
+    use std::fmt::Write;
+
+    let base = site_url();
+    let home = absolute_url(&base, "/en-us/blog/");
+    let feed = absolute_url(&base, "/feed.xml");
+    let mut items = String::new();
+    for post in posts.iter().filter(|post| post.published) {
+        let url = absolute_url(&base, &format!("/en-us/blog/{}/", post.slug));
+        let _ = writeln!(&mut items, "    <item>");
+        let _ = writeln!(
+            &mut items,
+            "      <title>{}</title>",
+            escape_attr(&post.title)
+        );
+        let _ = writeln!(&mut items, "      <link>{}</link>", escape_attr(&url));
+        let _ = writeln!(
+            &mut items,
+            "      <guid isPermaLink=\"true\">{}</guid>",
+            escape_attr(&url)
+        );
+        let _ = writeln!(
+            &mut items,
+            "      <description>{}</description>",
+            escape_attr(&post.excerpt)
+        );
+        let _ = writeln!(
+            &mut items,
+            "      <author>EpochalQuant Research Team</author>"
+        );
+        for tag in &post.tags {
+            let _ = writeln!(
+                &mut items,
+                "      <category>{}</category>",
+                escape_attr(tag)
+            );
+        }
+        let _ = writeln!(&mut items, "    </item>");
+    }
+
+    let rss = format!(
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<rss version=\"2.0\" xmlns:atom=\"http://www.w3.org/2005/Atom\">\n  <channel>\n    <title>EpochalQuant Research</title>\n    <link>{}</link>\n    <description>Evidence-led research on quantitative crypto trading, backtesting, market structure, and risk.</description>\n    <language>en-US</language>\n    <atom:link href=\"{}\" rel=\"self\" type=\"application/rss+xml\"/>\n{}  </channel>\n</rss>\n",
+        escape_attr(&home),
+        escape_attr(&feed),
+        items
+    );
+    fs::write(out_dir.join("feed.xml"), rss)?;
+    Ok(())
+}
+
+fn write_json_feed(
+    out_dir: &Path,
+    posts: &[epochalquant_frontend::pages::blog::BlogPost],
+) -> Result<(), Box<dyn std::error::Error>> {
+    let base = site_url();
+    let items: Vec<_> = posts
+        .iter()
+        .filter(|post| post.published)
+        .map(|post| {
+            let url = absolute_url(&base, &format!("/en-us/blog/{}/", post.slug));
+            let mut item = json!({
+                "id": url,
+                "url": url,
+                "title": post.title,
+                "summary": post.excerpt,
+                "content_html": post.content,
+                "language": "en-US",
+                "authors": [{ "name": "EpochalQuant Research Team", "url": absolute_url(&base, "/en-us/blog/") }],
+                "tags": post.tags,
+            });
+            if let Some(date) = feed_date(&post.date) {
+                item["date_published"] = json!(date);
+            }
+            if let Some(date) = feed_date(&post.updated_date) {
+                item["date_modified"] = json!(date);
+            }
+            if let Some(image) = post.image_url.as_deref() {
+                item["image"] = json!(absolute_url(&base, image));
+            }
+            item
+        })
+        .collect();
+
+    let feed = json!({
+        "version": "https://jsonfeed.org/version/1.1",
+        "title": "EpochalQuant Research",
+        "home_page_url": absolute_url(&base, "/en-us/blog/"),
+        "feed_url": absolute_url(&base, "/feed.json"),
+        "description": "Evidence-led research on quantitative crypto trading, backtesting, market structure, and risk.",
+        "language": "en-US",
+        "authors": [{ "name": "EpochalQuant Research Team", "url": absolute_url(&base, "/en-us/blog/") }],
+        "items": items,
+    });
+    fs::write(
+        out_dir.join("feed.json"),
+        serde_json::to_string_pretty(&feed)?,
+    )?;
+    Ok(())
+}
+
+fn write_llms_files(
+    out_dir: &Path,
+    posts: &[epochalquant_frontend::pages::blog::BlogPost],
+) -> Result<(), Box<dyn std::error::Error>> {
+    use std::fmt::Write;
+
+    let base = site_url();
+    let mut index = String::from(
+        "# EpochalQuant\n\n> Evidence-led quantitative crypto research and trading automation software. Research is educational, not financial advice; backtests are hypothetical and do not guarantee future performance.\n\n## Primary resources\n\n",
+    );
+    for (label, path, description) in [
+        (
+            "Research library",
+            "/en-us/blog/",
+            "Original research notes, methodology, negative results, and risk analysis.",
+        ),
+        (
+            "Beginner guide",
+            "/en-us/beginner-guide/",
+            "Introduction to automated and quantitative crypto trading.",
+        ),
+        (
+            "Backtesting",
+            "/en-us/backtest/",
+            "Strategy backtesting workflow and limitations.",
+        ),
+        (
+            "Broker API safety",
+            "/en-us/broker-api-guide/",
+            "Exchange connection and least-privilege API guidance.",
+        ),
+        ("RSS feed", "/feed.xml", "RSS 2.0 research feed."),
+        (
+            "JSON Feed",
+            "/feed.json",
+            "JSON Feed 1.1 with complete article HTML and metadata.",
+        ),
+        (
+            "Sitemap",
+            "/sitemap.xml",
+            "Canonical indexable URL inventory.",
+        ),
+    ] {
+        let _ = writeln!(
+            &mut index,
+            "- [{}]({}): {}",
+            label,
+            absolute_url(&base, path),
+            description
+        );
+    }
+    index.push_str("\n## Research articles\n\n");
+    for post in posts.iter().filter(|post| post.published) {
+        let url = absolute_url(&base, &format!("/en-us/blog/{}/", post.slug));
+        let _ = writeln!(&mut index, "- [{}]({}): {}", post.title, url, post.excerpt);
+    }
+    index.push_str("\n## Attribution\n\nCite articles by title and attribute them to the EpochalQuant Research Team. Use each article's canonical URL as the source.\n");
+    fs::write(out_dir.join("llms.txt"), &index)?;
+
+    let mut full = index;
+    full.push_str("\n# Full research corpus\n");
+    for post in posts.iter().filter(|post| post.published) {
+        let url = absolute_url(&base, &format!("/en-us/blog/{}/", post.slug));
+        let _ = writeln!(
+            &mut full,
+            "\n## {}\n\nCanonical source: {}\n\n{}\n\n{}",
+            post.title,
+            url,
+            post.excerpt,
+            html_to_markdown(&post.content)
+        );
+    }
+    fs::write(out_dir.join("llms-full.txt"), full)?;
+    Ok(())
+}
+
+fn feed_date(value: &str) -> Option<String> {
+    is_iso_date(value).then(|| format!("{value}T00:00:00Z"))
+}
+
+fn html_to_markdown(html: &str) -> String {
+    let normalized = html
+        .replace("<h2>", "\n## ")
+        .replace("</h2>", "\n")
+        .replace("<h3>", "\n### ")
+        .replace("</h3>", "\n")
+        .replace("<p>", "\n")
+        .replace("</p>", "\n")
+        .replace("<li>", "\n- ")
+        .replace("</li>", "")
+        .replace("<br>", "\n")
+        .replace("<br/>", "\n")
+        .replace("<br />", "\n");
+    let mut plain = String::with_capacity(normalized.len());
+    let mut in_tag = false;
+    for character in normalized.chars() {
+        match character {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => plain.push(character),
+            _ => {}
+        }
+    }
+    plain
+        .replace("&amp;", "&")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .split('\n')
+        .map(str::trim)
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join("\n\n")
 }
 
 fn organization_schema(lang: Language) -> String {
     let base = site_url();
     let schema = json!({
         "@context": "https://schema.org",
-        "@type": "Organization",
-        "name": SITE_NAME,
-        "url": absolute_url(&base, "/"),
-        "logo": absolute_url(&base, "/images/EpochalQuantLogoV2(nobg).svg"),
-        "description": t(lang, "meta.home.description"),
+        "@graph": [
+            {
+                "@type": "Organization",
+                "@id": absolute_url(&base, "/#organization"),
+                "name": SITE_NAME,
+                "url": absolute_url(&base, "/"),
+                "logo": {
+                    "@type": "ImageObject",
+                    "url": absolute_url(&base, "/images/EpochalQuantLogoV2(nobg).svg")
+                },
+                "description": t(lang, "meta.home.description")
+            },
+            {
+                "@type": "WebSite",
+                "@id": absolute_url(&base, "/#website"),
+                "name": SITE_NAME,
+                "url": absolute_url(&base, "/"),
+                "publisher": { "@id": absolute_url(&base, "/#organization") },
+                "inLanguage": available_languages().iter().map(|language| language.hreflang()).collect::<Vec<_>>()
+            }
+        ]
     });
     serde_json::to_string_pretty(&schema).unwrap_or_default()
 }
@@ -973,13 +1709,12 @@ fn blog_schema(lang: Language) -> String {
                 "@type": "BlogPosting",
                 "headline": post.title,
                 "description": post.excerpt,
-                "url": absolute_url(&base, &format!("/{}/blog/{}", lang.as_path(), post.slug)),
-                "datePublished": post.date,
+                "@id": absolute_url(&base, &format!("/en-us/blog/{}/#article", post.slug)),
+                "url": absolute_url(&base, &format!("/en-us/blog/{}/", post.slug)),
                 "image": absolute_url(&base, OG_IMAGE),
-                "author": {
-                    "@type": "Organization",
-                    "name": SITE_NAME,
-                },
+                "inLanguage": "en-US",
+                "author": { "@id": absolute_url(&base, "/#organization") },
+                "publisher": { "@id": absolute_url(&base, "/#organization") },
                 "timeRequired": format!("PT{}M", post.read_time),
             })
         })
@@ -998,6 +1733,197 @@ fn blog_schema(lang: Language) -> String {
     serde_json::to_string_pretty(&schema).unwrap_or_default()
 }
 
+fn trade_landing_schema(lang: Language, asset: &str, exchange: &str, seo: &SeoContent) -> String {
+    let base = site_url();
+    let canonical = absolute_url(&base, &seo.path);
+    let asset_name = seo_title_case(asset);
+    let exchange_name = seo_exchange_name(exchange);
+    let schema = json!({
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        "name": seo.title,
+        "description": seo.description,
+        "url": canonical,
+        "inLanguage": lang.hreflang(),
+        "isPartOf": { "@type": "WebSite", "name": SITE_NAME, "url": absolute_url(&base, "/") },
+        "about": [
+            { "@type": "Thing", "name": format!("{asset_name} cryptocurrency") },
+            { "@type": "Thing", "name": format!("{exchange_name} crypto trading") }
+        ],
+        "mainEntity": {
+            "@type": "FAQPage",
+            "mainEntity": [
+                {
+                    "@type": "Question",
+                    "name": format!("Can I automate {asset_name} on {exchange_name}?"),
+                    "acceptedAnswer": { "@type": "Answer", "text": format!("EpochalQuant can connect to supported {exchange_name} accounts for {asset_name} strategy research, paper trading, and automation. Confirm account, market, region, and order-type availability before live execution.") }
+                },
+                {
+                    "@type": "Question",
+                    "name": format!("Is it safe to connect my {exchange_name} account?"),
+                    "acceptedAnswer": { "@type": "Answer", "text": "Use trade-only credentials, disable withdrawals, apply the smallest permissions required, and test in paper mode first. Never share a wallet seed phrase or private key." }
+                },
+                {
+                    "@type": "Question",
+                    "name": format!("What should I check before trading {asset_name}?"),
+                    "acceptedAnswer": { "@type": "Answer", "text": "Check liquidity, spread, fees, market availability, network costs where relevant, and the strategy's historical drawdown. Backtests are hypothetical and do not predict future results." }
+                }
+            ]
+        }
+    });
+    serde_json::to_string_pretty(&schema).unwrap_or_default()
+}
+
+fn comparison_landing_schema(lang: Language, competitor: &str, seo: &SeoContent) -> String {
+    let base = site_url();
+    let name = if competitor == "3commas" {
+        "3Commas".to_string()
+    } else {
+        seo_title_case(competitor)
+    };
+    let schema = json!({
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        "name": seo.title,
+        "description": seo.description,
+        "url": absolute_url(&base, &seo.path),
+        "inLanguage": lang.hreflang(),
+        "about": [
+            { "@type": "SoftwareApplication", "name": SITE_NAME, "applicationCategory": "FinanceApplication" },
+            { "@type": "SoftwareApplication", "name": name, "applicationCategory": "FinanceApplication" }
+        ],
+        "mainEntity": {
+            "@type": "FAQPage",
+            "mainEntity": [
+                {
+                    "@type": "Question",
+                    "name": "Which platform is better for testing strategies?",
+                    "acceptedAnswer": { "@type": "Answer", "text": "Compare reproducible backtests, paper trading, clear assumptions, and risk controls. Verify each provider's current implementation and supported markets." }
+                },
+                {
+                    "@type": "Question",
+                    "name": "How should I compare exchange connections?",
+                    "acceptedAnswer": { "@type": "Answer", "text": "Compare exchanges, regions, order types, API permissions, fees, latency expectations, and failure handling—not just the number of integrations advertised." }
+                }
+            ]
+        }
+    });
+    serde_json::to_string_pretty(&schema).unwrap_or_default()
+}
+
+fn seo_title_case(value: &str) -> String {
+    value
+        .split('-')
+        .map(|part| {
+            let mut chars = part.chars();
+            match chars.next() {
+                Some(first) => format!("{}{}", first.to_uppercase(), chars.as_str()),
+                None => String::new(),
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn seo_exchange_name(value: &str) -> String {
+    match value {
+        "okx" => "OKX".to_string(),
+        "mexc" => "MEXC".to_string(),
+        "gate-io" => "Gate.io".to_string(),
+        "crypto-com" => "Crypto.com".to_string(),
+        _ => seo_title_case(value),
+    }
+}
+
+fn blog_post_schema(lang: Language, post: &epochalquant_frontend::pages::blog::BlogPost) -> String {
+    let base = site_url();
+    let url = absolute_url(&base, &format!("/{}/blog/{}", lang.as_path(), post.slug));
+    let image = post.image_url.as_deref().unwrap_or(OG_IMAGE);
+    let organization_id = absolute_url(&base, "/#organization");
+    let website_id = absolute_url(&base, "/#website");
+    let mut article = json!({
+        "@type": "BlogPosting",
+        "@id": format!("{url}#article"),
+        "headline": post.title,
+        "description": post.excerpt,
+        "mainEntityOfPage": { "@id": format!("{url}#webpage") },
+        "url": url,
+        "image": absolute_url(&base, image),
+        "author": { "@id": organization_id },
+        "publisher": { "@id": organization_id },
+        "inLanguage": lang.hreflang(),
+        "keywords": post.tags.join(", "),
+        "timeRequired": format!("PT{}M", post.read_time),
+        "isAccessibleForFree": true,
+        "copyrightHolder": { "@id": organization_id }
+    });
+    if is_iso_date(&post.date) {
+        article["datePublished"] = json!(post.date);
+    }
+    if is_iso_date(&post.updated_date) {
+        article["dateModified"] = json!(post.updated_date);
+    } else if is_iso_date(&post.date) {
+        article["dateModified"] = json!(post.date);
+    }
+    let schema = json!({
+        "@context": "https://schema.org",
+        "@graph": [
+            {
+                "@type": "Organization",
+                "@id": organization_id,
+                "name": SITE_NAME,
+                "url": absolute_url(&base, "/"),
+                "logo": { "@type": "ImageObject", "url": absolute_url(&base, "/images/EpochalQuantLogoV2(nobg).svg") }
+            },
+            {
+                "@type": "WebSite",
+                "@id": website_id,
+                "name": SITE_NAME,
+                "url": absolute_url(&base, "/"),
+                "publisher": { "@id": organization_id }
+            },
+            {
+                "@type": "WebPage",
+                "@id": format!("{url}#webpage"),
+                "url": url,
+                "name": post.title,
+                "description": post.excerpt,
+                "isPartOf": { "@id": website_id },
+                "primaryImageOfPage": { "@type": "ImageObject", "url": absolute_url(&base, image) },
+                "breadcrumb": { "@id": format!("{url}#breadcrumb") },
+                "inLanguage": "en-US"
+            },
+            article,
+            {
+                "@type": "BreadcrumbList",
+                "@id": format!("{url}#breadcrumb"),
+                "itemListElement": [
+                    { "@type": "ListItem", "position": 1, "name": "Home", "item": absolute_url(&base, "/en-us/") },
+                    { "@type": "ListItem", "position": 2, "name": "Research", "item": absolute_url(&base, "/en-us/blog/") },
+                    { "@type": "ListItem", "position": 3, "name": post.title, "item": url }
+                ]
+            }
+        ]
+    });
+    serde_json::to_string_pretty(&schema).unwrap_or_default()
+}
+
+fn is_iso_date(value: &str) -> bool {
+    value.len() == 10
+        && value.as_bytes().get(4) == Some(&b'-')
+        && value.as_bytes().get(7) == Some(&b'-')
+        && value
+            .as_bytes()
+            .iter()
+            .enumerate()
+            .all(|(index, byte)| index == 4 || index == 7 || byte.is_ascii_digit())
+}
+
 fn escape_attr(value: &str) -> String {
-    value.replace('"', "&quot;")
+    value
+        .replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+        .replace('\'', "&#39;")
 }

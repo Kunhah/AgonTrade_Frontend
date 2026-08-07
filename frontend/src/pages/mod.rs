@@ -57,3 +57,5 @@ pub mod trading_presets;
 pub mod copy_trading;
 #[cfg(not(any(target_os = "android", target_os = "ios")))]
 pub mod download;
+#[cfg(not(any(target_os = "android", target_os = "ios")))]
+pub mod seo_landing;
